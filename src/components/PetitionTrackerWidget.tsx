@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Search, CheckCircle2, Clock, ShieldCheck, AlertCircle, FileText, ArrowRight, Plus, X, Copy, Check } from 'lucide-react';
 import { ProgramApplication } from '../types';
+import { submitCitizenPetition, trackCitizenPetition } from '../utils/apiSync';
 
 interface Props {
   currentLang: string;
@@ -10,6 +11,8 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
   const [searchRef, setSearchRef] = useState('');
   const [searchedResult, setSearchedResult] = useState<ProgramApplication | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
+  const [isTracking, setIsTracking] = useState(false);
+  const [trackError, setTrackError] = useState('');
 
   // Modal / Form state for generating new ticket
   const [showGenerateModal, setShowGenerateModal] = useState(false);
@@ -20,21 +23,35 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
   const [ward, setWard] = useState('');
   const [description, setDescription] = useState('');
   const [justGeneratedRef, setJustGeneratedRef] = useState<string | null>(null);
+  const [submittingTicket, setSubmittingTicket] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const handleTrack = (e: React.FormEvent) => {
+  const handleTrack = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchRef.trim()) return;
+    const q = searchRef.trim();
+    if (!q) return;
 
+    setIsTracking(true);
     setHasSearched(true);
+    setTrackError('');
+
+    try {
+      const serverFound = await trackCitizenPetition(q);
+      if (serverFound) {
+        setSearchedResult(serverFound);
+        setIsTracking(false);
+        return;
+      }
+    } catch {
+      // Offline / network fallback check in local cache below
+    }
+
     let found: ProgramApplication | null = null;
-    
-    // Check petitions first, then applications
     try {
       const savedPetitions = localStorage.getItem('danmaje_petitions');
       if (savedPetitions) {
         const pets: ProgramApplication[] = JSON.parse(savedPetitions);
-        found = pets.find(a => a.referenceNumber.toLowerCase() === searchRef.trim().toLowerCase()) || null;
+        found = pets.find(a => (a.referenceNumber || '').toLowerCase() === q.toLowerCase()) || null;
       }
     } catch {}
 
@@ -43,39 +60,24 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
         const savedApps = localStorage.getItem('danmaje_applications');
         if (savedApps) {
           const apps: ProgramApplication[] = JSON.parse(savedApps);
-          found = apps.find(a => a.referenceNumber.toLowerCase() === searchRef.trim().toLowerCase()) || null;
+          found = apps.find(a => (a.referenceNumber || '').toLowerCase() === q.toLowerCase()) || null;
         }
       } catch {}
     }
 
     if (!found) {
-      found = {
-        id: 'mock-' + Date.now(),
-        referenceNumber: searchRef.trim().toUpperCase(),
-        programId: 'prog-petition',
-        programTitle: 'Constituency Petition & Service Ticket',
-        applicantName: 'Malam Ibrahim Dan-Yabo',
-        email: 'ibrahim@gmail.com',
-        phone: '+234 803 123 4567',
-        wardOrTown: 'Yabo Central Ward',
-        qualifications: 'Constituent Grievance / Request',
-        statement: searchRef.trim(),
-        date: new Date().toISOString().split('T')[0],
-        status: 'SUBMITTED',
-        notes: 'Logged into National Assembly constituency tracking queue.',
-        timeline: [
-          { stage: 'SUBMITTED', timestamp: new Date().toLocaleString(), title: 'Ticket Generated & Logged' },
-          { stage: 'INITIAL REVIEW', timestamp: 'Pending', title: 'Assigned to Constituency Desk Officer' }
-        ]
-      };
+      setSearchedResult(null);
+      setTrackError(`No petition or application ticket was found matching reference "${q.toUpperCase()}". Please verify your reference number or submit a new petition.`);
+    } else {
+      setSearchedResult(found);
     }
-
-    setSearchedResult(found);
+    setIsTracking(false);
   };
 
-  const handleGenerateTicket = (e: React.FormEvent) => {
+  const handleGenerateTicket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!applicantName.trim() || !newTitle.trim() || !description.trim()) return;
+    setSubmittingTicket(true);
 
     const refCode = `DAN-PET-2026-${Math.floor(10000 + Math.random() * 90000)}`;
     const now = new Date();
@@ -107,18 +109,26 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
       ]
     };
 
-    // Save to dedicated danmaje_petitions storage
+    let savedTicket = newTicket;
+    try {
+      savedTicket = await submitCitizenPetition(newTicket);
+    } catch {
+      // Offline fallback saved below
+    }
+
     try {
       const existing = JSON.parse(localStorage.getItem('danmaje_petitions') || '[]');
-      existing.unshift(newTicket);
+      existing.unshift(savedTicket);
       localStorage.setItem('danmaje_petitions', JSON.stringify(existing));
     } catch {}
 
-    setJustGeneratedRef(refCode);
-    setSearchRef(refCode);
-    setSearchedResult(newTicket);
+    setJustGeneratedRef(savedTicket.referenceNumber);
+    setSearchRef(savedTicket.referenceNumber);
+    setSearchedResult(savedTicket);
+    setTrackError('');
     setHasSearched(true);
     setShowGenerateModal(false);
+    setSubmittingTicket(false);
 
     // Reset form
     setNewTitle('');
@@ -171,12 +181,23 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
           />
           <button
             type="submit"
-            className="bg-emerald-600 hover:bg-emerald-500 text-white px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-wider shadow-xl transition cursor-pointer border border-emerald-400"
+            disabled={isTracking}
+            className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-wider shadow-xl transition cursor-pointer border border-emerald-400"
           >
-            Track Status
+            {isTracking ? 'Checking...' : 'Track Status'}
           </button>
         </form>
       </div>
+
+      {hasSearched && trackError && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 p-5 rounded-3xl flex items-start gap-3 shadow-sm">
+          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+          <div className="text-xs sm:text-sm space-y-1">
+            <strong className="font-bold block uppercase text-rose-900">Ticket Not Found</strong>
+            <p>{trackError}</p>
+          </div>
+        </div>
+      )}
 
       {/* Success Notification if Just Generated */}
       {justGeneratedRef && (
@@ -312,9 +333,10 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
                 </button>
                 <button
                   type="submit"
-                  className="bg-[#103C2E] hover:bg-[#09291F] text-white px-6 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer"
+                  disabled={submittingTicket}
+                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer"
                 >
-                  Generate Ticket & Reference
+                  {submittingTicket ? 'Submitting...' : 'Generate Ticket & Reference'}
                 </button>
               </div>
             </form>

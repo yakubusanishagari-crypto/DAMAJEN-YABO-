@@ -23,6 +23,7 @@ import { Project, LegislativeRecord, EmpowermentProgram, NewsArticle, GalleryIte
 import { Language, Translations, DEFAULT_TRANSLATIONS } from './utils/i18n';
 import { sanitizeGalleryList } from './utils/youtube';
 import { recordPageView } from './utils/analytics';
+import { fetchPublicPortalBootstrap } from './utils/apiSync';
 import { AgentElectionPortal } from './components/AgentElectionPortal';
 import { ConstituencyGISMap } from './components/ConstituencyGISMap';
 import { TownHallWidget } from './components/TownHallWidget';
@@ -201,6 +202,28 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('danmaje_election_reports', JSON.stringify(electionReports));
   }, [electionReports]);
+
+  // Synchronize public portal datasets from backend API on mount
+  useEffect(() => {
+    let active = true;
+    fetchPublicPortalBootstrap()
+      .then((data) => {
+        if (!active) return;
+        if (data.stats) setStats(data.stats);
+        if (data.translations) setTranslations({ ...DEFAULT_TRANSLATIONS, ...data.translations });
+        if (Array.isArray(data.projects) && data.projects.length > 0) setProjects(data.projects);
+        if (Array.isArray(data.legislative) && data.legislative.length > 0) setLegislative(data.legislative);
+        if (Array.isArray(data.programs) && data.programs.length > 0) setPrograms(data.programs);
+        if (Array.isArray(data.news) && data.news.length > 0) setNews(data.news);
+        if (Array.isArray(data.gallery) && data.gallery.length > 0) setGallery(sanitizeGalleryList(data.gallery));
+      })
+      .catch(() => {
+        // Offline / fallback already hydrated from local cache & initialData
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const isAgentPortalRoute = 
     Boolean(agentToken) || 

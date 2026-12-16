@@ -1,0 +1,371 @@
+import React, { useState } from 'react';
+import { CheckSquare, Plus, Trash2 } from 'lucide-react';
+import { EmpowermentProgram } from '../../types';
+
+interface Props {
+  programs: EmpowermentProgram[];
+  onCreateProgram: (program: Omit<EmpowermentProgram, 'id'>) => Promise<boolean>;
+  onTogglePublish: (program: EmpowermentProgram) => Promise<void>;
+  onToggleStatus: (program: EmpowermentProgram) => Promise<void>;
+  onDeleteProgram: (id: string) => Promise<void>;
+}
+
+const DEFAULT_SUBMISSION_INSTRUCTIONS =
+  'Complete all steps of the online form. Upload a recent passport photo and your National Identity Number (NIN). Print and preserve your official application slip for constituency physical accreditation.';
+
+const DEFAULT_REQUIREMENTS_TEXT =
+  'Applicant must be an indigene of Yabo or Shagari LGA\nMust possess a valid National Identity Number (NIN)\nCommitted to designated training, trade, or farming activity';
+
+export const AdminEmpowermentTab: React.FC<Props> = ({
+  programs,
+  onCreateProgram,
+  onTogglePublish,
+  onToggleStatus,
+  onDeleteProgram
+}) => {
+  const [showAddProg, setShowAddProg] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [newProg, setNewProg] = useState({
+    title: '',
+    category: 'Youth Development' as EmpowermentProgram['category'],
+    description: '',
+    targetBeneficiaries: '500 Beneficiaries',
+    slotsAvailable: 500,
+    status: 'Active' as EmpowermentProgram['status'],
+    eligibility: 'Yabo and Shagari Indigenes',
+    targetLGA: 'All Federal Constituency (Yabo & Shagari)',
+    grantPackage: '₦150,000 Direct Seed Capital + Vocational Starter Kit',
+    startDate: new Date().toISOString().split('T')[0],
+    deadline: '2026-12-31',
+    isPublished: true,
+    requirePassportPhoto: true,
+    requireNIN: true,
+    requireIndigene: true,
+    requireQualifications: true,
+    submissionInstructions: DEFAULT_SUBMISSION_INSTRUCTIONS,
+    requirementsText: DEFAULT_REQUIREMENTS_TEXT
+  });
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    const requirements = newProg.requirementsText
+      .split('\n')
+      .map(r => r.trim())
+      .filter(Boolean);
+
+    const requiredDocs: string[] = [];
+    if (newProg.requirePassportPhoto) requiredDocs.push('Biometric Passport Photograph');
+    if (newProg.requireNIN) requiredDocs.push('National Identity Card (NIN)');
+    if (newProg.requireIndigene) requiredDocs.push('LGA Indigene Certificate');
+    if (newProg.requireQualifications) requiredDocs.push('Educational / Trade Credential');
+
+    const ok = await onCreateProgram({
+      title: newProg.title,
+      category: newProg.category,
+      description: newProg.description,
+      targetBeneficiaries: newProg.targetBeneficiaries,
+      slotsAvailable: newProg.slotsAvailable,
+      status: newProg.status,
+      eligibility: `${newProg.eligibility} (${newProg.targetLGA})`,
+      startDate: newProg.startDate,
+      deadline: newProg.deadline,
+      isPublished: newProg.isPublished,
+      grantPackage: newProg.grantPackage,
+      requirePassportPhoto: newProg.requirePassportPhoto,
+      submissionInstructions: newProg.submissionInstructions,
+      requirements: requirements.length > 0 ? requirements : ['Indigene of Yabo or Shagari LGA', 'Valid NIN'],
+      requiredDocs: requiredDocs.length > 0 ? requiredDocs : ['National Identity Card (NIN)']
+    });
+    setSaving(false);
+
+    if (ok) {
+      setShowAddProg(false);
+      setNewProg({
+        title: '',
+        category: 'Youth Development',
+        description: '',
+        targetBeneficiaries: '500 Beneficiaries',
+        slotsAvailable: 500,
+        status: 'Active',
+        eligibility: 'Yabo and Shagari Indigenes',
+        targetLGA: 'All Federal Constituency (Yabo & Shagari)',
+        grantPackage: '₦150,000 Direct Seed Capital + Vocational Starter Kit',
+        startDate: new Date().toISOString().split('T')[0],
+        deadline: '2026-12-31',
+        isPublished: true,
+        requirePassportPhoto: true,
+        requireNIN: true,
+        requireIndigene: true,
+        requireQualifications: true,
+        submissionInstructions: DEFAULT_SUBMISSION_INSTRUCTIONS,
+        requirementsText: DEFAULT_REQUIREMENTS_TEXT
+      });
+    }
+  };
+
+  return (
+    <div className="w-full min-w-0 space-y-6">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-stone-200 pb-4">
+        <div>
+          <h3 className="font-['Manrope'] font-extrabold text-2xl text-[#103C2E] uppercase">
+            6. EMPOWERMENT PROGRAMMES MANAGER ({programs.length})
+          </h3>
+          <p className="text-xs text-stone-500 mt-0.5">
+            Configure citizen schemes, slots available, eligibility rules, required credentials, and publication status.
+          </p>
+        </div>
+        <button
+          onClick={() => setShowAddProg(!showAddProg)}
+          className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 shadow cursor-pointer transition uppercase"
+        >
+          <Plus className="w-4 h-4 text-[#C6A15B]" />
+          <span>{showAddProg ? 'CLOSE FORM' : 'ADD PROGRAMME'}</span>
+        </button>
+      </div>
+
+      {showAddProg && (
+        <form onSubmit={handleCreateSubmit} className="bg-white p-6 sm:p-8 rounded-3xl shadow-md border border-stone-200 space-y-4">
+          <h4 className="font-bold text-[#103C2E] text-sm uppercase">ADD NEW EMPOWERMENT PROGRAMME</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <input
+              type="text"
+              required
+              placeholder="Programme Title *"
+              value={newProg.title}
+              onChange={(e) => setNewProg({ ...newProg, title: e.target.value })}
+              className="px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm font-semibold"
+            />
+            <select
+              value={newProg.category}
+              onChange={(e) => setNewProg({ ...newProg, category: e.target.value as EmpowermentProgram['category'] })}
+              className="px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm"
+            >
+              <option value="Agricultural Support">Agriculture &amp; Irrigation</option>
+              <option value="Educational Support">Education &amp; Scholarships</option>
+              <option value="Skills Acquisition">Skills Acquisition</option>
+              <option value="Women Empowerment">Women Empowerment</option>
+              <option value="Youth Development">Youth Development</option>
+              <option value="Small Business Grant">Small Business Grant</option>
+            </select>
+            <input
+              type="number"
+              required
+              placeholder="Available Slots (e.g. 500)"
+              value={newProg.slotsAvailable}
+              onChange={(e) => setNewProg({ ...newProg, slotsAvailable: parseInt(e.target.value, 10) || 0 })}
+              className="px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <input
+              type="text"
+              placeholder="Eligibility Criteria (e.g. Registered Constituency Youths)"
+              value={newProg.eligibility}
+              onChange={(e) => setNewProg({ ...newProg, eligibility: e.target.value })}
+              className="px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm"
+            />
+            <select
+              value={newProg.targetLGA}
+              onChange={(e) => setNewProg({ ...newProg, targetLGA: e.target.value })}
+              className="px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm font-semibold"
+            >
+              <option value="All Federal Constituency (Yabo & Shagari)">All Federal Constituency (Yabo &amp; Shagari)</option>
+              <option value="Yabo Local Government Only">Yabo Local Government Only</option>
+              <option value="Shagari Local Government Only">Shagari Local Government Only</option>
+            </select>
+            <div>
+              <label className="text-[10px] font-bold text-stone-500 uppercase block mb-1">Application Deadline</label>
+              <input
+                type="date"
+                value={newProg.deadline}
+                onChange={(e) => setNewProg({ ...newProg, deadline: e.target.value })}
+                className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-[#103C2E] uppercase block mb-1">
+              Approved Grant / Empowerment Package Allocation (Will appear on Final Offer Letter) *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. ₦150,000 Direct Working Capital Grant + MSME Financial Record Book"
+              value={newProg.grantPackage}
+              onChange={(e) => setNewProg({ ...newProg, grantPackage: e.target.value })}
+              className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm font-bold text-[#103C2E]"
+            />
+          </div>
+
+          <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black uppercase text-[#103C2E] flex items-center gap-1.5">
+                <CheckSquare className="w-4 h-4 text-[#C6A15B]" />
+                <span>Settle Mandatory Applicant Submission Requirements:</span>
+              </span>
+              <span className="text-[10px] text-stone-500 font-bold uppercase">Screening Rules</span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <label className="flex items-center gap-2 font-bold text-[#103C2E] cursor-pointer bg-white p-2.5 rounded-xl border border-emerald-200">
+                <input
+                  type="checkbox"
+                  checked={newProg.requirePassportPhoto}
+                  onChange={(e) => setNewProg({ ...newProg, requirePassportPhoto: e.target.checked })}
+                  className="rounded text-emerald-700"
+                />
+                <span>Passport Photo</span>
+              </label>
+
+              <label className="flex items-center gap-2 font-bold text-[#103C2E] cursor-pointer bg-white p-2.5 rounded-xl border border-emerald-200">
+                <input
+                  type="checkbox"
+                  checked={newProg.requireNIN}
+                  onChange={(e) => setNewProg({ ...newProg, requireNIN: e.target.checked })}
+                  className="rounded text-emerald-700"
+                />
+                <span>NIN (National ID)</span>
+              </label>
+
+              <label className="flex items-center gap-2 font-bold text-[#103C2E] cursor-pointer bg-white p-2.5 rounded-xl border border-emerald-200">
+                <input
+                  type="checkbox"
+                  checked={newProg.requireIndigene}
+                  onChange={(e) => setNewProg({ ...newProg, requireIndigene: e.target.checked })}
+                  className="rounded text-emerald-700"
+                />
+                <span>Indigene Cert</span>
+              </label>
+
+              <label className="flex items-center gap-2 font-bold text-[#103C2E] cursor-pointer bg-white p-2.5 rounded-xl border border-emerald-200">
+                <input
+                  type="checkbox"
+                  checked={newProg.requireQualifications}
+                  onChange={(e) => setNewProg({ ...newProg, requireQualifications: e.target.checked })}
+                  className="rounded text-emerald-700"
+                />
+                <span>Trade / Certificate</span>
+              </label>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#103C2E] uppercase">
+                Application Instructions &amp; Guidance (Visible to Constituents):
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Complete all form sections. Print official slip and bring to constituency liaison office..."
+                value={newProg.submissionInstructions}
+                onChange={(e) => setNewProg({ ...newProg, submissionInstructions: e.target.value })}
+                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs text-stone-700"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="text-[11px] font-bold text-[#103C2E] uppercase block mb-1">
+                Programme Description &amp; Objectives
+              </label>
+              <textarea
+                rows={3}
+                placeholder="Programme description, objectives, and training deliverables..."
+                value={newProg.description}
+                onChange={(e) => setNewProg({ ...newProg, description: e.target.value })}
+                className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm"
+              ></textarea>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-bold text-[#103C2E] uppercase block mb-1">
+                Eligibility Criteria (One Per Line)
+              </label>
+              <textarea
+                rows={3}
+                placeholder="Applicant must be resident in Yabo/Shagari&#10;Commitment to agricultural training..."
+                value={newProg.requirementsText}
+                onChange={(e) => setNewProg({ ...newProg, requirementsText: e.target.value })}
+                className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm font-mono"
+              ></textarea>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowAddProg(false)}
+              className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-bold uppercase cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-6 py-2 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow"
+            >
+              {saving ? 'Saving...' : 'Save Programme'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="bg-white rounded-3xl shadow-sm border border-stone-200 overflow-hidden">
+        <div className="overflow-x-auto w-full">
+          <table className="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr className="bg-[#103C2E] text-white">
+                <th className="p-4 uppercase text-[11px] font-bold">Programme Name</th>
+                <th className="p-4 uppercase text-[11px] font-bold">Category</th>
+                <th className="p-4 uppercase text-[11px] font-bold">Beneficiaries</th>
+                <th className="p-4 uppercase text-[11px] font-bold">Deadline</th>
+                <th className="p-4 uppercase text-[11px] font-bold">Status</th>
+                <th className="p-4 text-right uppercase text-[11px] font-bold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200">
+              {programs.map(p => (
+                <tr key={p.id} className="hover:bg-stone-50 transition">
+                  <td className="p-4 font-bold text-[#103C2E]">{p.title}</td>
+                  <td className="p-4 text-stone-600">{p.category}</td>
+                  <td className="p-4 text-stone-700 font-semibold">{p.slotsAvailable} Slots</td>
+                  <td className="p-4 text-stone-500 font-mono">{p.deadline}</td>
+                  <td className="p-4">
+                    <button
+                      onClick={() => void onToggleStatus(p)}
+                      className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition ${
+                        p.status === 'Active' ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-600'
+                      }`}
+                    >
+                      {p.status}
+                    </button>
+                  </td>
+                  <td className="p-4 text-right space-x-2 whitespace-nowrap">
+                    <button
+                      onClick={() => void onTogglePublish(p)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        p.isPublished !== false ? 'bg-emerald-50 text-emerald-800 border' : 'bg-stone-100 text-stone-500'
+                      }`}
+                    >
+                      {p.isPublished !== false ? 'Published' : 'Hidden'}
+                    </button>
+                    <button
+                      onClick={() => void onDeleteProgram(p.id)}
+                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                      title="Delete Programme"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>DELETE</span>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};

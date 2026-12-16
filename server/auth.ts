@@ -1,0 +1,1284 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import type { Request, Response, NextFunction } from 'express';
+
+export const DEFAULT_ADMIN_EMAIL = 'yakubusanishagari@gmail.com';
+export const LEGACY_ADMIN_EMAIL = 'admin@danmayeyabo.gov.ng';
+
+export type AdminRole =
+  | 'Chief Administrator'
+  | 'Content Manager'
+  | 'News Editor'
+  | 'Projects Manager'
+  | 'Translation Manager'
+  | 'Analytics Viewer';
+
+export interface RecoveryCodeRecord {
+  id: string;
+  salt: string;
+  hash: string;
+  used: boolean;
+  usedAt?: string;
+}
+
+export interface StoredAdminUser {
+  id: string;
+  email: string;
+  name: string;
+  role: AdminRole;
+  status: 'Active' | 'Inactive';
+  permissions: string;
+  passwordHash: string | null;
+  salt: string | null;
+  mustChangePassword: boolean;
+  failedAttempts: number;
+  lockedUntil: number | null;
+  recoveryFailedAttempts?: number;
+  recoveryLockedUntil?: number | null;
+  lastLoginAt: string | null;
+  passwordUpdatedAt: string | null;
+  createdAt: string;
+  rotatedEnvFingerprint?: string | null;
+  recoveryCodeHashes: RecoveryCodeRecord[];
+}
+
+export interface PublicAdminUser {
+  id: string;
+  email: string;
+  name: string;
+  role: AdminRole;
+  status: 'Active' | 'Inactive';
+  permissions: string;
+  mustChangePassword: boolean;
+  hasPassword: boolean;
+  isLocked: boolean;
+  lockedUntil: number | null;
+  lastLoginAt: string | null;
+  passwordUpdatedAt: string | null;
+  createdAt: string;
+  recoveryCodesRemaining: number;
+}
+
+export interface AuthAuditLog {
+  id: string;
+  timestamp: string;
+  email: string;
+  role: string;
+  action: string;
+  status: 'SUCCESS' | 'WARNING' | 'BLOCKED';
+  ip: string;
+  details: string;
+}
+
+export interface AdminSession {
+  id: string;
+  userId: string;
+  email: string;
+  role: AdminRole;
+  scope: 'PRE_CHANGE_ONLY' | 'FULL_ACCESS';
+  rememberMe: boolean;
+  createdAt: number;
+  lastActivityAt: number;
+  expiresAt: number;
+  idleTimeoutMs: number;
+  ip: string;
+}
+
+interface PersistedAuthState {
+  users: StoredAdminUser[];
+  auditLogs: AuthAuditLog[];
+  bootstrapClaimed: boolean;
+}
+
+// Keep session signing secret strictly in memory if not provided via environment variable
+const SESSION_SECRET =
+  (process.env.SESSION_SECRET || process.env.JWT_SECRET || '').trim() ||
+  crypto.randomBytes(32).toString('hex');
+
+const ENV_FP_SALT = 'danmaje-yabo-env-fingerprint-v1';
+
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+const STANDARD_SESSION_IDLE_MS = 30 * 60 * 1000; // 30 minutes
+const STANDARD_SESSION_MAX_MS = 8 * 60 * 60 * 1000; // 8 hours
+const REMEMBER_SESSION_IDLE_MS = 24 * 60 * 60 * 1000; // 24 hours
+const REMEMBER_SESSION_MAX_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const PRE_CHANGE_SESSION_MAX_MS = 15 * 60 * 1000; // 15 minutes
+const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
+const RATE_LIMIT_MAX_ATTEMPTS = 15;
+
+export const ADMIN_COOKIE_NAME = 'danmaje_admin_ses';
+
+const AUTH_STORE_PATH =
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+    ? path.join('/tmp', 'danmaje-auth-store.json')
+    : path.join(process.cwd(), 'data', 'auth-store.json');
+
+// ==================== CRYPTOGRAPHIC HELPERS ====================
+
+export function hashPassword(password: string, salt: string): string {
+  return crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex');
+}
+
+export function verifyPasswordHash(password: string, salt: string | null, expectedHash: string | null): boolean {
+  if (!password || !salt || !expectedHash) return false;
+  try {
+    const computed = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex');
+    const a = Buffer.from(computed, 'hex');
+    const b = Buffer.from(expectedHash, 'hex');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+export function signSessionId(sessionId: string): string {
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(sessionId).digest('hex');
+  return `${sessionId}.${sig}`;
+}
+
+export function verifySignedToken(token: string): string | null {
+  if (!token || typeof token !== 'string') return null;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return null;
+  const sessionId = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!sessionId || !sig || !/^[a-f0-9]+$/i.test(sessionId) || !/^[a-f0-9]+$/i.test(sig)) {
+    return null;
+  }
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(sessionId).digest('hex');
+  try {
+    const a = Buffer.from(sig, 'hex');
+    const b = Buffer.from(expected, 'hex');
+    if (a.length !== b.length) return null;
+    return crypto.timingSafeEqual(a, b) ? sessionId : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getEnvInitialPassword(): string {
+  return (process.env.ADMIN_INITIAL_PASSWORD || process.env.ADMIN_PASSCODE || '').trim();
+}
+
+export function getEnvFingerprint(secret: string): string {
+  return crypto.createHmac('sha256', ENV_FP_SALT).update(secret).digest('hex');
+}
+
+export function validatePasswordStrength(password: string): { valid: boolean; error?: string } {
+  if (typeof password !== 'string') {
+    return { valid: false, error: 'Password must be a valid string.' };
+  }
+  if (password.length < 10) {
+    return { valid: false, error: 'Password must be at least 10 characters long.' };
+  }
+  if (password.length > 128) {
+    return { valid: false, error: 'Password must not exceed 128 characters.' };
+  }
+  if (!/[A-Z]/.test(password)) {
+    return { valid: false, error: 'Password must include at least one uppercase letter (A-Z).' };
+  }
+  if (!/[a-z]/.test(password)) {
+    return { valid: false, error: 'Password must include at least one lowercase letter (a-z).' };
+  }
+  if (!/[0-9]/.test(password)) {
+    return { valid: false, error: 'Password must include at least one number (0-9).' };
+  }
+  if (!/[^A-Za-z0-9]/.test(password)) {
+    return { valid: false, error: 'Password must include at least one special character (!@#$%^&*).' };
+  }
+  const lower = password.toLowerCase();
+  const banned = ['danmajeforever', 'password123', 'password123!', 'admin12345!', 'qwerty1234!'];
+  if (banned.includes(lower)) {
+    return { valid: false, error: 'Please choose a unique strong password instead of a predictable phrase.' };
+  }
+  return { valid: true };
+}
+
+export function validateEmail(email: string): boolean {
+  if (typeof email !== 'string') return false;
+  const trimmed = email.trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed) && trimmed.length <= 120;
+}
+
+export function generateRecoveryCodes(count = 6): {
+  plaintextCodes: string[];
+  hashedRecords: RecoveryCodeRecord[];
+} {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const plaintextCodes: string[] = [];
+  const hashedRecords: RecoveryCodeRecord[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const bytes = crypto.randomBytes(8);
+    let part1 = '';
+    let part2 = '';
+    for (let j = 0; j < 4; j++) {
+      part1 += chars[bytes[j] % chars.length];
+      part2 += chars[bytes[j + 4] % chars.length];
+    }
+    const code = `DMJ-${part1}-${part2}`;
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = hashPassword(code, salt);
+    plaintextCodes.push(code);
+    hashedRecords.push({
+      id: `rc-${Date.now()}-${i}`,
+      salt,
+      hash,
+      used: false
+    });
+  }
+
+  return { plaintextCodes, hashedRecords };
+}
+
+export function rolePermissionsSummary(role: AdminRole): string {
+  switch (role) {
+    case 'Chief Administrator':
+      return 'Full Access (All Modules & Security Controls)';
+    case 'Content Manager':
+      return 'Projects, News, Legislative, Empowerment, Gallery & Enquiries';
+    case 'News Editor':
+      return 'News & Media Gallery CMS';
+    case 'Projects Manager':
+      return 'Projects, Empowerment, Applications & Petitions';
+    case 'Translation Manager':
+      return 'Multilingual Dictionary Management';
+    case 'Analytics Viewer':
+      return 'Overview & Visitors Analytics (Read-Only)';
+    default:
+      return 'Standard Administrative Access';
+  }
+}
+
+// ==================== AUTH STATE STORE & SAFE MIGRATION ====================
+
+function getInitialUsers(): StoredAdminUser[] {
+  const nowIso = new Date().toISOString();
+  return [
+    {
+      id: 'usr-1',
+      email: DEFAULT_ADMIN_EMAIL,
+      name: 'Chief Administrator',
+      role: 'Chief Administrator',
+      status: 'Active',
+      permissions: rolePermissionsSummary('Chief Administrator'),
+      passwordHash: null,
+      salt: null,
+      mustChangePassword: true,
+      failedAttempts: 0,
+      lockedUntil: null,
+      lastLoginAt: null,
+      passwordUpdatedAt: null,
+      createdAt: nowIso,
+      rotatedEnvFingerprint: null,
+      recoveryCodeHashes: []
+    },
+    {
+      id: 'usr-2',
+      email: 'media@danmayeyabo.gov.ng',
+      name: 'Media & Press Desk',
+      role: 'News Editor',
+      status: 'Active',
+      permissions: rolePermissionsSummary('News Editor'),
+      passwordHash: null,
+      salt: null,
+      mustChangePassword: true,
+      failedAttempts: 0,
+      lockedUntil: null,
+      lastLoginAt: null,
+      passwordUpdatedAt: null,
+      createdAt: nowIso,
+      recoveryCodeHashes: []
+    },
+    {
+      id: 'usr-3',
+      email: 'projects@danmayeyabo.gov.ng',
+      name: 'Constituency Projects Desk',
+      role: 'Projects Manager',
+      status: 'Active',
+      permissions: rolePermissionsSummary('Projects Manager'),
+      passwordHash: null,
+      salt: null,
+      mustChangePassword: true,
+      failedAttempts: 0,
+      lockedUntil: null,
+      lastLoginAt: null,
+      passwordUpdatedAt: null,
+      createdAt: nowIso,
+      recoveryCodeHashes: []
+    }
+  ];
+}
+
+function migrateLegacyUsers(users: StoredAdminUser[]): StoredAdminUser[] {
+  // Safely migrate legacy admin@danmayeyabo.gov.ng without creating duplicate Chief Admin accounts
+  const hasNewDefault = users.some(u => u.email.toLowerCase() === DEFAULT_ADMIN_EMAIL);
+  const migrated: StoredAdminUser[] = [];
+  const seenEmails = new Set<string>();
+
+  for (const user of users) {
+    let normalizedEmail = user.email.trim().toLowerCase();
+    if (normalizedEmail === LEGACY_ADMIN_EMAIL) {
+      if (hasNewDefault) {
+        continue; // avoid duplicate chief admin
+      }
+      normalizedEmail = DEFAULT_ADMIN_EMAIL;
+    }
+    if (seenEmails.has(normalizedEmail)) {
+      continue;
+    }
+    seenEmails.add(normalizedEmail);
+    migrated.push({
+      ...user,
+      email: normalizedEmail,
+      recoveryCodeHashes: Array.isArray(user.recoveryCodeHashes) ? user.recoveryCodeHashes : [],
+      failedAttempts: typeof user.failedAttempts === 'number' ? user.failedAttempts : 0,
+      lockedUntil: user.lockedUntil || null
+    });
+  }
+
+  if (!migrated.some(u => u.role === 'Chief Administrator')) {
+    migrated.unshift(getInitialUsers()[0]);
+  }
+  return migrated;
+}
+
+class AuthEngine {
+  private state: PersistedAuthState;
+  private sessions = new Map<string, AdminSession>();
+  private rateLimits = new Map<string, number[]>();
+
+  constructor() {
+    this.state = this.loadState();
+  }
+
+  private loadState(): PersistedAuthState {
+    try {
+      if (fs.existsSync(AUTH_STORE_PATH)) {
+        const raw = fs.readFileSync(AUTH_STORE_PATH, 'utf-8');
+        const parsed = JSON.parse(raw) as Partial<PersistedAuthState>;
+        const users = migrateLegacyUsers(
+          Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : getInitialUsers()
+        );
+        return {
+          users,
+          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs.slice(0, 200) : [],
+          bootstrapClaimed: Boolean(parsed.bootstrapClaimed)
+        };
+      }
+    } catch (e) {
+      console.warn('[Auth] Notice loading auth store, using fresh state');
+    }
+
+    const fresh: PersistedAuthState = {
+      users: getInitialUsers(),
+      auditLogs: [],
+      bootstrapClaimed: false
+    };
+    this.saveState(fresh);
+    return fresh;
+  }
+
+  private saveState(targetState?: PersistedAuthState): void {
+    const s = targetState || this.state;
+    try {
+      fs.mkdirSync(path.dirname(AUTH_STORE_PATH), { recursive: true });
+      fs.writeFileSync(AUTH_STORE_PATH, JSON.stringify(s, null, 2), { mode: 0o600 });
+    } catch {
+      // Safe fallback in read-only environments
+    }
+  }
+
+  public getPrimaryAdmin(): StoredAdminUser {
+    let chief =
+      this.state.users.find(u => u.id === 'usr-1') ||
+      this.state.users.find(u => u.role === 'Chief Administrator');
+    if (!chief) {
+      chief = getInitialUsers()[0];
+      this.state.users.unshift(chief);
+      this.saveState();
+    }
+    return chief;
+  }
+
+  public isEnvSecretActiveForPrimary(): boolean {
+    const envInitial = getEnvInitialPassword();
+    if (!envInitial) return false;
+    const chief = this.getPrimaryAdmin();
+    const fp = getEnvFingerprint(envInitial);
+    // Active whenever configured env secret has not yet been rotated through first-login update
+    return chief.rotatedEnvFingerprint !== fp;
+  }
+
+  public needsBootstrap(): boolean {
+    const envInitial = getEnvInitialPassword();
+    if (envInitial) return false;
+    const chief = this.getPrimaryAdmin();
+    return !this.state.bootstrapClaimed && !chief.passwordHash;
+  }
+
+  public getClientIp(req: Request): string {
+    const xff = req.headers['x-forwarded-for'];
+    if (typeof xff === 'string' && xff.trim()) {
+      return xff.split(',')[0].trim();
+    }
+    return req.ip || req.socket?.remoteAddress || 'unknown';
+  }
+
+  public checkRateLimit(ip: string, bucket: string): { allowed: boolean; retryAfterSeconds: number } {
+    const key = `${bucket}:${ip}`;
+    const now = Date.now();
+    const timestamps = (this.rateLimits.get(key) || []).filter(ts => now - ts < RATE_LIMIT_WINDOW_MS);
+
+    if (timestamps.length >= RATE_LIMIT_MAX_ATTEMPTS) {
+      const oldest = timestamps[0];
+      const retryAfterSeconds = Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - oldest)) / 1000));
+      this.rateLimits.set(key, timestamps);
+      return { allowed: false, retryAfterSeconds };
+    }
+
+    timestamps.push(now);
+    this.rateLimits.set(key, timestamps);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  public logEvent(
+    email: string,
+    role: string,
+    action: string,
+    status: 'SUCCESS' | 'WARNING' | 'BLOCKED',
+    ip: string,
+    details: string
+  ): void {
+    const entry: AuthAuditLog = {
+      id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      timestamp: new Date().toISOString(),
+      email,
+      role,
+      action,
+      status,
+      ip,
+      details
+    };
+    this.state.auditLogs.unshift(entry);
+    if (this.state.auditLogs.length > 250) {
+      this.state.auditLogs = this.state.auditLogs.slice(0, 250);
+    }
+    this.saveState();
+  }
+
+  public toPublicUser(u: StoredAdminUser): PublicAdminUser {
+    const now = Date.now();
+    const isLocked = Boolean(u.lockedUntil && u.lockedUntil > now);
+    return {
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      role: u.role,
+      status: u.status,
+      permissions: u.permissions,
+      mustChangePassword: u.mustChangePassword,
+      hasPassword: Boolean(u.passwordHash) || (u.id === 'usr-1' && Boolean(getEnvInitialPassword())),
+      isLocked,
+      lockedUntil: isLocked ? u.lockedUntil : null,
+      lastLoginAt: u.lastLoginAt,
+      passwordUpdatedAt: u.passwordUpdatedAt,
+      createdAt: u.createdAt,
+      recoveryCodesRemaining: (u.recoveryCodeHashes || []).filter(c => !c.used).length
+    };
+  }
+
+  public getStatus() {
+    const chief = this.getPrimaryAdmin();
+    const now = Date.now();
+    const isLocked = Boolean(chief.lockedUntil && chief.lockedUntil > now);
+    const lockoutRemainingSeconds = isLocked && chief.lockedUntil
+      ? Math.max(1, Math.ceil((chief.lockedUntil - now) / 1000))
+      : 0;
+
+    return {
+      defaultAdminEmail: chief.email || DEFAULT_ADMIN_EMAIL,
+      needsBootstrap: this.needsBootstrap(),
+      firstLoginPending: this.isEnvSecretActiveForPrimary() || chief.mustChangePassword,
+      isLocked,
+      lockoutRemainingSeconds,
+      sessionIdleTimeoutMinutes: Math.round(STANDARD_SESSION_IDLE_MS / 60000),
+      rememberSessionDays: Math.round(REMEMBER_SESSION_MAX_MS / (24 * 60 * 60 * 1000)),
+      envOverrideActive: this.isEnvSecretActiveForPrimary()
+    };
+  }
+
+  public bootstrapPrimaryAdmin(
+    emailInput: string,
+    initialPassword: string,
+    ip: string
+  ): { ok: boolean; status: number; error?: string; user?: PublicAdminUser } {
+    if (!this.needsBootstrap()) {
+      this.logEvent(emailInput || DEFAULT_ADMIN_EMAIL, 'Chief Administrator', 'Bootstrap Blocked', 'BLOCKED', ip, 'Attempted bootstrap after initialization.');
+      return {
+        ok: false,
+        status: 409,
+        error: 'Administrator account is already initialized. Please sign in with your credentials.'
+      };
+    }
+
+    const email = (emailInput || DEFAULT_ADMIN_EMAIL).trim().toLowerCase();
+    if (!validateEmail(email)) {
+      return { ok: false, status: 400, error: 'Please provide a valid administrator email address.' };
+    }
+
+    const strength = validatePasswordStrength(initialPassword);
+    if (!strength.valid) {
+      return { ok: false, status: 400, error: strength.error };
+    }
+
+    const chief = this.getPrimaryAdmin();
+    const salt = crypto.randomBytes(16).toString('hex');
+    chief.email = email;
+    chief.salt = salt;
+    chief.passwordHash = hashPassword(initialPassword, salt);
+    chief.mustChangePassword = true; // Force mandatory credential update on first login
+    chief.failedAttempts = 0;
+    chief.lockedUntil = null;
+    chief.passwordUpdatedAt = new Date().toISOString();
+    this.state.bootstrapClaimed = true;
+    this.saveState();
+
+    this.logEvent(chief.email, chief.role, 'Initial Admin Account Provisioned', 'SUCCESS', ip, 'First-run initial password hashed and stored securely.');
+    return { ok: true, status: 201, user: this.toPublicUser(chief) };
+  }
+
+  public createSession(
+    user: StoredAdminUser,
+    scope: 'PRE_CHANGE_ONLY' | 'FULL_ACCESS',
+    rememberMe: boolean,
+    ip: string
+  ): { token: string; session: AdminSession } {
+    const now = Date.now();
+    const id = crypto.randomBytes(32).toString('hex');
+    const idleTimeoutMs =
+      scope === 'PRE_CHANGE_ONLY'
+        ? PRE_CHANGE_SESSION_MAX_MS
+        : rememberMe
+        ? REMEMBER_SESSION_IDLE_MS
+        : STANDARD_SESSION_IDLE_MS;
+    const maxLifetimeMs =
+      scope === 'PRE_CHANGE_ONLY'
+        ? PRE_CHANGE_SESSION_MAX_MS
+        : rememberMe
+        ? REMEMBER_SESSION_MAX_MS
+        : STANDARD_SESSION_MAX_MS;
+
+    const session: AdminSession = {
+      id,
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      scope,
+      rememberMe,
+      createdAt: now,
+      lastActivityAt: now,
+      expiresAt: now + maxLifetimeMs,
+      idleTimeoutMs,
+      ip
+    };
+
+    this.sessions.set(id, session);
+    return { token: signSessionId(id), session };
+  }
+
+  public authenticateLogin(
+    emailInput: string,
+    passwordInput: string,
+    rememberMe: boolean,
+    ip: string
+  ): {
+    ok: boolean;
+    status: number;
+    error?: string;
+    token?: string;
+    session?: AdminSession;
+    user?: PublicAdminUser;
+    requiresPasswordChange?: boolean;
+    lockoutRemainingSeconds?: number;
+    attemptsRemaining?: number;
+  } {
+    const email = (emailInput || '').trim().toLowerCase();
+    if (!email || !passwordInput) {
+      return { ok: false, status: 400, error: 'Email address and password are required.' };
+    }
+
+    if (this.needsBootstrap()) {
+      return {
+        ok: false,
+        status: 412,
+        error: 'Administrator account requires initial setup before first login.'
+      };
+    }
+
+    const user = this.state.users.find(u => u.email.toLowerCase() === email);
+    if (!user) {
+      this.logEvent(email, 'Unknown', 'Failed Login Attempt', 'WARNING', ip, 'Unrecognized administrator email.');
+      return { ok: false, status: 401, error: 'Invalid administrator email or password.' };
+    }
+
+    if (user.status !== 'Active') {
+      this.logEvent(user.email, user.role, 'Disabled Account Login Blocked', 'BLOCKED', ip, 'Inactive administrator attempted login.');
+      return { ok: false, status: 403, error: 'This administrator account has been deactivated. Contact the Chief Administrator.' };
+    }
+
+    const now = Date.now();
+    if (user.lockedUntil && user.lockedUntil > now) {
+      const remainingSeconds = Math.max(1, Math.ceil((user.lockedUntil - now) / 1000));
+      this.logEvent(user.email, user.role, 'Locked Account Access Attempt', 'BLOCKED', ip, `Locked for ${remainingSeconds}s more.`);
+      return {
+        ok: false,
+        status: 423,
+        error: `Account temporarily locked due to repeated failed attempts. Try again in ${Math.ceil(remainingSeconds / 60)} minute(s).`,
+        lockoutRemainingSeconds: remainingSeconds
+      };
+    } else if (user.lockedUntil && user.lockedUntil <= now) {
+      user.lockedUntil = null;
+      user.failedAttempts = 0;
+    }
+
+    // Check configured environment initial secret override for primary Chief Admin
+    let passwordMatches = false;
+    let forceMustChange = user.mustChangePassword;
+    const envInitial = getEnvInitialPassword();
+
+    if (user.id === 'usr-1' && envInitial) {
+      const fp = getEnvFingerprint(envInitial);
+      if (user.rotatedEnvFingerprint !== fp) {
+        // Configured process.env secret overrides any prior fallback hash
+        const tempSalt = crypto.randomBytes(16).toString('hex');
+        const expectedHash = hashPassword(envInitial, tempSalt);
+        passwordMatches = verifyPasswordHash(passwordInput, tempSalt, expectedHash);
+        if (passwordMatches) {
+          forceMustChange = true;
+        }
+      }
+    }
+
+    // Otherwise check stored scrypt password hash
+    if (!passwordMatches && user.passwordHash && user.salt) {
+      // Only allow fallback hash if env secret is not actively overriding it
+      const envOverriding = user.id === 'usr-1' && this.isEnvSecretActiveForPrimary();
+      if (!envOverriding) {
+        passwordMatches = verifyPasswordHash(passwordInput, user.salt, user.passwordHash);
+      }
+    }
+
+    if (!passwordMatches) {
+      user.failedAttempts = (user.failedAttempts || 0) + 1;
+      if (user.failedAttempts >= MAX_FAILED_ATTEMPTS) {
+        user.lockedUntil = now + LOCKOUT_DURATION_MS;
+        this.saveState();
+        const remainingSeconds = Math.ceil(LOCKOUT_DURATION_MS / 1000);
+        this.logEvent(user.email, user.role, 'Account Temporarily Locked', 'BLOCKED', ip, `Locked for 15 minutes after ${MAX_FAILED_ATTEMPTS} failed login attempts.`);
+        return {
+          ok: false,
+          status: 423,
+          error: 'Too many failed login attempts. This account is temporarily locked for 15 minutes.',
+          lockoutRemainingSeconds: remainingSeconds
+        };
+      }
+      this.saveState();
+      const remaining = MAX_FAILED_ATTEMPTS - user.failedAttempts;
+      this.logEvent(user.email, user.role, 'Failed Login Attempt', 'WARNING', ip, `Incorrect password (${remaining} attempts remaining before lockout).`);
+      return {
+        ok: false,
+        status: 401,
+        error: `Invalid administrator credentials. ${remaining} attempt(s) remaining before temporary lockout.`,
+        attemptsRemaining: remaining
+      };
+    }
+
+    // Successful authentication
+    user.failedAttempts = 0;
+    user.lockedUntil = null;
+    user.lastLoginAt = new Date().toISOString();
+    user.mustChangePassword = forceMustChange;
+    this.saveState();
+
+    const scope = forceMustChange ? 'PRE_CHANGE_ONLY' : 'FULL_ACCESS';
+    const { token, session } = this.createSession(user, scope, Boolean(rememberMe), ip);
+
+    this.logEvent(
+      user.email,
+      user.role,
+      forceMustChange ? 'First Login Verified (Credential Update Required)' : 'Administrator Login Successful',
+      'SUCCESS',
+      ip,
+      forceMustChange
+        ? 'Initial password verified. Redirected to mandatory credential update.'
+        : `Authenticated session issued (${rememberMe ? 'Remember Me 7d' : 'Standard 30m idle'}).`
+    );
+
+    return {
+      ok: true,
+      status: 200,
+      token,
+      session,
+      user: this.toPublicUser(user),
+      requiresPasswordChange: forceMustChange
+    };
+  }
+
+  public completeFirstLoginUpdate(
+    session: AdminSession,
+    newPassword: string,
+    confirmPassword: string,
+    newEmailInput: string | undefined,
+    ip: string
+  ): {
+    ok: boolean;
+    status: number;
+    error?: string;
+    token?: string;
+    newSession?: AdminSession;
+    user?: PublicAdminUser;
+    recoveryCodes?: string[];
+  } {
+    const user = this.state.users.find(u => u.id === session.userId);
+    if (!user) {
+      return { ok: false, status: 404, error: 'Administrator account not found.' };
+    }
+
+    if (newPassword !== confirmPassword) {
+      return { ok: false, status: 400, error: 'New password and confirmation password do not match.' };
+    }
+
+    const strength = validatePasswordStrength(newPassword);
+    if (!strength.valid) {
+      return { ok: false, status: 400, error: strength.error };
+    }
+
+    // Ensure new password differs from initial password
+    if (user.passwordHash && user.salt && verifyPasswordHash(newPassword, user.salt, user.passwordHash)) {
+      return { ok: false, status: 400, error: 'Your new password must be different from your initial password.' };
+    }
+    const envInitial = getEnvInitialPassword();
+    if (user.id === 'usr-1' && envInitial && newPassword === envInitial) {
+      return { ok: false, status: 400, error: 'Your new password must be different from the initial environment password.' };
+    }
+
+    const oldEmail = user.email;
+    let targetEmail = user.email;
+    if (newEmailInput && newEmailInput.trim()) {
+      const cleaned = newEmailInput.trim().toLowerCase();
+      if (!validateEmail(cleaned)) {
+        return { ok: false, status: 400, error: 'Please enter a valid administrator email address.' };
+      }
+      const duplicate = this.state.users.some(u => u.id !== user.id && u.email.toLowerCase() === cleaned);
+      if (duplicate) {
+        return { ok: false, status: 409, error: 'Another administrator account already uses that email address.' };
+      }
+      targetEmail = cleaned;
+    }
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    user.email = targetEmail;
+    user.salt = salt;
+    user.passwordHash = hashPassword(newPassword, salt);
+    user.mustChangePassword = false;
+    user.failedAttempts = 0;
+    user.lockedUntil = null;
+    user.passwordUpdatedAt = new Date().toISOString();
+
+    if (user.id === 'usr-1' && envInitial) {
+      user.rotatedEnvFingerprint = getEnvFingerprint(envInitial);
+    }
+
+    const { plaintextCodes, hashedRecords } = generateRecoveryCodes(6);
+    user.recoveryCodeHashes = hashedRecords;
+    this.saveState();
+
+    // Revoke previous pre-change session and issue full-access session
+    this.revokeUserSessions(user.id);
+    const { token, session: newSession } = this.createSession(user, 'FULL_ACCESS', session.rememberMe, ip);
+
+    this.logEvent(
+      user.email,
+      user.role,
+      'Mandatory First-Login Credential Update Completed',
+      'SUCCESS',
+      ip,
+      oldEmail !== targetEmail
+        ? `Updated password and migrated email from ${oldEmail} to ${targetEmail}.`
+        : 'Updated initial password to permanent strong password and generated recovery codes.'
+    );
+
+    return {
+      ok: true,
+      status: 200,
+      token,
+      newSession,
+      user: this.toPublicUser(user),
+      recoveryCodes: plaintextCodes
+    };
+  }
+
+  public changePasswordAuthenticated(
+    session: AdminSession,
+    currentPassword: string,
+    newPassword: string,
+    confirmPassword: string,
+    ip: string
+  ): { ok: boolean; status: number; error?: string; token?: string; newSession?: AdminSession } {
+    const user = this.state.users.find(u => u.id === session.userId);
+    if (!user) return { ok: false, status: 404, error: 'Administrator account not found.' };
+
+    if (!verifyPasswordHash(currentPassword, user.salt, user.passwordHash)) {
+      this.logEvent(user.email, user.role, 'Failed Password Rotation', 'WARNING', ip, 'Incorrect current password supplied during password change.');
+      return { ok: false, status: 401, error: 'Current password is incorrect.' };
+    }
+
+    if (newPassword !== confirmPassword) {
+      return { ok: false, status: 400, error: 'New password and confirmation do not match.' };
+    }
+
+    const strength = validatePasswordStrength(newPassword);
+    if (!strength.valid) {
+      return { ok: false, status: 400, error: strength.error };
+    }
+
+    if (verifyPasswordHash(newPassword, user.salt, user.passwordHash)) {
+      return { ok: false, status: 400, error: 'New password must be different from your current password.' };
+    }
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    user.salt = salt;
+    user.passwordHash = hashPassword(newPassword, salt);
+    user.mustChangePassword = false;
+    user.passwordUpdatedAt = new Date().toISOString();
+    this.saveState();
+
+    // Rotate active sessions on password change
+    this.revokeUserSessions(user.id);
+    const { token, session: newSession } = this.createSession(user, 'FULL_ACCESS', session.rememberMe, ip);
+
+    this.logEvent(user.email, user.role, 'Password Changed Successfully', 'SUCCESS', ip, 'Administrator rotated password and invalidated previous sessions.');
+    return { ok: true, status: 200, token, newSession };
+  }
+
+  public resetPasswordWithRecoveryCode(
+    emailInput: string,
+    recoveryCodeInput: string,
+    newPassword: string,
+    confirmPassword: string,
+    ip: string
+  ): { ok: boolean; status: number; error?: string; lockoutRemainingSeconds?: number } {
+    const email = (emailInput || '').trim().toLowerCase();
+    const cleanCode = (recoveryCodeInput || '').trim().toUpperCase();
+
+    if (!email || !cleanCode || !newPassword || !confirmPassword) {
+      return { ok: false, status: 400, error: 'All recovery fields are required.' };
+    }
+
+    const user = this.state.users.find(u => u.email.toLowerCase() === email);
+    if (!user || user.status !== 'Active') {
+      this.logEvent(email, 'Unknown', 'Failed Recovery Reset', 'WARNING', ip, 'Recovery attempted for invalid or inactive email.');
+      return { ok: false, status: 401, error: 'Invalid email or recovery code.' };
+    }
+
+    const now = Date.now();
+    if (user.recoveryLockedUntil && user.recoveryLockedUntil > now) {
+      const remainingSeconds = Math.max(1, Math.ceil((user.recoveryLockedUntil - now) / 1000));
+      return {
+        ok: false,
+        status: 423,
+        error: `Recovery temporarily locked due to repeated invalid codes. Try again in ${Math.ceil(remainingSeconds / 60)} minute(s).`,
+        lockoutRemainingSeconds: remainingSeconds
+      };
+    }
+
+    if (newPassword !== confirmPassword) {
+      return { ok: false, status: 400, error: 'New password and confirmation do not match.' };
+    }
+
+    const strength = validatePasswordStrength(newPassword);
+    if (!strength.valid) {
+      return { ok: false, status: 400, error: strength.error };
+    }
+
+    const matchedRecord = (user.recoveryCodeHashes || []).find(
+      rc => !rc.used && verifyPasswordHash(cleanCode, rc.salt, rc.hash)
+    );
+
+    if (!matchedRecord) {
+      user.recoveryFailedAttempts = (user.recoveryFailedAttempts || 0) + 1;
+      if (user.recoveryFailedAttempts >= MAX_FAILED_ATTEMPTS) {
+        user.recoveryLockedUntil = now + LOCKOUT_DURATION_MS;
+        this.saveState();
+        this.logEvent(user.email, user.role, 'Recovery Locked During Password Reset', 'BLOCKED', ip, 'Too many invalid recovery code attempts.');
+        return {
+          ok: false,
+          status: 423,
+          error: 'Too many invalid recovery code attempts. Recovery locked for 15 minutes.',
+          lockoutRemainingSeconds: Math.ceil(LOCKOUT_DURATION_MS / 1000)
+        };
+      }
+      this.saveState();
+      this.logEvent(user.email, user.role, 'Invalid Recovery Code Attempt', 'WARNING', ip, 'Incorrect or already-used recovery code.');
+      return { ok: false, status: 401, error: 'Invalid or already-used recovery code.' };
+    }
+
+    // Consume recovery code and update password (also clears login/recovery lockouts)
+    matchedRecord.used = true;
+    matchedRecord.usedAt = new Date().toISOString();
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    user.salt = salt;
+    user.passwordHash = hashPassword(newPassword, salt);
+    user.mustChangePassword = false;
+    user.failedAttempts = 0;
+    user.lockedUntil = null;
+    user.recoveryFailedAttempts = 0;
+    user.recoveryLockedUntil = null;
+    user.passwordUpdatedAt = new Date().toISOString();
+
+    const envInitial = getEnvInitialPassword();
+    if (user.id === 'usr-1' && envInitial) {
+      user.rotatedEnvFingerprint = getEnvFingerprint(envInitial);
+    }
+
+    this.saveState();
+    this.revokeUserSessions(user.id);
+
+    this.logEvent(user.email, user.role, 'Password Reset via Recovery Code', 'SUCCESS', ip, 'Single-use recovery code verified and password updated.');
+    return { ok: true, status: 200 };
+  }
+
+  public regenerateRecoveryCodes(session: AdminSession, ip: string): string[] | null {
+    const user = this.state.users.find(u => u.id === session.userId);
+    if (!user) return null;
+    const { plaintextCodes, hashedRecords } = generateRecoveryCodes(6);
+    user.recoveryCodeHashes = hashedRecords;
+    this.saveState();
+    this.logEvent(user.email, user.role, 'Backup Recovery Codes Regenerated', 'SUCCESS', ip, '6 new single-use recovery codes issued.');
+    return plaintextCodes;
+  }
+
+  public listUsers(): PublicAdminUser[] {
+    return this.state.users.map(u => this.toPublicUser(u));
+  }
+
+  public createAdminUser(
+    actor: AdminSession,
+    emailInput: string,
+    role: AdminRole,
+    initialPassword: string,
+    nameInput: string | undefined,
+    ip: string
+  ): { ok: boolean; status: number; error?: string; user?: PublicAdminUser } {
+    const email = (emailInput || '').trim().toLowerCase();
+    if (!validateEmail(email)) {
+      return { ok: false, status: 400, error: 'Please provide a valid staff email address.' };
+    }
+    if (this.state.users.some(u => u.email.toLowerCase() === email)) {
+      return { ok: false, status: 409, error: 'An administrator account with this email already exists.' };
+    }
+
+    const strength = validatePasswordStrength(initialPassword);
+    if (!strength.valid) {
+      return { ok: false, status: 400, error: `Initial temporary password: ${strength.error}` };
+    }
+
+    const validRoles: AdminRole[] = [
+      'Chief Administrator',
+      'Content Manager',
+      'News Editor',
+      'Projects Manager',
+      'Translation Manager',
+      'Analytics Viewer'
+    ];
+    const safeRole: AdminRole = validRoles.includes(role) ? role : 'News Editor';
+    const salt = crypto.randomBytes(16).toString('hex');
+
+    const newUser: StoredAdminUser = {
+      id: `usr-${Date.now()}`,
+      email,
+      name: (nameInput || email.split('@')[0]).trim(),
+      role: safeRole,
+      status: 'Active',
+      permissions: rolePermissionsSummary(safeRole),
+      salt,
+      passwordHash: hashPassword(initialPassword, salt),
+      mustChangePassword: true,
+      failedAttempts: 0,
+      lockedUntil: null,
+      lastLoginAt: null,
+      passwordUpdatedAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+      recoveryCodeHashes: []
+    };
+
+    this.state.users.push(newUser);
+    this.saveState();
+    this.logEvent(actor.email, actor.role, 'Created Staff Administrator Account', 'SUCCESS', ip, `Provisioned ${email} as ${safeRole} (first-login password change enforced).`);
+
+    return { ok: true, status: 201, user: this.toPublicUser(newUser) };
+  }
+
+  public updateAdminUserStatusOrRole(
+    actor: AdminSession,
+    targetId: string,
+    updates: { status?: 'Active' | 'Inactive'; role?: AdminRole; unlock?: boolean },
+    ip: string
+  ): { ok: boolean; status: number; error?: string; user?: PublicAdminUser } {
+    const target = this.state.users.find(u => u.id === targetId);
+    if (!target) return { ok: false, status: 404, error: 'Administrator account not found.' };
+
+    if (target.id === 'usr-1' && updates.status === 'Inactive') {
+      return { ok: false, status: 400, error: 'Cannot deactivate the primary Chief Administrator account.' };
+    }
+    if (target.id === 'usr-1' && updates.role && updates.role !== 'Chief Administrator') {
+      return { ok: false, status: 400, error: 'Cannot downgrade the primary Chief Administrator role.' };
+    }
+
+    if (updates.status) {
+      target.status = updates.status;
+      if (updates.status === 'Inactive') {
+        this.revokeUserSessions(target.id);
+      }
+    }
+    if (updates.role) {
+      target.role = updates.role;
+      target.permissions = rolePermissionsSummary(updates.role);
+    }
+    if (updates.unlock) {
+      target.failedAttempts = 0;
+      target.lockedUntil = null;
+    }
+
+    this.saveState();
+    this.logEvent(actor.email, actor.role, 'Updated Administrator Access', 'SUCCESS', ip, `Modified ${target.email} (${target.role} / ${target.status}).`);
+    return { ok: true, status: 200, user: this.toPublicUser(target) };
+  }
+
+  public deleteAdminUser(
+    actor: AdminSession,
+    targetId: string,
+    ip: string
+  ): { ok: boolean; status: number; error?: string } {
+    const target = this.state.users.find(u => u.id === targetId);
+    if (!target) return { ok: false, status: 404, error: 'Administrator account not found.' };
+    if (target.id === 'usr-1' || target.id === actor.userId) {
+      return { ok: false, status: 400, error: 'Cannot delete the primary Chief Administrator or your currently active account.' };
+    }
+
+    this.revokeUserSessions(target.id);
+    this.state.users = this.state.users.filter(u => u.id !== targetId);
+    this.saveState();
+    this.logEvent(actor.email, actor.role, 'Revoked Administrator Account', 'WARNING', ip, `Deleted account ${target.email}.`);
+    return { ok: true, status: 200 };
+  }
+
+  public getAuditLogs(): AuthAuditLog[] {
+    return this.state.auditLogs;
+  }
+
+  public resolveSessionFromToken(rawToken: string | null): {
+    session: AdminSession | null;
+    user: StoredAdminUser | null;
+    reason?: 'EXPIRED' | 'INVALID';
+  } {
+    if (!rawToken) return { session: null, user: null, reason: 'INVALID' };
+    const sessionId = verifySignedToken(rawToken);
+    if (!sessionId) return { session: null, user: null, reason: 'INVALID' };
+
+    const session = this.sessions.get(sessionId);
+    if (!session) return { session: null, user: null, reason: 'EXPIRED' };
+
+    const now = Date.now();
+    if (now > session.expiresAt || now - session.lastActivityAt > session.idleTimeoutMs) {
+      this.sessions.delete(sessionId);
+      return { session: null, user: null, reason: 'EXPIRED' };
+    }
+
+    const user = this.state.users.find(u => u.id === session.userId);
+    if (!user || user.status !== 'Active') {
+      this.sessions.delete(sessionId);
+      return { session: null, user: null, reason: 'INVALID' };
+    }
+
+    session.lastActivityAt = now;
+    return { session, user };
+  }
+
+  public revokeSession(rawToken: string | null, ip?: string): void {
+    if (!rawToken) return;
+    const sessionId = verifySignedToken(rawToken);
+    if (!sessionId) return;
+    const ses = this.sessions.get(sessionId);
+    if (ses) {
+      this.logEvent(ses.email, ses.role, 'Administrator Logged Out', 'SUCCESS', ip || ses.ip, 'Session explicitly terminated.');
+      this.sessions.delete(sessionId);
+    }
+  }
+
+  public revokeUserSessions(userId: string): void {
+    for (const [sid, ses] of this.sessions.entries()) {
+      if (ses.userId === userId) {
+        this.sessions.delete(sid);
+      }
+    }
+  }
+}
+
+export const authEngine = new AuthEngine();
+
+// ==================== COOKIE & CSRF HELPERS ====================
+
+export function parseCookieHeader(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    const k = part.slice(0, eq).trim();
+    if (k === name) {
+      return decodeURIComponent(part.slice(eq + 1).trim());
+    }
+  }
+  return null;
+}
+
+export function setSessionCookie(res: Response, req: Request, token: string): void {
+  const isHttps =
+    req.secure ||
+    req.headers['x-forwarded-proto'] === 'https' ||
+    Boolean(process.env.VERCEL);
+
+  const attrs = [
+    `${ADMIN_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${Math.floor(REMEMBER_SESSION_MAX_MS / 1000)}`
+  ];
+
+  if (isHttps) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+export function clearSessionCookie(res: Response, req: Request): void {
+  const isHttps =
+    req.secure ||
+    req.headers['x-forwarded-proto'] === 'https' ||
+    Boolean(process.env.VERCEL);
+
+  const attrs = [
+    `${ADMIN_COOKIE_NAME}=`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=0'
+  ];
+
+  if (isHttps) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function isSameOriginOrCustomHeader(req: Request): boolean {
+  const customHeader = req.headers['x-requested-with'];
+  if (customHeader === 'DanmajeAdminClient') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '') as string;
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host;
+      return originHost.toLowerCase() === host.split(',')[0].trim().toLowerCase();
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export interface AuthenticatedRequest extends Request {
+  adminSession?: AdminSession;
+  adminUser?: StoredAdminUser;
+  authSource?: 'bearer' | 'cookie';
+  rawAuthToken?: string;
+}
+
+export function extractAuthFromRequest(req: Request): {
+  token: string | null;
+  source: 'bearer' | 'cookie' | null;
+} {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (token) return { token, source: 'bearer' };
+  }
+  const cookieToken = parseCookieHeader(req.headers.cookie, ADMIN_COOKIE_NAME);
+  if (cookieToken) {
+    return { token: cookieToken, source: 'cookie' };
+  }
+  return { token: null, source: null };
+}
+
+/**
+ * Middleware: requires a valid authenticated admin session.
+ * By default requires FULL_ACCESS (blocks PRE_CHANGE_ONLY tokens until password is changed).
+ */
+export function requireAdminAuth(options: { allowPreChange?: boolean; allowedRoles?: AdminRole[] } = {}) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const { token, source } = extractAuthFromRequest(req);
+    if (!token || !source) {
+      return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    }
+
+    // For cookie-authenticated mutations, enforce Origin/Host or custom header CSRF check
+    const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase());
+    if (source === 'cookie' && isMutation && !isSameOriginOrCustomHeader(req)) {
+      return res.status(403).json({ error: 'Cross-site request blocked by CSRF protection.' });
+    }
+
+    const { session, user, reason } = authEngine.resolveSessionFromToken(token);
+    if (!session || !user) {
+      if (source === 'cookie') {
+        clearSessionCookie(res, req);
+      }
+      return res.status(401).json({
+        error: reason === 'EXPIRED' ? 'Your admin session has expired. Please sign in again.' : 'Invalid or revoked session.',
+        code: reason === 'EXPIRED' ? 'SESSION_EXPIRED' : 'INVALID_SESSION'
+      });
+    }
+
+    if (!options.allowPreChange && session.scope === 'PRE_CHANGE_ONLY') {
+      return res.status(403).json({
+        error: 'Mandatory credential update required before accessing the dashboard.',
+        code: 'PASSWORD_CHANGE_REQUIRED'
+      });
+    }
+
+    if (options.allowedRoles && !options.allowedRoles.includes(user.role)) {
+      return res.status(403).json({
+        error: `Access denied. Required role: ${options.allowedRoles.join(' or ')}.`,
+        code: 'INSUFFICIENT_ROLE'
+      });
+    }
+
+    req.adminSession = session;
+    req.adminUser = user;
+    req.authSource = source;
+    req.rawAuthToken = token;
+    next();
+  };
+}

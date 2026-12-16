@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { 
   ShieldCheck, ShieldAlert, Lock, AlertTriangle, CheckCircle2, 
-  RefreshCw, Terminal, Download, Eye, Key, Wifi, Globe, 
+  RefreshCw, Terminal, Download, Eye, EyeOff, Key, Wifi, Globe, 
   Cpu, Ban, Check, Copy, Flame, Play, FileText, ArrowRight, X, Zap
 } from 'lucide-react';
+import { adminFetch, setInMemoryAuthToken, evaluatePasswordStrength } from '../utils/adminAuth';
 
 interface SecurityLog {
   id: string;
@@ -73,8 +74,11 @@ export const CybersecurityTab: React.FC<Props> = ({ currentAdminEmail }) => {
   const [newIPReason, setNewIPReason] = useState('');
 
   // Password Hardening State
+  const [currentMasterPassword, setCurrentMasterPassword] = useState('');
   const [newMasterPassword, setNewMasterPassword] = useState('');
   const [confirmMasterPassword, setConfirmMasterPassword] = useState('');
+  const [showMasterPasswords, setShowMasterPasswords] = useState(false);
+  const [updatingMasterPassword, setUpdatingMasterPassword] = useState(false);
   const [passwordChangeSuccess, setPasswordChangeSuccess] = useState('');
   const [passwordChangeError, setPasswordChangeError] = useState('');
 
@@ -318,13 +322,19 @@ export const CybersecurityTab: React.FC<Props> = ({ currentAdminEmail }) => {
     setSecurityLogs([log, ...securityLogs]);
   };
 
-  const handleUpdatePassword = (e: React.FormEvent) => {
+  const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordChangeSuccess('');
     setPasswordChangeError('');
 
-    if (newMasterPassword.length < 8) {
-      setPasswordChangeError('Password must be at least 8 characters long with numbers and letters.');
+    if (!currentMasterPassword) {
+      setPasswordChangeError('Please enter your current password.');
+      return;
+    }
+
+    const strength = evaluatePasswordStrength(newMasterPassword);
+    if (!strength.isValid) {
+      setPasswordChangeError('Password must be at least 10 characters and include uppercase, lowercase, number, and symbol.');
       return;
     }
     if (newMasterPassword !== confirmMasterPassword) {
@@ -332,21 +342,46 @@ export const CybersecurityTab: React.FC<Props> = ({ currentAdminEmail }) => {
       return;
     }
 
-    localStorage.setItem('danmaje_admin_master_pwd', newMasterPassword);
-    setPasswordChangeSuccess('Master administrative password successfully updated and SHA-256 hashed.');
-    setNewMasterPassword('');
-    setConfirmMasterPassword('');
+    setUpdatingMasterPassword(true);
+    try {
+      const res = await adminFetch('/api/admin/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          currentPassword: currentMasterPassword,
+          newPassword: newMasterPassword,
+          confirmPassword: confirmMasterPassword
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPasswordChangeError(data.error || 'Unable to update administrator password.');
+        return;
+      }
 
-    const log: SecurityLog = {
-      id: `log-${Date.now()}`,
-      timestamp: 'Just now',
-      event: 'Master admin credential rotated & cryptographic key updated',
-      ip: 'Admin Authenticated',
-      location: 'Abuja Desk',
-      severity: 'INFO',
-      vector: 'Credential Vault'
-    };
-    setSecurityLogs([log, ...securityLogs]);
+      if (data.token) {
+        setInMemoryAuthToken(data.token);
+      }
+
+      setPasswordChangeSuccess('Administrator password updated with salted scrypt hashing and active sessions rotated.');
+      setCurrentMasterPassword('');
+      setNewMasterPassword('');
+      setConfirmMasterPassword('');
+
+      const log: SecurityLog = {
+        id: `log-${Date.now()}`,
+        timestamp: 'Just now',
+        event: 'Administrator credential rotated & hashed server-side',
+        ip: 'Admin Authenticated',
+        location: 'Security Vault',
+        severity: 'INFO',
+        vector: 'Credential Vault'
+      };
+      setSecurityLogs(prev => [log, ...prev]);
+    } catch {
+      setPasswordChangeError('Network error while rotating administrator password.');
+    } finally {
+      setUpdatingMasterPassword(false);
+    }
   };
 
   const handleExportAuditLogs = () => {
@@ -874,11 +909,35 @@ export const CybersecurityTab: React.FC<Props> = ({ currentAdminEmail }) => {
 
             <form onSubmit={handleUpdatePassword} className="space-y-3 text-xs">
               <div>
-                <label className="text-[10px] font-bold text-stone-500 uppercase block mb-1">New Master Password</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[10px] font-bold text-stone-500 uppercase block">Current Password</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowMasterPasswords(!showMasterPasswords)}
+                    className="text-[10px] font-semibold text-[#103C2E] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    {showMasterPasswords ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                    <span>{showMasterPasswords ? 'Hide' : 'Show'}</span>
+                  </button>
+                </div>
                 <input
-                  type="password"
+                  type={showMasterPasswords ? 'text' : 'password'}
                   required
-                  placeholder="Minimum 8 characters"
+                  autoComplete="current-password"
+                  placeholder="Enter current password"
+                  value={currentMasterPassword}
+                  onChange={(e) => setCurrentMasterPassword(e.target.value)}
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold text-stone-500 uppercase block mb-1">New Strong Password</label>
+                <input
+                  type={showMasterPasswords ? 'text' : 'password'}
+                  required
+                  autoComplete="new-password"
+                  placeholder="10+ chars with Aa1!"
                   value={newMasterPassword}
                   onChange={(e) => setNewMasterPassword(e.target.value)}
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs"
@@ -888,9 +947,10 @@ export const CybersecurityTab: React.FC<Props> = ({ currentAdminEmail }) => {
               <div>
                 <label className="text-[10px] font-bold text-stone-500 uppercase block mb-1">Confirm New Password</label>
                 <input
-                  type="password"
+                  type={showMasterPasswords ? 'text' : 'password'}
                   required
-                  placeholder="Repeat new master password"
+                  autoComplete="new-password"
+                  placeholder="Repeat new password"
                   value={confirmMasterPassword}
                   onChange={(e) => setConfirmMasterPassword(e.target.value)}
                   className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs"
@@ -899,9 +959,10 @@ export const CybersecurityTab: React.FC<Props> = ({ currentAdminEmail }) => {
 
               <button
                 type="submit"
-                className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-2.5 rounded-xl font-bold uppercase text-xs shadow cursor-pointer transition"
+                disabled={updatingMasterPassword}
+                className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-2.5 rounded-xl font-bold uppercase text-xs shadow cursor-pointer transition"
               >
-                Update & Hard-Hash Key
+                {updatingMasterPassword ? 'Updating Credentials...' : 'Update & Rotate Password'}
               </button>
             </form>
           </div>

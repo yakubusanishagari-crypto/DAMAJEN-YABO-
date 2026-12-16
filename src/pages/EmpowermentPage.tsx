@@ -327,26 +327,30 @@ export const EmpowermentPage: React.FC<Props> = ({
       notes: 'Submitted via citizen portal. Full bio and attached credentials registered.'
     };
 
+    let savedRecord = newApplication;
     try {
-      await fetch('/api/applications', {
+      const res = await fetch('/api/applications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newApplication)
       });
+      if (res.ok) {
+        savedRecord = await res.json();
+      }
     } catch {
       // Local fallback
     }
 
     try {
       const stored = JSON.parse(localStorage.getItem('danmaje_applications') || '[]');
-      stored.unshift(newApplication);
+      stored.unshift(savedRecord);
       localStorage.setItem('danmaje_applications', JSON.stringify(stored));
       localStorage.removeItem('danmaje_app_draft');
     } catch {
       // Storage fallback
     }
 
-    setCreatedApplication(newApplication);
+    setCreatedApplication(savedRecord);
     setShowSlipModal(true);
     setFormData(initialForm);
     setCurrentStep(1);

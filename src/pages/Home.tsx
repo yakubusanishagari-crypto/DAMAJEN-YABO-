@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
 import { resolveMediaThumbnail, getYouTubeEmbedUrl, extractYouTubeId } from '../utils/youtube';
+import { submitCitizenApplication } from '../utils/apiSync';
 
 interface Props {
   setCurrentTab: (tab: string) => void;
@@ -118,37 +119,41 @@ export const Home: React.FC<Props> = ({
     setAppSubmitting(true);
     setAppError('');
 
-    const refCode = `DY-${Date.now().toString().slice(-6)}`;
+    const refCode = `DAN-EMP-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
     const newApp = {
+      id: `app-${Date.now()}`,
       programId: applyProgram.id,
       programTitle: applyProgram.title,
-      referenceCode: refCode,
+      programCategory: applyProgram.category,
+      referenceNumber: refCode,
       ...appFormData,
       date: new Date().toISOString().split('T')[0],
-      status: 'Pending'
+      status: 'SUBMITTED' as const,
+      currentStage: 'SUBMITTED'
     };
 
+    let savedRecord = newApp;
     try {
-      await fetch('/api/applications', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newApp)
-      });
-    } catch {
-      // Local fallback handled gracefully
+      savedRecord = await submitCitizenApplication(newApp) as typeof newApp;
+    } catch (err: any) {
+      if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
+        setAppError(err.message);
+        setAppSubmitting(false);
+        return;
+      }
     }
 
-    // Save locally
+    // Cache locally for immediate offline tracking resilience
     try {
       const existing = JSON.parse(localStorage.getItem('danmaje_applications') || '[]');
-      existing.unshift(newApp);
+      existing.unshift(savedRecord);
       localStorage.setItem('danmaje_applications', JSON.stringify(existing));
     } catch {
       // Storage fallback
     }
 
     setAppReceipt({
-      ref: refCode,
+      ref: savedRecord.referenceNumber || refCode,
       title: applyProgram.title,
       date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
     });

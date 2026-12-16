@@ -3,6 +3,7 @@ import { ProgramApplication } from '../types';
 import { Search, CheckCircle2, Clock, AlertCircle, FileText, ArrowRight, Printer, Shield, ChevronRight, Download, RefreshCw, Award, Sparkles } from 'lucide-react';
 import { ApplicationSlipModal } from './ApplicationSlipModal';
 import { CongratulationOfferModal } from './CongratulationOfferModal';
+import { trackCitizenApplication } from '../utils/apiSync';
 
 interface Props {
   applications?: ProgramApplication[];
@@ -23,6 +24,7 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
   const [refInput, setRefInput] = useState(initialRef);
   const [phoneOrEmailInput, setPhoneOrEmailInput] = useState('');
   const [searched, setSearched] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [currentApp, setCurrentApp] = useState<ProgramApplication | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [showSlipModal, setShowSlipModal] = useState(false);
@@ -32,20 +34,58 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
   React.useEffect(() => {
     if (initialRef) {
       setRefInput(initialRef);
-      findApplication(initialRef, '');
+      void findApplication(initialRef, '');
     }
   }, [initialRef]);
 
-  const findApplication = (ref: string, verifier: string) => {
+  const findApplication = async (ref: string, verifier: string) => {
     const trimmedRef = ref.trim().toUpperCase();
     const trimmedVer = verifier.trim().toLowerCase();
+    setSearching(true);
+    setErrorMsg('');
 
-    // Pull latest from localStorage to ensure newly submitted apps are found immediately
+    try {
+      const serverApp = await trackCitizenApplication(trimmedRef, verifier);
+      if (serverApp) {
+        setCurrentApp(serverApp);
+        setSearched(true);
+        setSearching(false);
+        return;
+      }
+      // Server responded 404 — also verify if a purely local offline submission exists
+      const storedLocal = JSON.parse(localStorage.getItem('danmaje_applications') || '[]');
+      const localOnlyMatch = Array.isArray(storedLocal)
+        ? storedLocal.find((a: ProgramApplication) => {
+            if ((a.referenceNumber || '').toUpperCase() !== trimmedRef) return false;
+            if (!trimmedVer) return true;
+            const cleanAppPhone = (a.phone || '').replace(/[\s-]/g, '').toLowerCase();
+            const cleanInputPhone = trimmedVer.replace(/[\s-]/g, '').toLowerCase();
+            return (
+              cleanAppPhone.includes(cleanInputPhone) ||
+              cleanInputPhone.includes(cleanAppPhone) ||
+              (a.email && a.email.toLowerCase() === trimmedVer)
+            );
+          })
+        : null;
+
+      if (localOnlyMatch) {
+        setCurrentApp(localOnlyMatch);
+        setErrorMsg('');
+      } else {
+        setCurrentApp(null);
+        setErrorMsg('No application found matching the provided reference number and verification details. Please double-check and try again.');
+      }
+      setSearched(true);
+      setSearching(false);
+      return;
+    } catch {
+      // Network unreachable fallback to local cache & props
+    }
+
     let allApps = [...applications];
     try {
       const stored = JSON.parse(localStorage.getItem('danmaje_applications') || '[]');
       if (Array.isArray(stored)) {
-        // Merge without duplicates
         const map = new Map<string, ProgramApplication>();
         [...allApps, ...stored].forEach(a => map.set(a.id, a));
         allApps = Array.from(map.values());
@@ -55,11 +95,10 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
     }
 
     const matched = allApps.find(a => {
-      const matchesRef = a.referenceNumber.toUpperCase() === trimmedRef;
+      const matchesRef = (a.referenceNumber || '').toUpperCase() === trimmedRef;
       if (!matchesRef) return false;
-      // If verifier provided, check phone or email; if not provided (e.g. from direct slip click), match directly
       if (trimmedVer) {
-        const cleanAppPhone = a.phone.replace(/[\s-]/g, '').toLowerCase();
+        const cleanAppPhone = (a.phone || '').replace(/[\s-]/g, '').toLowerCase();
         const cleanInputPhone = trimmedVer.replace(/[\s-]/g, '').toLowerCase();
         const matchesPhone = cleanAppPhone.includes(cleanInputPhone) || cleanInputPhone.includes(cleanAppPhone);
         const matchesEmail = a.email && a.email.toLowerCase() === trimmedVer;
@@ -76,6 +115,7 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
       setErrorMsg('No application found matching the provided reference number and verification details. Please double-check and try again.');
     }
     setSearched(true);
+    setSearching(false);
   };
 
   const handleSearch = (e: React.FormEvent) => {
@@ -84,7 +124,7 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
       setErrorMsg('Please enter your Application Reference Number.');
       return;
     }
-    findApplication(refInput, phoneOrEmailInput);
+    void findApplication(refInput, phoneOrEmailInput);
   };
 
   const getStageIndex = (status: string) => {
@@ -150,10 +190,11 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
           <div className="sm:col-span-2 flex items-end">
             <button
               type="submit"
-              className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-3 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer transition uppercase tracking-wider"
+              disabled={searching}
+              className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-3 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer transition uppercase tracking-wider"
             >
               <Search className="w-4 h-4 text-[#C6A15B]" />
-              <span>TRACK</span>
+              <span>{searching ? 'TRACKING...' : 'TRACK'}</span>
             </button>
           </div>
         </form>

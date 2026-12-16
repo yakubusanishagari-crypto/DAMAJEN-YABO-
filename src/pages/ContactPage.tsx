@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { MapPin, Mail, Phone, Clock, Send, CheckCircle, Shield, Building2 } from 'lucide-react';
+import { MapPin, Mail, Phone, Clock, Send, CheckCircle, Shield, Building2, AlertCircle } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
+import { submitCitizenContact } from '../utils/apiSync';
 
 interface Props {
   currentLang?: Language;
@@ -17,14 +18,16 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
   });
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   const isRtl = currentLang === 'ar';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+    setSubmitError('');
 
-    const newContactItem = {
+    let savedContact = {
       id: `con-${Date.now()}`,
       ...formData,
       date: new Date().toISOString().split('T')[0],
@@ -32,18 +35,18 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
     };
 
     try {
-      await fetch('/api/contacts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
-      });
-    } catch {
-      // Local fallback
+      savedContact = await submitCitizenContact(formData as any);
+    } catch (err: any) {
+      if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
+        setSubmitError(err.message);
+        setSubmitting(false);
+        return;
+      }
     }
 
     try {
       const savedContacts = JSON.parse(localStorage.getItem('danmaje_contacts') || '[]');
-      savedContacts.unshift(newContactItem);
+      savedContacts.unshift(savedContact);
       localStorage.setItem('danmaje_contacts', JSON.stringify(savedContacts));
     } catch {
       // Storage fallback
@@ -197,6 +200,12 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
+                {submitError && (
+                  <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3.5 rounded-xl text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{submitError}</span>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-[#103C2E]">

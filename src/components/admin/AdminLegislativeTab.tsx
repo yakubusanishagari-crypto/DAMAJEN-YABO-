@@ -1,0 +1,169 @@
+import React, { useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { LegislativeRecord } from '../../types';
+
+interface Props {
+  legislative: LegislativeRecord[];
+  onCreateLegislative: (record: Omit<LegislativeRecord, 'id'>) => Promise<boolean>;
+  onDeleteLegislative: (id: string) => Promise<void>;
+}
+
+export const AdminLegislativeTab: React.FC<Props> = ({
+  legislative,
+  onCreateLegislative,
+  onDeleteLegislative
+}) => {
+  const [showAddLeg, setShowAddLeg] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [newLeg, setNewLeg] = useState({
+    title: '',
+    category: 'Bill' as LegislativeRecord['category'],
+    status: 'Passed' as LegislativeRecord['status'],
+    date: new Date().toISOString().split('T')[0],
+    description: '',
+    coSponsors: ['Hon. Umar Yusuf Danmaje']
+  });
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    const ok = await onCreateLegislative(newLeg);
+    setSaving(false);
+    if (ok) {
+      setShowAddLeg(false);
+      setNewLeg({
+        title: '',
+        category: 'Bill',
+        status: 'Passed',
+        date: new Date().toISOString().split('T')[0],
+        description: '',
+        coSponsors: ['Hon. Umar Yusuf Danmaje']
+      });
+    }
+  };
+
+  return (
+    <div className="w-full min-w-0 space-y-6">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-stone-200 pb-4">
+        <div>
+          <h3 className="font-['Manrope'] font-extrabold text-2xl text-[#103C2E] uppercase">
+            5. LEGISLATIVE ACTIVITIES &amp; MOTIONS ({legislative.length})
+          </h3>
+          <p className="text-xs text-stone-500 mt-0.5">
+            Official record of sponsored parliamentary bills, urgent plenary motions, oversight interventions, and gazette status.
+          </p>
+        </div>
+        <button
+          onClick={() => setShowAddLeg(!showAddLeg)}
+          className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 shadow cursor-pointer transition uppercase"
+        >
+          <Plus className="w-4 h-4 text-[#C6A15B]" />
+          <span>{showAddLeg ? 'CLOSE FORM' : 'ADD LEGISLATIVE RECORD'}</span>
+        </button>
+      </div>
+
+      {showAddLeg && (
+        <form onSubmit={handleSubmit} className="bg-white p-6 rounded-3xl shadow-md border border-stone-200 space-y-4">
+          <h4 className="font-bold text-[#103C2E] text-sm uppercase">ADD VERIFIED PARLIAMENTARY ACTIVITY</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <input
+              type="text"
+              required
+              placeholder="Title of Bill or Motion *"
+              value={newLeg.title}
+              onChange={(e) => setNewLeg({ ...newLeg, title: e.target.value })}
+              className="px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm font-semibold"
+            />
+            <select
+              value={newLeg.category}
+              onChange={(e) => setNewLeg({ ...newLeg, category: e.target.value as LegislativeRecord['category'] })}
+              className="px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm"
+            >
+              <option value="Bill">Bill</option>
+              <option value="Motion">Motion</option>
+              <option value="Petition">Petition</option>
+              <option value="Committee">Committee</option>
+              <option value="Parliamentary Question">Parliamentary Question</option>
+            </select>
+            <select
+              value={newLeg.status}
+              onChange={(e) => setNewLeg({ ...newLeg, status: e.target.value as LegislativeRecord['status'] })}
+              className="px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm font-bold"
+            >
+              <option value="Introduced">Introduced</option>
+              <option value="Pending">Pending</option>
+              <option value="Passed">Passed</option>
+              <option value="Assented">Assented</option>
+              <option value="Withdrawn">Withdrawn</option>
+            </select>
+          </div>
+
+          <textarea
+            rows={3}
+            placeholder="Official summary, parliamentary gazette references, and intended benefits..."
+            value={newLeg.description}
+            onChange={(e) => setNewLeg({ ...newLeg, description: e.target.value })}
+            className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm"
+          ></textarea>
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowAddLeg(false)}
+              className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-bold uppercase cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-6 py-2 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow"
+            >
+              {saving ? 'Saving...' : 'Save Record'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="bg-white rounded-3xl shadow-sm border border-stone-200 overflow-hidden">
+        <div className="overflow-x-auto w-full">
+          <table className="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead>
+              <tr className="bg-[#103C2E] text-white">
+                <th className="p-4 uppercase text-[11px] font-bold">Legislation / Motion</th>
+                <th className="p-4 uppercase text-[11px] font-bold">Category</th>
+                <th className="p-4 uppercase text-[11px] font-bold">Reading Stage</th>
+                <th className="p-4 uppercase text-[11px] font-bold">Date Introduced</th>
+                <th className="p-4 text-right uppercase text-[11px] font-bold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200">
+              {legislative.map(l => (
+                <tr key={l.id} className="hover:bg-stone-50 transition">
+                  <td className="p-4 font-bold text-[#103C2E]">{l.title}</td>
+                  <td className="p-4 text-stone-600">{l.category}</td>
+                  <td className="p-4">
+                    <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-[#103C2E]/10 text-[#103C2E]">
+                      {l.status}
+                    </span>
+                  </td>
+                  <td className="p-4 text-stone-500 font-mono">{l.date}</td>
+                  <td className="p-4 text-right">
+                    <button
+                      onClick={() => void onDeleteLegislative(l.id)}
+                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                      title="Delete Parliamentary Activity"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>DELETE</span>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+};
