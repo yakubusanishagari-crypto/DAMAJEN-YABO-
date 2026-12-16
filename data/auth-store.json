@@ -1,0 +1,89 @@
+{
+  "users": [
+    {
+      "id": "usr-1",
+      "email": "yakubusanishagari@gmail.com",
+      "name": "Chief Administrator",
+      "role": "Chief Administrator",
+      "status": "Active",
+      "permissions": "Full Access (All Modules & Security Controls)",
+      "passwordHash": "b726322b22ace9cfadd0495add95b767bddede7cf6abf7b7faecc934a58d843854772f7d74e8a7fce32d37f6a70c112f83d8df9fe7003201693855290f297e6f",
+      "salt": "af74bf9d5f7d576f163984669ec0814a",
+      "mustChangePassword": false,
+      "failedAttempts": 0,
+      "lockedUntil": null,
+      "lastLoginAt": "2026-12-16T21:43:18.514Z",
+      "passwordUpdatedAt": "2026-12-16T21:42:57.167Z",
+      "createdAt": "2026-12-16T21:32:51.038Z",
+      "rotatedEnvFingerprint": null,
+      "recoveryCodeHashes": []
+    },
+    {
+      "id": "usr-2",
+      "email": "media@danmayeyabo.gov.ng",
+      "name": "Media & Press Desk",
+      "role": "News Editor",
+      "status": "Active",
+      "permissions": "News & Media Gallery CMS",
+      "passwordHash": null,
+      "salt": null,
+      "mustChangePassword": true,
+      "failedAttempts": 0,
+      "lockedUntil": null,
+      "lastLoginAt": null,
+      "passwordUpdatedAt": null,
+      "createdAt": "2026-12-16T21:32:51.038Z",
+      "recoveryCodeHashes": []
+    },
+    {
+      "id": "usr-3",
+      "email": "projects@danmayeyabo.gov.ng",
+      "name": "Constituency Projects Desk",
+      "role": "Projects Manager",
+      "status": "Active",
+      "permissions": "Projects, Empowerment, Applications & Petitions",
+      "passwordHash": null,
+      "salt": null,
+      "mustChangePassword": true,
+      "failedAttempts": 0,
+      "lockedUntil": null,
+      "lastLoginAt": null,
+      "passwordUpdatedAt": null,
+      "createdAt": "2026-12-16T21:32:51.038Z",
+      "recoveryCodeHashes": []
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": "aud-1797457398525-8cf0c5",
+      "timestamp": "2026-12-16T21:43:18.525Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Logged Out",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Session explicitly terminated."
+    },
+    {
+      "id": "aud-1797457398515-4afd78",
+      "timestamp": "2026-12-16T21:43:18.515Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1797457398426-df1615",
+      "timestamp": "2026-12-16T21:43:18.426Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Failed Login Attempt",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Incorrect password (4 attempts remaining before lockout)."
+    }
+  ],
+  "bootstrapClaimed": true
+}

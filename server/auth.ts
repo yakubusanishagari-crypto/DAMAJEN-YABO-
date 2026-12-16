@@ -356,18 +356,29 @@ class AuthEngine {
   }
 
   private loadState(): PersistedAuthState {
+    const bundledSeedPath = path.join(process.cwd(), 'data', 'auth-store.json');
+    const sourcePath = fs.existsSync(AUTH_STORE_PATH)
+      ? AUTH_STORE_PATH
+      : fs.existsSync(bundledSeedPath)
+      ? bundledSeedPath
+      : null;
+
     try {
-      if (fs.existsSync(AUTH_STORE_PATH)) {
-        const raw = fs.readFileSync(AUTH_STORE_PATH, 'utf-8');
+      if (sourcePath) {
+        const raw = fs.readFileSync(sourcePath, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<PersistedAuthState>;
         const users = migrateLegacyUsers(
           Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : getInitialUsers()
         );
-        return {
+        const loaded: PersistedAuthState = {
           users,
           auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs.slice(0, 200) : [],
           bootstrapClaimed: Boolean(parsed.bootstrapClaimed)
         };
+        if (sourcePath !== AUTH_STORE_PATH) {
+          this.saveState(loaded);
+        }
+        return loaded;
       }
     } catch (e) {
       console.warn('[Auth] Notice loading auth store, using fresh state');
