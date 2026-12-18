@@ -1,0 +1,258 @@
+{
+  "entities": {
+    "PortalConfigDoc": {
+      "title": "PortalConfigDoc",
+      "description": "Public constituency portal settings such as headline stats and multilingual UI dictionary.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["stats", "translations"],
+          "maxLength": 32
+        },
+        "payload": {
+          "type": "object",
+          "description": "Structured configuration object for stats counters or translation entries."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["kind", "payload", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PortalProject": {
+      "title": "PortalProject",
+      "description": "Public constituency development project synced to Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["Proposed", "Ongoing", "Completed", "Suspended"], "maxLength": 32 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "date": { "type": "string", "maxLength": 40 },
+        "images": { "type": "array" },
+        "isFeatured": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "location", "status", "description", "date", "images", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PortalLegislative": {
+      "title": "PortalLegislative",
+      "description": "Public bill, motion, committee report, or parliamentary question.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "category": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "maxLength": 32 },
+        "date": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "status", "date", "description", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PortalProgram": {
+      "title": "PortalProgram",
+      "description": "Constituency empowerment program definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Active", "Upcoming", "Closed"], "maxLength": 32 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "deadline": { "type": "string", "maxLength": 40 },
+        "requirements": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "status", "description", "deadline", "requirements", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PortalNews": {
+      "title": "PortalNews",
+      "description": "Official news and press release article.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "excerpt": { "type": "string", "maxLength": 600 },
+        "content": { "type": "string", "maxLength": 15000 },
+        "category": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "author": { "type": "string", "maxLength": 120 },
+        "tags": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "excerpt", "content", "category", "date", "imageUrl", "author", "tags", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PortalGallery": {
+      "title": "PortalGallery",
+      "description": "Photo and video gallery item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 64 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "date": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "imageUrl", "date", "description", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "CitizenSubmission": {
+      "title": "CitizenSubmission",
+      "description": "Constituent contact enquiry containing personal contact details (strict PII isolation).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "maxLength": 64 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["Unread", "In Progress", "Resolved"], "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "email", "phone", "category", "message", "status", "createdAt", "updatedAt"]
+    },
+    "EmpowermentApplication": {
+      "title": "EmpowermentApplication",
+      "description": "Citizen empowerment grant application containing PII and documents.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "referenceNumber": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "programId": { "type": "string", "maxLength": 128 },
+        "programTitle": { "type": "string", "maxLength": 200 },
+        "applicantName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "wardOrTown": { "type": "string", "maxLength": 120 },
+        "statement": { "type": "string", "maxLength": 5000 },
+        "status": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "referenceNumber", "programId", "programTitle", "applicantName", "email", "phone", "wardOrTown", "statement", "status", "createdAt", "updatedAt"]
+    },
+    "CitizenPetition": {
+      "title": "CitizenPetition",
+      "description": "Citizen service ticket or legislative petition containing PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "referenceNumber": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "programTitle": { "type": "string", "maxLength": 200 },
+        "applicantName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "wardOrTown": { "type": "string", "maxLength": 120 },
+        "statement": { "type": "string", "maxLength": 5000 },
+        "status": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "referenceNumber", "programTitle", "applicantName", "phone", "wardOrTown", "statement", "status", "createdAt", "updatedAt"]
+    },
+    "PortalBackup": {
+      "title": "PortalBackup",
+      "description": "Cloud backup metadata and verified JSON snapshot created by Chief Administrator.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "checksum": { "type": "string", "maxLength": 128 },
+        "trigger": { "type": "string", "enum": ["manual", "scheduled", "cloud-sync"], "maxLength": 24 },
+        "recordCounts": { "type": "object" },
+        "createdBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "checksum", "trigger", "recordCounts", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AdminRosterEntry": {
+      "title": "AdminRosterEntry",
+      "description": "Authorized Firebase administrator record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/portal_config/{docId}": {
+      "schema": { "$ref": "#/entities/PortalConfigDoc" },
+      "description": "Public portal statistics and translation configuration."
+    },
+    "/portal_projects/{projectId}": {
+      "schema": { "$ref": "#/entities/PortalProject" },
+      "description": "Constituency projects catalog."
+    },
+    "/portal_legislative/{recordId}": {
+      "schema": { "$ref": "#/entities/PortalLegislative" },
+      "description": "Legislative bills and motions."
+    },
+    "/portal_programs/{programId}": {
+      "schema": { "$ref": "#/entities/PortalProgram" },
+      "description": "Empowerment programs directory."
+    },
+    "/portal_news/{articleId}": {
+      "schema": { "$ref": "#/entities/PortalNews" },
+      "description": "Official news and announcements."
+    },
+    "/portal_gallery/{itemId}": {
+      "schema": { "$ref": "#/entities/PortalGallery" },
+      "description": "Media gallery records."
+    },
+    "/citizen_submissions/{contactId}": {
+      "schema": { "$ref": "#/entities/CitizenSubmission" },
+      "description": "Constituent contact enquiries (PII protected)."
+    },
+    "/empowerment_applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/EmpowermentApplication" },
+      "description": "Citizen empowerment applications (PII protected)."
+    },
+    "/citizen_petitions/{petitionId}": {
+      "schema": { "$ref": "#/entities/CitizenPetition" },
+      "description": "Citizen petitions and service tickets (PII protected)."
+    },
+    "/portal_backups/{backupId}": {
+      "schema": { "$ref": "#/entities/PortalBackup" },
+      "description": "Cloud backup checkpoints accessible strictly by verified administrators."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRosterEntry" },
+      "description": "Firebase UID allowlist for administrator access."
+    }
+  }
+}

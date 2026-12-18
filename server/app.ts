@@ -8,8 +8,8 @@ import {
   INITIAL_NEWS,
   INITIAL_GALLERY,
   INITIAL_CONTACTS
-} from '../src/data/initialData';
-import {
+} from '../src/data/initialData.ts';
+import type {
   Project,
   LegislativeRecord,
   EmpowermentProgram,
@@ -17,18 +17,40 @@ import {
   GalleryItem,
   ContactSubmission,
   ProgramApplication
-} from '../src/types';
-import { sanitizeGalleryList } from '../src/utils/youtube';
-import { DEFAULT_TRANSLATIONS, Translations } from '../src/utils/i18n';
+} from '../src/types.ts';
+import { sanitizeGalleryList } from '../src/utils/youtube.ts';
+import { DEFAULT_TRANSLATIONS, type Translations } from '../src/utils/i18n.ts';
 import {
   authEngine,
   requireAdminAuth,
   extractAuthFromRequest,
   setSessionCookie,
   clearSessionCookie,
-  AuthenticatedRequest,
-  AdminRole
-} from './auth';
+  type AuthenticatedRequest,
+  type AdminRole
+} from './auth.ts';
+import {
+  analyticsTrackSchema,
+  contactSubmissionSchema,
+  formatZodError,
+  hasTriggeredHoneypot,
+  MAX_UPLOAD_BYTES,
+  newsSchema,
+  petitionSubmissionSchema,
+  programApplicationSchema,
+  projectSchema,
+  statsUpdateSchema,
+  uploadRequestSchema,
+  verifyMagicBytes
+} from './validation.ts';
+import { listUploadStats, loadStoredUpload, saveValidatedUpload } from './uploads.ts';
+import {
+  createBackupSnapshot,
+  deleteBackupById,
+  ensureDailyBackup,
+  getVerifiedBackupById,
+  listBackups
+} from './backups.ts';
 
 const APP_STORE_PATH =
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
@@ -110,7 +132,7 @@ function sanitizePublicTrackingRecord(record: ProgramApplication): ProgramApplic
   };
 }
 
-export function createApiApp() {
+export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -120,12 +142,39 @@ export function createApiApp() {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
   });
-  app.use('/api', (_req, res, next) => {
+  app.use('/api', (req, res, next) => {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Cache-Control', 'no-store');
+    const clientIp = authEngine.getClientIp(req);
+    if (authEngine.isIpBlocked(clientIp)) {
+      return res.status(403).json({
+        error: 'Access denied by portal firewall.',
+        code: 'IP_BLOCKED'
+      });
+    }
     next();
   });
   app.use(express.json({ limit: '10mb' }));
+
+  const createEmptyAnalytics = (baselineDate = new Date().toISOString()) => ({
+    baselineDate,
+    totalPageViews: 0,
+    totalVisits: 0,
+    uniqueVisitors: [] as string[],
+    topPages: {} as Record<string, { path: string; title: string; views: number; lastVisited: string }>,
+    deviceCategories: { desktop: 0, mobile: 0, tablet: 0 },
+    trafficSources: {} as Record<string, number>,
+    dailyVisits: {} as Record<string, { views: number; visits: number; date: string }>,
+    recentActivity: [] as Array<{
+      id: string;
+      path: string;
+      title: string;
+      timestamp: string;
+      device: 'Desktop' | 'Mobile' | 'Tablet';
+      source: string;
+      visitorIdShort: string;
+    }>
+  });
 
   // Load or initialize persistent data store without overwriting existing records
   let store = {
@@ -143,7 +192,8 @@ export function createApiApp() {
       billsCount: '12+',
       citizensCount: '4,500+',
       wardsCount: '22'
-    }
+    },
+    analytics: createEmptyAnalytics()
   };
 
   try {
@@ -162,7 +212,10 @@ export function createApiApp() {
           : store.petitions,
         translations: parsed.translations
           ? { ...DEFAULT_TRANSLATIONS, ...parsed.translations }
-          : store.translations
+          : store.translations,
+        analytics: parsed.analytics && typeof parsed.analytics.totalPageViews === 'number'
+          ? { ...createEmptyAnalytics(), ...parsed.analytics }
+          : store.analytics
       };
     } else {
       fs.mkdirSync(path.dirname(APP_STORE_PATH), { recursive: true });
@@ -172,12 +225,41 @@ export function createApiApp() {
     // Continue with initial in-memory store
   }
 
+  function requirePublicWritesOpen(req: express.Request, res: express.Response, next: express.NextFunction) {
+    if (authEngine.isEmergencyLockdownActive()) {
+      const ip = authEngine.getClientIp(req);
+      authEngine.logEvent(
+        'Public Portal',
+        'Citizen',
+        'Public Submission Blocked (Lockdown)',
+        'WARNING',
+        ip,
+        `Rejected ${req.method} ${req.path} while emergency write lockdown is active.`
+      );
+      return res.status(503).json({
+        error: 'Public submissions are temporarily paused during administrative security maintenance. Please try again later.',
+        code: 'LOCKDOWN_ACTIVE'
+      });
+    }
+    next();
+  }
+
   function persistAppStore() {
     try {
       fs.mkdirSync(path.dirname(APP_STORE_PATH), { recursive: true });
       fs.writeFileSync(APP_STORE_PATH, JSON.stringify(store, null, 2));
     } catch {
       // Safe non-fatal notice on read-only serverless runtime
+    }
+  }
+
+  if (!options?.disableAutoBackup) {
+    ensureDailyBackup(() => store as unknown as Record<string, unknown>);
+    const backupTimer = setInterval(() => {
+      ensureDailyBackup(() => store as unknown as Record<string, unknown>);
+    }, 6 * 60 * 60 * 1000);
+    if (typeof backupTimer.unref === 'function') {
+      backupTimer.unref();
     }
   }
 
@@ -499,6 +581,187 @@ export function createApiApp() {
     }
   );
 
+  // ==================== LIVE CYBERSECURITY COMMAND ROUTES (CHIEF ADMIN ONLY) ====================
+
+  app.get(
+    '/api/admin/security/overview',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (req: AuthenticatedRequest, res) => {
+      const isHttps =
+        req.secure ||
+        req.headers['x-forwarded-proto'] === 'https' ||
+        Boolean(process.env.VERCEL);
+      res.json(authEngine.getSecurityOverview(req.adminSession!.id, { isHttps }));
+    }
+  );
+
+  app.post(
+    '/api/admin/security/lockdown',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (req: AuthenticatedRequest, res) => {
+      const ip = authEngine.getClientIp(req);
+      const enabled = Boolean(req.body?.enabled);
+      const result = authEngine.setEmergencyLockdown(req.adminSession!, enabled, ip);
+      res.json({ success: true, ...result });
+    }
+  );
+
+  app.post(
+    '/api/admin/security/blocked-ips',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (req: AuthenticatedRequest, res) => {
+      const actorIp = authEngine.getClientIp(req);
+      const { ip, reason } = req.body || {};
+      const result = authEngine.addBlockedIp(req.adminSession!, String(ip || ''), String(reason || ''), actorIp);
+      if (!result.ok) {
+        return res.status(result.status).json({ error: result.error });
+      }
+      return res.status(201).json({ success: true, blockedIps: result.blockedIps });
+    }
+  );
+
+  app.delete(
+    '/api/admin/security/blocked-ips/:ip',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (req: AuthenticatedRequest, res) => {
+      const actorIp = authEngine.getClientIp(req);
+      const result = authEngine.removeBlockedIp(req.adminSession!, req.params.ip, actorIp);
+      if (!result.ok) {
+        return res.status(result.status).json({ error: result.error });
+      }
+      return res.json({ success: true, blockedIps: result.blockedIps });
+    }
+  );
+
+  app.post(
+    '/api/admin/security/sessions/:handle/revoke',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (req: AuthenticatedRequest, res) => {
+      const actorIp = authEngine.getClientIp(req);
+      const result = authEngine.revokeSessionByHandle(req.adminSession!, req.params.handle, actorIp);
+      if (!result.ok) {
+        return res.status(result.status).json({ error: result.error });
+      }
+      return res.json({ success: true });
+    }
+  );
+
+  // ==================== PORTAL VISITOR ANALYTICS ROUTES ====================
+
+  app.post('/api/analytics/track', (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'analytics-track', 120, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({ error: 'Telemetry rate limit exceeded.' });
+    }
+
+    const ua = String(req.headers['user-agent'] || '').toLowerCase();
+    if (/bot|crawl|spider|headless|webdriver/.test(ua)) {
+      return res.json({ ok: true, ignored: true });
+    }
+
+    const parsed = analyticsTrackSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+    const body = parsed.data;
+    const rawPath = String(body.path || '/').trim().slice(0, 80) || '/';
+    const rawTitle = String(body.title || 'Portal Page').replace(/[\r\n\t]/g, ' ').trim().slice(0, 120) || 'Portal Page';
+    const rawDevice = body.device === 'Mobile' || body.device === 'Tablet' || body.device === 'Desktop'
+      ? body.device
+      : 'Desktop';
+    const rawSource = String(body.source || 'Direct / Liaison Desk').replace(/[\r\n\t]/g, ' ').trim().slice(0, 60) || 'Direct / Liaison Desk';
+    const rawVisitorId = String(body.visitorId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || `vis_${Date.now().toString(36)}`;
+    const isNewSession = Boolean(body.isNewSession);
+
+    const now = new Date();
+    const dateStr = now.toISOString().split('T')[0];
+    const timeFormatted = now.toISOString().slice(11, 19);
+
+    if (!store.analytics || typeof store.analytics.totalPageViews !== 'number') {
+      store.analytics = createEmptyAnalytics();
+    }
+
+    store.analytics.totalPageViews += 1;
+    if (isNewSession || store.analytics.totalVisits === 0) {
+      store.analytics.totalVisits += 1;
+    }
+
+    const visitorIdShort = rawVisitorId.slice(0, 12);
+    if (!store.analytics.uniqueVisitors.includes(visitorIdShort) && store.analytics.uniqueVisitors.length < 5000) {
+      store.analytics.uniqueVisitors.push(visitorIdShort);
+    }
+
+    if (!store.analytics.topPages[rawPath]) {
+      store.analytics.topPages[rawPath] = {
+        path: rawPath,
+        title: rawTitle,
+        views: 0,
+        lastVisited: `${dateStr} ${timeFormatted}`
+      };
+    }
+    store.analytics.topPages[rawPath].views += 1;
+    store.analytics.topPages[rawPath].title = rawTitle;
+    store.analytics.topPages[rawPath].lastVisited = `${dateStr} ${timeFormatted}`;
+
+    if (rawDevice === 'Desktop') store.analytics.deviceCategories.desktop += 1;
+    else if (rawDevice === 'Mobile') store.analytics.deviceCategories.mobile += 1;
+    else store.analytics.deviceCategories.tablet += 1;
+
+    store.analytics.trafficSources[rawSource] = (store.analytics.trafficSources[rawSource] || 0) + 1;
+
+    if (!store.analytics.dailyVisits[dateStr]) {
+      store.analytics.dailyVisits[dateStr] = { views: 0, visits: 0, date: dateStr };
+    }
+    store.analytics.dailyVisits[dateStr].views += 1;
+    if (isNewSession) {
+      store.analytics.dailyVisits[dateStr].visits += 1;
+    }
+
+    store.analytics.recentActivity = [
+      {
+        id: `evt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        path: rawPath,
+        title: rawTitle,
+        timestamp: `${dateStr} ${timeFormatted}`,
+        device: rawDevice,
+        source: rawSource,
+        visitorIdShort
+      },
+      ...(store.analytics.recentActivity || [])
+    ].slice(0, 50);
+
+    persistAppStore();
+    return res.status(202).json({ ok: true });
+  });
+
+  app.get(
+    '/api/analytics',
+    requireAdminAuth(),
+    (_req, res) => {
+      res.json(store.analytics || createEmptyAnalytics());
+    }
+  );
+
+  app.post(
+    '/api/analytics/reset',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (req: AuthenticatedRequest, res) => {
+      const ip = authEngine.getClientIp(req);
+      store.analytics = createEmptyAnalytics(new Date().toISOString());
+      persistAppStore();
+      authEngine.logEvent(
+        req.adminSession!.email,
+        req.adminSession!.role,
+        'Analytics Baseline Reset',
+        'WARNING',
+        ip,
+        'Portal visitor analytics reset to fresh zero baseline.'
+      );
+      res.json(store.analytics);
+    }
+  );
+
   // ==================== CONSTITUENCY PORTAL API ROUTES ====================
 
   // Stats
@@ -509,7 +772,11 @@ export function createApiApp() {
     '/api/stats',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
     (req, res) => {
-      store.stats = { ...store.stats, ...req.body };
+      const parsed = statsUpdateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      store.stats = parsed.data;
       persistAppStore();
       res.json(store.stats);
     }
@@ -523,7 +790,11 @@ export function createApiApp() {
     '/api/projects',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     (req, res) => {
-      const newProj: Project = { ...req.body, id: `proj-${Date.now()}` };
+      const parsed = projectSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      const newProj: Project = { ...parsed.data, id: `proj-${Date.now()}` };
       store.projects.unshift(newProj);
       persistAppStore();
       res.status(201).json(newProj);
@@ -632,7 +903,11 @@ export function createApiApp() {
     '/api/news',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     (req, res) => {
-      const item: NewsArticle = { ...req.body, id: `news-${Date.now()}` };
+      const parsed = newsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      const item: NewsArticle = { ...parsed.data, id: `news-${Date.now()}` };
       store.news.unshift(item);
       persistAppStore();
       res.status(201).json(item);
@@ -704,9 +979,26 @@ export function createApiApp() {
       res.json(store.contacts);
     }
   );
-  app.post('/api/contacts', (req, res) => {
+  app.post('/api/contacts', requirePublicWritesOpen, (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    if (hasTriggeredHoneypot(req.body)) {
+      authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Enquiry)', 'WARNING', ip, 'Blocked automated bot contact submission.');
+      return res.status(400).json({ error: 'Invalid submission detected.' });
+    }
+    const rate = authEngine.checkRateLimit(ip, 'contact-submit', 6, 10 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Too many enquiry submissions. Please wait ${rate.retryAfterSeconds} seconds.`,
+        retryAfterSeconds: rate.retryAfterSeconds
+      });
+    }
+    const parsed = contactSubmissionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+    const { website: _w, _hp: _h, ...cleanContact } = parsed.data;
     const item: ContactSubmission = {
-      ...req.body,
+      ...cleanContact,
       id: `con-${Date.now()}`,
       date: new Date().toISOString().split('T')[0],
       status: 'Unread'
@@ -795,14 +1087,31 @@ export function createApiApp() {
       res.json(store.applications);
     }
   );
-  app.post('/api/applications', (req, res) => {
-    const rawRef = req.body?.referenceNumber || req.body?.referenceCode || `DAN-EMP-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+  app.post('/api/applications', requirePublicWritesOpen, (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    if (hasTriggeredHoneypot(req.body)) {
+      authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Application)', 'WARNING', ip, 'Blocked automated bot application submission.');
+      return res.status(400).json({ error: 'Invalid submission detected.' });
+    }
+    const rate = authEngine.checkRateLimit(ip, 'application-submit', 6, 10 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Too many application submissions from this network. Please wait ${rate.retryAfterSeconds} seconds.`,
+        retryAfterSeconds: rate.retryAfterSeconds
+      });
+    }
+    const parsed = programApplicationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+    const { website: _w, _hp: _h, referenceCode, ...cleanApp } = parsed.data;
+    const rawRef = cleanApp.referenceNumber || referenceCode || `DAN-EMP-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
     const appItem: ProgramApplication = {
-      ...req.body,
-      id: req.body?.id || `app-${Date.now()}`,
+      ...cleanApp,
+      id: cleanApp.id || `app-${Date.now()}`,
       referenceNumber: String(rawRef).trim(),
-      date: req.body?.date || new Date().toISOString().split('T')[0],
-      status: req.body?.status || 'SUBMITTED'
+      date: cleanApp.date || new Date().toISOString().split('T')[0],
+      status: (cleanApp.status as ProgramApplication['status']) || 'SUBMITTED'
     };
     store.applications.unshift(appItem);
     persistAppStore();
@@ -858,14 +1167,42 @@ export function createApiApp() {
       res.json(store.petitions);
     }
   );
-  app.post('/api/petitions', (req, res) => {
-    const rawRef = req.body?.referenceNumber || `DAN-PET-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+  app.post('/api/petitions', requirePublicWritesOpen, (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    if (hasTriggeredHoneypot(req.body)) {
+      authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Petition)', 'WARNING', ip, 'Blocked automated bot petition submission.');
+      return res.status(400).json({ error: 'Invalid submission detected.' });
+    }
+    const rate = authEngine.checkRateLimit(ip, 'petition-submit', 6, 10 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Too many petition submissions. Please wait ${rate.retryAfterSeconds} seconds.`,
+        retryAfterSeconds: rate.retryAfterSeconds
+      });
+    }
+    const parsed = petitionSubmissionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+    const { website: _w, _hp: _h, ...cleanPetition } = parsed.data;
+    const rawRef = cleanPetition.referenceNumber || `DAN-PET-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
     const item: ProgramApplication = {
-      ...req.body,
-      id: req.body?.id || `ticket-${Date.now()}`,
+      id: cleanPetition.id || `ticket-${Date.now()}`,
       referenceNumber: String(rawRef).trim(),
-      date: req.body?.date || new Date().toISOString().split('T')[0],
-      status: req.body?.status || 'SUBMITTED'
+      programId: cleanPetition.programId || 'prog-custom-ticket',
+      programTitle: cleanPetition.programTitle,
+      programCategory: cleanPetition.programCategory || 'Constituency Petition',
+      applicantName: cleanPetition.applicantName,
+      email: cleanPetition.email || 'constituent@danmayeyabo.gov.ng',
+      phone: cleanPetition.phone,
+      wardOrTown: cleanPetition.wardOrTown,
+      qualifications: cleanPetition.qualifications || cleanPetition.programCategory || 'Community Petition',
+      statement: cleanPetition.statement,
+      date: cleanPetition.date || new Date().toISOString().split('T')[0],
+      status: (cleanPetition.status as ProgramApplication['status']) || 'SUBMITTED',
+      currentStage: cleanPetition.currentStage || 'SUBMITTED',
+      notes: cleanPetition.notes,
+      timeline: cleanPetition.timeline
     };
     store.petitions.unshift(item);
     persistAppStore();
@@ -894,6 +1231,216 @@ export function createApiApp() {
       }
       persistAppStore();
       return res.json({ success: true });
+    }
+  );
+
+  // ==================== HARDENED MEDIA & DOCUMENT UPLOAD ROUTES ====================
+
+  app.post('/api/uploads', requirePublicWritesOpen, (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'media-upload', 15, 10 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Upload rate limit reached. Please wait ${rate.retryAfterSeconds} seconds.`,
+        retryAfterSeconds: rate.retryAfterSeconds
+      });
+    }
+
+    const parsed = uploadRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+
+    const { token } = extractAuthFromRequest(req);
+    const resolved = token ? authEngine.resolveSessionFromToken(token) : { session: null };
+    const isAdminCaller = Boolean(resolved.session && resolved.session.scope === 'FULL_ACCESS');
+
+    const { fileName, mimeType, dataBase64, visibility, category } = parsed.data;
+    const rawBase64 = dataBase64.includes(',') ? dataBase64.split(',').pop() || '' : dataBase64;
+
+    let buffer: Buffer;
+    try {
+      buffer = Buffer.from(rawBase64, 'base64');
+    } catch {
+      return res.status(400).json({ error: 'Invalid base64 upload encoding.' });
+    }
+
+    if (!buffer || buffer.length === 0) {
+      return res.status(400).json({ error: 'Uploaded file is empty.' });
+    }
+    if (buffer.length > MAX_UPLOAD_BYTES) {
+      return res.status(413).json({ error: 'Uploaded file exceeds the 4 MB security size limit.' });
+    }
+
+    if (!verifyMagicBytes(buffer, mimeType)) {
+      authEngine.logEvent(
+        isAdminCaller ? resolved.session!.email : 'Public Upload',
+        isAdminCaller ? resolved.session!.role : 'Citizen',
+        'Invalid Upload File Signature Blocked',
+        'BLOCKED',
+        ip,
+        `Rejected ${fileName} claiming ${mimeType} due to magic-byte mismatch.`
+      );
+      return res.status(400).json({
+        error: 'File contents do not match the declared image or PDF format.'
+      });
+    }
+
+    try {
+      const saved = saveValidatedUpload({
+        buffer,
+        mimeType,
+        originalName: fileName,
+        visibility: isAdminCaller ? visibility : 'private',
+        category
+      });
+      return res.status(201).json(saved);
+    } catch {
+      return res.status(500).json({ error: 'Failed to store validated upload.' });
+    }
+  });
+
+  app.get('/api/files/:id', (req, res) => {
+    const fileRecord = loadStoredUpload(req.params.id);
+    if (!fileRecord) {
+      return res.status(404).json({ error: 'File not found.' });
+    }
+
+    if (fileRecord.meta.visibility !== 'public') {
+      const { token } = extractAuthFromRequest(req);
+      const resolved = token ? authEngine.resolveSessionFromToken(token) : { session: null };
+      if (!resolved.session || resolved.session.scope !== 'FULL_ACCESS') {
+        return res.status(401).json({ error: 'Administrator authentication required to access private documents.' });
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+    }
+
+    res.setHeader('Content-Type', fileRecord.meta.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `inline; filename="${fileRecord.meta.originalName}"`);
+    return res.send(fileRecord.buffer);
+  });
+
+  // ==================== DATABASE BACKUP & RESTORE ROUTES (CHIEF ADMIN ONLY) ====================
+
+  app.get(
+    '/api/admin/backups',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (_req, res) => {
+      return res.json({
+        backups: listBackups(),
+        uploadStats: listUploadStats(),
+        schedule: 'Automated daily UTC snapshot (14 rolling snapshots retained)'
+      });
+    }
+  );
+
+  app.post(
+    '/api/admin/backups',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (req: AuthenticatedRequest, res) => {
+      const ip = authEngine.getClientIp(req);
+      const meta = createBackupSnapshot(
+        store as unknown as Record<string, unknown>,
+        'manual',
+        req.adminSession!.email
+      );
+      authEngine.logEvent(
+        req.adminSession!.email,
+        req.adminSession!.role,
+        'Manual Portal Backup Created',
+        'SUCCESS',
+        ip,
+        `Snapshot ${meta.id} verified (SHA-256 ${meta.sha256.slice(0, 12)}...).`
+      );
+      return res.status(201).json(meta);
+    }
+  );
+
+  app.get(
+    '/api/admin/backups/:id/download',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (req, res) => {
+      const verified = getVerifiedBackupById(req.params.id);
+      if (!verified.ok || !verified.snapshot) {
+        return res.status(404).json({ error: verified.error || 'Backup not found.' });
+      }
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Content-Disposition', `attachment; filename="${verified.snapshot.id}.json"`);
+      return res.send(JSON.stringify(verified.snapshot, null, 2));
+    }
+  );
+
+  app.post(
+    '/api/admin/backups/:id/restore',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (req: AuthenticatedRequest, res) => {
+      const ip = authEngine.getClientIp(req);
+      const verified = getVerifiedBackupById(req.params.id);
+      if (!verified.ok || !verified.snapshot) {
+        return res.status(400).json({ error: verified.error || 'Cannot restore unverified backup.' });
+      }
+
+      // Take safety pre-restore checkpoint first
+      createBackupSnapshot(
+        store as unknown as Record<string, unknown>,
+        'pre-restore',
+        req.adminSession!.email
+      );
+
+      const d = verified.snapshot.data as Partial<typeof store>;
+      if (Array.isArray(d.projects)) store.projects = d.projects;
+      if (Array.isArray(d.legislative)) store.legislative = d.legislative;
+      if (Array.isArray(d.programs)) store.programs = d.programs;
+      if (Array.isArray(d.news)) store.news = d.news;
+      if (Array.isArray(d.gallery)) store.gallery = sanitizeGalleryList(d.gallery);
+      if (Array.isArray(d.contacts)) store.contacts = d.contacts;
+      if (Array.isArray(d.applications)) store.applications = d.applications;
+      if (Array.isArray(d.petitions)) store.petitions = d.petitions;
+      if (d.translations) store.translations = { ...DEFAULT_TRANSLATIONS, ...d.translations };
+      if (d.stats) store.stats = { ...store.stats, ...d.stats };
+      if (d.analytics) store.analytics = { ...createEmptyAnalytics(), ...d.analytics };
+
+      persistAppStore();
+
+      authEngine.logEvent(
+        req.adminSession!.email,
+        req.adminSession!.role,
+        'Portal Data Restored from Snapshot',
+        'WARNING',
+        ip,
+        `Restored dataset from verified backup ${verified.snapshot.id}.`
+      );
+
+      return res.json({
+        success: true,
+        restoredFrom: verified.snapshot.id,
+        recordCounts: verified.snapshot.recordCounts,
+        backups: listBackups()
+      });
+    }
+  );
+
+  app.delete(
+    '/api/admin/backups/:id',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (req: AuthenticatedRequest, res) => {
+      const ok = deleteBackupById(req.params.id);
+      if (!ok) {
+        return res.status(404).json({ error: 'Backup snapshot not found.' });
+      }
+      const ip = authEngine.getClientIp(req);
+      authEngine.logEvent(
+        req.adminSession!.email,
+        req.adminSession!.role,
+        'Backup Snapshot Deleted',
+        'WARNING',
+        ip,
+        `Removed snapshot ${req.params.id}.`
+      );
+      return res.json({ success: true, backups: listBackups() });
     }
   );
 

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { PollingUnitAgentLink, ElectionReport } from '../types';
-import { Plus, X, Trash2, Copy, Printer, MessageCircle, CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react';
+import { Plus, X, Trash2, Copy, Printer, MessageCircle, CheckCircle2, ExternalLink, ShieldCheck, BarChart3, CheckSquare } from 'lucide-react';
+import { ElectionAnalyticsModule } from './admin/ElectionAnalyticsModule';
 
 interface Props {
   agents: PollingUnitAgentLink[];
@@ -22,6 +23,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [copiedToken, setCopiedToken] = useState('');
   const [copiedType, setCopiedType] = useState('');
   const [showCollationDocket, setShowCollationDocket] = useState(false);
+  const [subView, setSubView] = useState<'transmission' | 'analytics'>('transmission');
 
   // Deduplicate election reports so that multiple submissions for the same PU code don't cause duplicate tallies
   const deduplicatedReports = React.useMemo(() => {
@@ -170,8 +172,40 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         </button>
       </div>
 
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      {/* Subview Toggle Bar */}
+      <div className="flex items-center gap-2 border-b border-stone-200 pb-3">
+        <button
+          onClick={() => setSubView('transmission')}
+          className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+            subView === 'transmission'
+              ? 'bg-[#103C2E] text-white shadow-md'
+              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+          }`}
+        >
+          <CheckSquare className="w-4 h-4" />
+          <span>Agent Links & Transmission Dockets</span>
+        </button>
+
+        <button
+          onClick={() => setSubView('analytics')}
+          className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+            subView === 'analytics'
+              ? 'bg-[#103C2E] text-white shadow-md'
+              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4 text-[#D4AF37]" />
+          <span>Advanced Election Analytics & Statistics</span>
+        </button>
+      </div>
+
+      {subView === 'analytics' ? (
+        <ElectionAnalyticsModule agents={agents} electionReports={electionReports} />
+      ) : (
+        <>
+          {/* KPI Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+
         <div className="bg-white p-5 rounded-3xl shadow-sm border border-stone-200 space-y-1">
           <span className="text-[10px] text-stone-400 uppercase font-bold tracking-wider">Assigned Agents</span>
           <strong className="text-2xl font-extrabold text-[#103C2E] block">{totalAssigned}</strong>
@@ -852,6 +886,8 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
 
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

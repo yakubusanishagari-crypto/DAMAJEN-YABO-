@@ -327,3 +327,230 @@ export async function deleteAdminPetition(id: string): Promise<void> {
   });
   await parseJsonOrThrow<{ success: boolean }>(res, 'Failed to delete petition');
 }
+
+// ==================== SERVER ANALYTICS ENDPOINTS ====================
+
+export interface ServerAnalyticsPayload {
+  baselineDate: string;
+  totalPageViews: number;
+  totalVisits: number;
+  uniqueVisitors: string[];
+  topPages: Record<string, { path: string; title: string; views: number; lastVisited: string }>;
+  deviceCategories: { desktop: number; mobile: number; tablet: number };
+  trafficSources: Record<string, number>;
+  dailyVisits: Record<string, { views: number; visits: number; date: string }>;
+  recentActivity: Array<{
+    id: string;
+    path: string;
+    title: string;
+    timestamp: string;
+    device: 'Desktop' | 'Mobile' | 'Tablet';
+    source: string;
+    visitorIdShort: string;
+  }>;
+}
+
+export async function fetchAdminAnalytics(): Promise<ServerAnalyticsPayload> {
+  const res = await adminFetch('/api/analytics');
+  return parseJsonOrThrow<ServerAnalyticsPayload>(res, 'Failed to fetch portal analytics');
+}
+
+export async function resetAdminAnalytics(): Promise<ServerAnalyticsPayload> {
+  const res = await adminFetch('/api/analytics/reset', {
+    method: 'POST'
+  });
+  return parseJsonOrThrow<ServerAnalyticsPayload>(res, 'Failed to reset analytics baseline');
+}
+
+// ==================== LIVE CYBERSECURITY ENDPOINTS ====================
+
+export interface SecurityBlockedIp {
+  ip: string;
+  reason: string;
+  blockedAt: string;
+  blockedBy: string;
+}
+
+export interface SecuritySessionItem {
+  handle: string;
+  userId: string;
+  email: string;
+  role: string;
+  scope: 'PRE_CHANGE_ONLY' | 'FULL_ACCESS';
+  rememberMe: boolean;
+  ip: string;
+  createdAt: number;
+  lastActivityAt: number;
+  expiresAt: number;
+  idleTimeoutMs: number;
+  isCurrent: boolean;
+}
+
+export interface SecurityPostureItem {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface SecurityAuditLogItem {
+  id: string;
+  timestamp: string;
+  email: string;
+  role: string;
+  action: string;
+  status: 'SUCCESS' | 'WARNING' | 'BLOCKED';
+  ip: string;
+  details: string;
+}
+
+export interface SecurityOverviewPayload {
+  emergencyLockdown: boolean;
+  blockedIps: SecurityBlockedIp[];
+  activeSessions: SecuritySessionItem[];
+  auditLogs: SecurityAuditLogItem[];
+  postureChecks: SecurityPostureItem[];
+  telemetry: {
+    activeSessionCount: number;
+    blockedIpCount: number;
+    blockedEvents24h: number;
+    warningEvents24h: number;
+    lockedAccountsCount: number;
+    pendingPasswordChangeCount: number;
+    recoveryCodesRemaining: number;
+    activeAdminCount: number;
+  };
+}
+
+export async function fetchSecurityOverview(): Promise<SecurityOverviewPayload> {
+  const res = await adminFetch('/api/admin/security/overview');
+  return parseJsonOrThrow<SecurityOverviewPayload>(res, 'Failed to load live security overview');
+}
+
+export async function toggleSecurityLockdown(enabled: boolean): Promise<{ emergencyLockdown: boolean }> {
+  const res = await adminFetch('/api/admin/security/lockdown', {
+    method: 'POST',
+    body: JSON.stringify({ enabled })
+  });
+  return parseJsonOrThrow<{ emergencyLockdown: boolean }>(res, 'Failed to update security lockdown state');
+}
+
+export async function addSecurityBlockedIp(ip: string, reason: string): Promise<{ blockedIps: SecurityBlockedIp[] }> {
+  const res = await adminFetch('/api/admin/security/blocked-ips', {
+    method: 'POST',
+    body: JSON.stringify({ ip, reason })
+  });
+  return parseJsonOrThrow<{ blockedIps: SecurityBlockedIp[] }>(res, 'Failed to add IP to firewall blocklist');
+}
+
+export async function removeSecurityBlockedIp(ip: string): Promise<{ blockedIps: SecurityBlockedIp[] }> {
+  const res = await adminFetch(`/api/admin/security/blocked-ips/${encodeURIComponent(ip)}`, {
+    method: 'DELETE'
+  });
+  return parseJsonOrThrow<{ blockedIps: SecurityBlockedIp[] }>(res, 'Failed to remove IP from firewall blocklist');
+}
+
+export async function revokeSecuritySession(handle: string): Promise<void> {
+  const res = await adminFetch(`/api/admin/security/sessions/${encodeURIComponent(handle)}/revoke`, {
+    method: 'POST'
+  });
+  await parseJsonOrThrow<{ success: boolean }>(res, 'Failed to revoke administrator session');
+}
+
+// ==================== VALIDATED MEDIA UPLOAD HELPER ====================
+
+export interface UploadedMediaResponse {
+  id: string;
+  url: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  visibility: 'public' | 'private';
+}
+
+export async function uploadValidatedMedia(payload: {
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
+  dataBase64: string;
+  visibility?: 'public' | 'private';
+  category?: string;
+  useAdminAuth?: boolean;
+}): Promise<UploadedMediaResponse> {
+  const fetcher = payload.useAdminAuth ? adminFetch : fetch;
+  const res = await fetcher('/api/uploads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fileName: payload.fileName,
+      mimeType: payload.mimeType,
+      dataBase64: payload.dataBase64,
+      visibility: payload.visibility || 'private',
+      category: payload.category || 'general'
+    })
+  });
+  return parseJsonOrThrow<UploadedMediaResponse>(res, 'File upload validation failed');
+}
+
+// ==================== ADMIN BACKUP & RESTORE ENDPOINTS ====================
+
+export interface BackupSnapshotMetadata {
+  id: string;
+  createdAt: string;
+  dateKey: string;
+  trigger: 'manual' | 'scheduled' | 'pre-restore';
+  createdBy: string;
+  sizeBytes: number;
+  sha256: string;
+  recordCounts: {
+    projects: number;
+    legislative: number;
+    programs: number;
+    news: number;
+    gallery: number;
+    contacts: number;
+    applications: number;
+    petitions: number;
+  };
+}
+
+export interface BackupDashboardResponse {
+  backups: BackupSnapshotMetadata[];
+  uploadStats: { count: number; totalBytes: number };
+  schedule: string;
+}
+
+export async function fetchAdminBackups(): Promise<BackupDashboardResponse> {
+  const res = await adminFetch('/api/admin/backups');
+  return parseJsonOrThrow<BackupDashboardResponse>(res, 'Failed to fetch backups');
+}
+
+export async function createAdminBackup(): Promise<BackupSnapshotMetadata> {
+  const res = await adminFetch('/api/admin/backups', {
+    method: 'POST'
+  });
+  return parseJsonOrThrow<BackupSnapshotMetadata>(res, 'Failed to create backup snapshot');
+}
+
+export async function restoreAdminBackup(
+  id: string
+): Promise<{ success: boolean; restoredFrom: string; backups: BackupSnapshotMetadata[] }> {
+  const res = await adminFetch(`/api/admin/backups/${encodeURIComponent(id)}/restore`, {
+    method: 'POST'
+  });
+  return parseJsonOrThrow<{ success: boolean; restoredFrom: string; backups: BackupSnapshotMetadata[] }>(
+    res,
+    'Failed to restore backup snapshot'
+  );
+}
+
+export async function deleteAdminBackup(id: string): Promise<{ success: boolean; backups: BackupSnapshotMetadata[] }> {
+  const res = await adminFetch(`/api/admin/backups/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  });
+  return parseJsonOrThrow<{ success: boolean; backups: BackupSnapshotMetadata[] }>(
+    res,
+    'Failed to delete backup snapshot'
+  );
+}
+

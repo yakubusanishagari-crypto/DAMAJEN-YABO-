@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { MapPin, Mail, Phone, Clock, Send, CheckCircle, Shield, Building2, AlertCircle } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
 import { submitCitizenContact } from '../utils/apiSync';
+import { ContactSubmission } from '../types';
 
 interface Props {
   currentLang?: Language;
@@ -14,7 +15,8 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
     email: '',
     phone: '',
     category: 'General Inquiry',
-    message: ''
+    message: '',
+    website: ''
   });
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -27,9 +29,10 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
     setSubmitting(true);
     setSubmitError('');
 
-    let savedContact = {
+    let savedContact: ContactSubmission & { website?: string } = {
       id: `con-${Date.now()}`,
       ...formData,
+      category: formData.category as ContactSubmission['category'],
       date: new Date().toISOString().split('T')[0],
       status: 'Unread'
     };
@@ -53,7 +56,7 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
     }
 
     setSuccess(true);
-    setFormData({ name: '', email: '', phone: '', category: 'General Inquiry', message: '' });
+    setFormData({ name: '', email: '', phone: '', category: 'General Inquiry', message: '', website: '' });
     setSubmitting(false);
   };
 
@@ -200,6 +203,17 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="absolute -left-[9999px] h-0 overflow-hidden" aria-hidden="true">
+                  <label htmlFor="contact-website-hp">Leave blank</label>
+                  <input
+                    id="contact-website-hp"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={formData.website}
+                    onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                  />
+                </div>
                 {submitError && (
                   <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3.5 rounded-xl text-xs flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -284,9 +298,11 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
                   <textarea
                     rows={5}
                     required
+                    minLength={10}
+                    maxLength={4000}
                     value={formData.message}
                     onChange={(e) => setFormData({...formData, message: e.target.value})}
-                    placeholder={currentLang === 'ha' ? 'Rubuta cikakken bayanin sakonka anan...' : currentLang === 'ar' ? 'يرجى كتابة تفاصيل استفساركم أو مقترحكم هنا...' : 'Provide details of your message, enquiry, or community petition...'}
+                    placeholder={currentLang === 'ha' ? 'Rubuta cikakken bayanin sakonka anan...' : currentLang === 'ar' ? 'يرجى كتابة تفاصيل استفساركم أو مقترحكم هنا...' : 'Provide details of your message, enquiry, or community petition (min 10 chars)...'}
                     className="w-full px-4 py-3 bg-[#FAF9F5] border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#103C2E]"
                   ></textarea>
                 </div>

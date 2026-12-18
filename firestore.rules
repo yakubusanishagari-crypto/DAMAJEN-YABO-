@@ -1,0 +1,448 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL PRIMITIVES ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'yakubusanishagari@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isEmailVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(arr, maxItems) {
+      return arr is list && arr.size() <= maxItems && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 500));
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidPortalConfig(data) {
+      return data.keys().hasAll(['kind', 'payload', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['kind', 'payload', 'updatedBy', 'createdAt', 'updatedAt'])
+        && (data.kind == 'stats' || data.kind == 'translations')
+        && data.payload is map
+        && isValidString(data.updatedBy, 1, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortalProject(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'location', 'status', 'description', 'date', 'images', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'location', 'status', 'description', 'date', 'images', 'isFeatured', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.title, 2, 200)
+        && isValidString(data.category, 2, 80)
+        && isValidString(data.location, 2, 160)
+        && data.status in ['Proposed', 'Ongoing', 'Completed', 'Suspended']
+        && isValidString(data.description, 1, 5000)
+        && isValidString(data.date, 4, 40)
+        && isValidStringList(data.images, 20)
+        && (!('isFeatured' in data) || data.isFeatured is bool)
+        && isValidString(data.updatedBy, 1, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortalLegislative(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'status', 'date', 'description', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'status', 'date', 'description', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.title, 2, 240)
+        && isValidString(data.category, 2, 64)
+        && isValidString(data.status, 2, 32)
+        && isValidString(data.date, 4, 40)
+        && isValidString(data.description, 1, 5000)
+        && isValidString(data.updatedBy, 1, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortalProgram(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'status', 'description', 'deadline', 'requirements', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'status', 'description', 'deadline', 'requirements', 'isPublished', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.title, 2, 200)
+        && isValidString(data.category, 2, 80)
+        && data.status in ['Active', 'Upcoming', 'Closed']
+        && isValidString(data.description, 1, 5000)
+        && isValidString(data.deadline, 4, 40)
+        && isValidStringList(data.requirements, 25)
+        && (!('isPublished' in data) || data.isPublished is bool)
+        && isValidString(data.updatedBy, 1, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortalNews(data) {
+      return data.keys().hasAll(['id', 'title', 'excerpt', 'content', 'category', 'date', 'imageUrl', 'author', 'tags', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'excerpt', 'content', 'category', 'date', 'imageUrl', 'videoUrl', 'author', 'tags', 'isFeatured', 'showOnHomepage', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.title, 2, 240)
+        && isValidString(data.excerpt, 1, 600)
+        && isValidString(data.content, 1, 15000)
+        && isValidString(data.category, 2, 64)
+        && isValidString(data.date, 4, 40)
+        && isValidString(data.imageUrl, 1, 500)
+        && (!('videoUrl' in data) || isValidString(data.videoUrl, 0, 500))
+        && isValidString(data.author, 1, 120)
+        && isValidStringList(data.tags, 20)
+        && (!('isFeatured' in data) || data.isFeatured is bool)
+        && (!('showOnHomepage' in data) || data.showOnHomepage is bool)
+        && isValidString(data.updatedBy, 1, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortalGallery(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'imageUrl', 'date', 'description', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'type', 'category', 'imageUrl', 'videoUrl', 'showOnHomepage', 'date', 'description', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.title, 2, 200)
+        && (!('type' in data) || data.type in ['photo', 'video'])
+        && isValidString(data.category, 2, 64)
+        && isValidString(data.imageUrl, 1, 500)
+        && (!('videoUrl' in data) || isValidString(data.videoUrl, 0, 500))
+        && (!('showOnHomepage' in data) || data.showOnHomepage is bool)
+        && isValidString(data.date, 4, 40)
+        && isValidString(data.description, 0, 2000)
+        && isValidString(data.updatedBy, 1, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCitizenSubmission(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'name', 'email', 'phone', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'name', 'email', 'phone', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && isValidString(data.name, 2, 120)
+        && isValidString(data.email, 3, 120)
+        && isValidString(data.phone, 7, 32)
+        && isValidString(data.category, 2, 64)
+        && isValidString(data.message, 10, 4000)
+        && data.status in ['Unread', 'In Progress', 'Resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmpowermentApplication(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'referenceNumber', 'programId', 'programTitle', 'applicantName', 'email', 'phone', 'wardOrTown', 'statement', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'referenceNumber', 'programId', 'programTitle', 'applicantName', 'email', 'phone', 'wardOrTown', 'qualifications', 'statement', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && isValidId(data.referenceNumber)
+        && isValidString(data.programId, 1, 128)
+        && isValidString(data.programTitle, 2, 200)
+        && isValidString(data.applicantName, 2, 120)
+        && isValidString(data.email, 3, 120)
+        && isValidString(data.phone, 7, 32)
+        && isValidString(data.wardOrTown, 2, 120)
+        && (!('qualifications' in data) || isValidString(data.qualifications, 0, 500))
+        && isValidString(data.statement, 10, 5000)
+        && isValidString(data.status, 2, 40)
+        && (!('notes' in data) || isValidString(data.notes, 0, 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCitizenPetition(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'referenceNumber', 'programTitle', 'applicantName', 'phone', 'wardOrTown', 'statement', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'referenceNumber', 'programTitle', 'programCategory', 'applicantName', 'email', 'phone', 'wardOrTown', 'statement', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && isValidId(data.referenceNumber)
+        && isValidString(data.programTitle, 2, 200)
+        && (!('programCategory' in data) || isValidString(data.programCategory, 0, 100))
+        && isValidString(data.applicantName, 2, 120)
+        && (!('email' in data) || isValidString(data.email, 0, 120))
+        && isValidString(data.phone, 7, 32)
+        && isValidString(data.wardOrTown, 2, 120)
+        && isValidString(data.statement, 10, 5000)
+        && isValidString(data.status, 2, 40)
+        && (!('notes' in data) || isValidString(data.notes, 0, 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortalBackup(data) {
+      return data.keys().hasAll(['id', 'checksum', 'trigger', 'recordCounts', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'checksum', 'trigger', 'recordCounts', 'snapshotJson', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.checksum, 16, 128)
+        && data.trigger in ['manual', 'scheduled', 'cloud-sync']
+        && data.recordCounts is map
+        && (!('snapshotJson' in data) || isValidString(data.snapshotJson, 2, 900000))
+        && isValidString(data.createdBy, 1, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRosterEntry(data, targetUid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.uid == targetUid
+        && isValidId(data.uid)
+        && isValidString(data.email, 3, 120)
+        && isValidString(data.role, 2, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ==================== CONNECTION DIAGNOSTIC COLLECTION ====================
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+      allow list, create, update, delete: if false;
+    }
+
+    // ==================== PUBLIC PORTAL COLLECTIONS ====================
+    match /portal_config/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if true;
+      allow create: if isValidId(docId)
+        && isAdmin()
+        && isValidPortalConfig(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId)
+        && isAdmin()
+        && isValidPortalConfig(incoming())
+        && incoming().kind == existing().kind
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    match /portal_projects/{projectId} {
+      allow get: if isValidId(projectId);
+      allow list: if true;
+      allow create: if isValidId(projectId)
+        && isAdmin()
+        && isValidPortalProject(incoming())
+        && incoming().id == projectId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId)
+        && isAdmin()
+        && isValidPortalProject(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'location', 'status', 'description', 'date', 'images', 'isFeatured', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(projectId) && isAdmin();
+    }
+
+    match /portal_legislative/{recordId} {
+      allow get: if isValidId(recordId);
+      allow list: if true;
+      allow create: if isValidId(recordId)
+        && isAdmin()
+        && isValidPortalLegislative(incoming())
+        && incoming().id == recordId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId)
+        && isAdmin()
+        && isValidPortalLegislative(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'status', 'date', 'description', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    match /portal_programs/{programId} {
+      allow get: if isValidId(programId);
+      allow list: if true;
+      allow create: if isValidId(programId)
+        && isAdmin()
+        && isValidPortalProgram(incoming())
+        && incoming().id == programId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(programId)
+        && isAdmin()
+        && isValidPortalProgram(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'status', 'description', 'deadline', 'requirements', 'isPublished', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(programId) && isAdmin();
+    }
+
+    match /portal_news/{articleId} {
+      allow get: if isValidId(articleId);
+      allow list: if true;
+      allow create: if isValidId(articleId)
+        && isAdmin()
+        && isValidPortalNews(incoming())
+        && incoming().id == articleId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(articleId)
+        && isAdmin()
+        && isValidPortalNews(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'excerpt', 'content', 'category', 'date', 'imageUrl', 'videoUrl', 'author', 'tags', 'isFeatured', 'showOnHomepage', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(articleId) && isAdmin();
+    }
+
+    match /portal_gallery/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+      allow create: if isValidId(itemId)
+        && isAdmin()
+        && isValidPortalGallery(incoming())
+        && incoming().id == itemId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId)
+        && isAdmin()
+        && isValidPortalGallery(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'category', 'imageUrl', 'videoUrl', 'showOnHomepage', 'date', 'description', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // ==================== PII-ISOLATED CITIZEN COLLECTIONS ====================
+    match /citizen_submissions/{contactId} {
+      allow get: if isValidId(contactId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(contactId)
+        && isEmailVerified()
+        && isValidCitizenSubmission(incoming())
+        && incoming().id == contactId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'Unread'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(contactId)
+        && isAdmin()
+        && isValidCitizenSubmission(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(contactId) && isAdmin();
+    }
+
+    match /empowerment_applications/{applicationId} {
+      allow get: if isValidId(applicationId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(applicationId)
+        && isEmailVerified()
+        && isValidEmpowermentApplication(incoming())
+        && incoming().id == applicationId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'SUBMITTED'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(applicationId)
+        && isAdmin()
+        && isValidEmpowermentApplication(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
+      allow delete: if isValidId(applicationId) && isAdmin();
+    }
+
+    match /citizen_petitions/{petitionId} {
+      allow get: if isValidId(petitionId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(petitionId)
+        && isEmailVerified()
+        && isValidCitizenPetition(incoming())
+        && incoming().id == petitionId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'SUBMITTED'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(petitionId)
+        && isAdmin()
+        && isValidCitizenPetition(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
+      allow delete: if isValidId(petitionId) && isAdmin();
+    }
+
+    // ==================== ADMIN BACKUPS & RBAC ROSTER ====================
+    match /portal_backups/{backupId} {
+      allow get: if isValidId(backupId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(backupId)
+        && isAdmin()
+        && isValidPortalBackup(incoming())
+        && incoming().id == backupId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(backupId)
+        && isAdmin()
+        && isValidPortalBackup(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['checksum', 'recordCounts', 'snapshotJson', 'updatedAt']);
+      allow delete: if isValidId(backupId) && isAdmin();
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isAdmin()
+        && isValidAdminRosterEntry(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isAdmin()
+        && isValidAdminRosterEntry(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'updatedAt']);
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+  }
+}

@@ -9,6 +9,7 @@ import {
 import { Language, t, Translations } from '../utils/i18n';
 import { ApplicationSlipModal } from '../components/ApplicationSlipModal';
 import { ApplicationTracker } from '../components/ApplicationTracker';
+import { submitCitizenApplication, uploadValidatedMedia } from '../utils/apiSync';
 
 interface Props {
   programs: EmpowermentProgram[];
@@ -72,6 +73,9 @@ export const EmpowermentPage: React.FC<Props> = ({
 
   const [formData, setFormData] = useState(initialForm);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [createdApplication, setCreatedApplication] = useState<ProgramApplication | null>(null);
   const [showSlipModal, setShowSlipModal] = useState(false);
   const [trackedRef, setTrackedRef] = useState('');
@@ -137,19 +141,53 @@ export const EmpowermentPage: React.FC<Props> = ({
     }
   };
 
-  // Document Upload Handler
+  // Document Upload Handler (validates size, MIME type & uploads via hardened server check)
   const handleFileUpload = (docType: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setUploadError('');
+
+    const allowed: Array<'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf'> = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'application/pdf',
+    ];
+    if (!allowed.includes(file.type as any)) {
+      setUploadError('Unsupported document format. Please upload JPG, PNG, WEBP, or PDF files only.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setUploadError('Uploaded file exceeds the 4 MB maximum limit.');
+      return;
+    }
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
+      const dataUrl = reader.result as string;
+      let storedUrl = dataUrl;
+      try {
+        const uploaded = await uploadValidatedMedia({
+          fileName: file.name,
+          mimeType: file.type as 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf',
+          dataBase64: dataUrl,
+          visibility: 'private',
+          category: docType,
+        });
+        storedUrl = uploaded.url;
+      } catch (err) {
+        if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
+          setUploadError(err.message);
+          return;
+        }
+      }
+
       const newDoc: AttachedDocument = {
         id: `doc-${Date.now()}`,
         name: file.name,
         type: docType,
         size: `${(file.size / 1024).toFixed(1)} KB`,
-        dataUrl: reader.result as string,
+        dataUrl: storedUrl,
         uploadedAt: new Date().toISOString().split('T')[0]
       };
       setFormData(prev => ({
@@ -186,11 +224,35 @@ export const EmpowermentPage: React.FC<Props> = ({
   const handlePassportPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setUploadError('');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setUploadError('Passport photograph must be a JPG, PNG, or WEBP image.');
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setUploadError('Passport photograph exceeds the 4 MB limit.');
+      return;
+    }
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
+      const dataUrl = reader.result as string;
+      try {
+        await uploadValidatedMedia({
+          fileName: file.name,
+          mimeType: file.type as 'image/jpeg' | 'image/png' | 'image/webp',
+          dataBase64: dataUrl,
+          visibility: 'private',
+          category: 'passport_photo',
+        });
+      } catch (err) {
+        if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
+          setUploadError(err.message);
+          return;
+        }
+      }
       setFormData(prev => ({
         ...prev,
-        passportPhoto: reader.result as string
+        passportPhoto: dataUrl
       }));
     };
     reader.readAsDataURL(file);
@@ -268,6 +330,7 @@ export const EmpowermentPage: React.FC<Props> = ({
     e.preventDefault();
     if (!selectedProgram || !canSubmit) return;
     setSubmitting(true);
+    setSubmitError('');
 
     const refCode = `DAN-EMP-2026-${Math.floor(10000 + Math.random() * 90000)}`;
     const now = new Date();
@@ -329,16 +392,16 @@ export const EmpowermentPage: React.FC<Props> = ({
 
     let savedRecord = newApplication;
     try {
-      const res = await fetch('/api/applications', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newApplication)
-      });
-      if (res.ok) {
-        savedRecord = await res.json();
+      savedRecord = await submitCitizenApplication({
+        ...newApplication,
+        ...(honeypotWebsite ? { website: honeypotWebsite } : {})
+      } as Partial<ProgramApplication>);
+    } catch (err) {
+      if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
+        setSubmitError(err.message);
+        setSubmitting(false);
+        return;
       }
-    } catch {
-      // Local fallback
     }
 
     try {
@@ -1343,6 +1406,13 @@ export const EmpowermentPage: React.FC<Props> = ({
                       I hereby solemnly certify that all details, NIN credentials, and certificates submitted herein are true, genuine, and directly pertain to my identity. I understand that submitting false claims will result in immediate disqualification and legal liability under constituency verification guidelines.
                     </label>
                   </div>
+                </div>
+              )}
+
+              {(submitError || uploadError) && (
+                <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{submitError || uploadError}</span>
                 </div>
               )}
 

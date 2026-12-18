@@ -24,6 +24,8 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
   const [description, setDescription] = useState('');
   const [justGeneratedRef, setJustGeneratedRef] = useState<string | null>(null);
   const [submittingTicket, setSubmittingTicket] = useState(false);
+  const [submitTicketError, setSubmitTicketError] = useState('');
+  const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [copied, setCopied] = useState(false);
 
   const handleTrack = async (e: React.FormEvent) => {
@@ -78,11 +80,12 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
     e.preventDefault();
     if (!applicantName.trim() || !newTitle.trim() || !description.trim()) return;
     setSubmittingTicket(true);
+    setSubmitTicketError('');
 
     const refCode = `DAN-PET-2026-${Math.floor(10000 + Math.random() * 90000)}`;
     const now = new Date();
 
-    const newTicket: ProgramApplication = {
+    const newTicket: ProgramApplication & { website?: string } = {
       id: `ticket-${Date.now()}`,
       referenceNumber: refCode,
       programId: 'prog-custom-ticket',
@@ -98,6 +101,7 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
       status: 'SUBMITTED',
       currentStage: 'SUBMITTED',
       notes: 'Generated via citizen petition and service ticket portal.',
+      website: honeypotWebsite,
       timeline: [
         {
           stage: 'SUBMITTED',
@@ -109,11 +113,15 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
       ]
     };
 
-    let savedTicket = newTicket;
+    let savedTicket: ProgramApplication = newTicket;
     try {
       savedTicket = await submitCitizenPetition(newTicket);
-    } catch {
-      // Offline fallback saved below
+    } catch (err) {
+      if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
+        setSubmitTicketError(err.message);
+        setSubmittingTicket(false);
+        return;
+      }
     }
 
     try {
@@ -247,6 +255,21 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
             </div>
 
             <form onSubmit={handleGenerateTicket} className="space-y-4 text-xs">
+              <div className="absolute -left-[9999px] h-0 overflow-hidden" aria-hidden="true">
+                <input
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypotWebsite}
+                  onChange={(e) => setHoneypotWebsite(e.target.value)}
+                />
+              </div>
+              {submitTicketError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{submitTicketError}</span>
+                </div>
+              )}
               <div className="space-y-1">
                 <label className="font-bold text-[#103C2E] uppercase">Your Full Name *</label>
                 <input

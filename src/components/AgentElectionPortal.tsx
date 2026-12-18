@@ -7,6 +7,7 @@ import {
 import { PollingUnitAgentLink, ElectionReport } from '../types';
 import { Language, Translations } from '../utils/i18n';
 import { INITIAL_AGENTS, MASTER_CAMPAIGN_KEY } from '../data/initialAgents';
+import { AgentAnalyticsView } from './AgentAnalyticsView';
 
 interface Props {
   initialToken?: string;
@@ -96,29 +97,10 @@ export const AgentElectionPortal: React.FC<Props> = ({
     const healed = getHealedAgents();
     setAvailableAgents(healed);
 
-    // Auto-detect parameters from URL to pre-fill inputs only (NO DIRECT AUTO-LOGIN)
-    const urlParams = new URLSearchParams(window.location.search);
-    let urlToken = urlParams.get('agent_token') || urlParams.get('token') || urlParams.get('user') || initialToken;
-    let urlPwd = urlParams.get('pwd') || urlParams.get('password') || urlParams.get('pass') || '';
-
-    // If initialToken itself contains URL format (e.g. pasted URL)
-    if (urlToken && (urlToken.includes('http') || urlToken.includes('?') || urlToken.includes('&'))) {
-      try {
-        const parsedUrl = new URL(urlToken.startsWith('http') ? urlToken : `https://example.com/${urlToken}`);
-        urlToken = parsedUrl.searchParams.get('agent_token') || parsedUrl.searchParams.get('token') || urlToken;
-        if (!urlPwd) {
-          urlPwd = parsedUrl.searchParams.get('pwd') || parsedUrl.searchParams.get('password') || '';
-        }
-      } catch {}
-    }
-
-    if (urlToken) {
-      setTokenInput(urlToken);
-    }
-    if (urlPwd) {
-      setPasswordInput(urlPwd);
-    }
-    // Note: Direct auto-login is intentionally disabled. Agent must submit credentials.
+    // Security policy: Automatic token pre-filling from URL parameters is disabled.
+    // Agents must manually enter their secure token and credentials.
+    setTokenInput('');
+    setPasswordInput('');
   }, [initialToken]);
 
   const handleVerifyToken = (e: React.FormEvent) => {
@@ -721,6 +703,19 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       : 'Enter candidate votes above'}
                   </span>
                 </div>
+
+                {/* LIVE AGENT ANALYTICS BAR CHART & PIE/DONUT CHART BREAKDOWN */}
+                <AgentAnalyticsView
+                  danmajeVotes={parseInt(formData.danmajeVotes || '0', 10)}
+                  opponentVotes={parseInt(formData.opponentVotes || '0', 10)}
+                  otherVotes={parseInt(formData.otherPartyVotes || '0', 10)}
+                  danmajeParty={formData.danmajeParty}
+                  opponentParty={formData.opponentParty}
+                  registered={parseInt(formData.totalRegisteredVoters || '0', 10)}
+                  accredited={parseInt(formData.totalAccreditedVoters || '0', 10)}
+                  valid={parseInt(formData.totalValidVotes || '0', 10)}
+                  rejected={parseInt(formData.rejectedVotes || '0', 10)}
+                />
               </div>
 
               {/* Collation Inquiries & Incident Notes */}

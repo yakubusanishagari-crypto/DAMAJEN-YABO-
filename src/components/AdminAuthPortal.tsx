@@ -92,6 +92,17 @@ export const AdminAuthPortal: React.FC<Props> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState(initialNotice || '');
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
+  const [capsLockOn, setCapsLockOn] = useState(false);
+  const onAuthenticatedRef = React.useRef(onAuthenticated);
+  onAuthenticatedRef.current = onAuthenticated;
+
+  const safeParseJson = async (res: Response): Promise<any> => {
+    try {
+      return await res.json();
+    } catch {
+      return {};
+    }
+  };
 
   // Initialize & check existing server session or first-run status
   useEffect(() => {
@@ -101,15 +112,15 @@ export const AdminAuthPortal: React.FC<Props> = ({
     async function checkAuthBootstrap() {
       try {
         const [statusRes, sessionRes] = await Promise.all([
-          fetch('/api/admin/auth/status', { credentials: 'same-origin' }),
-          fetch('/api/admin/auth/session', { credentials: 'same-origin' })
+          fetch('/api/admin/auth/status', { credentials: 'same-origin', cache: 'no-store' }),
+          fetch('/api/admin/auth/session', { credentials: 'same-origin', cache: 'no-store' })
         ]);
 
         if (cancelled) return;
 
         let parsedStatus: AuthStatusResponse | null = null;
         if (statusRes.ok) {
-          parsedStatus = await statusRes.json();
+          parsedStatus = await safeParseJson(statusRes);
           setStatusData(parsedStatus);
           if (parsedStatus?.defaultAdminEmail) {
             setEmail(parsedStatus.defaultAdminEmail);
@@ -122,8 +133,8 @@ export const AdminAuthPortal: React.FC<Props> = ({
         }
 
         if (sessionRes.ok) {
-          const ses = await sessionRes.json();
-          if (ses.authenticated && ses.token && ses.user) {
+          const ses = await safeParseJson(sessionRes);
+          if (ses?.authenticated && ses?.token && ses?.user) {
             setInMemoryAuthToken(ses.token);
             if (ses.requiresPasswordChange) {
               setPendingToken(ses.token);
@@ -133,7 +144,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
               setView('force_change');
               return;
             }
-            onAuthenticated(ses.user, ses.token, ses.sessionInfo);
+            onAuthenticatedRef.current(ses.user, ses.token, ses.sessionInfo);
             return;
           }
         }
@@ -155,7 +166,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
     return () => {
       cancelled = true;
     };
-  }, [onAuthenticated]);
+  }, []);
 
   // Countdown timer for temporary account lockout / rate-limit wait
   useEffect(() => {
@@ -251,13 +262,14 @@ export const AdminAuthPortal: React.FC<Props> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'DanmajeAdminClient' },
         credentials: 'same-origin',
+        cache: 'no-store',
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           password,
           rememberMe
         })
       });
-      const data = await res.json();
+      const data = await safeParseJson(res);
 
       if (!res.ok) {
         if (data.lockoutRemainingSeconds) {
@@ -265,8 +277,13 @@ export const AdminAuthPortal: React.FC<Props> = ({
         } else if (data.retryAfterSeconds) {
           setLockoutSeconds(data.retryAfterSeconds);
         }
-        setErrorMsg(data.error || 'Authentication failed.');
+        setErrorMsg(data.error || `Authentication failed (HTTP ${res.status}).`);
         setPassword('');
+        return;
+      }
+
+      if (!data.token || !data.user) {
+        setErrorMsg('Unexpected response from authentication server. Please try again.');
         return;
       }
 
@@ -286,9 +303,9 @@ export const AdminAuthPortal: React.FC<Props> = ({
         return;
       }
 
-      onAuthenticated(data.user, data.token, data.sessionInfo);
+      onAuthenticatedRef.current(data.user, data.token, data.sessionInfo);
     } catch {
-      setErrorMsg('Unable to connect to authentication server.');
+      setErrorMsg('Unable to connect to authentication server. Please check your connection and try again.');
     } finally {
       setSubmitting(false);
     }
@@ -522,14 +539,22 @@ export const AdminAuthPortal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#08221A] overflow-y-auto flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-4xl bg-white rounded-2xl border border-stone-200/80 shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 my-auto">
+    <div className="fixed inset-0 z-50 bg-gradient-to-br from-[#061B14] via-[#0B2E22] to-[#051610] overflow-y-auto flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-4xl bg-white rounded-3xl border border-[#C6A15B]/30 shadow-[0_30px_80px_-15px_rgba(0,0,0,0.65)] overflow-hidden my-auto">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#C6A15B] via-[#E8CC88] to-[#C6A15B]" />
+        <div className="grid grid-cols-1 lg:grid-cols-12">
         {/* Left Institutional Context Column */}
-        <div className="lg:col-span-5 bg-[#0D3327] text-white p-7 sm:p-9 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#C6A15B]/25">
+        <div className="lg:col-span-5 bg-gradient-to-b from-[#0D3327] via-[#0A291F] to-[#071E17] text-white p-7 sm:p-9 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#C6A15B]/25">
           <div className="space-y-6">
             <div className="flex items-center justify-between">
-              <div className="w-12 h-12 rounded-xl bg-[#072118] border border-[#C6A15B]/50 p-1.5 flex items-center justify-center">
-                <img src="/official_logo.png" alt="Official Constituency Crest" className="w-full h-full object-contain" />
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-[#072118] border border-[#C6A15B]/60 p-1.5 flex items-center justify-center shadow-lg ring-2 ring-[#C6A15B]/15">
+                  <img src="/official_logo.png" alt="Official Constituency Crest" className="w-full h-full object-contain" />
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/80 border border-[#C6A15B]/30 text-[10px] font-semibold tracking-wider uppercase text-[#E8CC88]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Verified Gateway
+                </span>
               </div>
               <button
                 type="button"
@@ -541,8 +566,8 @@ export const AdminAuthPortal: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="space-y-2">
-              <div className="text-xs font-medium text-[#DFC07C] tracking-wide">
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold text-[#DFC07C] tracking-wide">
                 10th National Assembly · Yabo/Shagari Constituency
               </div>
               <h1 className="font-['Manrope'] text-2xl sm:text-[26px] font-bold tracking-tight text-white leading-snug" style={{ textWrap: 'balance' }}>
@@ -554,18 +579,18 @@ export const AdminAuthPortal: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="pt-8 mt-8 border-t border-white/10 space-y-3 text-xs text-emerald-100/80">
+          <div className="pt-8 mt-8 border-t border-white/10 space-y-3 text-xs text-emerald-100/85">
             <div className="flex items-start gap-2.5">
               <ShieldCheck className="w-4 h-4 text-[#DFC07C] shrink-0 mt-0.5" />
-              <span>Salted cryptographic password hashing & server-verified sessions</span>
+              <span>Salted cryptographic password hashing &amp; server-verified sessions</span>
             </div>
             <div className="flex items-start gap-2.5">
               <Lock className="w-4 h-4 text-[#DFC07C] shrink-0 mt-0.5" />
-              <span>Automatic inactivity expiration & temporary lockout after 5 failed attempts</span>
+              <span>Automatic inactivity expiration &amp; temporary lockout after 5 failed attempts</span>
             </div>
             <div className="flex items-start gap-2.5">
               <KeyRound className="w-4 h-4 text-[#DFC07C] shrink-0 mt-0.5" />
-              <span>Mandatory first-login password update before dashboard access</span>
+              <span>Role-based access controls &amp; offline backup recovery codes</span>
             </div>
           </div>
         </div>
@@ -816,20 +841,28 @@ export const AdminAuthPortal: React.FC<Props> = ({
                     type={showPassword ? 'text' : 'password'}
                     required
                     autoComplete="current-password"
-                    placeholder="Enter password"
+                    placeholder="Enter administrator password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pl-10 pr-11 py-2.5 bg-white border border-stone-300 rounded-xl text-sm text-stone-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#103C2E]"
+                    onKeyUp={(e) => setCapsLockOn(e.getModifierState('CapsLock'))}
+                    onKeyDown={(e) => setCapsLockOn(e.getModifierState('CapsLock'))}
+                    className="w-full min-h-[46px] pl-10 pr-12 py-2.5 bg-white border border-stone-300 rounded-xl text-sm text-stone-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#103C2E]"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-stone-500 hover:text-stone-900 cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-stone-500 hover:text-stone-900 cursor-pointer rounded-lg hover:bg-stone-100 transition"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                {capsLockOn && (
+                  <p className="text-[11px] font-medium text-amber-700 flex items-center gap-1 pt-0.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Caps Lock is currently on. Passwords are case-sensitive.</span>
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center justify-between pt-1">
@@ -850,7 +883,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={submitting || lockoutSeconds > 0}
-                className="w-full min-h-[44px] bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white font-semibold py-3 px-4 rounded-xl text-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[48px] bg-gradient-to-r from-[#103C2E] via-[#0D3327] to-[#103C2E] hover:from-[#09291F] hover:to-[#09291F] disabled:opacity-60 text-white font-semibold py-3 px-4 rounded-xl text-sm shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
               >
                 {submitting ? (
                   <>
@@ -862,7 +895,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
                 ) : (
                   <>
                     <Lock className="w-4 h-4 text-[#DFC07C]" />
-                    <span>Sign In Securely</span>
+                    <span>Sign In to Dashboard</span>
                   </>
                 )}
               </button>
@@ -1165,6 +1198,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
               </p>
             </form>
           )}
+        </div>
         </div>
       </div>
     </div>

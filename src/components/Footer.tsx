@@ -35,133 +35,148 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
         {/* ========================================================================= */}
         {/* 1. WORLD-CLASS REDESIGNED 4-ACTION FOOTER HUB (WhatsApp, Gallery, Projects, Email) */}
         {/* ========================================================================= */}
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              <h3 className="font-['Manrope'] font-extrabold text-xs sm:text-sm uppercase tracking-wider text-emerald-300">
-                {currentLang === 'ha' 
-                  ? 'Hanyoyin Sadarwa da Ayyukan Mazaba' 
-                  : currentLang === 'ar' 
-                  ? 'قنوات التواصل المباشر وخدمات الدائرة' 
-                  : 'Direct Public Service & Official Portals'}
-              </h3>
+        <div className="relative bg-gradient-to-br from-[#092e22]/90 via-[#052017]/95 to-[#02120c]/98 backdrop-blur-2xl border-2 border-emerald-500/40 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-emerald-950/60 overflow-hidden">
+          {/* Ambient decorative glowing backdrops */}
+          <div className="absolute -right-20 -top-20 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+          <div className="absolute -left-20 -bottom-20 w-72 h-72 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none"></div>
+
+          <div className="relative z-10 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-500/25 pb-4">
+              <div className="flex items-center gap-3">
+                <span className="w-3.5 h-3.5 rounded-full bg-emerald-400 animate-ping shadow-lg shadow-emerald-400/50"></span>
+                <h3 className="font-['Manrope'] font-black text-sm sm:text-base uppercase tracking-wider text-emerald-300 drop-shadow-sm">
+                  {currentLang === 'ha' 
+                    ? 'Hanyoyin Sadarwa da Ayyukan Mazaba' 
+                    : currentLang === 'ar' 
+                    ? 'قنوات التواصل المباشر وخدمات الدائرة' 
+                    : 'Direct Public Service & Official Portals'}
+                </h3>
+              </div>
+              <span className="text-xs text-emerald-300/90 font-semibold px-3.5 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 inline-flex items-center gap-1.5 shadow-sm">
+                <Shield className="w-3.5 h-3.5 text-emerald-400" />
+                {currentLang === 'ha'
+                  ? 'Sadarwa kai tsaye tare da ofishin wakili'
+                  : currentLang === 'ar'
+                  ? 'متاحة لخدمة جميع أهالي الدائرة'
+                  : 'Verified Official Liaison Desks'}
+              </span>
             </div>
-            <span className="text-[11px] text-stone-400">
-              {currentLang === 'ha'
-                ? 'Sadarwa kai tsaye tare da ofishin wakili'
-                : currentLang === 'ar'
-                ? 'متاحة لخدمة جميع أهالي الدائرة'
-                : 'Verified channels for constituent engagement'}
-            </span>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. WhatsApp Liaison Desk */}
-            <a
-              href="https://wa.me/2348000000000?text=Hello%20Hon.%20Umar%20Yusuf%20Danmaje%20Yabo,%20I%20am%20contacting%20from%20Yabo/Shagari%20Constituency."
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group bg-[#08241B] hover:bg-[#0D3629] p-4 sm:p-5 rounded-2xl border border-emerald-800/50 hover:border-emerald-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-all duration-300 shadow-md hover:shadow-xl active:scale-[0.985] flex items-center gap-3.5 cursor-pointer min-h-[108px]"
-              title="Official WhatsApp Liaison Desk"
-            >
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#103C2E] to-[#061D16] border border-[#25D366]/40 text-[#25D366] flex items-center justify-center shadow-md group-hover:scale-105 group-hover:border-[#25D366] transition-all duration-300 shrink-0">
-                <MessageCircle className="w-6 h-6 fill-current" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-1">
-                  <h4 className="font-['Manrope'] font-bold text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider">
-                    {t('footerWhatsappTitle', currentLang, translations).toUpperCase()}
-                  </h4>
-                  <span className="inline-block w-2 h-2 rounded-full bg-[#25D366] shadow-xs shrink-0"></span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {/* 1. WhatsApp Liaison Desk */}
+              <a
+                href="https://wa.me/2348000000000?text=Hello%20Hon.%20Umar%20Yusuf%20Danmaje%20Yabo,%20I%20am%20contacting%20from%20Yabo/Shagari%20Constituency."
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group relative bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border-2 border-emerald-400/50 hover:border-[#25D366] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#25D366] transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-[#25D366]/40 hover:-translate-y-1.5 active:scale-[0.985] flex items-center gap-4 cursor-pointer min-h-[128px]"
+                title="Official WhatsApp Liaison Desk"
+              >
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#124231] to-[#071f16] border-2 border-[#25D366] text-[#25D366] flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:rotate-6 transition-all duration-300 shrink-0">
+                  <MessageCircle className="w-7 h-7 fill-current" />
                 </div>
-                <p className="text-xs text-stone-300 font-normal mt-0.5 leading-snug line-clamp-1">
-                  {t('footerWhatsappSubtitle', currentLang, translations)}
-                </p>
-                <span className="text-[10px] sm:text-[11px] text-[#25D366] font-extrabold uppercase tracking-wider mt-1.5 inline-flex items-center gap-1 group-hover:underline">
-                  <span>CHAT ON WHATSAPP</span>
-                  <ExternalLink className="w-3 h-3" />
-                </span>
-              </div>
-            </a>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
+                      {t('footerWhatsappTitle', currentLang, translations).toUpperCase()}
+                    </h4>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#25D366]/30 border border-[#25D366] text-[#25D366] text-[10px] font-black uppercase tracking-wider animate-pulse">
+                      ONLINE
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1">
+                    {t('footerWhatsappSubtitle', currentLang, translations)}
+                  </p>
+                  <div className="text-[11px] text-[#25D366] font-black uppercase tracking-widest mt-2.5 inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
+                    <span>CHAT LIVE NOW</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </div>
+                </div>
+              </a>
 
-            {/* 2. Media & Speeches Gallery */}
-            <button
-              onClick={() => navigateTo('gallery')}
-              className="group text-left bg-[#08241B] hover:bg-[#0D3629] p-4 sm:p-5 rounded-2xl border border-emerald-800/50 hover:border-emerald-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-all duration-300 shadow-md hover:shadow-xl active:scale-[0.985] flex items-center gap-3.5 cursor-pointer min-h-[108px] w-full"
-              title="Official Media & Gallery Archive"
-            >
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#103C2E] to-[#061D16] border border-emerald-700/50 text-emerald-300 flex items-center justify-center shadow-md group-hover:scale-105 group-hover:border-emerald-400 transition-all duration-300 shrink-0">
-                <Film className="w-6 h-6" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-1">
-                  <h4 className="font-['Manrope'] font-bold text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider">
-                    {t('footerGalleryTitle', currentLang, translations).toUpperCase()}
-                  </h4>
-                  <ChevronRight className="w-3.5 h-3.5 text-emerald-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+              {/* 2. Media & Speeches Gallery */}
+              <button
+                onClick={() => navigateTo('gallery')}
+                className="group relative text-left bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border-2 border-emerald-400/50 hover:border-emerald-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-emerald-900/50 hover:-translate-y-1.5 active:scale-[0.985] flex items-center gap-4 cursor-pointer min-h-[128px] w-full"
+                title="Official Media & Gallery Archive"
+              >
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#124231] to-[#071f16] border-2 border-emerald-300 text-emerald-300 flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:-rotate-6 transition-all duration-300 shrink-0">
+                  <Film className="w-7 h-7" />
                 </div>
-                <p className="text-xs text-stone-300 font-normal mt-0.5 leading-snug line-clamp-1">
-                  {t('footerGallerySubtitle', currentLang, translations)}
-                </p>
-                <span className="text-[10px] sm:text-[11px] text-emerald-300 font-extrabold uppercase tracking-wider mt-1.5 inline-flex items-center gap-1 group-hover:underline">
-                  <span>{currentLang === 'ha' ? 'DUBA HOTUNA' : currentLang === 'ar' ? 'استعراض المعرض' : 'BROWSE ARCHIVE'}</span>
-                  <ArrowRight className="w-3 h-3" />
-                </span>
-              </div>
-            </button>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
+                      {t('footerGalleryTitle', currentLang, translations).toUpperCase()}
+                    </h4>
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-300 text-emerald-200 text-[10px] font-black uppercase tracking-wider">
+                      ARCHIVE
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1">
+                    {t('footerGallerySubtitle', currentLang, translations)}
+                  </p>
+                  <div className="text-[11px] text-emerald-300 font-black uppercase tracking-widest mt-2.5 inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
+                    <span>{currentLang === 'ha' ? 'DUBA HOTUNA' : currentLang === 'ar' ? 'استعراض المعرض' : 'BROWSE ARCHIVE'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </div>
+                </div>
+              </button>
 
-            {/* 3. Constituency Capital Projects */}
-            <button
-              onClick={() => navigateTo('projects')}
-              className="group text-left bg-[#08241B] hover:bg-[#0D3629] p-4 sm:p-5 rounded-2xl border border-emerald-800/50 hover:border-emerald-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-all duration-300 shadow-md hover:shadow-xl active:scale-[0.985] flex items-center gap-3.5 cursor-pointer min-h-[108px] w-full"
-              title="Track Constituency Capital Projects"
-            >
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#103C2E] to-[#061D16] border border-emerald-700/50 text-emerald-300 flex items-center justify-center shadow-md group-hover:scale-105 group-hover:border-emerald-400 transition-all duration-300 shrink-0 font-extrabold">
-                <Building2 className="w-6 h-6" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-1">
-                  <h4 className="font-['Manrope'] font-bold text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider">
-                    {t('footerProjectsTitle', currentLang, translations).toUpperCase()}
-                  </h4>
-                  <ChevronRight className="w-3.5 h-3.5 text-emerald-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+              {/* 3. Constituency Capital Projects */}
+              <button
+                onClick={() => navigateTo('projects')}
+                className="group relative text-left bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border-2 border-emerald-400/50 hover:border-amber-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-500 transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-amber-900/40 hover:-translate-y-1.5 active:scale-[0.985] flex items-center gap-4 cursor-pointer min-h-[128px] w-full"
+                title="Track Constituency Capital Projects"
+              >
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#124231] to-[#071f16] border-2 border-amber-400 text-amber-300 flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:rotate-6 transition-all duration-300 shrink-0">
+                  <Building2 className="w-7 h-7" />
                 </div>
-                <p className="text-xs text-stone-300 font-normal mt-0.5 leading-snug line-clamp-1">
-                  {t('footerProjectsSubtitle', currentLang, translations)}
-                </p>
-                <span className="text-[10px] sm:text-[11px] text-emerald-300 font-extrabold uppercase tracking-wider mt-1.5 inline-flex items-center gap-1 group-hover:underline">
-                  <span>{currentLang === 'ha' ? 'DUBA AYYUKA' : currentLang === 'ar' ? 'عرض المشاريع' : 'TRACK DELIVERABLES'}</span>
-                  <ArrowRight className="w-3 h-3" />
-                </span>
-              </div>
-            </button>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-amber-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
+                      {t('footerProjectsTitle', currentLang, translations).toUpperCase()}
+                    </h4>
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-500/30 border border-amber-400 text-amber-200 text-[10px] font-black uppercase tracking-wider">
+                      24+ ACTIVE
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1">
+                    {t('footerProjectsSubtitle', currentLang, translations)}
+                  </p>
+                  <div className="text-[11px] text-amber-300 font-black uppercase tracking-widest mt-2.5 inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
+                    <span>{currentLang === 'ha' ? 'DUBA AYYUKA' : currentLang === 'ar' ? 'عرض المشاريع' : 'TRACK DELIVERABLES'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </div>
+                </div>
+              </button>
 
-            {/* 4. Official Email Desk */}
-            <a
-              href="mailto:contact@danmayeyabo.gov.ng"
-              className="group bg-[#08241B] hover:bg-[#0D3629] p-4 sm:p-5 rounded-2xl border border-emerald-800/50 hover:border-emerald-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-all duration-300 shadow-md hover:shadow-xl active:scale-[0.985] flex items-center gap-3.5 cursor-pointer min-h-[108px]"
-              title="Send Official Correspondence"
-            >
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#103C2E] to-[#061D16] border border-emerald-700/50 text-emerald-300 flex items-center justify-center shadow-md group-hover:scale-105 group-hover:border-emerald-400 transition-all duration-300 shrink-0">
-                <Mail className="w-6 h-6" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-1">
-                  <h4 className="font-['Manrope'] font-bold text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider">
-                    {t('footerEmailTitle', currentLang, translations).toUpperCase()}
-                  </h4>
-                  <ExternalLink className="w-3.5 h-3.5 text-emerald-400 group-hover:text-emerald-300 shrink-0" />
+              {/* 4. Official Email Desk */}
+              <a
+                href="mailto:contact@danmayeyabo.gov.ng"
+                className="group relative bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border-2 border-emerald-400/50 hover:border-emerald-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-emerald-900/50 hover:-translate-y-1.5 active:scale-[0.985] flex items-center gap-4 cursor-pointer min-h-[128px]"
+                title="Send Official Correspondence"
+              >
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#124231] to-[#071f16] border-2 border-emerald-300 text-emerald-300 flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:-rotate-6 transition-all duration-300 shrink-0">
+                  <Mail className="w-7 h-7" />
                 </div>
-                <p className="text-xs text-stone-300 font-normal mt-0.5 leading-snug line-clamp-1">
-                  {t('footerEmailSubtitle', currentLang, translations)}
-                </p>
-                <span className="text-[10px] sm:text-[11px] text-emerald-300 font-extrabold uppercase tracking-wider mt-1.5 inline-flex items-center gap-1 group-hover:underline truncate">
-                  <span>SEND OFFICIAL EMAIL</span>
-                  <ArrowRight className="w-3 h-3 shrink-0" />
-                </span>
-              </div>
-            </a>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
+                      {t('footerEmailTitle', currentLang, translations).toUpperCase()}
+                    </h4>
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-300 text-emerald-200 text-[10px] font-black uppercase tracking-wider">
+                      VERIFIED
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1">
+                    {t('footerEmailSubtitle', currentLang, translations)}
+                  </p>
+                  <div className="text-[11px] text-emerald-300 font-black uppercase tracking-widest mt-2.5 inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform truncate">
+                    <span>SEND OFFICIAL EMAIL</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </div>
+                </div>
+              </a>
+            </div>
           </div>
         </div>
 
@@ -343,6 +358,15 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
             </button>
             <button onClick={() => navigateTo('accessibility')} className="hover:text-emerald-300 transition cursor-pointer font-bold text-xs uppercase">
               {t('accessibility', currentLang, translations).toUpperCase()}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-emerald-700/40 border border-emerald-700/50 hover:border-emerald-400/70 text-emerald-300 hover:text-white transition cursor-pointer font-bold text-xs uppercase"
+              title="Open Executive Admin Portal (Ctrl+Shift+A)"
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>ADMIN PORTAL</span>
             </button>
           </div>
         </div>

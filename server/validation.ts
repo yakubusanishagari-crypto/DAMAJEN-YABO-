@@ -1,0 +1,245 @@
+import { z } from 'zod';
+
+const cleanText = (max: number) =>
+  z.string().trim().max(max, `Text exceeds maximum length of ${max} characters.`);
+
+const phoneRegex = /^[+0-9()\-\s]{7,25}$/;
+const optionalHoneypot = z.object({
+  website: z.string().max(100).optional(),
+  _hp: z.string().max(100).optional(),
+});
+
+export function hasTriggeredHoneypot(body: unknown): boolean {
+  if (!body || typeof body !== 'object') return false;
+  const obj = body as Record<string, unknown>;
+  const w = typeof obj.website === 'string' ? obj.website.trim() : '';
+  const hp = typeof obj._hp === 'string' ? obj._hp.trim() : '';
+  return w.length > 0 || hp.length > 0;
+}
+
+export const contactSubmissionSchema = optionalHoneypot.extend({
+  name: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(120),
+  email: z.string().trim().email('Please provide a valid email address.').max(120),
+  phone: z
+    .string()
+    .trim()
+    .regex(phoneRegex, 'Please enter a valid phone number (7–25 digits/symbols).'),
+  category: z.enum([
+    'General Inquiry',
+    'Project Support',
+    'Community Issue',
+    'Empowerment Inquiry',
+    'Media Request',
+  ]),
+  message: z
+    .string()
+    .trim()
+    .min(10, 'Message must be at least 10 characters long.')
+    .max(4000, 'Message must not exceed 4,000 characters.'),
+});
+
+const attachedDocSchema = z.object({
+  id: z.string().trim().max(100),
+  name: z.string().trim().min(1).max(160),
+  type: z.string().trim().min(1).max(80),
+  size: z.string().trim().max(40).optional(),
+  dataUrl: z.string().max(5_500_000).optional(),
+  uploadedAt: z.string().trim().max(40).optional(),
+});
+
+export const programApplicationSchema = optionalHoneypot.extend({
+  id: z.string().trim().max(100).optional(),
+  referenceNumber: z.string().trim().max(64).optional(),
+  referenceCode: z.string().trim().max(64).optional(),
+  programId: z.string().trim().min(1).max(100),
+  programTitle: z.string().trim().min(2).max(200),
+  programCategory: cleanText(100).optional(),
+  applicantName: z.string().trim().min(2, 'Applicant full name is required.').max(120),
+  gender: z.enum(['Male', 'Female', 'Other']).optional(),
+  dob: cleanText(30).optional(),
+  nin: z
+    .string()
+    .trim()
+    .max(20)
+    .refine((v) => !v || /^[0-9*\-\s]{6,20}$/.test(v), 'Invalid NIN format.')
+    .optional(),
+  email: z.string().trim().email('Please provide a valid applicant email address.').max(120),
+  phone: z
+    .string()
+    .trim()
+    .regex(phoneRegex, 'Please enter a valid contact phone number.'),
+  altPhone: cleanText(25).optional(),
+  lga: z.enum(['Yabo', 'Shagari', 'Other']).optional(),
+  wardOrTown: z.string().trim().min(2, 'Ward or town is required.').max(120),
+  residentialAddress: cleanText(300).optional(),
+  passportPhoto: z.string().max(2_800_000).optional(),
+  awardGrantPackage: cleanText(200).optional(),
+  highestEducation: cleanText(120).optional(),
+  institutionName: cleanText(180).optional(),
+  courseOfStudy: cleanText(180).optional(),
+  graduationYear: cleanText(20).optional(),
+  employmentStatus: cleanText(80).optional(),
+  monthlyIncome: cleanText(80).optional(),
+  qualifications: cleanText(600).optional().default(''),
+  statement: z
+    .string()
+    .trim()
+    .min(10, 'Personal statement must be at least 10 characters.')
+    .max(5000, 'Statement must not exceed 5,000 characters.'),
+  targetGrantUse: cleanText(1000).optional(),
+  hasReceivedPreviousSupport: z.enum(['Yes', 'No']).optional(),
+  previousSupportDetails: cleanText(500).optional(),
+  bankName: cleanText(120).optional(),
+  accountNumber: cleanText(30).optional(),
+  accountName: cleanText(120).optional(),
+  documents: z.array(attachedDocSchema).max(8).optional(),
+  date: cleanText(40).optional(),
+  submissionTime: cleanText(40).optional(),
+  status: z.string().trim().max(40).optional(),
+  currentStage: cleanText(40).optional(),
+  timeline: z.array(z.any()).max(25).optional(),
+  notes: cleanText(2000).optional(),
+});
+
+export const petitionSubmissionSchema = optionalHoneypot.extend({
+  id: z.string().trim().max(100).optional(),
+  referenceNumber: z.string().trim().max(64).optional(),
+  programId: z.string().trim().max(100).optional(),
+  programTitle: z.string().trim().min(3, 'Petition subject must be at least 3 characters.').max(200),
+  programCategory: cleanText(100).optional(),
+  applicantName: z.string().trim().min(2, 'Your full name is required.').max(120),
+  email: z.string().trim().email().max(120).optional().or(z.literal('')),
+  phone: z
+    .string()
+    .trim()
+    .regex(phoneRegex, 'Please provide a valid phone number.'),
+  wardOrTown: z.string().trim().min(2, 'Ward or LGA is required.').max(120),
+  qualifications: cleanText(200).optional(),
+  statement: z
+    .string()
+    .trim()
+    .min(10, 'Please provide a detailed petition description (min 10 characters).')
+    .max(5000),
+  date: cleanText(40).optional(),
+  status: z.string().trim().max(40).optional(),
+  currentStage: cleanText(40).optional(),
+  notes: cleanText(2000).optional(),
+  timeline: z.array(z.any()).max(25).optional(),
+});
+
+export const analyticsTrackSchema = z.object({
+  path: z.string().trim().max(80).optional(),
+  title: z.string().trim().max(120).optional(),
+  device: z.enum(['Desktop', 'Mobile', 'Tablet']).optional(),
+  source: z.string().trim().max(60).optional(),
+  visitorId: z.string().trim().max(64).optional(),
+  isNewSession: z.boolean().optional(),
+});
+
+export const statsUpdateSchema = z.object({
+  projectsCount: z.string().trim().min(1).max(32),
+  billsCount: z.string().trim().min(1).max(32),
+  citizensCount: z.string().trim().min(1).max(32),
+  wardsCount: z.string().trim().min(1).max(32),
+});
+
+export const projectSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  category: z.enum([
+    'Roads & Infrastructure',
+    'Education',
+    'Healthcare',
+    'Water & Sanitation',
+    'Youth Development',
+    'Women Empowerment',
+    'Agriculture',
+    'Community Facilities',
+  ]),
+  location: z.string().trim().min(2).max(160),
+  status: z.enum(['Proposed', 'Ongoing', 'Completed', 'Suspended']),
+  description: z.string().trim().min(5).max(5000),
+  startDate: z.string().trim().max(40).optional().default(''),
+  completionDate: z.string().trim().max(40).optional(),
+  budgetNotes: z.string().trim().max(500).optional(),
+  expenditure: z.string().trim().max(100).optional(),
+  year: z.string().trim().max(16).optional(),
+  currency: z.string().trim().max(16).optional(),
+  contractor: z.string().trim().max(160).optional(),
+  images: z.array(z.string().max(1000)).max(20).optional().default([]),
+  updates: z.array(z.any()).max(40).optional().default([]),
+  date: z.string().trim().max(40).optional().default(() => new Date().toISOString().split('T')[0]),
+  isFeatured: z.boolean().optional(),
+});
+
+export const newsSchema = z.object({
+  title: z.string().trim().min(2).max(240),
+  excerpt: z.string().trim().min(2).max(600),
+  content: z.string().trim().min(5).max(20000),
+  category: z.enum(['Press Release', 'Constituency News', 'Legislative Update', 'Speech', 'Event']),
+  date: z.string().trim().min(4).max(40),
+  imageUrl: z.string().trim().max(1000).optional().default('/official_logo.png'),
+  videoUrl: z.string().trim().max(1000).optional(),
+  showOnHomepage: z.boolean().optional(),
+  author: z.string().trim().min(2).max(120),
+  isFeatured: z.boolean().optional(),
+  tags: z.array(z.string().trim().max(40)).max(20).optional().default([]),
+});
+
+export const ALLOWED_UPLOAD_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+] as const;
+
+export type AllowedUploadMime = (typeof ALLOWED_UPLOAD_MIME_TYPES)[number];
+
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB decoded binary limit
+
+export const uploadRequestSchema = z.object({
+  fileName: z.string().trim().min(1).max(160),
+  mimeType: z.enum(ALLOWED_UPLOAD_MIME_TYPES),
+  dataBase64: z.string().min(8).max(6_200_000),
+  visibility: z.enum(['public', 'private']).optional().default('private'),
+  category: z.string().trim().max(64).optional().default('general'),
+});
+
+export function verifyMagicBytes(buffer: Buffer, mimeType: AllowedUploadMime): boolean {
+  if (!buffer || buffer.length < 4) return false;
+  switch (mimeType) {
+    case 'image/jpeg':
+      return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    case 'image/png':
+      return (
+        buffer.length >= 8 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47 &&
+        buffer[4] === 0x0d &&
+        buffer[5] === 0x0a &&
+        buffer[6] === 0x1a &&
+        buffer[7] === 0x0a
+      );
+    case 'image/webp':
+      return (
+        buffer.length >= 12 &&
+        buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+      );
+    case 'application/pdf':
+      return buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    default:
+      return false;
+  }
+}
+
+export function sanitizeFileName(raw: string): string {
+  const base = raw.split(/[\\/]/).pop() || 'upload';
+  const cleaned = base.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.{2,}/g, '.');
+  return cleaned.slice(0, 120) || 'upload';
+}
+
+export function formatZodError(err: z.ZodError): string {
+  return err.issues.map((issue) => issue.message).slice(0, 3).join(' ');
+}

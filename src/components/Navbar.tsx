@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Menu, X, Globe, ChevronDown } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
 import { OfficialCrest } from './OfficialCrest';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface Props {
   currentTab: string;
@@ -265,6 +266,7 @@ export const Navbar: React.FC<Props> = ({
 
         {/* Right Controls: Multilingual Selector & Contact Action */}
         <div className="hidden xl:flex items-center gap-2.5">
+          <PWAInstallButton />
           <div className="relative">
             <button
               onClick={() => setLangDropdownOpen(!langDropdownOpen)}
@@ -303,6 +305,7 @@ export const Navbar: React.FC<Props> = ({
 
         {/* Mobile Navigation Toggle & Quick Language Switcher */}
         <div className="xl:hidden flex items-center gap-2">
+          <PWAInstallButton />
           <select
             value={currentLang}
             onChange={(e) => setCurrentLang(e.target.value as Language)}

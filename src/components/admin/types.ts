@@ -11,7 +11,6 @@ export type DashboardTab =
   | 'enquiries'
   | 'election'
   | 'cybersecurity'
-  | 'sms_ussd'
   | 'settings';
 
 export interface LocalActivityLog {

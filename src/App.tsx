@@ -29,6 +29,8 @@ import { ConstituencyGISMap } from './components/ConstituencyGISMap';
 import { TownHallWidget } from './components/TownHallWidget';
 import { PetitionTrackerWidget } from './components/PetitionTrackerWidget';
 import { ParliamentaryGazetteExporter } from './components/ParliamentaryGazetteExporter';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 export interface ConstituencyStats {
   projectsCount: string;
@@ -53,7 +55,14 @@ export default function App() {
   }, [currentTab, adminOpen]);
 
   useEffect(() => {
-    if (window.location.pathname.includes('admin')) {
+    const params = new URLSearchParams(window.location.search);
+    const wantsAdmin =
+      window.location.pathname.toLowerCase().includes('admin') ||
+      window.location.hash.toLowerCase() === '#admin' ||
+      params.get('admin') === '1' ||
+      params.get('admin') === 'true';
+
+    if (wantsAdmin) {
       setAdminOpen(true);
       window.history.replaceState({}, '', '/');
     }
@@ -246,15 +255,17 @@ export default function App() {
   }
 
   return (
-    <div className={`min-h-screen flex flex-col bg-[#FAF9F5] text-[#242824] selection:bg-[#C6A15B] selection:text-[#09291F] ${currentLang === 'ar' ? 'font-serif' : ''}`}>
-      <Navbar
-        currentTab={currentTab}
-        setCurrentTab={setCurrentTab}
-        currentLang={currentLang}
-        setCurrentLang={setCurrentLang}
-        translations={translations}
-        onOpenAdmin={() => setAdminOpen(true)}
-      />
+    <ErrorBoundary>
+      <div className={`min-h-screen flex flex-col bg-[#FAF9F5] text-[#242824] selection:bg-[#C6A15B] selection:text-[#09291F] ${currentLang === 'ar' ? 'font-serif' : ''}`}>
+        <OfflineIndicator />
+        <Navbar
+          currentTab={currentTab}
+          setCurrentTab={setCurrentTab}
+          currentLang={currentLang}
+          setCurrentLang={setCurrentLang}
+          translations={translations}
+          onOpenAdmin={() => setAdminOpen(true)}
+        />
 
       <main className="flex-1">
         {currentTab === 'home' && (
@@ -380,6 +391,7 @@ export default function App() {
           onClose={() => setAdminOpen(false)}
         />
       )}
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 }

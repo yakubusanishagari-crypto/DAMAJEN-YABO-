@@ -4,7 +4,7 @@
  * embed formatting, and thumbnail resolution.
  */
 
-import { GalleryItem } from '../types';
+import type { GalleryItem } from '../types.ts';
 
 /**
  * Extracts the 11-character YouTube video ID from any valid YouTube URL or raw ID.

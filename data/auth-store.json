@@ -12,7 +12,7 @@
       "mustChangePassword": false,
       "failedAttempts": 0,
       "lockedUntil": null,
-      "lastLoginAt": "2026-12-16T21:43:18.514Z",
+      "lastLoginAt": "2026-12-17T21:35:44.070Z",
       "passwordUpdatedAt": "2026-12-16T21:42:57.167Z",
       "createdAt": "2026-12-16T21:32:51.038Z",
       "rotatedEnvFingerprint": null,
@@ -55,6 +55,166 @@
   ],
   "auditLogs": [
     {
+      "id": "aud-1797543344071-568bdf",
+      "timestamp": "2026-12-17T21:35:44.071Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1797542889100-b2f9c2",
+      "timestamp": "2026-12-17T21:28:09.100Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1797542540185-359754",
+      "timestamp": "2026-12-17T21:22:20.185Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1797542482848-657153",
+      "timestamp": "2026-12-17T21:21:22.848Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1797459899069-1c646c",
+      "timestamp": "2026-12-16T22:24:59.069Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Logged Out",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Session explicitly terminated."
+    },
+    {
+      "id": "aud-1797459899066-510b5d",
+      "timestamp": "2026-12-16T22:24:59.066Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Emergency Write Lockdown Lifted",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Public form submission endpoints restored to normal operation."
+    },
+    {
+      "id": "aud-1797459899062-9cc2ec",
+      "timestamp": "2026-12-16T22:24:59.062Z",
+      "email": "Public Portal",
+      "role": "Citizen",
+      "action": "Public Submission Blocked (Lockdown)",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Rejected POST /api/contacts while emergency write lockdown is active."
+    },
+    {
+      "id": "aud-1797459899057-a20c16",
+      "timestamp": "2026-12-16T22:24:59.058Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Emergency Write Lockdown Activated",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Public form submissions (applications, petitions, enquiries) suspended at Express API layer."
+    },
+    {
+      "id": "aud-1797459899052-d11de2",
+      "timestamp": "2026-12-16T22:24:59.052Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Firewall IP Unblocked",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Removed 203.0.113.77 from active firewall blocklist."
+    },
+    {
+      "id": "aud-1797459899048-1c0751",
+      "timestamp": "2026-12-16T22:24:59.048Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Firewall IP Blocked",
+      "status": "BLOCKED",
+      "ip": "127.0.0.1",
+      "details": "Blocked 203.0.113.77: E2E firewall verification"
+    },
+    {
+      "id": "aud-1797459899030-365722",
+      "timestamp": "2026-12-16T22:24:59.030Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Analytics Baseline Reset",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Portal visitor analytics reset to fresh zero baseline."
+    },
+    {
+      "id": "aud-1797459898997-425e8a",
+      "timestamp": "2026-12-16T22:24:58.997Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1797457975229-2ddd87",
+      "timestamp": "2026-12-16T21:52:55.229Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Logged Out",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Session explicitly terminated."
+    },
+    {
+      "id": "aud-1797457975199-8ad8f7",
+      "timestamp": "2026-12-16T21:52:55.200Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1797457963766-648fb5",
+      "timestamp": "2026-12-16T21:52:43.766Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Logged Out",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Session explicitly terminated."
+    },
+    {
+      "id": "aud-1797457963736-d39162",
+      "timestamp": "2026-12-16T21:52:43.736Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Remember Me 7d)."
+    },
+    {
       "id": "aud-1797457398525-8cf0c5",
       "timestamp": "2026-12-16T21:43:18.525Z",
       "email": "yakubusanishagari@gmail.com",
@@ -85,5 +245,62 @@
       "details": "Incorrect password (4 attempts remaining before lockout)."
     }
   ],
-  "bootstrapClaimed": true
+  "bootstrapClaimed": true,
+  "sessionSecret": "9090ce0c00cc78232c5f647631af6d8f82477c49ba4e309510ecd85254a37472",
+  "sessions": [
+    {
+      "id": "28d38eb38f61c5386bc582d019c1b07e5e3deb834405f0eed4d125796a6f3582",
+      "userId": "usr-1",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1797542482846,
+      "lastActivityAt": 1797542482846,
+      "expiresAt": 1797571282846,
+      "idleTimeoutMs": 1800000,
+      "ip": "127.0.0.1"
+    },
+    {
+      "id": "fe94edeacb3fc70f181f0e852dbf029a8ff15bda9af4ebfd63e95b9c82403be0",
+      "userId": "usr-1",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1797542540184,
+      "lastActivityAt": 1797542540184,
+      "expiresAt": 1797571340184,
+      "idleTimeoutMs": 1800000,
+      "ip": "127.0.0.1"
+    },
+    {
+      "id": "31e75f7b430625ef06b4baa505bc29c52b9fce1193196569280a893401ee1dc9",
+      "userId": "usr-1",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1797542889099,
+      "lastActivityAt": 1797542889099,
+      "expiresAt": 1797571689099,
+      "idleTimeoutMs": 1800000,
+      "ip": "127.0.0.1"
+    },
+    {
+      "id": "d6ad33fcd4487ed2c93cd19c99b6ae9d5c4f13d9ff4af364b1747e9c9ab3f82f",
+      "userId": "usr-1",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1797543344070,
+      "lastActivityAt": 1797543344070,
+      "expiresAt": 1797572144070,
+      "idleTimeoutMs": 1800000,
+      "ip": "127.0.0.1"
+    }
+  ],
+  "blockedIps": [],
+  "emergencyLockdown": false
 }

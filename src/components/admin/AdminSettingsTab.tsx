@@ -278,8 +278,8 @@ export const AdminSettingsTab: React.FC<Props> = ({
   return (
     <div className="w-full min-w-0 space-y-6">
       <div className="border-b border-stone-200 pb-4">
-        <h3 className="font-['Manrope'] font-extrabold text-2xl text-[#103C2E] uppercase">
-          14. USER SETTINGS &amp; ENTERPRISE CONFIGURATION
+        <h3 className="font-['Manrope'] font-extrabold text-2xl text-[#103C2E] tracking-tight">
+          13. User Settings &amp; Enterprise Configuration
         </h3>
         <p className="text-xs text-stone-500 mt-0.5">
           Manage authorized administrators, portal headline statistics, multilingual translations dictionary, and security controls.

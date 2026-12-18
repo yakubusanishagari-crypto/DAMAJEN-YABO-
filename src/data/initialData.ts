@@ -1,4 +1,4 @@
-import { Project, LegislativeRecord, EmpowermentProgram, NewsArticle, GalleryItem, ContactSubmission } from '../types';
+import type { Project, LegislativeRecord, EmpowermentProgram, NewsArticle, GalleryItem, ContactSubmission } from '../types.ts';
 
 export const INITIAL_PROJECTS: Project[] = [
   {

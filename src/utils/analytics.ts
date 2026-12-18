@@ -293,4 +293,25 @@ export function recordPageView(tab: string, customTitle?: string): void {
   store.recentActivity = [activityItem, ...(store.recentActivity || [])].slice(0, 30);
 
   saveAnalyticsStore(store);
+
+  // Sync genuine public traffic to backend server store across all visitor devices
+  try {
+    void fetch('/api/analytics/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        path,
+        title,
+        device,
+        source,
+        visitorId,
+        isNewSession
+      })
+    }).catch(() => {
+      // Offline / network fallback already persisted locally
+    });
+  } catch {
+    // Non-blocking
+  }
 }

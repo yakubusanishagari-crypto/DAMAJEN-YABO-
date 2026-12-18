@@ -85,16 +85,47 @@ export interface AdminSession {
   ip: string;
 }
 
+export interface BlockedIpRecord {
+  ip: string;
+  reason: string;
+  blockedAt: string;
+  blockedBy: string;
+}
+
+export interface PublicSessionRecord {
+  handle: string;
+  userId: string;
+  email: string;
+  role: AdminRole;
+  scope: 'PRE_CHANGE_ONLY' | 'FULL_ACCESS';
+  rememberMe: boolean;
+  ip: string;
+  createdAt: number;
+  lastActivityAt: number;
+  expiresAt: number;
+  idleTimeoutMs: number;
+  isCurrent: boolean;
+}
+
+export interface SecurityPostureCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
 interface PersistedAuthState {
   users: StoredAdminUser[];
   auditLogs: AuthAuditLog[];
   bootstrapClaimed: boolean;
+  sessionSecret?: string;
+  sessions?: AdminSession[];
+  blockedIps?: BlockedIpRecord[];
+  emergencyLockdown?: boolean;
 }
 
-// Keep session signing secret strictly in memory if not provided via environment variable
-const SESSION_SECRET =
-  (process.env.SESSION_SECRET || process.env.JWT_SECRET || '').trim() ||
-  crypto.randomBytes(32).toString('hex');
+const ENV_SESSION_SECRET = (process.env.SESSION_SECRET || process.env.JWT_SECRET || '').trim();
+let activeSessionSecret = ENV_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 const ENV_FP_SALT = 'danmaje-yabo-env-fingerprint-v1';
 
@@ -135,7 +166,7 @@ export function verifyPasswordHash(password: string, salt: string | null, expect
 }
 
 export function signSessionId(sessionId: string): string {
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(sessionId).digest('hex');
+  const sig = crypto.createHmac('sha256', activeSessionSecret).update(sessionId).digest('hex');
   return `${sessionId}.${sig}`;
 }
 
@@ -148,7 +179,7 @@ export function verifySignedToken(token: string): string | null {
   if (!sessionId || !sig || !/^[a-f0-9]+$/i.test(sessionId) || !/^[a-f0-9]+$/i.test(sig)) {
     return null;
   }
-  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(sessionId).digest('hex');
+  const expected = crypto.createHmac('sha256', activeSessionSecret).update(sessionId).digest('hex');
   try {
     const a = Buffer.from(sig, 'hex');
     const b = Buffer.from(expected, 'hex');
@@ -355,6 +386,14 @@ class AuthEngine {
     this.state = this.loadState();
   }
 
+  private pruneExpiredSessions(now = Date.now()): void {
+    for (const [sid, ses] of this.sessions.entries()) {
+      if (now > ses.expiresAt || now - ses.lastActivityAt > ses.idleTimeoutMs) {
+        this.sessions.delete(sid);
+      }
+    }
+  }
+
   private loadState(): PersistedAuthState {
     const bundledSeedPath = path.join(process.cwd(), 'data', 'auth-store.json');
     const sourcePath = fs.existsSync(AUTH_STORE_PATH)
@@ -370,12 +409,27 @@ class AuthEngine {
         const users = migrateLegacyUsers(
           Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : getInitialUsers()
         );
+        if (!ENV_SESSION_SECRET && parsed.sessionSecret && typeof parsed.sessionSecret === 'string') {
+          activeSessionSecret = parsed.sessionSecret;
+        }
+        const now = Date.now();
+        const restoredSessions = Array.isArray(parsed.sessions)
+          ? parsed.sessions.filter(
+              ses => ses && typeof ses.id === 'string' && now <= ses.expiresAt && now - ses.lastActivityAt <= ses.idleTimeoutMs
+            )
+          : [];
+        this.sessions = new Map(restoredSessions.map(ses => [ses.id, ses]));
+
         const loaded: PersistedAuthState = {
           users,
           auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs.slice(0, 200) : [],
-          bootstrapClaimed: Boolean(parsed.bootstrapClaimed)
+          bootstrapClaimed: Boolean(parsed.bootstrapClaimed),
+          sessionSecret: ENV_SESSION_SECRET ? undefined : activeSessionSecret,
+          sessions: restoredSessions,
+          blockedIps: Array.isArray(parsed.blockedIps) ? parsed.blockedIps : [],
+          emergencyLockdown: Boolean(parsed.emergencyLockdown)
         };
-        if (sourcePath !== AUTH_STORE_PATH) {
+        if (sourcePath !== AUTH_STORE_PATH || (!ENV_SESSION_SECRET && !parsed.sessionSecret)) {
           this.saveState(loaded);
         }
         return loaded;
@@ -387,14 +441,25 @@ class AuthEngine {
     const fresh: PersistedAuthState = {
       users: getInitialUsers(),
       auditLogs: [],
-      bootstrapClaimed: false
+      bootstrapClaimed: false,
+      sessionSecret: ENV_SESSION_SECRET ? undefined : activeSessionSecret,
+      sessions: [],
+      blockedIps: [],
+      emergencyLockdown: false
     };
     this.saveState(fresh);
     return fresh;
   }
 
   private saveState(targetState?: PersistedAuthState): void {
-    const s = targetState || this.state;
+    this.pruneExpiredSessions();
+    const s: PersistedAuthState = {
+      ...(targetState || this.state),
+      sessionSecret: ENV_SESSION_SECRET ? undefined : activeSessionSecret,
+      sessions: Array.from(this.sessions.values()).slice(-50),
+      blockedIps: this.state?.blockedIps || targetState?.blockedIps || [],
+      emergencyLockdown: Boolean(targetState ? targetState.emergencyLockdown : this.state?.emergencyLockdown)
+    };
     try {
       fs.mkdirSync(path.dirname(AUTH_STORE_PATH), { recursive: true });
       fs.writeFileSync(AUTH_STORE_PATH, JSON.stringify(s, null, 2), { mode: 0o600 });
@@ -439,14 +504,19 @@ class AuthEngine {
     return req.ip || req.socket?.remoteAddress || 'unknown';
   }
 
-  public checkRateLimit(ip: string, bucket: string): { allowed: boolean; retryAfterSeconds: number } {
+  public checkRateLimit(
+    ip: string,
+    bucket: string,
+    maxAttempts = RATE_LIMIT_MAX_ATTEMPTS,
+    windowMs = RATE_LIMIT_WINDOW_MS
+  ): { allowed: boolean; retryAfterSeconds: number } {
     const key = `${bucket}:${ip}`;
     const now = Date.now();
-    const timestamps = (this.rateLimits.get(key) || []).filter(ts => now - ts < RATE_LIMIT_WINDOW_MS);
+    const timestamps = (this.rateLimits.get(key) || []).filter(ts => now - ts < windowMs);
 
-    if (timestamps.length >= RATE_LIMIT_MAX_ATTEMPTS) {
+    if (timestamps.length >= maxAttempts) {
       const oldest = timestamps[0];
-      const retryAfterSeconds = Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - oldest)) / 1000));
+      const retryAfterSeconds = Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000));
       this.rateLimits.set(key, timestamps);
       return { allowed: false, retryAfterSeconds };
     }
@@ -598,6 +668,7 @@ class AuthEngine {
     };
 
     this.sessions.set(id, session);
+    this.saveState();
     return { token: signSessionId(id), session };
   }
 
@@ -1108,12 +1179,14 @@ class AuthEngine {
     const now = Date.now();
     if (now > session.expiresAt || now - session.lastActivityAt > session.idleTimeoutMs) {
       this.sessions.delete(sessionId);
+      this.saveState();
       return { session: null, user: null, reason: 'EXPIRED' };
     }
 
     const user = this.state.users.find(u => u.id === session.userId);
     if (!user || user.status !== 'Active') {
       this.sessions.delete(sessionId);
+      this.saveState();
       return { session: null, user: null, reason: 'INVALID' };
     }
 
@@ -1127,17 +1200,279 @@ class AuthEngine {
     if (!sessionId) return;
     const ses = this.sessions.get(sessionId);
     if (ses) {
-      this.logEvent(ses.email, ses.role, 'Administrator Logged Out', 'SUCCESS', ip || ses.ip, 'Session explicitly terminated.');
       this.sessions.delete(sessionId);
+      this.logEvent(ses.email, ses.role, 'Administrator Logged Out', 'SUCCESS', ip || ses.ip, 'Session explicitly terminated.');
     }
   }
 
   public revokeUserSessions(userId: string): void {
+    let changed = false;
     for (const [sid, ses] of this.sessions.entries()) {
       if (ses.userId === userId) {
         this.sessions.delete(sid);
+        changed = true;
       }
     }
+    if (changed) {
+      this.saveState();
+    }
+  }
+
+  // ==================== LIVE SERVER CYBERSECURITY CONTROLS ====================
+
+  private getSessionHandle(sessionId: string): string {
+    return crypto
+      .createHmac('sha256', activeSessionSecret)
+      .update(`handle:${sessionId}`)
+      .digest('hex')
+      .slice(0, 20);
+  }
+
+  private normalizeIp(ip: string): string {
+    const trimmed = (ip || '').trim();
+    if (trimmed.startsWith('::ffff:')) {
+      return trimmed.slice(7);
+    }
+    return trimmed;
+  }
+
+  public isLoopbackIp(ip: string): boolean {
+    const norm = this.normalizeIp(ip).toLowerCase();
+    return norm === '127.0.0.1' || norm === '::1' || norm === 'localhost';
+  }
+
+  public isValidIpLiteral(ipInput: string): boolean {
+    const norm = this.normalizeIp(ipInput);
+    if (!norm || norm.length > 64) return false;
+    const ipv4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+    const ipv6 = /^[0-9a-fA-F:]+$/;
+    return ipv4.test(norm) || (norm.includes(':') && ipv6.test(norm));
+  }
+
+  public isIpBlocked(ip: string): boolean {
+    const norm = this.normalizeIp(ip);
+    if (!norm || this.isLoopbackIp(norm)) return false;
+    return (this.state.blockedIps || []).some(b => this.normalizeIp(b.ip) === norm);
+  }
+
+  public isEmergencyLockdownActive(): boolean {
+    return Boolean(this.state.emergencyLockdown);
+  }
+
+  public setEmergencyLockdown(
+    actor: AdminSession,
+    enabled: boolean,
+    actorIp: string
+  ): { emergencyLockdown: boolean } {
+    this.state.emergencyLockdown = Boolean(enabled);
+    this.saveState();
+    this.logEvent(
+      actor.email,
+      actor.role,
+      enabled ? 'Emergency Write Lockdown Activated' : 'Emergency Write Lockdown Lifted',
+      enabled ? 'WARNING' : 'SUCCESS',
+      actorIp,
+      enabled
+        ? 'Public form submissions (applications, petitions, enquiries) suspended at Express API layer.'
+        : 'Public form submission endpoints restored to normal operation.'
+    );
+    return { emergencyLockdown: this.state.emergencyLockdown };
+  }
+
+  public addBlockedIp(
+    actor: AdminSession,
+    ipInput: string,
+    reasonInput: string,
+    actorIp: string
+  ): { ok: boolean; status: number; error?: string; blockedIps?: BlockedIpRecord[] } {
+    const targetIp = this.normalizeIp(ipInput);
+    if (!this.isValidIpLiteral(targetIp)) {
+      return { ok: false, status: 400, error: 'Please enter a valid IPv4 or IPv6 address (e.g. 203.0.113.45).' };
+    }
+    if (this.isLoopbackIp(targetIp) || targetIp === this.normalizeIp(actorIp)) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Cannot block loopback addresses or your own active administrator IP address.'
+      };
+    }
+
+    const list = this.state.blockedIps || [];
+    if (list.some(b => this.normalizeIp(b.ip) === targetIp)) {
+      return { ok: false, status: 409, error: `IP address ${targetIp} is already in the active firewall blocklist.` };
+    }
+
+    const entry: BlockedIpRecord = {
+      ip: targetIp,
+      reason: (reasonInput || 'Administrative firewall rule').trim().slice(0, 140),
+      blockedAt: new Date().toISOString(),
+      blockedBy: actor.email
+    };
+    this.state.blockedIps = [entry, ...list];
+    this.saveState();
+    this.logEvent(actor.email, actor.role, 'Firewall IP Blocked', 'BLOCKED', actorIp, `Blocked ${targetIp}: ${entry.reason}`);
+    return { ok: true, status: 201, blockedIps: this.state.blockedIps };
+  }
+
+  public removeBlockedIp(
+    actor: AdminSession,
+    ipToRemove: string,
+    actorIp: string
+  ): { ok: boolean; status: number; error?: string; blockedIps?: BlockedIpRecord[] } {
+    const norm = this.normalizeIp(ipToRemove);
+    const before = (this.state.blockedIps || []).length;
+    this.state.blockedIps = (this.state.blockedIps || []).filter(b => this.normalizeIp(b.ip) !== norm);
+    if (this.state.blockedIps.length === before) {
+      return { ok: false, status: 404, error: 'IP address was not found in the blocklist.' };
+    }
+    this.saveState();
+    this.logEvent(actor.email, actor.role, 'Firewall IP Unblocked', 'SUCCESS', actorIp, `Removed ${norm} from active firewall blocklist.`);
+    return { ok: true, status: 200, blockedIps: this.state.blockedIps };
+  }
+
+  public listActiveSessions(currentSessionId: string): PublicSessionRecord[] {
+    this.pruneExpiredSessions();
+    return Array.from(this.sessions.values())
+      .map(ses => ({
+        handle: this.getSessionHandle(ses.id),
+        userId: ses.userId,
+        email: ses.email,
+        role: ses.role,
+        scope: ses.scope,
+        rememberMe: ses.rememberMe,
+        ip: ses.ip,
+        createdAt: ses.createdAt,
+        lastActivityAt: ses.lastActivityAt,
+        expiresAt: ses.expiresAt,
+        idleTimeoutMs: ses.idleTimeoutMs,
+        isCurrent: ses.id === currentSessionId
+      }))
+      .sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+  }
+
+  public revokeSessionByHandle(
+    actor: AdminSession,
+    handle: string,
+    actorIp: string
+  ): { ok: boolean; status: number; error?: string } {
+    for (const [sid, ses] of this.sessions.entries()) {
+      if (this.getSessionHandle(sid) === handle) {
+        if (sid === actor.id) {
+          return { ok: false, status: 400, error: 'Use Log Out to close your current active session.' };
+        }
+        this.sessions.delete(sid);
+        this.saveState();
+        this.logEvent(
+          actor.email,
+          actor.role,
+          'Remote Session Revoked',
+          'WARNING',
+          actorIp,
+          `Terminated session for ${ses.email} (${ses.role}) from IP ${ses.ip}.`
+        );
+        return { ok: true, status: 200 };
+      }
+    }
+    return { ok: false, status: 404, error: 'Target session is already expired or revoked.' };
+  }
+
+  public getSecurityOverview(currentSessionId: string, opts: { isHttps: boolean }) {
+    const activeSessions = this.listActiveSessions(currentSessionId);
+    const chief = this.getPrimaryAdmin();
+    const now = Date.now();
+    const oneDayAgo = now - 24 * 60 * 60 * 1000;
+    const lockedAccounts = this.state.users.filter(u => u.lockedUntil && u.lockedUntil > now);
+    const pendingChangeAccounts = this.state.users.filter(u => u.mustChangePassword && u.status === 'Active');
+    const chiefRecoveryRemaining = (chief.recoveryCodeHashes || []).filter(c => !c.used).length;
+
+    const recentLogs = this.state.auditLogs.slice(0, 150);
+    const blocked24h = recentLogs.filter(
+      l => l.status === 'BLOCKED' && new Date(l.timestamp).getTime() >= oneDayAgo
+    ).length;
+    const warning24h = recentLogs.filter(
+      l => l.status === 'WARNING' && new Date(l.timestamp).getTime() >= oneDayAgo
+    ).length;
+
+    const postureChecks: SecurityPostureCheck[] = [
+      {
+        id: 'https_transport',
+        label: 'Encrypted Transport (HTTPS / TLS)',
+        passed: opts.isHttps,
+        detail: opts.isHttps
+          ? 'Request arrived over TLS with Secure HttpOnly cookies enabled.'
+          : 'Local HTTP development detected; production deployments enforce TLS & Secure cookies.'
+      },
+      {
+        id: 'scrypt_hashing',
+        label: 'Salted Scrypt Password Hashing',
+        passed: Boolean(chief.passwordHash && chief.salt),
+        detail: 'Administrator passwords verified with per-user 16-byte random salt and timing-safe comparison.'
+      },
+      {
+        id: 'session_secret_env',
+        label: 'Session Signing Key Configuration',
+        passed: Boolean(ENV_SESSION_SECRET),
+        detail: ENV_SESSION_SECRET
+          ? 'Signed using dedicated server SESSION_SECRET environment variable.'
+          : 'Using persisted server-generated 256-bit HMAC signing key (set SESSION_SECRET in production).'
+      },
+      {
+        id: 'first_login_compliance',
+        label: 'Chief Admin Password Hardened',
+        passed: !chief.mustChangePassword && !this.isEnvSecretActiveForPrimary(),
+        detail: chief.mustChangePassword
+          ? 'Initial credential update still pending.'
+          : `Updated ${chief.passwordUpdatedAt ? chief.passwordUpdatedAt.slice(0, 10) : 'on record'}.`
+      },
+      {
+        id: 'recovery_codes',
+        label: 'Offline Backup Recovery Codes',
+        passed: chiefRecoveryRemaining > 0,
+        detail:
+          chiefRecoveryRemaining > 0
+            ? `${chiefRecoveryRemaining} single-use recovery code(s) active for Chief Admin.`
+            : 'No unused recovery codes remaining; regenerate from Recovery Vault.'
+      },
+      {
+        id: 'rate_limit_lockout',
+        label: 'Brute-Force Lockout & Rate Limiting',
+        passed: true,
+        detail: 'Enforcing 15 req / 5 min endpoint window and 5-strike 15-minute account lockout.'
+      },
+      {
+        id: 'security_headers',
+        label: 'API Security & Anti-CSRF Headers',
+        passed: true,
+        detail: 'Enforcing X-Content-Type-Options, X-Frame-Options: DENY, Cache-Control: no-store, and Origin verification.'
+      },
+      {
+        id: 'no_locked_accounts',
+        label: 'Staff Account Lockout Hygiene',
+        passed: lockedAccounts.length === 0,
+        detail:
+          lockedAccounts.length === 0
+            ? 'All active staff accounts unlocked and nominal.'
+            : `${lockedAccounts.length} administrator account(s) currently locked due to failed logins.`
+      }
+    ];
+
+    return {
+      emergencyLockdown: this.isEmergencyLockdownActive(),
+      blockedIps: this.state.blockedIps || [],
+      activeSessions,
+      auditLogs: recentLogs,
+      postureChecks,
+      telemetry: {
+        activeSessionCount: activeSessions.length,
+        blockedIpCount: (this.state.blockedIps || []).length,
+        blockedEvents24h: blocked24h,
+        warningEvents24h: warning24h,
+        lockedAccountsCount: lockedAccounts.length,
+        pendingPasswordChangeCount: pendingChangeAccounts.length,
+        recoveryCodesRemaining: chiefRecoveryRemaining,
+        activeAdminCount: this.state.users.filter(u => u.status === 'Active').length
+      }
+    };
   }
 }
 

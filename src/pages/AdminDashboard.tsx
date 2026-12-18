@@ -14,7 +14,6 @@ import {
   LogOut,
   Mail,
   Menu,
-  Radio,
   Settings,
   Shield,
   Users,
@@ -38,7 +37,6 @@ import { ApplicationSlipModal } from '../components/ApplicationSlipModal';
 import { CongratulationOfferModal } from '../components/CongratulationOfferModal';
 import { ElectionTab } from '../components/ElectionTab';
 import { CybersecurityTab } from '../components/CybersecurityTab';
-import { SmsUssdGatewayTab } from '../components/SmsUssdGatewayTab';
 import { AdminAuthPortal } from '../components/AdminAuthPortal';
 import {
   AdminRole,
@@ -67,9 +65,11 @@ import {
   deleteAdminProgram,
   deleteAdminProject,
   fetchAdminApplications,
+  fetchAdminAnalytics,
   fetchAdminContacts,
   fetchAdminPetitions,
   fetchPublicPortalBootstrap,
+  resetAdminAnalytics,
   saveAdminStats,
   saveAdminTranslations,
   updateAdminApplication,
@@ -137,7 +137,6 @@ const getAllowedTabsForRole = (role: AdminRole): DashboardTab[] => {
         'enquiries',
         'election',
         'cybersecurity',
-        'sms_ussd',
         'settings'
       ];
     case 'Content Manager':
@@ -257,25 +256,48 @@ export const AdminDashboard: React.FC<Props> = ({
     [email, adminRole]
   );
 
-  // Analytics State
+  // Server-Synced Analytics State
   const [analyticsStore, setAnalyticsStore] = useState<AnalyticsStore>(() => getAnalyticsStore());
   const [analyticsRefreshing, setAnalyticsRefreshing] = useState(false);
 
-  const handleRefreshAnalytics = () => {
+  const syncServerAnalytics = useCallback(async () => {
+    if (!authenticatedUser) return;
     setAnalyticsRefreshing(true);
-    setAnalyticsStore(getAnalyticsStore());
-    setTimeout(() => setAnalyticsRefreshing(false), 350);
+    try {
+      const serverData = await fetchAdminAnalytics();
+      setAnalyticsStore(serverData);
+    } catch {
+      setAnalyticsStore(getAnalyticsStore());
+    } finally {
+      setAnalyticsRefreshing(false);
+    }
+  }, [authenticatedUser]);
+
+  const handleRefreshAnalytics = () => {
+    void syncServerAnalytics();
   };
 
   useEffect(() => {
+    if (!authenticatedUser) return;
+    void syncServerAnalytics();
     const interval = setInterval(() => {
-      setAnalyticsStore(getAnalyticsStore());
-    }, 6000);
+      if (activeTab === 'analytics' || activeTab === 'overview') {
+        void syncServerAnalytics();
+      }
+    }, 15000);
     return () => clearInterval(interval);
-  }, []);
+  }, [authenticatedUser, activeTab, syncServerAnalytics]);
 
-  const handleResetAnalytics = () => {
-    setAnalyticsStore(resetAnalyticsBaseline());
+  const handleResetAnalytics = async () => {
+    setCmsError(null);
+    try {
+      const fresh = await resetAdminAnalytics();
+      setAnalyticsStore(fresh);
+      resetAnalyticsBaseline();
+      recordLocalActivity('Reset server portal analytics baseline to zero');
+    } catch (err: any) {
+      setCmsError(err?.message || 'Unable to reset analytics baseline.');
+    }
   };
 
   // Fetch security logs, users, and role-scoped CMS data from backend
@@ -458,7 +480,7 @@ export const AdminDashboard: React.FC<Props> = ({
     };
   }, [authenticatedUser, sessionInfo, fetchServerSecurityData, handleLogout]);
 
-  // Refresh applications/petitions from backend when switching tabs
+  // Refresh applications/petitions/analytics from backend when switching tabs
   useEffect(() => {
     if (!authenticatedUser) return;
     if (activeTab === 'applications') {
@@ -467,8 +489,10 @@ export const AdminDashboard: React.FC<Props> = ({
       syncPetitions();
     } else if (activeTab === 'enquiries') {
       syncContacts();
+    } else if (activeTab === 'analytics' || activeTab === 'overview') {
+      void syncServerAnalytics();
     }
-  }, [activeTab, authenticatedUser, syncApplications, syncPetitions, syncContacts]);
+  }, [activeTab, authenticatedUser, syncApplications, syncPetitions, syncContacts, syncServerAnalytics]);
 
   const allowedTabs = getAllowedTabsForRole(adminRole);
 
@@ -976,9 +1000,8 @@ export const AdminDashboard: React.FC<Props> = ({
     { id: 'gallery', label: '9. PHOTOS & VIDEOS', icon: Film, count: gallery.length },
     { id: 'enquiries', label: '10. ENQUIRIES', icon: Mail, count: contacts.length },
     { id: 'election', label: '11. ELECTION RESULTS & AGENTS', icon: CheckSquare },
-    { id: 'cybersecurity', label: '12. CYBERSECURITY & THREAT DEFENSE', icon: Shield },
-    { id: 'sms_ussd', label: '13. SMS & USSD GATEWAY', icon: Radio },
-    { id: 'settings', label: '14. USER SETTINGS', icon: Settings }
+    { id: 'cybersecurity', label: '12. SECURITY OPERATIONS', icon: Shield },
+    { id: 'settings', label: '13. USER SETTINGS', icon: Settings }
   ];
   const navItems = allNavItems.filter(item => allowedTabs.includes(item.id));
 
@@ -996,49 +1019,49 @@ export const AdminDashboard: React.FC<Props> = ({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#FAF9F5] overflow-hidden">
       {/* TOP HEADER */}
-      <header className="bg-[#103C2E] text-white px-4 sm:px-6 py-3 flex items-center justify-between border-b border-[#C6A15B]/40 shadow-md shrink-0 z-30">
-        <div className="flex items-center space-x-3">
+      <header className="bg-[#103C2E] text-white px-4 sm:px-6 py-3 flex items-center justify-between border-b border-[#C6A15B]/35 shrink-0 z-30">
+        <div className="flex items-center space-x-3 min-w-0">
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition cursor-pointer"
+            className="md:hidden p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition cursor-pointer shrink-0"
             title="Toggle Navigation Menu"
           >
             <Menu className="w-5 h-5 text-[#D4AF37]" />
           </button>
 
-          <div className="w-10 h-10 rounded-full border border-[#D4AF37] p-0.5 bg-[#09291F] shrink-0 overflow-hidden shadow">
+          <div className="w-10 h-10 rounded-full border border-[#D4AF37]/80 p-0.5 bg-[#09291F] shrink-0 overflow-hidden">
             <img src="/official_logo.png" alt="Official Seal" className="w-full h-full object-contain rounded-full" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="font-['Manrope'] font-bold text-sm sm:text-base tracking-wide text-white">
-                ENTERPRISE MANAGEMENT DASHBOARD
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5">
+              <h2 className="font-['Manrope'] font-bold text-sm sm:text-base tracking-tight text-white truncate">
+                Constituency Management Console
               </h2>
-              <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-[#C6A15B]/20 text-[#D4AF37] text-[10px] font-bold border border-[#C6A15B]/30 uppercase">
+              <span className="hidden sm:inline-block text-[#D4AF37] text-[11px] font-bold uppercase tracking-wider shrink-0">
                 {adminRole}
               </span>
             </div>
-            <p className="text-[11px] text-emerald-100/80 font-light truncate max-w-xs sm:max-w-md">
-              Hon. Umar Yusuf Yabo Portal • {email}
+            <p className="text-[11px] text-emerald-100/75 font-normal truncate max-w-xs sm:max-w-md">
+              Hon. Umar Yusuf Yabo Portal · {email}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center space-x-2 sm:space-x-3">
+        <div className="flex items-center space-x-2 sm:space-x-2.5 shrink-0">
           <button
             onClick={() => handleLogout('Signed out of administrator session.')}
-            className="flex items-center gap-1.5 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-bold border border-rose-500/30 transition cursor-pointer uppercase"
+            className="flex items-center gap-1.5 bg-white/10 hover:bg-rose-700 text-white px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-bold border border-white/15 transition cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">LOG OUT</span>
+            <span className="hidden sm:inline">Log Out</span>
           </button>
 
           <button
             onClick={onClose}
-            className="bg-[#09291F] hover:bg-rose-700 text-white p-2 rounded-xl border border-[#C6A15B]/40 transition shadow-sm cursor-pointer"
-            title="Close Dashboard"
+            className="bg-[#09291F] hover:bg-white/15 text-white p-2 rounded-xl border border-[#C6A15B]/35 transition cursor-pointer"
+            title="Return to Public Portal"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       </header>
@@ -1053,17 +1076,14 @@ export const AdminDashboard: React.FC<Props> = ({
         )}
 
         <aside
-          className={`fixed md:relative z-20 inset-y-0 left-0 w-72 md:w-64 lg:w-72 shrink-0 bg-[#FAF9F5] border-r border-[#103C2E]/15 flex flex-col justify-between overflow-y-auto transition-transform duration-300 ease-in-out shadow-lg md:shadow-none ${
+          className={`fixed md:relative z-20 inset-y-0 left-0 w-72 md:w-64 lg:w-[272px] shrink-0 bg-white border-r border-stone-200 flex flex-col justify-between overflow-y-auto transition-transform duration-300 ease-in-out ${
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
           }`}
         >
-          <div className="p-3.5 space-y-1.5">
-            <div className="px-3 py-2 text-[10px] font-black uppercase tracking-widest text-[#103C2E] bg-[#103C2E]/5 rounded-xl border border-[#103C2E]/10 flex items-center justify-between mb-3">
-              <span className="flex items-center gap-1.5">
-                <Shield className="w-3.5 h-3.5 text-[#C6A15B]" />
-                ADMINISTRATION MODULES
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          <div className="p-3.5 space-y-1">
+            <div className="px-3 py-2 text-[10px] font-extrabold uppercase tracking-widest text-stone-500 flex items-center gap-1.5 mb-2">
+              <Shield className="w-3.5 h-3.5 text-[#C6A15B]" />
+              <span>Administration Modules</span>
             </div>
 
             {navItems.map(item => {
@@ -1076,30 +1096,30 @@ export const AdminDashboard: React.FC<Props> = ({
                     setActiveTab(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full text-left px-3.5 py-3 rounded-xl font-extrabold text-xs flex items-center justify-between transition-all duration-200 cursor-pointer group focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#C6A15B] ${
+                  className={`w-full text-left px-3 py-2.5 rounded-xl font-bold text-xs flex items-center justify-between transition-colors cursor-pointer group focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#C6A15B] ${
                     isActive
-                      ? 'bg-gradient-to-r from-[#09291F] via-[#103C2E] to-[#124536] text-white shadow-lg border-l-4 border-l-[#C6A15B] border-y border-r border-[#C6A15B]/30 ring-1 ring-emerald-500/20'
-                      : 'text-stone-700 hover:text-[#09291F] hover:bg-white hover:border-[#103C2E]/20 hover:shadow-xs border border-transparent'
+                      ? 'bg-[#103C2E] text-white'
+                      : 'text-stone-700 hover:text-[#103C2E] hover:bg-stone-100/80'
                   }`}
                 >
-                  <div className="flex items-center gap-3 truncate">
+                  <div className="flex items-center gap-2.5 truncate">
                     <div
-                      className={`p-1.5 rounded-lg transition-transform duration-200 ${
+                      className={`p-1.5 rounded-lg transition-colors ${
                         isActive
-                          ? 'bg-[#09291F] text-[#D4AF37] border border-[#C6A15B]/40 shadow-xs scale-105'
-                          : 'bg-stone-200/70 text-stone-500 group-hover:bg-[#103C2E]/10 group-hover:text-[#103C2E]'
+                          ? 'bg-[#09291F] text-[#D4AF37]'
+                          : 'bg-stone-100 text-stone-500 group-hover:text-[#103C2E]'
                       }`}
                     >
-                      <Icon className="w-4 h-4 shrink-0" />
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
                     </div>
                     <span className="truncate tracking-wide">{item.label}</span>
                   </div>
                   {item.count !== undefined && (
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 transition-colors ${
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-bold shrink-0 tabular-nums ${
                         isActive
-                          ? 'bg-[#D4AF37] text-[#09291F] shadow-xs'
-                          : 'bg-stone-200 text-stone-700 group-hover:bg-[#103C2E]/10 group-hover:text-[#103C2E]'
+                          ? 'bg-[#D4AF37] text-[#09291F]'
+                          : 'bg-stone-100 text-stone-600'
                       }`}
                     >
                       {item.count}
@@ -1110,26 +1130,21 @@ export const AdminDashboard: React.FC<Props> = ({
             })}
           </div>
 
-          <div className="p-4 m-3 rounded-2xl border border-[#C6A15B]/40 bg-[#09291F] text-white space-y-1.5 shadow-md">
-            <div className="flex items-center justify-between text-[10px] font-extrabold text-[#D4AF37] uppercase tracking-wider">
-              <span>SYSTEM STATUS:</span>
-              <span className="flex items-center gap-1 text-emerald-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                ACTIVE
-              </span>
+          <div className="p-4 m-3 rounded-xl border border-stone-200 bg-stone-50 text-stone-700 space-y-1">
+            <div className="flex items-center justify-between text-[11px] font-bold text-[#103C2E]">
+              <span>10th National Assembly</span>
+              <CheckCircle className="w-3.5 h-3.5 text-emerald-700" />
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-white font-bold">
-              <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Portal Synchronized</span>
-            </div>
-            <span className="text-[10px] text-stone-300 block pt-0.5 font-mono">10th National Assembly • Abuja</span>
+            <span className="text-[11px] text-stone-500 block">
+              Yabo / Shagari Federal Constituency
+            </span>
           </div>
         </aside>
 
         {/* FULL SCREEN FLUID CONTENT CANVAS */}
         <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 bg-[#FAF9F5]">
           {cmsError && (
-            <div className="mb-6 bg-rose-50 border border-rose-300 text-rose-900 px-4 py-3 rounded-2xl flex items-center justify-between gap-3 shadow-xs">
+            <div className="mb-6 bg-rose-50 border border-rose-200 text-rose-900 px-4 py-3 rounded-xl flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs font-bold">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{cmsError}</span>
@@ -1151,8 +1166,10 @@ export const AdminDashboard: React.FC<Props> = ({
               legislative={legislative}
               programs={programs}
               applications={applications}
+              petitions={petitions}
               contacts={contacts}
               gallery={gallery}
+              analyticsStore={analyticsStore}
               allowedTabs={allowedTabs}
               setActiveTab={setActiveTab}
               activityLogs={activityLogs}
@@ -1165,7 +1182,15 @@ export const AdminDashboard: React.FC<Props> = ({
               analyticsStore={analyticsStore}
               analyticsRefreshing={analyticsRefreshing}
               onRefreshAnalytics={handleRefreshAnalytics}
-              onResetAnalytics={handleResetAnalytics}
+              onResetAnalytics={() => void handleResetAnalytics()}
+              isChiefAdmin={adminRole === 'Chief Administrator'}
+              projects={projects}
+              programs={programs}
+              applications={applications}
+              petitions={petitions}
+              contacts={contacts}
+              legislative={legislative}
+              news={news}
             />
           )}
 
@@ -1255,9 +1280,12 @@ export const AdminDashboard: React.FC<Props> = ({
             />
           )}
 
-          {activeTab === 'cybersecurity' && <CybersecurityTab currentAdminEmail={email} />}
-
-          {activeTab === 'sms_ussd' && <SmsUssdGatewayTab applications={applications} />}
+          {activeTab === 'cybersecurity' && (
+            <CybersecurityTab
+              currentAdminEmail={email}
+              onRefreshGlobalSecurity={fetchServerSecurityData}
+            />
+          )}
 
           {activeTab === 'settings' && (
             <AdminSettingsTab
