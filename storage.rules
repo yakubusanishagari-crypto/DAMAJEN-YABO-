@@ -1,0 +1,36 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidImageOrPdf() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('^(image/(jpeg|png|webp)|application/pdf)$');
+    }
+
+    match /agent-passports/{ownerUid}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && request.auth.uid == ownerUid
+        && fileName.size() <= 160
+        && isValidImageOrPdf();
+    }
+
+    match /ec8a-documents/{ownerUid}/{reportId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && request.auth.uid == ownerUid
+        && reportId.size() <= 128
+        && fileName.size() <= 160
+        && isValidImageOrPdf();
+    }
+  }
+}

@@ -11,10 +11,21 @@ import {
   Clock,
   UserCheck,
   RefreshCw,
-  FileSpreadsheet
+  FileSpreadsheet,
+  FileText,
+  Sparkles
 } from 'lucide-react';
 import { PollingUnitAgentLink } from '../../types';
 import { AgentDigitalIdCard } from '../agent/AgentDigitalIdCard';
+import { ProtectedImage } from '../ProtectedImage';
+import {
+  approveAdminIdCardApi,
+  bulkIssueAdminIdCardsApi,
+  downloadAgentIdCardPdfApi,
+  downloadElectionExportFile,
+  rejectAdminIdCardApi,
+  revokeAdminIdCardApi
+} from '../../utils/electionApi';
 
 interface Props {
   agents: PollingUnitAgentLink[];
@@ -28,6 +39,8 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
   const [selectedAgent, setSelectedAgent] = useState<PollingUnitAgentLink | null>(null);
   const [previewCardAgent, setPreviewCardAgent] = useState<PollingUnitAgentLink | null>(null);
   const [decisionNote, setDecisionNote] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const counts = {
     total: agents.length,
@@ -51,146 +64,83 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
     );
   });
 
-  const persistAgents = (nextList: PollingUnitAgentLink[]) => {
-    setAgents(nextList);
+  const handleApproveEnrollment = async (agent: PollingUnitAgentLink) => {
+    setActionBusy(true);
+    setActionBanner(null);
     try {
-      localStorage.setItem('danmaje_agent_links', JSON.stringify(nextList));
-      localStorage.setItem('danmaje_agents', JSON.stringify(nextList));
-    } catch {
-      // ignore storage limits
+      const updated = await approveAdminIdCardApi(agent.id, decisionNote.trim());
+      setAgents((prev) => prev.map((a) => (a.id === agent.id ? updated : a)));
+      setSelectedAgent(null);
+      setDecisionNote('');
+      setActionBanner({ type: 'success', text: `Approved and issued ID Card for ${updated.fullName || updated.agentName}.` });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Failed to approve enrollment.' });
+    } finally {
+      setActionBusy(false);
     }
   };
 
-  const handleApproveEnrollment = (agent: PollingUnitAgentLink) => {
-    const now = new Date().toLocaleString();
-    const idNumber =
-      agent.idCardNumber ||
-      `DAN-${(agent.localGovernment || 'YAB').substring(0, 3).toUpperCase()}-${(agent.id || '0001').slice(-4).toUpperCase()}`;
-
-    const note = decisionNote.trim() || 'Credentials and passport photograph verified. Official ID Card issued.';
-    const updated: PollingUnitAgentLink = {
-      ...agent,
-      status: 'VERIFIED',
-      idCardStatus: 'APPROVED',
-      idCardNumber: idNumber,
-      idCardReviewedAt: now,
-      idCardReviewedBy: 'Central Election Administrator',
-      idCardAdminNotes: note,
-      idCardHistory: [
-        ...(agent.idCardHistory || []),
-        {
-          action: 'APPROVED_AND_ISSUED',
-          timestamp: now,
-          actor: 'Central Election Administrator',
-          note
-        }
-      ]
-    };
-
-    const nextList = agents.map(a => (a.id === agent.id ? updated : a));
-    persistAgents(nextList);
-    setSelectedAgent(null);
-    setDecisionNote('');
+  const handleRejectEnrollment = async (agent: PollingUnitAgentLink) => {
+    setActionBusy(true);
+    setActionBanner(null);
+    try {
+      const updated = await rejectAdminIdCardApi(agent.id, decisionNote.trim());
+      setAgents((prev) => prev.map((a) => (a.id === agent.id ? updated : a)));
+      setSelectedAgent(null);
+      setDecisionNote('');
+      setActionBanner({ type: 'success', text: `Enrollment feedback sent to ${updated.fullName || updated.agentName}.` });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Failed to reject enrollment.' });
+    } finally {
+      setActionBusy(false);
+    }
   };
 
-  const handleRejectEnrollment = (agent: PollingUnitAgentLink) => {
-    const now = new Date().toLocaleString();
-    const note =
-      decisionNote.trim() ||
-      'Enrollment rejected: please ensure your full name, phone number, and clear passport photograph meet verification standards and resubmit.';
-
-    const updated: PollingUnitAgentLink = {
-      ...agent,
-      idCardStatus: 'REJECTED',
-      idCardReviewedAt: now,
-      idCardReviewedBy: 'Central Election Administrator',
-      idCardAdminNotes: note,
-      idCardHistory: [
-        ...(agent.idCardHistory || []),
-        {
-          action: 'REJECTED',
-          timestamp: now,
-          actor: 'Central Election Administrator',
-          note
-        }
-      ]
-    };
-
-    const nextList = agents.map(a => (a.id === agent.id ? updated : a));
-    persistAgents(nextList);
-    setSelectedAgent(null);
-    setDecisionNote('');
+  const handleToggleRevoke = async (agent: PollingUnitAgentLink) => {
+    setActionBusy(true);
+    setActionBanner(null);
+    try {
+      const updated = await revokeAdminIdCardApi(agent.id);
+      setAgents((prev) => prev.map((a) => (a.id === agent.id ? updated : a)));
+      setActionBanner({
+        type: 'success',
+        text: `Agent ${updated.fullName || updated.agentName} status updated to ${updated.status}.`
+      });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Failed to update revocation status.' });
+    } finally {
+      setActionBusy(false);
+    }
   };
 
-  const handleToggleRevoke = (agent: PollingUnitAgentLink) => {
-    const now = new Date().toLocaleString();
-    const currentlyRevoked = agent.status === 'REVOKED' || agent.status === 'SUSPENDED';
-    const nextStatus = currentlyRevoked ? 'VERIFIED' : 'REVOKED';
-    const note = currentlyRevoked
-      ? 'Agent ID card reactivated by Central Administrator.'
-      : 'Agent ID card suspended/revoked by Central Administrator.';
-
-    const updated: PollingUnitAgentLink = {
-      ...agent,
-      status: nextStatus,
-      idCardAdminNotes: note,
-      idCardHistory: [
-        ...(agent.idCardHistory || []),
-        {
-          action: currentlyRevoked ? 'REACTIVATED' : 'REVOKED',
-          timestamp: now,
-          actor: 'Central Election Administrator',
-          note
-        }
-      ]
-    };
-
-    persistAgents(agents.map(a => (a.id === agent.id ? updated : a)));
+  const handleBulkIssue = async () => {
+    setActionBusy(true);
+    setActionBanner(null);
+    try {
+      const res = await bulkIssueAdminIdCardsApi();
+      setAgents(res.agents);
+      setActionBanner({
+        type: 'success',
+        text: `Bulk issuance completed: ${res.issuedCount} pending ID cards approved and issued.`
+      });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Bulk issuance failed (Chief Administrator required).' });
+    } finally {
+      setActionBusy(false);
+    }
   };
 
-  const handleExportRegisterCsv = () => {
-    const headers = [
-      'ID Card Number',
-      'Full Name',
-      'Gender',
-      'Phone',
-      'LGA',
-      'Ward',
-      'Polling Unit',
-      'PU Code',
-      'Party',
-      'Designation',
-      'ID Enrollment Status',
-      'Account Status',
-      'Submitted At',
-      'Reviewed At'
-    ];
-    const rows = agents.map(a => [
-      a.idCardNumber || 'Pending',
-      a.fullName || a.agentName,
-      a.gender || 'N/A',
-      a.phone,
-      a.localGovernment,
-      a.ward || a.wardName || '',
-      a.pollingUnitName,
-      a.pollingUnitCode || '',
-      a.partyName || 'APC',
-      a.designation || 'Polling Unit Agent',
-      a.idCardStatus || 'NOT_ENROLLED',
-      a.status || 'PENDING',
-      a.idCardSubmittedAt || '',
-      a.idCardReviewedAt || ''
-    ]);
-    const csvContent = [headers, ...rows]
-      .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `danmaje-agent-id-register-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+  const handleExportRegisterCsv = async () => {
+    setActionBanner(null);
+    try {
+      await downloadElectionExportFile(
+        '/api/admin/id-cards/export/csv',
+        `danmaje-agent-id-register-${new Date().toISOString().slice(0, 10)}.csv`
+      );
+      setActionBanner({ type: 'success', text: 'Agent ID register CSV downloaded from server.' });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Unable to export register CSV.' });
+    }
   };
 
   return (
@@ -220,6 +170,17 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
               <span>Sync Enrollments</span>
             </button>
           )}
+          {counts.pending > 0 && (
+            <button
+              type="button"
+              disabled={actionBusy}
+              onClick={handleBulkIssue}
+              className="bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition shadow disabled:opacity-60"
+            >
+              <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+              <span>Bulk Issue ({counts.pending})</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportRegisterCsv}
@@ -230,6 +191,19 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
           </button>
         </div>
       </div>
+
+      {actionBanner && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between ${
+            actionBanner.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <span>{actionBanner.text}</span>
+          <button type="button" onClick={() => setActionBanner(null)} className="px-2 cursor-pointer font-bold">✕</button>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
@@ -314,7 +288,13 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
                       <div className="flex items-center gap-3">
                         <div className="w-11 h-12 rounded-xl bg-stone-100 border border-stone-300 overflow-hidden shrink-0 flex items-center justify-center font-bold text-stone-500">
                           {ag.passportPhotoUrl ? (
-                            <img src={ag.passportPhotoUrl} alt={ag.fullName || ag.agentName} className="w-full h-full object-cover" />
+                            <ProtectedImage
+                              src={ag.passportPhotoUrl}
+                              viewerRole="admin"
+                              alt={ag.fullName || ag.agentName}
+                              className="w-full h-full object-cover"
+                              fallbackText={(ag.fullName || ag.agentName).substring(0, 2).toUpperCase()}
+                            />
                           ) : (
                             <span>{(ag.fullName || ag.agentName).substring(0, 2).toUpperCase()}</span>
                           )}
@@ -400,8 +380,18 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
                           </button>
                           <button
                             type="button"
+                            onClick={() => void downloadAgentIdCardPdfApi(ag.id, 'admin', ag.idCardNumber || ag.id)}
+                            className="bg-stone-100 hover:bg-stone-200 text-[#103C2E] border border-stone-300 px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                            title="Download Official CR80 PDF"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>PDF</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={actionBusy}
                             onClick={() => handleToggleRevoke(ag)}
-                            className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer border ${
+                            className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer border disabled:opacity-60 ${
                               isRevoked
                                 ? 'bg-emerald-600 text-white border-emerald-700'
                                 : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
@@ -453,10 +443,12 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
             <div className="flex flex-col sm:flex-row gap-6 bg-stone-50 p-5 rounded-2xl border border-stone-200">
               <div className="w-36 h-44 rounded-2xl overflow-hidden border-2 border-[#103C2E] bg-white shrink-0 mx-auto sm:mx-0 shadow-sm">
                 {selectedAgent.passportPhotoUrl ? (
-                  <img
+                  <ProtectedImage
                     src={selectedAgent.passportPhotoUrl}
+                    viewerRole="admin"
                     alt={selectedAgent.fullName || selectedAgent.agentName}
                     className="w-full h-full object-cover"
+                    fallbackText="No Photo"
                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-stone-400 text-xs">No Photo</div>
@@ -515,16 +507,18 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
             <div className="flex flex-col sm:flex-row gap-3 pt-1">
               <button
                 type="button"
+                disabled={actionBusy}
                 onClick={() => handleApproveEnrollment(selectedAgent)}
-                className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white py-3.5 px-4 rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-2 cursor-pointer shadow"
+                className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white py-3.5 px-4 rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Approve & Issue ID Card</span>
+                <span>{actionBusy ? 'Processing...' : 'Approve & Issue ID Card'}</span>
               </button>
               <button
                 type="button"
+                disabled={actionBusy}
                 onClick={() => handleRejectEnrollment(selectedAgent)}
-                className="flex-1 bg-rose-700 hover:bg-rose-800 text-white py-3.5 px-4 rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-2 cursor-pointer shadow"
+                className="flex-1 bg-rose-700 hover:bg-rose-800 text-white py-3.5 px-4 rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60"
               >
                 <XCircle className="w-4 h-4" />
                 <span>Reject & Request Update</span>
@@ -550,7 +544,7 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
                 ✕
               </button>
             </div>
-            <AgentDigitalIdCard agent={previewCardAgent} />
+            <AgentDigitalIdCard agent={previewCardAgent} viewerRole="admin" />
           </div>
         </div>
       )}

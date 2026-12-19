@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
-import { Camera, Upload, RefreshCw, CheckCircle2, AlertCircle, Trash2, FileCheck, Shield, ExternalLink } from 'lucide-react';
+import { Camera, Upload, RefreshCw, CheckCircle2, AlertCircle, FileCheck } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport } from '../../types';
+import { uploadEc8aEvidenceApi, uploadToFirebaseStorageIfAuthed } from '../../utils/electionApi';
 
 interface Props {
   agent: PollingUnitAgentLink;
@@ -10,10 +11,13 @@ interface Props {
 
 export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionReports, setElectionReports }) => {
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [capturedFileName, setCapturedFileName] = useState<string>('form-ec8a.jpg');
   const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setErrorMsg(null);
@@ -21,7 +25,7 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      setErrorMsg('Please select a valid image file (JPEG, PNG).');
+      setErrorMsg('Please select a valid image file (JPEG, PNG, WEBP).');
       return;
     }
 
@@ -30,13 +34,40 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
       return;
     }
 
+    setCapturedFileName(file.name || `ec8a-${Date.now()}.jpg`);
     setUploading(true);
     const reader = new FileReader();
     reader.onload = (event) => {
-      setTimeout(() => {
-        setCapturedImage(event.target?.result as string);
+      const img = new Image();
+      img.onload = () => {
+        // Resize cleanly while preserving legibility of vote figures and signatures
+        const maxDim = 1600;
+        let targetW = img.width;
+        let targetH = img.height;
+        if (targetW > maxDim || targetH > maxDim) {
+          const ratio = Math.min(maxDim / targetW, maxDim / targetH);
+          targetW = Math.round(targetW * ratio);
+          targetH = Math.round(targetH * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          setCapturedImage(canvas.toDataURL('image/jpeg', 0.86));
+        } else {
+          setCapturedImage(event.target?.result as string);
+        }
         setUploading(false);
-      }, 600);
+      };
+      img.onerror = () => {
+        setUploading(false);
+        setErrorMsg('Could not decode captured photograph. Please retake.');
+      };
+      img.src = event.target?.result as string;
     };
     reader.onerror = () => {
       setUploading(false);
@@ -45,49 +76,46 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
     reader.readAsDataURL(file);
   };
 
-  const handleCaptureClick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleSaveEvidence = () => {
+  const handleSaveEvidence = async () => {
     if (!capturedImage) return;
+    setErrorMsg(null);
+    setSubmitting(true);
 
-    const linkId = agent.token || agent.uniqueToken || agent.id;
-    const existingIndex = electionReports.findIndex(r => r.linkId === linkId || r.linkId === agent.id);
+    try {
+      const linkId = agent.token || agent.uniqueToken || agent.id;
+      const existingReport = electionReports.find(
+        (r) => r.linkId === linkId || r.linkId === agent.id || r.linkId === agent.token
+      );
+      const reportRefId = existingReport?.id || `rep_${Date.now().toString(36)}`;
 
-    const updatedReport: ElectionReport = existingIndex >= 0 ? {
-      ...electionReports[existingIndex],
-      ec8aPhotoUrl: capturedImage,
-      evidenceVerifiedStatus: 'PENDING_REVIEW'
-    } : {
-      id: 'rep_' + Date.now(),
-      linkId,
-      agentName: agent.agentName,
-      ward: agent.ward || agent.wardName || 'Constituency Ward',
-      localGovernment: agent.localGovernment || 'Yabo',
-      pollingUnitName: agent.pollingUnitName,
-      pollingUnitCode: agent.pollingUnitCode || '01/05/00/000',
-      phone: agent.phone,
-      totalRegisteredVoters: 500,
-      totalAccreditedVoters: 300,
-      totalValidVotes: 290,
-      rejectedVotes: 10,
-      danmajeVotes: 180,
-      opponentVotes: 100,
-      otherPartyVotes: 10,
-      notes: 'Form EC8A result sheet uploaded via Direct Camera Capture.',
-      submittedAt: new Date().toLocaleString(),
-      ec8aPhotoUrl: capturedImage,
-      evidenceVerifiedStatus: 'PENDING_REVIEW'
-    };
+      const cloudUpload = await uploadToFirebaseStorageIfAuthed(
+        capturedImage,
+        (uid) => `ec8a-documents/${uid}/${reportRefId}/${Date.now()}-ec8a.jpg`,
+        'image/jpeg'
+      );
 
-    const nextReports = existingIndex >= 0 
-      ? electionReports.map((r, i) => i === existingIndex ? updatedReport : r)
-      : [updatedReport, ...electionReports];
+      const result = await uploadEc8aEvidenceApi({
+        fileName: capturedFileName.endsWith('.jpg') || capturedFileName.endsWith('.jpeg') ? capturedFileName : 'form-ec8a.jpg',
+        mimeType: 'image/jpeg',
+        dataBase64: capturedImage,
+        reportId: existingReport?.id,
+        storagePath: cloudUpload?.storagePath,
+        cloudDownloadUrl: cloudUpload?.downloadUrl,
+      });
 
-    setElectionReports(nextReports);
-    localStorage.setItem('danmaje_election_reports', JSON.stringify(nextReports));
-    setSuccessMsg(true);
+      const serverReport = result.report;
+      const existingIdx = electionReports.findIndex((r) => r.id === serverReport.id || r.linkId === serverReport.linkId);
+      const nextReports = existingIdx >= 0
+        ? electionReports.map((r, i) => (i === existingIdx ? serverReport : r))
+        : [serverReport, ...electionReports];
+
+      setElectionReports(nextReports);
+      setSuccessMsg(true);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to upload Form EC8A photograph. Please retry.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -114,11 +142,16 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
               Form EC8A Result Sheet Successfully Uploaded!
             </h3>
             <p className="text-xs text-stone-600">
-              Your photographic evidence is securely linked to Polling Unit: <strong>{agent.pollingUnitName}</strong> and queued for Chief Reviewer audit.
+              Your photographic evidence has been cryptographically verified, stored securely, and linked to Polling Unit:{' '}
+              <strong>{agent.pollingUnitName}</strong> for Chief Reviewer audit.
             </p>
           </div>
           <button
-            onClick={() => setSuccessMsg(false)}
+            type="button"
+            onClick={() => {
+              setSuccessMsg(false);
+              setCapturedImage(null);
+            }}
             className="bg-[#103C2E] text-white px-6 py-2.5 rounded-xl font-bold text-xs uppercase cursor-pointer"
           >
             Upload Another Photo / Retake
@@ -131,6 +164,13 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
             type="file"
             accept="image/*"
             capture="environment"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <input
+            ref={galleryInputRef}
+            type="file"
+            accept="image/*"
             onChange={handleFileChange}
             className="hidden"
           />
@@ -158,7 +198,8 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
 
               <div className="flex flex-wrap justify-center gap-3 pt-2">
                 <button
-                  onClick={handleCaptureClick}
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
                   disabled={uploading}
                   className="bg-[#103C2E] hover:bg-[#09291F] text-white px-6 py-3.5 rounded-2xl font-black text-xs uppercase shadow-md flex items-center gap-2.5 cursor-pointer"
                 >
@@ -167,7 +208,8 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
                 </button>
 
                 <button
-                  onClick={handleCaptureClick}
+                  type="button"
+                  onClick={() => galleryInputRef.current?.click()}
                   disabled={uploading}
                   className="bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 px-5 py-3.5 rounded-2xl font-bold text-xs uppercase shadow-xs flex items-center gap-2 cursor-pointer"
                 >
@@ -181,25 +223,29 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
               <div className="relative rounded-2xl overflow-hidden border-2 border-emerald-600 shadow-md bg-stone-900 max-h-96 flex items-center justify-center">
                 <img src={capturedImage} alt="Form EC8A Preview" className="max-h-96 object-contain w-full" />
                 <span className="absolute bottom-3 right-3 bg-black/70 text-white px-3 py-1 rounded-full text-[10px] font-mono font-bold uppercase">
-                  Form EC8A Verified Image
+                  Form EC8A Ready
                 </span>
               </div>
 
               <div className="flex items-center justify-between gap-3 pt-2">
                 <button
+                  type="button"
+                  disabled={submitting}
                   onClick={() => setCapturedImage(null)}
-                  className="bg-stone-200 hover:bg-stone-300 text-stone-800 px-4 py-3 rounded-xl font-bold text-xs uppercase flex items-center gap-2 cursor-pointer"
+                  className="bg-stone-200 hover:bg-stone-300 text-stone-800 px-4 py-3 rounded-xl font-bold text-xs uppercase flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   <RefreshCw className="w-4 h-4" />
                   <span>Retake Photograph</span>
                 </button>
 
                 <button
+                  type="button"
+                  disabled={submitting}
                   onClick={handleSaveEvidence}
-                  className="bg-emerald-700 hover:bg-emerald-800 text-white px-6 py-3 rounded-xl font-black text-xs uppercase shadow-md flex items-center gap-2 cursor-pointer"
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white px-6 py-3 rounded-xl font-black text-xs uppercase shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   <FileCheck className="w-4 h-4" />
-                  <span>Submit & Link to Report</span>
+                  <span>{submitting ? 'Uploading Securely...' : 'Submit & Link to Report'}</span>
                 </button>
               </div>
             </div>
@@ -208,7 +254,7 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
           <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 text-[11px] text-stone-500 space-y-1">
             <strong className="text-stone-800 block font-bold">INEC Evidence Security Requirements:</strong>
             <p>• Photographs must clearly capture all party vote scores, polling unit name, and presiding officer signature.</p>
-            <p>• Uploaded evidence is cryptographically bound to Agent ID: <strong>{agent.token || agent.uniqueToken}</strong>.</p>
+            <p>• Uploaded evidence is validated via binary image signatures and bound to Agent ID: <strong>{agent.token || agent.uniqueToken}</strong>.</p>
           </div>
         </div>
       )}

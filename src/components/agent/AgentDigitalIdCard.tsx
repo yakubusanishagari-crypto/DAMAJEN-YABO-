@@ -13,14 +13,25 @@ import {
   Clock,
   XCircle,
   Edit3,
-  FileCheck
+  FileCheck,
+  FileText
 } from 'lucide-react';
 import { PollingUnitAgentLink } from '../../types';
+import { adminFetch } from '../../utils/adminAuth';
+import {
+  agentFetch,
+  downloadAgentIdCardPdfApi,
+  enrollAgentIdCardApi,
+  uploadAgentPassportApi,
+  uploadToFirebaseStorageIfAuthed
+} from '../../utils/electionApi';
+import { ProtectedImage } from '../ProtectedImage';
 
 interface Props {
   agent: PollingUnitAgentLink;
   onAgentUpdated?: (updated: PollingUnitAgentLink) => void;
   onRefresh?: () => void;
+  viewerRole?: 'agent' | 'admin';
 }
 
 // Deterministic 21x21 QR-like matrix SVG seeded from verification string
@@ -78,7 +89,12 @@ const DeterministicQrSvg: React.FC<{ value: string; size?: number }> = ({ value,
   );
 };
 
-export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onRefresh }) => {
+export const AgentDigitalIdCard: React.FC<Props> = ({
+  agent,
+  onAgentUpdated,
+  onRefresh,
+  viewerRole = 'agent'
+}) => {
   const [activeSide, setActiveSide] = useState<'front' | 'back'>('front');
   const [isEditingEnrollment, setIsEditingEnrollment] = useState(false);
 
@@ -97,8 +113,10 @@ export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onR
   const [passportPhotoUrl, setPassportPhotoUrl] = useState(agent.passportPhotoUrl || '');
   const [attested, setAttested] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [submittingEnrollment, setSubmittingEnrollment] = useState(false);
   const [photoProcessing, setPhotoProcessing] = useState(false);
   const [downloadingImage, setDownloadingImage] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -129,26 +147,47 @@ export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onR
     const reader = new FileReader();
     reader.onload = (ev) => {
       const img = new Image();
-      img.onload = () => {
-        // Resize and compress to crisp passport dimensions (max 360x420) for localStorage safety
-        const canvas = document.createElement('canvas');
-        const targetW = 320;
-        const targetH = 380;
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(0, 0, targetW, targetH);
-          const scale = Math.max(targetW / img.width, targetH / img.height);
-          const drawW = img.width * scale;
-          const drawH = img.height * scale;
-          const dx = (targetW - drawW) / 2;
-          const dy = (targetH - drawH) / 2;
-          ctx.drawImage(img, dx, dy, drawW, drawH);
-          setPassportPhotoUrl(canvas.toDataURL('image/jpeg', 0.84));
+      img.onload = async () => {
+        try {
+          const canvas = document.createElement('canvas');
+          const targetW = 320;
+          const targetH = 380;
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          let dataUrl = ev.target?.result as string;
+          if (ctx) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, targetW, targetH);
+            const scale = Math.max(targetW / img.width, targetH / img.height);
+            const drawW = img.width * scale;
+            const drawH = img.height * scale;
+            const dx = (targetW - drawW) / 2;
+            const dy = (targetH - drawH) / 2;
+            ctx.drawImage(img, dx, dy, drawW, drawH);
+            dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+          }
+
+          const cloud = await uploadToFirebaseStorageIfAuthed(
+            dataUrl,
+            (uid) => `agent-passports/${uid}/${Date.now()}-passport.jpg`,
+            'image/jpeg'
+          );
+          if (cloud?.downloadUrl) {
+            setPassportPhotoUrl(cloud.downloadUrl);
+          } else {
+            const uploaded = await uploadAgentPassportApi({
+              fileName: `passport-${Date.now()}.jpg`,
+              mimeType: 'image/jpeg',
+              dataBase64: dataUrl,
+            });
+            setPassportPhotoUrl(uploaded.url);
+          }
+        } catch (err: any) {
+          setFormError(err?.message || 'Unable to upload passport photograph to secure storage.');
+        } finally {
+          setPhotoProcessing(false);
         }
-        setPhotoProcessing(false);
       };
       img.onerror = () => {
         setPhotoProcessing(false);
@@ -159,7 +198,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onR
     reader.readAsDataURL(file);
   };
 
-  const handleEnrollmentSubmit = (e: React.FormEvent) => {
+  const handleEnrollmentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
@@ -188,60 +227,49 @@ export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onR
       return;
     }
 
-    const now = new Date().toLocaleString();
-    const updatedAgent: PollingUnitAgentLink = {
-      ...agent,
-      agentName: fullName.trim(),
-      fullName: fullName.trim(),
-      gender,
-      phone: phone.trim(),
-      dateOfBirth: dateOfBirth.trim(),
-      email: email.trim(),
-      nin: nin.trim(),
-      votersCardNumber: votersCardNumber.trim(),
-      partyName: partyName.trim().toUpperCase() || 'APC',
-      designation: designation.trim() || 'Polling Unit Agent',
-      residentialAddress: residentialAddress.trim(),
-      emergencyContact: emergencyContact.trim(),
-      passportPhotoUrl,
-      idCardStatus: 'PENDING_APPROVAL',
-      idCardSubmittedAt: now,
-      idCardAdminNotes: undefined,
-      idCardNumber: agentIdNumber,
-      idCardHistory: [
-        ...(agent.idCardHistory || []),
-        {
-          action: enrollmentStatus === 'REJECTED' ? 'RESUBMITTED_ENROLLMENT' : 'ENROLLED_FOR_APPROVAL',
-          timestamp: now,
-          actor: fullName.trim(),
-          note: 'Submitted full credentials and passport photo for Central Admin verification.'
-        }
-      ]
-    };
-
+    setSubmittingEnrollment(true);
     try {
-      const rawLinks = localStorage.getItem('danmaje_agent_links') || localStorage.getItem('danmaje_agents');
-      const list: PollingUnitAgentLink[] = rawLinks ? JSON.parse(rawLinks) : [];
-      const tokenVal = agent.token || agent.uniqueToken;
-      const idx = list.findIndex(
-        a => a.id === agent.id || a.token === tokenVal || a.uniqueToken === tokenVal
-      );
-      const nextList = idx >= 0 ? list.map((a, i) => (i === idx ? updatedAgent : a)) : [updatedAgent, ...list];
-      localStorage.setItem('danmaje_agent_links', JSON.stringify(nextList));
-      localStorage.setItem('danmaje_agents', JSON.stringify(nextList));
-      sessionStorage.setItem('danmaje_active_agent', JSON.stringify(updatedAgent));
-    } catch {
-      // ignore storage warning
-    }
+      const normalizedGender =
+        gender === 'Female' || gender === 'Other' ? gender : 'Male';
+      const result = await enrollAgentIdCardApi({
+        fullName: fullName.trim(),
+        gender: normalizedGender,
+        phone: phone.trim(),
+        dateOfBirth: dateOfBirth.trim() || undefined,
+        email: email.trim() || undefined,
+        nin: nin.trim() || undefined,
+        votersCardNumber: votersCardNumber.trim() || undefined,
+        partyName: partyName.trim().toUpperCase() || 'APC',
+        designation: designation.trim() || 'Polling Unit Agent',
+        residentialAddress: residentialAddress.trim(),
+        emergencyContact: emergencyContact.trim() || undefined,
+        passportPhotoUrl,
+      });
 
-    setIsEditingEnrollment(false);
-    if (onAgentUpdated) {
-      onAgentUpdated(updatedAgent);
+      setIsEditingEnrollment(false);
+      if (onAgentUpdated) {
+        onAgentUpdated(result.agent);
+      }
+    } catch (err: any) {
+      setFormError(err?.message || 'Unable to submit ID Card enrollment. Please check your entries.');
+    } finally {
+      setSubmittingEnrollment(false);
     }
   };
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    try {
+      await downloadAgentIdCardPdfApi(agent.id, viewerRole, agentIdNumber);
+    } catch (err: any) {
+      setFormError(err?.message || 'Unable to download official CR80 PDF.');
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const handleDownloadHighResPng = async () => {
@@ -288,15 +316,32 @@ export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onR
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(50, 160, 220, 270);
       if (agent.passportPhotoUrl) {
+        let photoSrc = agent.passportPhotoUrl;
+        let tempObjectUrl: string | null = null;
+        if (photoSrc.startsWith('/api/files/')) {
+          try {
+            const fetcher = viewerRole === 'admin' ? adminFetch : agentFetch;
+            const resp = await fetcher(photoSrc);
+            if (resp.ok) {
+              const blob = await resp.blob();
+              tempObjectUrl = URL.createObjectURL(blob);
+              photoSrc = tempObjectUrl;
+            }
+          } catch {}
+        }
         await new Promise<void>((resolve) => {
           const img = new Image();
+          img.crossOrigin = 'anonymous';
           img.onload = () => {
             ctx.drawImage(img, 56, 166, 208, 258);
             resolve();
           };
           img.onerror = () => resolve();
-          img.src = agent.passportPhotoUrl!;
+          img.src = photoSrc;
         });
+        if (tempObjectUrl) {
+          URL.revokeObjectURL(tempObjectUrl);
+        }
       }
 
       // Details Text
@@ -412,10 +457,12 @@ export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onR
             <div className="bg-stone-50 p-5 sm:p-6 rounded-2xl border border-stone-200 flex flex-col sm:flex-row items-center gap-6">
               <div className="w-32 h-40 rounded-2xl bg-white border-2 border-dashed border-[#103C2E]/40 overflow-hidden flex items-center justify-center shrink-0 shadow-xs">
                 {passportPhotoUrl ? (
-                  <img
+                  <ProtectedImage
                     src={passportPhotoUrl}
+                    viewerRole={viewerRole}
                     alt="Passport Preview"
                     className="w-full h-full object-cover"
+                    fallbackText="Passport Photo"
                   />
                 ) : (
                   <div className="text-center p-3 text-stone-400 space-y-1">
@@ -632,10 +679,11 @@ export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onR
 
             <button
               type="submit"
-              className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-4 rounded-2xl font-bold text-sm shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
+              disabled={submittingEnrollment || photoProcessing}
+              className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-4 rounded-2xl font-bold text-sm shadow-lg transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               <FileCheck className="w-5 h-5 text-[#D4AF37]" />
-              <span>Submit Enrollment to Admin for Approval</span>
+              <span>{submittingEnrollment ? 'Submitting to Admin...' : 'Submit Enrollment to Admin for Approval'}</span>
             </button>
           </form>
         </div>
@@ -711,7 +759,13 @@ export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onR
           <div className="flex flex-col sm:flex-row gap-6 bg-stone-50 p-5 rounded-2xl border border-stone-200">
             <div className="w-28 h-36 rounded-xl overflow-hidden border border-stone-300 bg-white shrink-0 mx-auto sm:mx-0">
               {agent.passportPhotoUrl ? (
-                <img src={agent.passportPhotoUrl} alt="Enrolled Passport" className="w-full h-full object-cover" />
+                <ProtectedImage
+                  src={agent.passportPhotoUrl}
+                  viewerRole={viewerRole}
+                  alt="Enrolled Passport"
+                  className="w-full h-full object-cover"
+                  fallbackText="No Photo"
+                />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-stone-400 text-xs">No Photo</div>
               )}
@@ -770,17 +824,26 @@ export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onR
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={handlePrint}
-            className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2.5 rounded-xl font-bold text-xs shadow flex items-center gap-2 cursor-pointer transition min-h-[42px]"
+            disabled={downloadingPdf}
+            onClick={handleDownloadPdf}
+            className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2.5 rounded-xl font-bold text-xs shadow flex items-center gap-2 cursor-pointer transition min-h-[42px] disabled:opacity-60"
           >
-            <Printer className="w-4 h-4 text-[#D4AF37]" />
-            <span>Print / PDF</span>
+            <FileText className="w-4 h-4 text-[#D4AF37]" />
+            <span>{downloadingPdf ? 'Generating PDF...' : 'Download CR80 PDF'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="bg-stone-100 hover:bg-stone-200 text-[#103C2E] px-4 py-2.5 rounded-xl font-bold text-xs border border-stone-300 flex items-center gap-2 cursor-pointer transition min-h-[42px]"
+          >
+            <Printer className="w-4 h-4 text-[#103C2E]" />
+            <span>Print Card</span>
           </button>
           <button
             type="button"
             disabled={downloadingImage}
             onClick={handleDownloadHighResPng}
-            className="bg-[#D4AF37] hover:bg-[#c49f30] text-[#09291F] px-4 py-2.5 rounded-xl font-bold text-xs shadow flex items-center gap-2 cursor-pointer transition min-h-[42px]"
+            className="bg-[#D4AF37] hover:bg-[#c49f30] text-[#09291F] px-4 py-2.5 rounded-xl font-bold text-xs shadow flex items-center gap-2 cursor-pointer transition min-h-[42px] disabled:opacity-60"
           >
             <Download className="w-4 h-4" />
             <span>{downloadingImage ? 'Generating...' : 'Download PNG'}</span>
@@ -860,7 +923,13 @@ export const AgentDigitalIdCard: React.FC<Props> = ({ agent, onAgentUpdated, onR
               <div className="flex items-center gap-4 py-2">
                 <div className="w-24 h-28 rounded-xl bg-white border-2 border-[#D4AF37] overflow-hidden shadow-md shrink-0 flex items-center justify-center text-stone-500 font-bold text-xs">
                   {agent.passportPhotoUrl ? (
-                    <img src={agent.passportPhotoUrl} alt={displayName} className="w-full h-full object-cover" />
+                    <ProtectedImage
+                      src={agent.passportPhotoUrl}
+                      viewerRole={viewerRole}
+                      alt={displayName}
+                      className="w-full h-full object-cover"
+                      fallbackText={displayName.substring(0, 2).toUpperCase()}
+                    />
                   ) : (
                     <span>{displayName.substring(0, 2).toUpperCase()}</span>
                   )}

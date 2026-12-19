@@ -47,7 +47,7 @@ service cloud.firestore {
       return arr is list && arr.size() <= maxItems && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 500));
     }
 
-    // ==================== VALIDATION BLUEPRINTS ====================
+    // ==================== PORTAL VALIDATION BLUEPRINTS ====================
     function isValidPortalConfig(data) {
       return data.keys().hasAll(['kind', 'payload', 'updatedBy', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['kind', 'payload', 'updatedBy', 'createdAt', 'updatedAt'])
@@ -142,6 +142,35 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPortalTownHall(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'description', 'author', 'date', 'votes', 'commentsCount', 'status', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'description', 'author', 'date', 'votes', 'commentsCount', 'status', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.title, 4, 200)
+        && isValidString(data.category, 2, 64)
+        && isValidString(data.description, 10, 3000)
+        && isValidString(data.author, 2, 120)
+        && isValidString(data.date, 4, 40)
+        && data.votes is int && data.votes >= 0
+        && data.commentsCount is int && data.commentsCount >= 0
+        && data.status in ['Open', 'Under Review', 'Scheduled for Debate']
+        && isValidString(data.updatedBy, 1, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaEngagement(data) {
+      return data.keys().hasAll(['mediaId', 'views', 'likes', 'commentsCount', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['mediaId', 'views', 'likes', 'commentsCount', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.mediaId)
+        && data.views is int && data.views >= 0
+        && data.likes is int && data.likes >= 0
+        && data.commentsCount is int && data.commentsCount >= 0
+        && isValidString(data.updatedBy, 1, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidCitizenSubmission(data) {
       return data.keys().hasAll(['id', 'ownerUid', 'name', 'email', 'phone', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'ownerUid', 'name', 'email', 'phone', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
@@ -218,6 +247,292 @@ service cloud.firestore {
         && isValidString(data.role, 2, 64)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    // ==================== ELECTION & AGENT VALIDATION BLUEPRINTS ====================
+    function isValidElectionEvent(data) {
+      return data.keys().hasAll(['id', 'title', 'constituency', 'electionType', 'electionDate', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'constituency', 'electionType', 'electionDate', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.title, 2, 200)
+        && isValidString(data.constituency, 2, 160)
+        && isValidString(data.electionType, 2, 80)
+        && isValidString(data.electionDate, 4, 40)
+        && data.status in ['UPCOMING', 'ACTIVE', 'CLOSED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPoliticalParty(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'code', 'name', 'colorHex', 'logoUrl', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.code, 2, 24)
+        && isValidString(data.name, 2, 160)
+        && (!('colorHex' in data) || isValidString(data.colorHex, 3, 16))
+        && (!('logoUrl' in data) || isValidString(data.logoUrl, 0, 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidElectionCandidate(data) {
+      return data.keys().hasAll(['id', 'electionId', 'partyId', 'partyCode', 'fullName', 'isPrimaryCandidate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'electionId', 'partyId', 'partyCode', 'fullName', 'isPrimaryCandidate', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.electionId)
+        && isValidId(data.partyId)
+        && isValidString(data.partyCode, 2, 24)
+        && isValidString(data.fullName, 2, 160)
+        && data.isPrimaryCandidate is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLga(data) {
+      return data.keys().hasAll(['id', 'name', 'state', 'code', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'state', 'code', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.name, 2, 120)
+        && isValidString(data.state, 2, 80)
+        && isValidString(data.code, 1, 32)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWard(data) {
+      return data.keys().hasAll(['id', 'lgaId', 'lgaName', 'name', 'code', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'lgaId', 'lgaName', 'name', 'code', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.lgaId)
+        && isValidString(data.lgaName, 2, 120)
+        && isValidString(data.name, 2, 120)
+        && isValidString(data.code, 1, 32)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPollingUnit(data) {
+      return data.keys().hasAll(['id', 'lgaId', 'wardId', 'lgaName', 'wardName', 'name', 'code', 'registeredVoters', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'lgaId', 'wardId', 'lgaName', 'wardName', 'name', 'code', 'registeredVoters', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.lgaId)
+        && isValidId(data.wardId)
+        && isValidString(data.lgaName, 2, 120)
+        && isValidString(data.wardName, 2, 120)
+        && isValidString(data.name, 2, 160)
+        && isValidString(data.code, 2, 40)
+        && data.registeredVoters is number
+        && data.registeredVoters >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgent(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'token', 'agentName', 'phone', 'localGovernment', 'ward', 'pollingUnitName', 'pollingUnitCode', 'status', 'idCardStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'token', 'agentName', 'fullName', 'gender', 'phone', 'email', 'localGovernment', 'ward', 'pollingUnitName', 'pollingUnitCode', 'partyName', 'designation', 'passportPhotoUrl', 'status', 'idCardStatus', 'idCardNumber', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && isValidId(data.token)
+        && isValidString(data.agentName, 2, 120)
+        && (!('fullName' in data) || isValidString(data.fullName, 0, 120))
+        && (!('gender' in data) || isValidString(data.gender, 0, 16))
+        && isValidString(data.phone, 5, 32)
+        && (!('email' in data) || isValidString(data.email, 0, 120))
+        && isValidString(data.localGovernment, 2, 120)
+        && isValidString(data.ward, 2, 120)
+        && isValidString(data.pollingUnitName, 2, 160)
+        && isValidString(data.pollingUnitCode, 1, 40)
+        && (!('partyName' in data) || isValidString(data.partyName, 0, 40))
+        && (!('designation' in data) || isValidString(data.designation, 0, 80))
+        && (!('passportPhotoUrl' in data) || isValidString(data.passportPhotoUrl, 0, 500))
+        && data.status in ['PENDING', 'SUBMITTED', 'VERIFIED', 'REVOKED', 'SUSPENDED']
+        && data.idCardStatus in ['NOT_ENROLLED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED']
+        && (!('idCardNumber' in data) || isValidString(data.idCardNumber, 0, 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgentAssignment(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'agentId', 'electionId', 'lgaId', 'wardId', 'pollingUnitId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'agentId', 'electionId', 'lgaId', 'wardId', 'pollingUnitId', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && isValidId(data.agentId)
+        && isValidId(data.electionId)
+        && isValidId(data.lgaId)
+        && isValidId(data.wardId)
+        && isValidId(data.pollingUnitId)
+        && data.status in ['ACTIVE', 'REASSIGNED', 'REVOKED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgentIdCard(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'agentId', 'cardNumber', 'fullName', 'gender', 'phone', 'partyName', 'designation', 'localGovernment', 'ward', 'pollingUnitName', 'pollingUnitCode', 'passportPhotoUrl', 'verificationStatus', 'issueDate', 'expiryDate', 'qrVerificationToken', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'agentId', 'cardNumber', 'fullName', 'gender', 'phone', 'partyName', 'designation', 'localGovernment', 'ward', 'pollingUnitName', 'pollingUnitCode', 'passportPhotoUrl', 'verificationStatus', 'issueDate', 'expiryDate', 'qrVerificationToken', 'adminNotes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && isValidId(data.agentId)
+        && isValidString(data.cardNumber, 2, 64)
+        && isValidString(data.fullName, 2, 120)
+        && isValidString(data.gender, 1, 16)
+        && isValidString(data.phone, 5, 32)
+        && isValidString(data.partyName, 1, 40)
+        && isValidString(data.designation, 2, 80)
+        && isValidString(data.localGovernment, 2, 120)
+        && isValidString(data.ward, 2, 120)
+        && isValidString(data.pollingUnitName, 2, 160)
+        && isValidString(data.pollingUnitCode, 1, 40)
+        && isValidString(data.passportPhotoUrl, 1, 500)
+        && data.verificationStatus in ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'REVOKED', 'SUSPENDED']
+        && isValidString(data.issueDate, 4, 40)
+        && isValidString(data.expiryDate, 4, 40)
+        && isValidString(data.qrVerificationToken, 2, 128)
+        && (!('adminNotes' in data) || isValidString(data.adminNotes, 0, 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgentCardVerification(data, targetToken) {
+      return data.keys().hasAll(['token', 'cardNumber', 'agentDisplayName', 'partyName', 'designation', 'localGovernment', 'ward', 'pollingUnitName', 'verificationStatus', 'issueDate', 'expiryDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['token', 'cardNumber', 'agentDisplayName', 'partyName', 'designation', 'localGovernment', 'ward', 'pollingUnitName', 'verificationStatus', 'issueDate', 'expiryDate', 'createdAt', 'updatedAt'])
+        && data.token == targetToken
+        && isValidId(data.token)
+        && isValidString(data.cardNumber, 2, 64)
+        && isValidString(data.agentDisplayName, 2, 120)
+        && isValidString(data.partyName, 1, 40)
+        && isValidString(data.designation, 2, 80)
+        && isValidString(data.localGovernment, 2, 120)
+        && isValidString(data.ward, 2, 120)
+        && isValidString(data.pollingUnitName, 2, 160)
+        && data.verificationStatus in ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'REVOKED', 'SUSPENDED']
+        && isValidString(data.issueDate, 4, 40)
+        && isValidString(data.expiryDate, 4, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidElectionReportDoc(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'electionId', 'agentId', 'linkId', 'agentName', 'localGovernment', 'ward', 'pollingUnitName', 'pollingUnitCode', 'totalRegisteredVoters', 'totalAccreditedVoters', 'totalValidVotes', 'rejectedVotes', 'danmajeVotes', 'opponentVotes', 'otherPartyVotes', 'verificationStatus', 'submittedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'electionId', 'agentId', 'linkId', 'agentName', 'localGovernment', 'ward', 'pollingUnitName', 'pollingUnitCode', 'totalRegisteredVoters', 'totalAccreditedVoters', 'totalValidVotes', 'rejectedVotes', 'danmajeVotes', 'opponentVotes', 'otherPartyVotes', 'ec8aPhotoUrl', 'verificationStatus', 'evidenceVerifiedStatus', 'notes', 'inquiryDetails', 'adminResponse', 'submittedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && isValidId(data.electionId)
+        && isValidId(data.agentId)
+        && isValidString(data.linkId, 1, 128)
+        && isValidString(data.agentName, 2, 120)
+        && isValidString(data.localGovernment, 2, 120)
+        && isValidString(data.ward, 2, 120)
+        && isValidString(data.pollingUnitName, 2, 160)
+        && isValidString(data.pollingUnitCode, 1, 40)
+        && data.totalRegisteredVoters is number && data.totalRegisteredVoters >= 0
+        && data.totalAccreditedVoters is number && data.totalAccreditedVoters >= 0
+        && data.totalValidVotes is number && data.totalValidVotes >= 0
+        && data.rejectedVotes is number && data.rejectedVotes >= 0
+        && data.danmajeVotes is number && data.danmajeVotes >= 0
+        && data.opponentVotes is number && data.opponentVotes >= 0
+        && data.otherPartyVotes is number && data.otherPartyVotes >= 0
+        && (!('ec8aPhotoUrl' in data) || isValidString(data.ec8aPhotoUrl, 0, 500))
+        && data.verificationStatus in ['PENDING', 'VERIFIED', 'REJECTED']
+        && (!('evidenceVerifiedStatus' in data) || data.evidenceVerifiedStatus in ['PENDING', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'])
+        && (!('notes' in data) || isValidString(data.notes, 0, 2000))
+        && (!('inquiryDetails' in data) || isValidString(data.inquiryDetails, 0, 2000))
+        && (!('adminResponse' in data) || isValidString(data.adminResponse, 0, 2000))
+        && isValidString(data.submittedAt, 4, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCandidateVoteScore(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'reportId', 'electionId', 'candidateId', 'partyCode', 'votes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'reportId', 'electionId', 'candidateId', 'partyCode', 'votes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && isValidId(data.reportId)
+        && isValidId(data.electionId)
+        && isValidId(data.candidateId)
+        && isValidString(data.partyCode, 2, 24)
+        && data.votes is number && data.votes >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEc8aDocument(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'reportId', 'agentId', 'electionId', 'pollingUnitCode', 'pollingUnitName', 'fileUrl', 'storagePath', 'sha256', 'verificationStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'reportId', 'agentId', 'electionId', 'pollingUnitCode', 'pollingUnitName', 'fileUrl', 'storagePath', 'sha256', 'verificationStatus', 'reviewNotes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && isValidId(data.reportId)
+        && isValidId(data.agentId)
+        && isValidId(data.electionId)
+        && isValidString(data.pollingUnitCode, 1, 40)
+        && isValidString(data.pollingUnitName, 2, 160)
+        && isValidString(data.fileUrl, 1, 500)
+        && isValidString(data.storagePath, 1, 300)
+        && isValidString(data.sha256, 16, 128)
+        && data.verificationStatus in ['PENDING_REVIEW', 'APPROVED', 'REJECTED']
+        && (!('reviewNotes' in data) || isValidString(data.reviewNotes, 0, 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidElectionIncident(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'agentId', 'pollingUnitCode', 'pollingUnitName', 'category', 'severity', 'description', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'agentId', 'pollingUnitCode', 'pollingUnitName', 'category', 'severity', 'description', 'status', 'adminResponse', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerUid)
+        && isValidId(data.agentId)
+        && isValidString(data.pollingUnitCode, 1, 40)
+        && isValidString(data.pollingUnitName, 2, 160)
+        && isValidString(data.category, 2, 80)
+        && data.severity in ['Low', 'Medium', 'High', 'Critical']
+        && isValidString(data.description, 5, 4000)
+        && data.status in ['OPEN', 'ACKNOWLEDGED', 'RESOLVED']
+        && (!('adminResponse' in data) || isValidString(data.adminResponse, 0, 2000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientUid', 'recipientRole', 'title', 'message', 'category', 'isRead', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'recipientUid', 'recipientRole', 'title', 'message', 'category', 'isRead', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.recipientUid)
+        && data.recipientRole in ['ADMIN', 'AGENT']
+        && isValidString(data.title, 2, 160)
+        && isValidString(data.message, 2, 1000)
+        && isValidString(data.category, 2, 40)
+        && data.isRead is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVerificationRecord(data) {
+      return data.keys().hasAll(['id', 'targetType', 'targetId', 'agentOwnerUid', 'decision', 'reviewerEmail', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'targetType', 'targetId', 'agentOwnerUid', 'decision', 'reviewerEmail', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.targetType in ['AGENT', 'ID_CARD', 'ELECTION_REPORT', 'EC8A_DOCUMENT', 'INCIDENT']
+        && isValidId(data.targetId)
+        && isValidId(data.agentOwnerUid)
+        && isValidString(data.decision, 2, 32)
+        && isValidString(data.reviewerEmail, 3, 120)
+        && isValidString(data.notes, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidElectionAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorEmail', 'actorRole', 'action', 'entityType', 'entityId', 'status', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorEmail', 'actorRole', 'action', 'entityType', 'entityId', 'status', 'details', 'createdAt'])
+        && isValidId(data.id)
+        && isValidString(data.actorEmail, 1, 120)
+        && isValidString(data.actorRole, 1, 64)
+        && isValidString(data.action, 2, 160)
+        && isValidString(data.entityType, 2, 64)
+        && isValidString(data.entityId, 1, 128)
+        && data.status in ['SUCCESS', 'WARNING', 'BLOCKED']
+        && isValidString(data.details, 1, 1000)
+        && data.createdAt is timestamp;
     }
 
     // ==================== CONNECTION DIAGNOSTIC COLLECTION ====================
@@ -340,6 +655,44 @@ service cloud.firestore {
       allow delete: if isValidId(itemId) && isAdmin();
     }
 
+    match /portal_townhall/{topicId} {
+      allow get: if isValidId(topicId);
+      allow list: if true;
+      allow create: if isValidId(topicId)
+        && isAdmin()
+        && isValidPortalTownHall(incoming())
+        && incoming().id == topicId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(topicId)
+        && isAdmin()
+        && isValidPortalTownHall(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'description', 'votes', 'commentsCount', 'status', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(topicId) && isAdmin();
+    }
+
+    match /portal_media_engagement/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if true;
+      allow create: if isValidId(mediaId)
+        && isAdmin()
+        && isValidMediaEngagement(incoming())
+        && incoming().mediaId == mediaId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(mediaId)
+        && isAdmin()
+        && isValidMediaEngagement(incoming())
+        && incoming().mediaId == existing().mediaId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['views', 'likes', 'commentsCount', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(mediaId) && isAdmin();
+    }
+
     // ==================== PII-ISOLATED CITIZEN COLLECTIONS ====================
     match /citizen_submissions/{contactId} {
       allow get: if isValidId(contactId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
@@ -405,6 +758,344 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
       allow delete: if isValidId(petitionId) && isAdmin();
+    }
+
+    // ==================== ELECTION MASTER CATALOGS ====================
+    match /elections/{electionId} {
+      allow get: if isValidId(electionId);
+      allow list: if true;
+      allow create: if isValidId(electionId)
+        && isAdmin()
+        && isValidElectionEvent(incoming())
+        && incoming().id == electionId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(electionId)
+        && isAdmin()
+        && isValidElectionEvent(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'constituency', 'electionType', 'electionDate', 'status', 'updatedAt']);
+      allow delete: if isValidId(electionId) && isAdmin();
+    }
+
+    match /political_parties/{partyId} {
+      allow get: if isValidId(partyId);
+      allow list: if true;
+      allow create: if isValidId(partyId)
+        && isAdmin()
+        && isValidPoliticalParty(incoming())
+        && incoming().id == partyId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(partyId)
+        && isAdmin()
+        && isValidPoliticalParty(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'colorHex', 'logoUrl', 'updatedAt']);
+      allow delete: if isValidId(partyId) && isAdmin();
+    }
+
+    match /candidates/{candidateId} {
+      allow get: if isValidId(candidateId);
+      allow list: if true;
+      allow create: if isValidId(candidateId)
+        && isAdmin()
+        && isValidElectionCandidate(incoming())
+        && incoming().id == candidateId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(candidateId)
+        && isAdmin()
+        && isValidElectionCandidate(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['partyId', 'partyCode', 'fullName', 'isPrimaryCandidate', 'updatedAt']);
+      allow delete: if isValidId(candidateId) && isAdmin();
+    }
+
+    match /lgas/{lgaId} {
+      allow get: if isValidId(lgaId);
+      allow list: if true;
+      allow create: if isValidId(lgaId)
+        && isAdmin()
+        && isValidLga(incoming())
+        && incoming().id == lgaId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(lgaId)
+        && isAdmin()
+        && isValidLga(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'state', 'code', 'updatedAt']);
+      allow delete: if isValidId(lgaId) && isAdmin();
+    }
+
+    match /wards/{wardId} {
+      allow get: if isValidId(wardId);
+      allow list: if true;
+      allow create: if isValidId(wardId)
+        && isAdmin()
+        && isValidWard(incoming())
+        && incoming().id == wardId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(wardId)
+        && isAdmin()
+        && isValidWard(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lgaId', 'lgaName', 'name', 'code', 'updatedAt']);
+      allow delete: if isValidId(wardId) && isAdmin();
+    }
+
+    match /polling_units/{pollingUnitId} {
+      allow get: if isValidId(pollingUnitId);
+      allow list: if true;
+      allow create: if isValidId(pollingUnitId)
+        && isAdmin()
+        && isValidPollingUnit(incoming())
+        && incoming().id == pollingUnitId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(pollingUnitId)
+        && isAdmin()
+        && isValidPollingUnit(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lgaId', 'wardId', 'lgaName', 'wardName', 'name', 'code', 'registeredVoters', 'updatedAt']);
+      allow delete: if isValidId(pollingUnitId) && isAdmin();
+    }
+
+    // ==================== AGENT, ID CARD & EVIDENCE COLLECTIONS ====================
+    match /agents/{agentId} {
+      allow get: if isValidId(agentId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(agentId)
+        && isValidAgent(incoming())
+        && incoming().id == agentId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isEmailVerified() && incoming().ownerUid == request.auth.uid && incoming().status == 'PENDING' && incoming().idCardStatus in ['NOT_ENROLLED', 'PENDING_APPROVAL']));
+      allow update: if isValidId(agentId)
+        && isValidAgent(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isEmailVerified() && existing().ownerUid == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().idCardNumber == existing().idCardNumber
+            && incoming().idCardStatus in ['NOT_ENROLLED', 'PENDING_APPROVAL']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'gender', 'phone', 'email', 'partyName', 'designation', 'passportPhotoUrl', 'idCardStatus', 'updatedAt']))
+        );
+      allow delete: if isValidId(agentId) && isAdmin();
+    }
+
+    match /agent_assignments/{assignmentId} {
+      allow get: if isValidId(assignmentId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(assignmentId)
+        && isAdmin()
+        && isValidAgentAssignment(incoming())
+        && incoming().id == assignmentId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(assignmentId)
+        && isAdmin()
+        && isValidAgentAssignment(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['electionId', 'lgaId', 'wardId', 'pollingUnitId', 'status', 'updatedAt']);
+      allow delete: if isValidId(assignmentId) && isAdmin();
+    }
+
+    match /agent_id_cards/{cardId} {
+      allow get: if isValidId(cardId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(cardId)
+        && isValidAgentIdCard(incoming())
+        && incoming().id == cardId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isEmailVerified() && incoming().ownerUid == request.auth.uid && incoming().verificationStatus == 'PENDING_APPROVAL'));
+      allow update: if isValidId(cardId)
+        && isValidAgentIdCard(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().agentId == existing().agentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isEmailVerified() && existing().ownerUid == request.auth.uid
+            && existing().verificationStatus in ['PENDING_APPROVAL', 'REJECTED']
+            && incoming().verificationStatus == 'PENDING_APPROVAL'
+            && incoming().cardNumber == existing().cardNumber
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'gender', 'phone', 'partyName', 'designation', 'passportPhotoUrl', 'verificationStatus', 'updatedAt']))
+        );
+      allow delete: if isValidId(cardId) && isAdmin();
+    }
+
+    // Non-PII public QR lookup by exact verification token only (list disabled to prevent enumeration)
+    match /agent_card_verifications/{token} {
+      allow get: if isValidId(token);
+      allow list: if false;
+      allow create: if isValidId(token)
+        && isAdmin()
+        && isValidAgentCardVerification(incoming(), token)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(token)
+        && isAdmin()
+        && isValidAgentCardVerification(incoming(), token)
+        && incoming().token == existing().token
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['cardNumber', 'agentDisplayName', 'partyName', 'designation', 'localGovernment', 'ward', 'pollingUnitName', 'verificationStatus', 'issueDate', 'expiryDate', 'updatedAt']);
+      allow delete: if isValidId(token) && isAdmin();
+    }
+
+    match /election_reports/{reportId} {
+      allow get: if isValidId(reportId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(reportId)
+        && isValidElectionReportDoc(incoming())
+        && incoming().id == reportId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isEmailVerified() && incoming().ownerUid == request.auth.uid && incoming().verificationStatus == 'PENDING'));
+      allow update: if isValidId(reportId)
+        && isValidElectionReportDoc(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().agentId == existing().agentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isEmailVerified() && existing().ownerUid == request.auth.uid
+            && existing().verificationStatus == 'PENDING'
+            && incoming().verificationStatus == 'PENDING'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['totalRegisteredVoters', 'totalAccreditedVoters', 'totalValidVotes', 'rejectedVotes', 'danmajeVotes', 'opponentVotes', 'otherPartyVotes', 'ec8aPhotoUrl', 'evidenceVerifiedStatus', 'notes', 'inquiryDetails', 'updatedAt']))
+        );
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    match /candidate_vote_scores/{scoreId} {
+      allow get: if isValidId(scoreId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(scoreId)
+        && isValidCandidateVoteScore(incoming())
+        && incoming().id == scoreId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isEmailVerified() && incoming().ownerUid == request.auth.uid));
+      allow update: if isValidId(scoreId)
+        && isAdmin()
+        && isValidCandidateVoteScore(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['votes', 'updatedAt']);
+      allow delete: if isValidId(scoreId) && isAdmin();
+    }
+
+    match /ec8a_documents/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(docId)
+        && isValidEc8aDocument(incoming())
+        && incoming().id == docId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isEmailVerified() && incoming().ownerUid == request.auth.uid && incoming().verificationStatus == 'PENDING_REVIEW'));
+      allow update: if isValidId(docId)
+        && isAdmin()
+        && isValidEc8aDocument(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().reportId == existing().reportId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'reviewNotes', 'updatedAt']);
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    match /election_incidents/{incidentId} {
+      allow get: if isValidId(incidentId) && (isAdmin() || (isEmailVerified() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(incidentId)
+        && isValidElectionIncident(incoming())
+        && incoming().id == incidentId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isEmailVerified() && incoming().ownerUid == request.auth.uid && incoming().status == 'OPEN'));
+      allow update: if isValidId(incidentId)
+        && isAdmin()
+        && isValidElectionIncident(incoming())
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminResponse', 'updatedAt']);
+      allow delete: if isValidId(incidentId) && isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (isAdmin() || (isEmailVerified() && existing().recipientUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.recipientUid == request.auth.uid);
+      allow create: if isValidId(notificationId)
+        && isAdmin()
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(notificationId)
+        && (isAdmin() || (isEmailVerified() && existing().recipientUid == request.auth.uid))
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    match /verification_records/{recordId} {
+      allow get: if isValidId(recordId) && (isAdmin() || (isEmailVerified() && existing().agentOwnerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.agentOwnerUid == request.auth.uid);
+      allow create: if isValidId(recordId)
+        && isAdmin()
+        && isValidVerificationRecord(incoming())
+        && incoming().id == recordId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isEmailVerified()
+        && isValidElectionAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
 
     // ==================== ADMIN BACKUPS & RBAC ROSTER ====================

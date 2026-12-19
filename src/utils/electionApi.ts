@@ -1,0 +1,538 @@
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { auth, storage } from '../firebase';
+import { AgentIncidentReport, ElectionReport, PollingUnitAgentLink } from '../types';
+import { adminFetch } from './adminAuth';
+
+export interface ElectionMasterCatalog {
+  elections: Array<{
+    id: string;
+    title: string;
+    constituency: string;
+    electionType: string;
+    electionDate: string;
+    status: 'UPCOMING' | 'ACTIVE' | 'CLOSED';
+  }>;
+  politicalParties: Array<{
+    id: string;
+    code: string;
+    name: string;
+    colorHex: string;
+    logoUrl?: string;
+  }>;
+  candidates: Array<{
+    id: string;
+    electionId: string;
+    partyId: string;
+    partyCode: string;
+    fullName: string;
+    isPrimaryCandidate: boolean;
+  }>;
+  lgas: Array<{ id: string; name: string; state: string; code: string }>;
+  wards: Array<{ id: string; lgaId: string; lgaName: string; name: string; code: string }>;
+  pollingUnits: Array<{
+    id: string;
+    lgaId: string;
+    wardId: string;
+    lgaName: string;
+    wardName: string;
+    name: string;
+    code: string;
+    registeredVoters: number;
+  }>;
+}
+
+export interface AgentNotificationItem {
+  id: string;
+  recipientId: string;
+  recipientRole: 'ADMIN' | 'AGENT';
+  title: string;
+  message: string;
+  category: string;
+  isRead: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentSessionPayload {
+  agentToken?: string;
+  assignedToken?: string;
+  agent: PollingUnitAgentLink;
+  reports: ElectionReport[];
+  incidents: AgentIncidentReport[];
+  notifications: AgentNotificationItem[];
+}
+
+export interface AdminElectionOverviewPayload {
+  agents: PollingUnitAgentLink[];
+  electionReports: ElectionReport[];
+  incidents: AgentIncidentReport[];
+  idCards: Array<Record<string, any>>;
+  ec8aDocuments: Array<Record<string, any>>;
+  candidateVoteScores: Array<Record<string, any>>;
+  notifications: AgentNotificationItem[];
+  verificationRecords: Array<Record<string, any>>;
+  auditLogs: Array<{
+    id: string;
+    actorEmail: string;
+    actorRole: string;
+    action: string;
+    entityType: string;
+    entityId: string;
+    status: 'SUCCESS' | 'WARNING' | 'BLOCKED';
+    ip: string;
+    details: string;
+    createdAt: string;
+  }>;
+  master: ElectionMasterCatalog & { agentAssignments?: Array<Record<string, any>> };
+  analytics: Record<string, any>;
+}
+
+export interface QrVerificationResponse {
+  valid: boolean;
+  verificationStatus: string;
+  accountStatus: string;
+  cardNumber: string;
+  agentDisplayName: string;
+  partyName: string;
+  designation: string;
+  localGovernment: string;
+  ward: string;
+  pollingUnitName: string;
+  pollingUnitCode: string;
+  passportPhotoUrl: string;
+  issueDate: string;
+  expiryDate: string;
+  checkedAt: string;
+  error?: string;
+}
+
+const AGENT_TOKEN_KEY = 'danmaje_agent_token';
+let inMemoryAgentToken: string | null = null;
+
+export function getAgentSessionToken(): string | null {
+  if (inMemoryAgentToken) return inMemoryAgentToken;
+  try {
+    const saved = sessionStorage.getItem(AGENT_TOKEN_KEY);
+    if (saved) {
+      inMemoryAgentToken = saved;
+      return saved;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return null;
+}
+
+export function setAgentSessionToken(token: string | null): void {
+  inMemoryAgentToken = token;
+  try {
+    if (token) {
+      sessionStorage.setItem(AGENT_TOKEN_KEY, token);
+    } else {
+      sessionStorage.removeItem(AGENT_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export async function agentFetch(url: string, options: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(options.headers || {});
+  headers.set('X-Requested-With', 'DanmajeAgentClient');
+  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const token = getAgentSessionToken();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+    headers.set('X-Agent-Session', token);
+  }
+
+  const res = await fetch(url, {
+    ...options,
+    headers,
+    credentials: 'same-origin',
+  });
+
+  if (res.status === 401) {
+    setAgentSessionToken(null);
+  }
+
+  return res;
+}
+
+async function parseJsonOrThrow<T>(res: Response): Promise<T> {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { error?: string })?.error || `Request failed with status ${res.status}`);
+  }
+  return data as T;
+}
+
+export async function uploadToFirebaseStorageIfAuthed(
+  dataUrlOrBlob: string | Blob,
+  pathBuilder: (uid: string) => string,
+  mimeType = 'image/jpeg'
+): Promise<{ storagePath: string; downloadUrl: string } | null> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return null;
+
+  try {
+    let blob: Blob;
+    if (typeof dataUrlOrBlob === 'string') {
+      const response = await fetch(dataUrlOrBlob);
+      blob = await response.blob();
+    } else {
+      blob = dataUrlOrBlob;
+    }
+    const targetPath = pathBuilder(user.uid);
+    const storageRef = ref(storage, targetPath);
+    await uploadBytes(storageRef, blob, { contentType: blob.type || mimeType });
+    const downloadUrl = await getDownloadURL(storageRef);
+    return { storagePath: targetPath, downloadUrl };
+  } catch {
+    return null;
+  }
+}
+
+// ==================== PUBLIC & AGENT API FUNCTIONS ====================
+
+export async function fetchElectionMasterApi(): Promise<ElectionMasterCatalog> {
+  const res = await fetch('/api/election/master', { credentials: 'same-origin' });
+  return parseJsonOrThrow<ElectionMasterCatalog>(res);
+}
+
+export async function verifyAgentQrApi(idOrToken: { id?: string; token?: string }): Promise<QrVerificationResponse> {
+  const q = new URLSearchParams();
+  if (idOrToken.id) q.set('id', idOrToken.id);
+  if (idOrToken.token) q.set('token', idOrToken.token);
+  const res = await fetch(`/api/agents/verify-qr?${q.toString()}`, { credentials: 'same-origin' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok && res.status !== 404) {
+    throw new Error(data?.error || 'Unable to verify agent ID card.');
+  }
+  return {
+    valid: false,
+    verificationStatus: 'NOT_FOUND',
+    accountStatus: 'UNKNOWN',
+    cardNumber: '',
+    agentDisplayName: '',
+    partyName: '',
+    designation: '',
+    localGovernment: '',
+    ward: '',
+    pollingUnitName: '',
+    pollingUnitCode: '',
+    passportPhotoUrl: '',
+    issueDate: '',
+    expiryDate: '',
+    checkedAt: new Date().toISOString(),
+    ...data,
+  } as QrVerificationResponse;
+}
+
+export async function registerAgentApi(payload: {
+  fullName: string;
+  gender: 'Male' | 'Female' | 'Other';
+  phone: string;
+  email?: string;
+  localGovernment: string;
+  ward: string;
+  pollingUnitName: string;
+  pollingUnitCode?: string;
+  partyName?: string;
+  designation?: string;
+  password: string;
+  residentialAddress?: string;
+}): Promise<AgentSessionPayload> {
+  const res = await fetch('/api/agents/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonOrThrow<AgentSessionPayload>(res);
+  if (data.agentToken) setAgentSessionToken(data.agentToken);
+  return data;
+}
+
+export async function loginAgentApi(identifier: string, password: string): Promise<AgentSessionPayload> {
+  const res = await fetch('/api/agents/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ identifier, password }),
+  });
+  const data = await parseJsonOrThrow<AgentSessionPayload>(res);
+  if (data.agentToken) setAgentSessionToken(data.agentToken);
+  return data;
+}
+
+export async function logoutAgentApi(): Promise<void> {
+  try {
+    await agentFetch('/api/agents/logout', { method: 'POST' });
+  } finally {
+    setAgentSessionToken(null);
+  }
+}
+
+export async function fetchAgentSessionApi(): Promise<AgentSessionPayload> {
+  const res = await agentFetch('/api/agents/session');
+  return parseJsonOrThrow<AgentSessionPayload>(res);
+}
+
+export async function uploadAgentPassportApi(payload: {
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  dataBase64: string;
+}): Promise<{ id: string; url: string; sha256: string }> {
+  const res = await agentFetch('/api/agents/upload-passport', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<{ id: string; url: string; sha256: string }>(res);
+}
+
+export async function enrollAgentIdCardApi(payload: {
+  fullName: string;
+  gender: 'Male' | 'Female' | 'Other';
+  phone: string;
+  dateOfBirth?: string;
+  email?: string;
+  nin?: string;
+  votersCardNumber?: string;
+  partyName: string;
+  designation: string;
+  residentialAddress: string;
+  emergencyContact?: string;
+  passportPhotoUrl: string;
+}): Promise<{ agent: PollingUnitAgentLink; idCard: Record<string, any> }> {
+  const res = await agentFetch('/api/agents/id-card/enroll', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<{ agent: PollingUnitAgentLink; idCard: Record<string, any> }>(res);
+}
+
+export async function downloadAgentIdCardPdfApi(
+  agentId: string,
+  viewerRole: 'agent' | 'admin' = 'agent',
+  cardNumberFallback = 'Agent-ID-Card'
+): Promise<void> {
+  const url =
+    viewerRole === 'admin'
+      ? `/api/agents/id-card/pdf?agentId=${encodeURIComponent(agentId)}`
+      : '/api/agents/id-card/pdf';
+  const res = viewerRole === 'admin' ? await adminFetch(url) : await agentFetch(url);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.error || 'Unable to generate CR80 ID Card PDF.');
+  }
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = `Agent_ID_Card_${cardNumberFallback.replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+}
+
+export async function submitAgentReportApi(payload: {
+  electionId?: string;
+  totalRegisteredVoters: number;
+  totalAccreditedVoters: number;
+  totalValidVotes: number;
+  rejectedVotes: number;
+  danmajeVotes: number;
+  danmajePartyName: string;
+  opponentVotes: number;
+  opponentPartyName: string;
+  otherPartyVotes: number;
+  otherPartyName: string;
+  notes?: string;
+  inquiryDetails?: string;
+}): Promise<{ report: ElectionReport; agent?: PollingUnitAgentLink }> {
+  const res = await agentFetch('/api/agents/reports', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<{ report: ElectionReport; agent?: PollingUnitAgentLink }>(res);
+}
+
+export async function uploadEc8aEvidenceApi(payload: {
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  dataBase64: string;
+  reportId?: string;
+  storagePath?: string;
+  cloudDownloadUrl?: string;
+}): Promise<{ document: Record<string, any>; report: ElectionReport; upload: Record<string, any> }> {
+  const res = await agentFetch('/api/agents/ec8a/upload', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<{ document: Record<string, any>; report: ElectionReport; upload: Record<string, any> }>(res);
+}
+
+export async function submitAgentIncidentApi(payload: {
+  category: string;
+  severity: 'Low' | 'Medium' | 'High' | 'Critical';
+  description: string;
+}): Promise<AgentIncidentReport> {
+  const res = await agentFetch('/api/agents/incidents', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<AgentIncidentReport>(res);
+}
+
+export async function markAgentNotificationReadApi(notificationId: string): Promise<AgentNotificationItem> {
+  const res = await agentFetch(`/api/agents/notifications/${encodeURIComponent(notificationId)}/read`, {
+    method: 'POST',
+  });
+  return parseJsonOrThrow<AgentNotificationItem>(res);
+}
+
+// ==================== ADMIN ELECTION API FUNCTIONS ====================
+
+export async function fetchAdminElectionOverviewApi(): Promise<AdminElectionOverviewPayload> {
+  const res = await adminFetch('/api/admin/election/overview');
+  return parseJsonOrThrow<AdminElectionOverviewPayload>(res);
+}
+
+export async function createAdminAgentApi(payload: {
+  localGovernment: string;
+  ward: string;
+  pollingUnitName: string;
+  pollingUnitCode?: string;
+  agentName: string;
+  phone?: string;
+  password?: string;
+  partyName?: string;
+  designation?: string;
+}): Promise<{ agent: PollingUnitAgentLink }> {
+  const res = await adminFetch('/api/admin/agents', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<{ agent: PollingUnitAgentLink }>(res);
+}
+
+export async function updateAdminAgentApi(
+  agentId: string,
+  payload: Partial<Pick<PollingUnitAgentLink, 'localGovernment' | 'ward' | 'pollingUnitName' | 'pollingUnitCode' | 'designation' | 'status'>>
+): Promise<PollingUnitAgentLink> {
+  const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<PollingUnitAgentLink>(res);
+}
+
+export async function deleteAdminAgentApi(agentId: string): Promise<{ success: boolean }> {
+  const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}`, {
+    method: 'DELETE',
+  });
+  return parseJsonOrThrow<{ success: boolean }>(res);
+}
+
+export async function approveAdminIdCardApi(agentId: string, notes?: string): Promise<PollingUnitAgentLink> {
+  const res = await adminFetch(`/api/admin/id-cards/${encodeURIComponent(agentId)}/approve`, {
+    method: 'POST',
+    body: JSON.stringify({ notes: notes || '' }),
+  });
+  return parseJsonOrThrow<PollingUnitAgentLink>(res);
+}
+
+export async function rejectAdminIdCardApi(agentId: string, notes?: string): Promise<PollingUnitAgentLink> {
+  const res = await adminFetch(`/api/admin/id-cards/${encodeURIComponent(agentId)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ notes: notes || '' }),
+  });
+  return parseJsonOrThrow<PollingUnitAgentLink>(res);
+}
+
+export async function revokeAdminIdCardApi(agentId: string): Promise<PollingUnitAgentLink> {
+  const res = await adminFetch(`/api/admin/id-cards/${encodeURIComponent(agentId)}/revoke`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return parseJsonOrThrow<PollingUnitAgentLink>(res);
+}
+
+export async function bulkIssueAdminIdCardsApi(): Promise<{
+  issuedCount: number;
+  agents: PollingUnitAgentLink[];
+}> {
+  const res = await adminFetch('/api/admin/id-cards/bulk-issue', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return parseJsonOrThrow<{ issuedCount: number; agents: PollingUnitAgentLink[] }>(res);
+}
+
+export async function verifyAdminReportApi(
+  reportId: string,
+  status: 'PENDING' | 'VERIFIED' | 'REJECTED',
+  response: string
+): Promise<ElectionReport> {
+  const res = await adminFetch(`/api/admin/reports/${encodeURIComponent(reportId)}/verify`, {
+    method: 'PUT',
+    body: JSON.stringify({ status, response, notes: response }),
+  });
+  return parseJsonOrThrow<ElectionReport>(res);
+}
+
+export async function reviewAdminEc8aApi(
+  reportId: string,
+  status: 'APPROVED' | 'REJECTED',
+  notes: string
+): Promise<ElectionReport> {
+  const res = await adminFetch(`/api/admin/ec8a/${encodeURIComponent(reportId)}/review`, {
+    method: 'PUT',
+    body: JSON.stringify({ status, notes }),
+  });
+  return parseJsonOrThrow<ElectionReport>(res);
+}
+
+export async function respondAdminIncidentApi(
+  incidentId: string,
+  status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED',
+  response: string
+): Promise<AgentIncidentReport> {
+  const res = await adminFetch(`/api/admin/incidents/${encodeURIComponent(incidentId)}/respond`, {
+    method: 'PUT',
+    body: JSON.stringify({ status, response, notes: response }),
+  });
+  return parseJsonOrThrow<AgentIncidentReport>(res);
+}
+
+export async function saveAdminMasterCatalogApi(
+  entity: 'election' | 'party' | 'candidate' | 'lga' | 'ward' | 'pollingUnit',
+  record: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const res = await adminFetch('/api/admin/election/master', {
+    method: 'POST',
+    body: JSON.stringify({ entity, record }),
+  });
+  return parseJsonOrThrow<Record<string, unknown>>(res);
+}
+
+export async function downloadElectionExportFile(endpoint: string, fallbackFilename: string): Promise<void> {
+  const res = await adminFetch(endpoint);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err?.error || 'Export download failed.');
+  }
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = fallbackFilename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+}

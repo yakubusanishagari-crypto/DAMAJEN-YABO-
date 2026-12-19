@@ -40,7 +40,6 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
 
   const findApplication = async (ref: string, verifier: string) => {
     const trimmedRef = ref.trim().toUpperCase();
-    const trimmedVer = verifier.trim().toLowerCase();
     setSearching(true);
     setErrorMsg('');
 
@@ -48,74 +47,18 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
       const serverApp = await trackCitizenApplication(trimmedRef, verifier);
       if (serverApp) {
         setCurrentApp(serverApp);
-        setSearched(true);
-        setSearching(false);
-        return;
-      }
-      // Server responded 404 — also verify if a purely local offline submission exists
-      const storedLocal = JSON.parse(localStorage.getItem('danmaje_applications') || '[]');
-      const localOnlyMatch = Array.isArray(storedLocal)
-        ? storedLocal.find((a: ProgramApplication) => {
-            if ((a.referenceNumber || '').toUpperCase() !== trimmedRef) return false;
-            if (!trimmedVer) return true;
-            const cleanAppPhone = (a.phone || '').replace(/[\s-]/g, '').toLowerCase();
-            const cleanInputPhone = trimmedVer.replace(/[\s-]/g, '').toLowerCase();
-            return (
-              cleanAppPhone.includes(cleanInputPhone) ||
-              cleanInputPhone.includes(cleanAppPhone) ||
-              (a.email && a.email.toLowerCase() === trimmedVer)
-            );
-          })
-        : null;
-
-      if (localOnlyMatch) {
-        setCurrentApp(localOnlyMatch);
         setErrorMsg('');
       } else {
         setCurrentApp(null);
         setErrorMsg('No application found matching the provided reference number and verification details. Please double-check and try again.');
       }
+    } catch (err) {
+      setCurrentApp(null);
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to reach application tracking server. Please try again.');
+    } finally {
       setSearched(true);
       setSearching(false);
-      return;
-    } catch {
-      // Network unreachable fallback to local cache & props
     }
-
-    let allApps = [...applications];
-    try {
-      const stored = JSON.parse(localStorage.getItem('danmaje_applications') || '[]');
-      if (Array.isArray(stored)) {
-        const map = new Map<string, ProgramApplication>();
-        [...allApps, ...stored].forEach(a => map.set(a.id, a));
-        allApps = Array.from(map.values());
-      }
-    } catch {
-      // Ignore
-    }
-
-    const matched = allApps.find(a => {
-      const matchesRef = (a.referenceNumber || '').toUpperCase() === trimmedRef;
-      if (!matchesRef) return false;
-      if (trimmedVer) {
-        const cleanAppPhone = (a.phone || '').replace(/[\s-]/g, '').toLowerCase();
-        const cleanInputPhone = trimmedVer.replace(/[\s-]/g, '').toLowerCase();
-        const matchesPhone = cleanAppPhone.includes(cleanInputPhone) || cleanInputPhone.includes(cleanAppPhone);
-        const matchesEmail = a.email && a.email.toLowerCase() === trimmedVer;
-        return matchesPhone || matchesEmail;
-      }
-      return true;
-    });
-
-    if (matched) {
-      setCurrentApp(matched);
-      setErrorMsg('');
-    } else {
-      setCurrentApp(null);
-      setErrorMsg('No application found matching the provided reference number and verification details. Please double-check and try again.');
-    }
-    setSearched(true);
-    setSearching(false);
   };
 
   const handleSearch = (e: React.FormEvent) => {

@@ -1,9 +1,19 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
-import { Plus, X, Trash2, Copy, Printer, MessageCircle, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send } from 'lucide-react';
+import { Plus, X, Trash2, Copy, Printer, MessageCircle, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, CloudUpload, Shield } from 'lucide-react';
 import { ElectionAnalyticsModule } from './admin/ElectionAnalyticsModule';
 import { ResultSheetEvidenceReview } from './admin/ResultSheetEvidenceReview';
 import { AgentIdCardManagement } from './admin/AgentIdCardManagement';
+import {
+  AdminElectionOverviewPayload,
+  createAdminAgentApi,
+  deleteAdminAgentApi,
+  fetchAdminElectionOverviewApi,
+  respondAdminIncidentApi,
+  verifyAdminReportApi
+} from '../utils/electionApi';
+import { syncElectionOverviewToFirestore } from '../utils/firestoreService';
+import { auth } from '../firebase';
 
 interface Props {
   agents: PollingUnitAgentLink[];
@@ -27,15 +37,16 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [showCollationDocket, setShowCollationDocket] = useState(false);
   const [subView, setSubView] = useState<'transmission' | 'id_cards' | 'inquiries' | 'analytics' | 'evidence_review'>('transmission');
 
+  const [overviewSnapshot, setOverviewSnapshot] = useState<AdminElectionOverviewPayload | null>(null);
+  const [syncingServer, setSyncingServer] = useState(false);
+  const [creatingAgent, setCreatingAgent] = useState(false);
+  const [savingReply, setSavingReply] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [showAuditLogsPanel, setShowAuditLogsPanel] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
   // Incident & Inquiry Admin Response States
-  const [incidents, setIncidents] = useState<AgentIncidentReport[]>(() => {
-    try {
-      const saved = localStorage.getItem('danmaje_agent_incidents');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [incidents, setIncidents] = useState<AgentIncidentReport[]>([]);
   const [replyingReport, setReplyingReport] = useState<ElectionReport | null>(null);
   const [reportReplyText, setReportReplyText] = useState('');
   const [reportVerifyStatus, setReportVerifyStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED'>('VERIFIED');
@@ -43,84 +54,110 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [incidentReplyText, setIncidentReplyText] = useState('');
   const [incidentStatus, setIncidentStatus] = useState<'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED'>('RESOLVED');
 
-  const syncFromStorage = useCallback(() => {
+  const syncFromServer = useCallback(async (showFeedback = false) => {
+    setSyncingServer(true);
     try {
-      const storedAgents = localStorage.getItem('danmaje_agent_links') || localStorage.getItem('danmaje_agents');
-      if (storedAgents) {
-        const parsed = JSON.parse(storedAgents);
-        if (Array.isArray(parsed) && parsed.length > 0) setAgents(parsed);
+      const overview = await fetchAdminElectionOverviewApi();
+      setOverviewSnapshot(overview);
+      setAgents(overview.agents || []);
+      setElectionReports(overview.electionReports || []);
+      setIncidents(overview.incidents || []);
+      if (showFeedback) {
+        setActionBanner({
+          type: 'success',
+          text: `Live sync complete: ${(overview.agents || []).length} agents, ${(overview.electionReports || []).length} reports, ${(overview.incidents || []).length} incidents.`
+        });
       }
-      const storedReports = localStorage.getItem('danmaje_election_reports');
-      if (storedReports) {
-        const parsed = JSON.parse(storedReports);
-        if (Array.isArray(parsed)) setElectionReports(parsed);
+    } catch (err: any) {
+      if (showFeedback) {
+        setActionBanner({ type: 'error', text: err?.message || 'Unable to synchronize election overview from server.' });
       }
-      const storedIncidents = localStorage.getItem('danmaje_agent_incidents');
-      if (storedIncidents) {
-        const parsed = JSON.parse(storedIncidents);
-        if (Array.isArray(parsed)) setIncidents(parsed);
-      }
-    } catch {
-      // ignore storage parse error
+    } finally {
+      setSyncingServer(false);
     }
   }, [setAgents, setElectionReports]);
 
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (
-        e.key === 'danmaje_agent_links' ||
-        e.key === 'danmaje_agents' ||
-        e.key === 'danmaje_election_reports' ||
-        e.key === 'danmaje_agent_incidents'
-      ) {
-        syncFromStorage();
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    window.addEventListener('focus', syncFromStorage);
+    void syncFromServer(false);
+    const onFocus = () => void syncFromServer(false);
+    window.addEventListener('focus', onFocus);
     return () => {
-      window.removeEventListener('storage', onStorage);
-      window.removeEventListener('focus', syncFromStorage);
+      window.removeEventListener('focus', onFocus);
     };
-  }, [syncFromStorage]);
+  }, [syncFromServer]);
+
+  const handleCloudFirestoreSync = async () => {
+    if (!overviewSnapshot) {
+      setActionBanner({ type: 'error', text: 'Sync from server first before syncing to Cloud Firestore.' });
+      return;
+    }
+    if (!auth.currentUser || !auth.currentUser.emailVerified) {
+      setActionBanner({
+        type: 'error',
+        text: 'Sign in with a verified Google Admin account in Dashboard Settings before pushing snapshots to Cloud Firestore.'
+      });
+      return;
+    }
+    setCloudSyncing(true);
+    setActionBanner(null);
+    try {
+      const result = await syncElectionOverviewToFirestore(overviewSnapshot);
+      setActionBanner({
+        type: 'success',
+        text: `Cloud Firestore synchronized (${result.syncedRecords} schema-validated records committed).`
+      });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Cloud Firestore sync error.' });
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
 
   const pendingIdCardCount = agents.filter(a => a.idCardStatus === 'PENDING_APPROVAL').length;
   const openIncidentsCount = incidents.filter(i => i.status === 'OPEN').length + electionReports.filter(r => r.inquiryDetails && !r.adminResponse).length;
 
-  const handleSaveReportReply = (e: React.FormEvent) => {
+  const handleSaveReportReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!replyingReport) return;
-    const now = new Date().toLocaleString();
-    const trimmed = reportReplyText.trim() || (reportVerifyStatus === 'VERIFIED' ? 'Result verified and cleared by Central Collation Desk.' : 'Reviewed by Central Collation Desk.');
-    const updated = electionReports.map(r => r.id === replyingReport.id ? {
-      ...r,
-      verificationStatus: reportVerifyStatus,
-      adminResponse: trimmed,
-      auditNotes: trimmed,
-      adminRespondedAt: now,
-      adminRespondedBy: 'Central Election Administrator'
-    } : r);
-    setElectionReports(updated);
-    localStorage.setItem('danmaje_election_reports', JSON.stringify(updated));
-    setReplyingReport(null);
-    setReportReplyText('');
+    setSavingReply(true);
+    setActionBanner(null);
+    try {
+      const trimmed =
+        reportReplyText.trim() ||
+        (reportVerifyStatus === 'VERIFIED'
+          ? 'Result verified and cleared by Central Collation Desk.'
+          : 'Reviewed by Central Collation Desk.');
+      const updatedReport = await verifyAdminReportApi(replyingReport.id, reportVerifyStatus, trimmed);
+      setElectionReports(prev => prev.map(r => (r.id === updatedReport.id ? updatedReport : r)));
+      setReplyingReport(null);
+      setReportReplyText('');
+      setActionBanner({ type: 'success', text: `Report verification (${reportVerifyStatus}) saved and sent to agent.` });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Failed to save report verification decision.' });
+    } finally {
+      setSavingReply(false);
+    }
   };
 
-  const handleSaveIncidentReply = (e: React.FormEvent) => {
+  const handleSaveIncidentReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!replyingIncident) return;
-    const now = new Date().toLocaleString();
-    const updated = incidents.map(inc => inc.id === replyingIncident.id ? {
-      ...inc,
-      status: incidentStatus,
-      adminResponse: incidentReplyText.trim() || 'Situation Room acknowledged your report and dispatched field coordinators.',
-      adminRespondedAt: now,
-      adminRespondedBy: 'Situation Room Admin'
-    } : inc);
-    setIncidents(updated);
-    localStorage.setItem('danmaje_agent_incidents', JSON.stringify(updated));
-    setReplyingIncident(null);
-    setIncidentReplyText('');
+    setSavingReply(true);
+    setActionBanner(null);
+    try {
+      const reply =
+        incidentReplyText.trim() ||
+        'Situation Room acknowledged your report and dispatched field coordinators.';
+      const updatedIncident = await respondAdminIncidentApi(replyingIncident.id, incidentStatus, reply);
+      setIncidents(prev => prev.map(inc => (inc.id === updatedIncident.id ? updatedIncident : inc)));
+      setReplyingIncident(null);
+      setIncidentReplyText('');
+      setActionBanner({ type: 'success', text: 'Situation Room incident response sent to agent.' });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Failed to respond to field incident.' });
+    } finally {
+      setSavingReply(false);
+    }
   };
 
   // Deduplicate election reports so that multiple submissions for the same PU code don't cause duplicate tallies
@@ -153,7 +190,10 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
       formattedPhone = '234' + formattedPhone;
     }
     const tokenVal = agent.token || agent.uniqueToken;
-    const directLink = `${window.location.origin}/?agent_token=${encodeURIComponent(tokenVal)}&pwd=${encodeURIComponent(agent.password)}`;
+    const directLink = `${window.location.origin}/?agent_token=${encodeURIComponent(tokenVal)}`;
+    const pwdLine = agent.password
+      ? `• *Password:* ${agent.password}`
+      : `• *Password:* Use your assigned Agent Password`;
 
     const text = 
 `*FEDERAL REPUBLIC OF NIGERIA • 10TH NATIONAL ASSEMBLY*
@@ -169,13 +209,13 @@ You have been officially accredited as the Polling Unit Transmission Officer for
 
 🔐 *YOUR SECURE ACCESS CREDENTIALS:*
 • *Agent ID / Token:* ${tokenVal}
-• *Password:* ${agent.password}
+${pwdLine}
 
-📲 *1-CLICK INSTANT LOGIN LINK:*
+📲 *PORTAL LOGIN LINK:*
 ${directLink}
 
 _INSTRUCTIONS:_
-1. Click the 1-Click link above to automatically log into your transmission desk.
+1. Click the link above and enter your Token and assigned Password to sign in.
 2. Enter accredited voter counts, vote tallies, and capture the authentic Form EC8A result sheet photo.
 3. Transmit immediately as soon as counting concludes.
 
@@ -184,48 +224,58 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
     return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
   };
 
-  const handleCreateAgent = (e: React.FormEvent) => {
+  const handleCreateAgent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLGA || !newWard || !newPUName || !newAgentName) return;
-    const cleanWard = newWard.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    const randCode = Math.random().toString(36).substring(2, 6);
-    const token = `${cleanWard || 'pu'}-${randCode}`;
-    const password = newPassword.trim() || `DAN${Math.floor(1000 + Math.random() * 9000)}`;
+    setCreatingAgent(true);
+    setActionBanner(null);
+    try {
+      const res = await createAdminAgentApi({
+        localGovernment: newLGA.trim(),
+        ward: newWard.trim(),
+        pollingUnitName: newPUName.trim(),
+        pollingUnitCode: newPUCode.trim() || undefined,
+        agentName: newAgentName.trim(),
+        phone: newAgentPhone.trim() || undefined,
+        password: newPassword.trim() || undefined
+      });
+      const created = res.agent;
+      setAgents(prev => [created, ...prev]);
+      setJustCreatedAgent(created);
+      setShowNewAgentModal(false);
+      setNewLGA('');
+      setNewWard('');
+      setNewPUName('');
+      setNewPUCode('');
+      setNewAgentName('');
+      setNewAgentPhone('');
+      setNewPassword('');
+      setActionBanner({ type: 'success', text: `Created agent credentials for ${created.agentName} (${created.token}).` });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Unable to provision agent credentials.' });
+    } finally {
+      setCreatingAgent(false);
+    }
+  };
 
-    const newAg: PollingUnitAgentLink = {
-      id: `ag-${Date.now()}`,
-      uniqueToken: token,
-      token,
-      password,
-      localGovernment: newLGA.trim(),
-      ward: newWard.trim(),
-      wardName: newWard.trim(),
-      pollingUnitName: newPUName.trim(),
-      pollingUnitCode: newPUCode.trim() || '01/05/00/000',
-      agentName: newAgentName.trim(),
-      phone: newAgentPhone.trim() || '+234 803 000 0000',
-      status: 'PENDING',
-      isUsed: false,
-      createdAt: new Date().toLocaleString()
-    };
-
-    const updatedAgents = [newAg, ...agents];
-    setAgents(updatedAgents);
-    localStorage.setItem('danmaje_agent_links', JSON.stringify(updatedAgents));
-    localStorage.setItem('danmaje_agents', JSON.stringify(updatedAgents));
-    setJustCreatedAgent(newAg);
-    setShowNewAgentModal(false);
-    setNewLGA('');
-    setNewWard('');
-    setNewPUName('');
-    setNewPUCode('');
-    setNewAgentName('');
-    setNewAgentPhone('');
-    setNewPassword('');
+  const handleDeleteAgent = async (agent: PollingUnitAgentLink) => {
+    if (!window.confirm(`Remove agent ${agent.fullName || agent.agentName} (${agent.token}) from the central registry?`)) {
+      return;
+    }
+    setActionBanner(null);
+    try {
+      await deleteAdminAgentApi(agent.id);
+      const tokenVal = agent.token || agent.uniqueToken;
+      setAgents(prev => prev.filter(a => a.id !== agent.id));
+      setElectionReports(prev => prev.filter(r => r.linkId !== tokenVal && r.linkId !== agent.id));
+      setActionBanner({ type: 'success', text: `Removed agent ${agent.fullName || agent.agentName}.` });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Unable to delete agent record (Chief Administrator privilege required).' });
+    }
   };
 
   const copyDirectAgentLink = (agent: PollingUnitAgentLink) => {
-    const link = `${window.location.origin}/?agent_token=${encodeURIComponent(agent.token || agent.uniqueToken)}&pwd=${encodeURIComponent(agent.password)}`;
+    const link = `${window.location.origin}/?agent_token=${encodeURIComponent(agent.token || agent.uniqueToken)}`;
     navigator.clipboard.writeText(link);
     setCopiedToken(agent.token || agent.uniqueToken);
     setCopiedType('link');
@@ -246,7 +296,7 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
   };
 
   const handleTestLogin = (agent: PollingUnitAgentLink) => {
-    const targetUrl = `/?agent_token=${encodeURIComponent(agent.token || agent.uniqueToken)}&pwd=${encodeURIComponent(agent.password)}`;
+    const targetUrl = `/?agent_token=${encodeURIComponent(agent.token || agent.uniqueToken)}`;
     window.location.href = targetUrl;
   };
 
@@ -264,11 +314,21 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={syncFromStorage}
-            className="bg-white hover:bg-stone-50 text-[#103C2E] border border-stone-200 px-3.5 py-2.5 rounded-xl font-bold text-xs uppercase shadow-xs flex items-center gap-1.5 cursor-pointer"
+            onClick={() => void syncFromServer(true)}
+            disabled={syncingServer}
+            className="bg-white hover:bg-stone-50 text-[#103C2E] border border-stone-200 px-3.5 py-2.5 rounded-xl font-bold text-xs uppercase shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-emerald-700" />
-            <span>Sync Live Agent Data</span>
+            <RefreshCw className={`w-3.5 h-3.5 text-emerald-700 ${syncingServer ? 'animate-spin' : ''}`} />
+            <span>{syncingServer ? 'Syncing...' : 'Sync Live Server Data'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCloudFirestoreSync()}
+            disabled={cloudSyncing}
+            className="bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 px-3.5 py-2.5 rounded-xl font-bold text-xs uppercase shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <CloudUpload className="w-3.5 h-3.5 text-emerald-700" />
+            <span>{cloudSyncing ? 'Pushing...' : 'Sync to Firestore'}</span>
           </button>
           <button
             onClick={() => setShowNewAgentModal(true)}
@@ -279,6 +339,21 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
           </button>
         </div>
       </div>
+
+      {actionBanner && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 ${
+            actionBanner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <span>{actionBanner.text}</span>
+          <button type="button" onClick={() => setActionBanner(null)} className="text-stone-500 hover:text-stone-800 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Subview Toggle Bar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 pb-3">
@@ -295,7 +370,7 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         </button>
 
         <button
-          onClick={() => { syncFromStorage(); setSubView('id_cards'); }}
+          onClick={() => { void syncFromServer(false); setSubView('id_cards'); }}
           className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
             subView === 'id_cards'
               ? 'bg-[#103C2E] text-white shadow-md'
@@ -312,7 +387,7 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         </button>
 
         <button
-          onClick={() => { syncFromStorage(); setSubView('inquiries'); }}
+          onClick={() => { void syncFromServer(false); setSubView('inquiries'); }}
           className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
             subView === 'inquiries'
               ? 'bg-[#103C2E] text-white shadow-md'
@@ -354,7 +429,7 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
       </div>
 
       {subView === 'id_cards' ? (
-        <AgentIdCardManagement agents={agents} setAgents={setAgents} onSyncFromStorage={syncFromStorage} />
+        <AgentIdCardManagement agents={agents} setAgents={setAgents} onSyncFromStorage={() => void syncFromServer(true)} />
       ) : subView === 'inquiries' ? (
         <div className="space-y-6">
           <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -363,18 +438,53 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                 Agent Incident Logs & Direct Inquiries Desk
               </h4>
               <p className="text-xs text-stone-500">
-                Review field incidents and procedural questions sent by Polling Unit Agents. Your replies appear immediately in the Agent Portal.
+                Review field incidents and procedural questions sent by Polling Unit Agents. Replies persist in the central database and appear immediately in the Agent Portal.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={syncFromStorage}
-              className="bg-stone-100 hover:bg-stone-200 text-[#103C2E] px-4 py-2 rounded-xl font-bold text-xs uppercase flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Refresh Feed</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAuditLogsPanel(!showAuditLogsPanel)}
+                className="bg-emerald-50 hover:bg-emerald-100 text-[#103C2E] border border-emerald-200 px-3.5 py-2 rounded-xl font-bold text-xs uppercase flex items-center gap-1.5 cursor-pointer"
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>{showAuditLogsPanel ? 'Hide Audit Trail' : `Audit Logs (${overviewSnapshot?.auditLogs?.length || 0})`}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void syncFromServer(true)}
+                className="bg-stone-100 hover:bg-stone-200 text-[#103C2E] px-4 py-2 rounded-xl font-bold text-xs uppercase flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh Feed</span>
+              </button>
+            </div>
           </div>
+
+          {showAuditLogsPanel && (
+            <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm space-y-3 text-xs">
+              <h5 className="font-bold text-sm text-[#103C2E] uppercase flex items-center gap-2 border-b border-stone-100 pb-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                <span>Immutable Election Verification & Audit Trail</span>
+              </h5>
+              {(overviewSnapshot?.auditLogs || []).length === 0 ? (
+                <p className="text-stone-500 py-4 text-center">No audit log events recorded yet.</p>
+              ) : (
+                <div className="max-h-72 overflow-y-auto divide-y divide-stone-100">
+                  {(overviewSnapshot?.auditLogs || []).slice(0, 40).map(log => (
+                    <div key={log.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <strong className="text-[#103C2E]">{log.action}</strong>
+                        <span className="text-stone-500 ml-2">by {log.actorEmail} ({log.actorRole})</span>
+                        <p className="text-stone-600 text-[11px]">{log.details}</p>
+                      </div>
+                      <span className="text-[10px] font-mono text-stone-400 shrink-0 tabular-nums">{log.createdAt}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Dedicated Incident Reports List */}
           <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm space-y-4">
@@ -637,9 +747,10 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                 </button>
                 <button
                   type="submit"
-                  className="bg-[#103C2E] hover:bg-[#09291F] text-white px-6 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer"
+                  disabled={creatingAgent}
+                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer"
                 >
-                  Generate Agent Credentials & Link
+                  {creatingAgent ? 'Provisioning...' : 'Generate Agent Credentials & Link'}
                 </button>
               </div>
             </form>
@@ -794,14 +905,20 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
 
                         <div className="flex items-center gap-1.5 bg-emerald-50 px-2 py-1 rounded border border-emerald-200/80 font-mono text-[10px]">
                           <span className="text-emerald-700">Pass:</span>
-                          <strong className="text-emerald-950 select-all">{ag.password}</strong>
-                          <button
-                            onClick={() => copyCredential(ag.password, ag.id, 'pass')}
-                            className="p-1 hover:bg-emerald-200 rounded cursor-pointer ml-auto"
-                            title="Copy Password"
-                          >
-                            <Copy className="w-3 h-3 text-emerald-700" />
-                          </button>
+                          {ag.password ? (
+                            <>
+                              <strong className="text-emerald-950 select-all">{ag.password}</strong>
+                              <button
+                                onClick={() => copyCredential(ag.password, ag.id, 'pass')}
+                                className="p-1 hover:bg-emerald-200 rounded cursor-pointer ml-auto"
+                                title="Copy Password"
+                              >
+                                <Copy className="w-3 h-3 text-emerald-700" />
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-emerald-900 font-semibold">Protected (Scrypt Hash)</span>
+                          )}
                         </div>
                         {copiedToken === ag.id && (
                           <span className="text-[10px] text-emerald-700 font-bold block">
@@ -860,11 +977,8 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                         <span>Test Portal</span>
                       </button>
                       <button
-                        onClick={() => {
-                          setAgents(agents.filter(a => a.id !== ag.id));
-                          setElectionReports(electionReports.filter(r => r.linkId !== tokenVal && r.linkId !== ag.id));
-                        }}
-                        className="text-rose-600 hover:text-rose-800 p-1.5 hover:bg-rose-50 rounded-lg transition"
+                        onClick={() => void handleDeleteAgent(ag)}
+                        className="text-rose-600 hover:text-rose-800 p-1.5 hover:bg-rose-50 rounded-lg transition cursor-pointer"
                         title="Delete Agent Link"
                       >
                         <Trash2 className="w-4 h-4 inline" />
@@ -1249,9 +1363,9 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
               <button type="button" onClick={() => setReplyingReport(null)} className="px-4 py-2.5 rounded-xl bg-stone-100 text-stone-700 font-bold uppercase cursor-pointer">
                 Cancel
               </button>
-              <button type="submit" className="px-5 py-2.5 rounded-xl bg-[#103C2E] text-white font-bold uppercase flex items-center gap-1.5 cursor-pointer">
+              <button type="submit" disabled={savingReply} className="px-5 py-2.5 rounded-xl bg-[#103C2E] disabled:opacity-60 text-white font-bold uppercase flex items-center gap-1.5 cursor-pointer">
                 <Send className="w-3.5 h-3.5 text-[#D4AF37]" />
-                <span>Send Response & Save</span>
+                <span>{savingReply ? 'Saving...' : 'Send Response & Save'}</span>
               </button>
             </div>
           </form>
@@ -1304,9 +1418,9 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
               <button type="button" onClick={() => setReplyingIncident(null)} className="px-4 py-2.5 rounded-xl bg-stone-100 text-stone-700 font-bold uppercase cursor-pointer">
                 Cancel
               </button>
-              <button type="submit" className="px-5 py-2.5 rounded-xl bg-[#103C2E] text-white font-bold uppercase flex items-center gap-1.5 cursor-pointer">
+              <button type="submit" disabled={savingReply} className="px-5 py-2.5 rounded-xl bg-[#103C2E] disabled:opacity-60 text-white font-bold uppercase flex items-center gap-1.5 cursor-pointer">
                 <Send className="w-3.5 h-3.5 text-[#D4AF37]" />
-                <span>Send Reply to Agent</span>
+                <span>{savingReply ? 'Saving...' : 'Send Reply to Agent'}</span>
               </button>
             </div>
           </form>

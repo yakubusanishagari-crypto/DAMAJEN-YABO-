@@ -48,8 +48,9 @@ import {
   registerSessionInvalidationHandler,
   setInMemoryAuthToken
 } from '../utils/adminAuth';
-import { AnalyticsStore, getAnalyticsStore, resetAnalyticsBaseline } from '../utils/analytics';
+import { AnalyticsStore, createZeroBaselineStore } from '../utils/analytics';
 import { sanitizeGalleryList } from '../utils/youtube';
+import { fetchAdminElectionOverviewApi } from '../utils/electionApi';
 import {
   createAdminGallery,
   createAdminLegislative,
@@ -200,34 +201,9 @@ export const AdminDashboard: React.FC<Props> = ({
   const [settingsTab, setSettingsTab] = useState<'users' | 'stats' | 'translations' | 'security'>('security');
   const [cmsError, setCmsError] = useState<string | null>(null);
 
-  // Server-backed applications & petitions state with localStorage cache fallback
-  const [applications, setApplications] = useState<ProgramApplication[]>(() => {
-    try {
-      const saved = localStorage.getItem('danmaje_applications');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [];
-  });
-
-  const [petitions, setPetitions] = useState<ProgramApplication[]>(() => {
-    try {
-      const saved = localStorage.getItem('danmaje_petitions');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [];
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('danmaje_applications', JSON.stringify(applications));
-    } catch {}
-  }, [applications]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('danmaje_petitions', JSON.stringify(petitions));
-    } catch {}
-  }, [petitions]);
+  // Server-backed applications & petitions state
+  const [applications, setApplications] = useState<ProgramApplication[]>([]);
+  const [petitions, setPetitions] = useState<ProgramApplication[]>([]);
 
   // Review & Modal State
   const [reviewTarget, setReviewTarget] = useState<{ record: ProgramApplication; isPetition: boolean } | null>(null);
@@ -257,7 +233,7 @@ export const AdminDashboard: React.FC<Props> = ({
   );
 
   // Server-Synced Analytics State
-  const [analyticsStore, setAnalyticsStore] = useState<AnalyticsStore>(() => getAnalyticsStore());
+  const [analyticsStore, setAnalyticsStore] = useState<AnalyticsStore>(() => createZeroBaselineStore());
   const [analyticsRefreshing, setAnalyticsRefreshing] = useState(false);
 
   const syncServerAnalytics = useCallback(async () => {
@@ -267,7 +243,7 @@ export const AdminDashboard: React.FC<Props> = ({
       const serverData = await fetchAdminAnalytics();
       setAnalyticsStore(serverData);
     } catch {
-      setAnalyticsStore(getAnalyticsStore());
+      // Retain existing state if transient error
     } finally {
       setAnalyticsRefreshing(false);
     }
@@ -293,7 +269,6 @@ export const AdminDashboard: React.FC<Props> = ({
     try {
       const fresh = await resetAdminAnalytics();
       setAnalyticsStore(fresh);
-      resetAnalyticsBaseline();
       recordLocalActivity('Reset server portal analytics baseline to zero');
     } catch (err: any) {
       setCmsError(err?.message || 'Unable to reset analytics baseline.');
@@ -346,9 +321,6 @@ export const AdminDashboard: React.FC<Props> = ({
     try {
       const data = await fetchAdminContacts();
       setContacts(data);
-      try {
-        localStorage.setItem('danmaje_contacts', JSON.stringify(data));
-      } catch {}
     } catch (err: any) {
       setCmsError(err?.message || 'Unable to sync enquiries from server.');
     }
@@ -373,9 +345,6 @@ export const AdminDashboard: React.FC<Props> = ({
         try {
           const contactRows = await fetchAdminContacts();
           setContacts(contactRows);
-          try {
-            localStorage.setItem('danmaje_contacts', JSON.stringify(contactRows));
-          } catch {}
         } catch {}
       }
 
@@ -389,8 +358,16 @@ export const AdminDashboard: React.FC<Props> = ({
           setPetitions(petRows);
         } catch {}
       }
+
+      if (getAllowedTabsForRole(user.role).includes('election')) {
+        try {
+          const electionData = await fetchAdminElectionOverviewApi();
+          if (Array.isArray(electionData.agents)) setAgents(electionData.agents);
+          if (Array.isArray(electionData.electionReports)) setElectionReports(electionData.electionReports);
+        } catch {}
+      }
     },
-    [setStats, setTranslations, setProjects, setLegislative, setPrograms, setNews, setGallery, setContacts]
+    [setStats, setTranslations, setProjects, setLegislative, setPrograms, setNews, setGallery, setContacts, setAgents, setElectionReports]
   );
 
   // Logout & Session Lifecycle
@@ -514,9 +491,6 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = [newRecord, ...projects];
       setProjects(updated);
-      try {
-        localStorage.setItem('danmaje_projects', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Created new project: ${newRecord.title}`);
       return true;
     } catch (err: any) {
@@ -531,9 +505,6 @@ export const AdminDashboard: React.FC<Props> = ({
       const updatedRecord = await updateAdminProject(project.id, project);
       const updated = projects.map(p => (p.id === updatedRecord.id ? updatedRecord : p));
       setProjects(updated);
-      try {
-        localStorage.setItem('danmaje_projects', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Updated project: ${updatedRecord.title}`);
       return true;
     } catch (err: any) {
@@ -548,9 +519,6 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminProject(id);
       const updated = projects.filter(p => p.id !== id);
       setProjects(updated);
-      try {
-        localStorage.setItem('danmaje_projects', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Deleted project #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete project.');
@@ -567,9 +535,6 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = [created, ...news];
       setNews(updated);
-      try {
-        localStorage.setItem('danmaje_news', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Published news article: ${created.title}`);
       return true;
     } catch (err: any) {
@@ -584,9 +549,6 @@ export const AdminDashboard: React.FC<Props> = ({
       const updatedRecord = await updateAdminNews(article.id, article);
       const updated = news.map(n => (n.id === updatedRecord.id ? updatedRecord : n));
       setNews(updated);
-      try {
-        localStorage.setItem('danmaje_news', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Updated news article: ${updatedRecord.title}`);
       return true;
     } catch (err: any) {
@@ -601,9 +563,6 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminNews(id);
       const updated = news.filter(n => n.id !== id);
       setNews(updated);
-      try {
-        localStorage.setItem('danmaje_news', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Deleted news article #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete news article.');
@@ -620,9 +579,6 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = [created, ...legislative];
       setLegislative(updated);
-      try {
-        localStorage.setItem('danmaje_legislative', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Added legislative record: ${created.title}`);
       return true;
     } catch (err: any) {
@@ -637,9 +593,6 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminLegislative(id);
       const updated = legislative.filter(l => l.id !== id);
       setLegislative(updated);
-      try {
-        localStorage.setItem('danmaje_legislative', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Deleted legislative record #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete legislative record.');
@@ -656,9 +609,6 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = [created, ...programs];
       setPrograms(updated);
-      try {
-        localStorage.setItem('danmaje_programs', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Created empowerment programme: ${created.title}`);
       return true;
     } catch (err: any) {
@@ -676,9 +626,6 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = programs.map(p => (p.id === updatedRecord.id ? updatedRecord : p));
       setPrograms(updated);
-      try {
-        localStorage.setItem('danmaje_programs', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(
         `${updatedRecord.isPublished === false ? 'Unpublished' : 'Published'} programme: ${updatedRecord.title}`
       );
@@ -697,9 +644,6 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = programs.map(p => (p.id === updatedRecord.id ? updatedRecord : p));
       setPrograms(updated);
-      try {
-        localStorage.setItem('danmaje_programs', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Changed status for ${updatedRecord.title} to ${nextStatus}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to toggle programme status.');
@@ -712,9 +656,6 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminProgram(id);
       const updated = programs.filter(p => p.id !== id);
       setPrograms(updated);
-      try {
-        localStorage.setItem('danmaje_programs', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Deleted empowerment programme #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete empowerment programme.');
@@ -825,9 +766,6 @@ export const AdminDashboard: React.FC<Props> = ({
         );
       }
       setGallery(updated);
-      try {
-        localStorage.setItem('danmaje_gallery', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(
         `Uploaded ${created.type === 'video' ? 'video' : 'photograph'}: ${created.title}`
       );
@@ -853,9 +791,6 @@ export const AdminDashboard: React.FC<Props> = ({
         );
       }
       setGallery(updated);
-      try {
-        localStorage.setItem('danmaje_gallery', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Updated media item: ${saved.title}`);
       return true;
     } catch (err: any) {
@@ -870,9 +805,6 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminGallery(id);
       const updated = gallery.filter(g => g.id !== id);
       setGallery(updated);
-      try {
-        localStorage.setItem('danmaje_gallery', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Deleted media item #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete media item.');
@@ -895,9 +827,6 @@ export const AdminDashboard: React.FC<Props> = ({
         showOnHomepage: item.id === id
       }));
       setGallery(updated);
-      try {
-        localStorage.setItem('danmaje_gallery', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Selected video #${id} as the featured homepage broadcast`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to update homepage featured video.');
@@ -911,9 +840,6 @@ export const AdminDashboard: React.FC<Props> = ({
       const changed = sanitized.filter((item, idx) => item.imageUrl !== gallery[idx]?.imageUrl);
       await Promise.all(changed.map(item => updateAdminGallery(item.id, item)));
       setGallery(sanitized);
-      try {
-        localStorage.setItem('danmaje_gallery', JSON.stringify(sanitized));
-      } catch {}
       recordLocalActivity('Sanitized and resynced all video thumbnails with authentic YouTube images');
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to resync video thumbnails.');
@@ -930,9 +856,6 @@ export const AdminDashboard: React.FC<Props> = ({
       const updatedRecord = await updateAdminContact(id, { status });
       const updated = contacts.map(c => (c.id === id ? updatedRecord : c));
       setContacts(updated);
-      try {
-        localStorage.setItem('danmaje_contacts', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Marked enquiry #${id} as ${status}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to update enquiry status.');
@@ -945,9 +868,6 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminContact(id);
       const updated = contacts.filter(c => c.id !== id);
       setContacts(updated);
-      try {
-        localStorage.setItem('danmaje_contacts', JSON.stringify(updated));
-      } catch {}
       recordLocalActivity(`Deleted enquiry #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete enquiry.');
@@ -960,9 +880,6 @@ export const AdminDashboard: React.FC<Props> = ({
     try {
       const saved = await saveAdminStats(nextStats);
       setStats(saved);
-      try {
-        localStorage.setItem('danmaje_stats', JSON.stringify(saved));
-      } catch {}
       recordLocalActivity('Updated public constituency headline statistics');
       return true;
     } catch (err: any) {
@@ -976,9 +893,6 @@ export const AdminDashboard: React.FC<Props> = ({
     try {
       const saved = await saveAdminTranslations(nextTranslations);
       setTranslations(saved);
-      try {
-        localStorage.setItem('danmaje_translations', JSON.stringify(saved));
-      } catch {}
       recordLocalActivity('Saved multilingual translations dictionary');
       return true;
     } catch (err: any) {

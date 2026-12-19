@@ -1,144 +1,111 @@
-import React, { useState } from 'react';
-import { MessageSquare, ThumbsUp, Send, User, ShieldCheck, CheckCircle2, Clock } from 'lucide-react';
-
-interface TownHallTopic {
-  id: string;
-  title: string;
-  category: string;
-  description: string;
-  author: string;
-  date: string;
-  votes: number;
-  commentsCount: number;
-  status: 'Open' | 'Under Review' | 'Scheduled for Debate';
-  comments: Array<{
-    id: string;
-    author: string;
-    text: string;
-    date: string;
-    isVerifiedConstituent?: boolean;
-  }>;
-}
+import React, { useState, useEffect } from 'react';
+import { MessageSquare, ThumbsUp, User, ShieldCheck, Clock, AlertCircle, RefreshCw } from 'lucide-react';
+import { TownHallTopic } from '../types';
+import {
+  fetchTownHallTopics,
+  createTownHallTopic,
+  voteTownHallTopic,
+  addTownHallComment,
+} from '../utils/apiSync';
 
 interface Props {
   currentLang: string;
 }
 
-export const TownHallWidget: React.FC<Props> = ({ currentLang }) => {
-  const [topics, setTopics] = useState<TownHallTopic[]>(() => {
-    const saved = localStorage.getItem('danmaje_townhall_topics');
-    if (saved) {
-      try { return JSON.parse(saved); } catch {}
-    }
-    return [
-      {
-        id: 'th-1',
-        title: 'Expansion of Solar Powered Water Boreholes in Yabo Rural Wards',
-        category: 'Water & Infrastructure',
-        description: 'Proposal to prioritize solar borehole installations across Birnin Tudu, Gandi, and Yabo rural farming settlements for dry-season irrigation and clean domestic water supply.',
-        author: 'Alhaji Bello Yabo',
-        date: '2026-10-18',
-        votes: 342,
-        commentsCount: 14,
-        status: 'Scheduled for Debate',
-        comments: [
-          { id: 'c-1', author: 'Mallam Shehu Shagari', text: 'This will greatly assist dry season farmers in our ward. Full support!', date: '2026-10-19', isVerifiedConstituent: true },
-          { id: 'c-2', author: 'Dr. Zaynab Aliyu', text: 'Clean water access reduces waterborne diseases significantly. Excellent priority.', date: '2026-10-19', isVerifiedConstituent: true }
-        ]
-      },
-      {
-        id: 'th-2',
-        title: 'Establishment of ICT & Digital Skills Hub for Youth in Shagari',
-        category: 'Youth Empowerment',
-        description: 'Creation of a dedicated computer training and computer-based test (CBT) center to prepare secondary school graduates for JAMB and remote tech careers.',
-        author: 'Ibrahim Dan-Shagari',
-        date: '2026-10-19',
-        votes: 289,
-        commentsCount: 9,
-        status: 'Open',
-        comments: [
-          { id: 'c-3', author: 'Mustapha Yabo', text: 'Youth empowerment in technology is urgently needed in our constituency.', date: '2026-10-20', isVerifiedConstituent: true }
-        ]
-      }
-    ];
-  });
+export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) => {
+  const [topics, setTopics] = useState<TownHallTopic[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   const [votedTopics, setVotedTopics] = useState<Record<string, boolean>>({});
+  const [votingId, setVotingId] = useState<string | null>(null);
   const [showNewTopicModal, setShowNewTopicModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [newCategory, setNewCategory] = useState('Infrastructure');
+  const [newCategory, setNewCategory] = useState('Water & Infrastructure');
   const [newDesc, setNewDesc] = useState('');
   const [newAuthor, setNewAuthor] = useState('');
+  const [creatingTopic, setCreatingTopic] = useState(false);
+  const [createError, setCreateError] = useState('');
 
   const [activeCommentTopicId, setActiveCommentTopicId] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
   const [commentAuthor, setCommentAuthor] = useState('');
+  const [postingComment, setPostingComment] = useState(false);
+  const [commentError, setCommentError] = useState('');
 
-  const handleVote = (topicId: string) => {
-    if (votedTopics[topicId]) return;
-    const updated = topics.map(t => {
-      if (t.id === topicId) {
-        return { ...t, votes: t.votes + 1 };
-      }
-      return t;
-    });
-    setTopics(updated);
-    setVotedTopics({ ...votedTopics, [topicId]: true });
-    localStorage.setItem('danmaje_townhall_topics', JSON.stringify(updated));
+  const loadTopics = async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const data = await fetchTownHallTopics();
+      setTopics(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to connect to Town Hall backend.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleCreateTopic = (e: React.FormEvent) => {
+  useEffect(() => {
+    void loadTopics();
+  }, []);
+
+  const handleVote = async (topicId: string) => {
+    if (votedTopics[topicId] || votingId === topicId) return;
+    setVotingId(topicId);
+    try {
+      const updatedTopic = await voteTownHallTopic(topicId);
+      setTopics(prev => prev.map(t => (t.id === topicId ? updatedTopic : t)));
+      setVotedTopics(prev => ({ ...prev, [topicId]: true }));
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to record vote.');
+    } finally {
+      setVotingId(null);
+    }
+  };
+
+  const handleCreateTopic = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newAuthor.trim() || !newDesc.trim()) return;
-
-    const newTp: TownHallTopic = {
-      id: `th-${Date.now()}`,
-      title: newTitle.trim(),
-      category: newCategory,
-      description: newDesc.trim(),
-      author: newAuthor.trim(),
-      date: new Date().toISOString().split('T')[0],
-      votes: 1,
-      commentsCount: 0,
-      status: 'Open',
-      comments: []
-    };
-
-    const updated = [newTp, ...topics];
-    setTopics(updated);
-    localStorage.setItem('danmaje_townhall_topics', JSON.stringify(updated));
-    setShowNewTopicModal(false);
-    setNewTitle('');
-    setNewDesc('');
-    setNewAuthor('');
+    setCreatingTopic(true);
+    setCreateError('');
+    try {
+      const created = await createTownHallTopic({
+        title: newTitle.trim(),
+        category: newCategory,
+        description: newDesc.trim(),
+        author: newAuthor.trim(),
+      });
+      setTopics(prev => [created, ...prev]);
+      setShowNewTopicModal(false);
+      setNewTitle('');
+      setNewDesc('');
+      setNewAuthor('');
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : 'Unable to publish Town Hall proposal.');
+    } finally {
+      setCreatingTopic(false);
+    }
   };
 
-  const handleAddComment = (topicId: string, e: React.FormEvent) => {
+  const handleAddComment = async (topicId: string, e: React.FormEvent) => {
     e.preventDefault();
     if (!commentText.trim() || !commentAuthor.trim()) return;
-
-    const updated = topics.map(t => {
-      if (t.id === topicId) {
-        const newC = {
-          id: `c-${Date.now()}`,
-          author: commentAuthor.trim(),
-          text: commentText.trim(),
-          date: new Date().toLocaleDateString(),
-          isVerifiedConstituent: true
-        };
-        return {
-          ...t,
-          commentsCount: t.commentsCount + 1,
-          comments: [newC, ...t.comments]
-        };
-      }
-      return t;
-    });
-
-    setTopics(updated);
-    localStorage.setItem('danmaje_townhall_topics', JSON.stringify(updated));
-    setCommentText('');
-    setCommentAuthor('');
+    setPostingComment(true);
+    setCommentError('');
+    try {
+      const updatedTopic = await addTownHallComment(topicId, {
+        author: commentAuthor.trim(),
+        text: commentText.trim(),
+      });
+      setTopics(prev => prev.map(t => (t.id === topicId ? updatedTopic : t)));
+      setCommentText('');
+      setCommentAuthor('');
+    } catch (err) {
+      setCommentError(err instanceof Error ? err.message : 'Unable to post comment.');
+    } finally {
+      setPostingComment(false);
+    }
   };
 
   return (
@@ -158,7 +125,10 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang }) => {
         </p>
         <div className="pt-2">
           <button
-            onClick={() => setShowNewTopicModal(true)}
+            onClick={() => {
+              setCreateError('');
+              setShowNewTopicModal(true);
+            }}
             className="bg-white hover:bg-emerald-50 text-[#09291F] font-bold px-6 py-3.5 rounded-xl text-xs uppercase shadow-lg transition cursor-pointer flex items-center gap-2 border border-emerald-400"
           >
             <MessageSquare className="w-4 h-4 text-[#103C2E]" />
@@ -166,6 +136,29 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang }) => {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadTopics()}
+            className="px-3 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 font-bold uppercase cursor-pointer inline-flex items-center gap-1"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Retry
+          </button>
+        </div>
+      )}
+
+      {loading && topics.length === 0 && (
+        <div className="bg-white rounded-3xl p-8 text-center text-stone-500 text-sm border border-stone-200">
+          Loading constituency proposals from backend...
+        </div>
+      )}
 
       {/* New Topic Modal */}
       {showNewTopicModal && (
@@ -179,6 +172,13 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang }) => {
                 ✕
               </button>
             </div>
+
+            {createError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{createError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleCreateTopic} className="space-y-4 text-xs">
               <div className="space-y-1">
@@ -242,9 +242,10 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang }) => {
                 </button>
                 <button
                   type="submit"
-                  className="bg-[#103C2E] hover:bg-[#09291F] text-white px-6 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer"
+                  disabled={creatingTopic}
+                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer"
                 >
-                  Publish Proposal
+                  {creatingTopic ? 'Publishing...' : 'Publish Proposal'}
                 </button>
               </div>
             </form>
@@ -287,7 +288,7 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang }) => {
               <div className="flex items-center gap-3">
                 <button
                   onClick={() => handleVote(topic.id)}
-                  disabled={votedTopics[topic.id]}
+                  disabled={votedTopics[topic.id] || votingId === topic.id}
                   className={`px-5 py-2.5 rounded-xl font-bold text-xs uppercase flex items-center gap-2 transition cursor-pointer shadow-sm ${
                     votedTopics[topic.id]
                       ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
@@ -314,6 +315,12 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang }) => {
                 <h4 className="font-bold text-xs text-[#103C2E] uppercase">Constituent Deliberations & Comments</h4>
 
                 <form onSubmit={(e) => handleAddComment(topic.id, e)} className="space-y-3 bg-stone-50 p-4 rounded-2xl border border-stone-200">
+                  {commentError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{commentError}</span>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input
                       type="text"
@@ -335,9 +342,10 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang }) => {
                   <div className="flex justify-end">
                     <button
                       type="submit"
-                      className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold uppercase shadow cursor-pointer"
+                      disabled={postingComment}
+                      className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold uppercase shadow cursor-pointer"
                     >
-                      Post Comment
+                      {postingComment ? 'Posting...' : 'Post Comment'}
                     </button>
                   </div>
                 </form>

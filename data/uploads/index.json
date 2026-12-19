@@ -1,0 +1,24 @@
+{
+  "upl_mxuqr7qf_abb5fa30b9e6": {
+    "id": "upl_mxuqr7qf_abb5fa30b9e6",
+    "originalName": "passport.png",
+    "mimeType": "image/png",
+    "sizeBytes": 70,
+    "sha256": "6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0",
+    "visibility": "private",
+    "category": "agent-passport",
+    "ownerAgentId": "ag-mxuqr7kx",
+    "createdAt": "2026-12-19T18:19:12.231Z"
+  },
+  "upl_mxuqr7so_0b75252a1fe9": {
+    "id": "upl_mxuqr7so_0b75252a1fe9",
+    "originalName": "ec8a_capture.png",
+    "mimeType": "image/png",
+    "sizeBytes": 70,
+    "sha256": "6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0",
+    "visibility": "private",
+    "category": "ec8a-evidence",
+    "ownerAgentId": "ag-mxuqr7kx",
+    "createdAt": "2026-12-19T18:19:12.312Z"
+  }
+}

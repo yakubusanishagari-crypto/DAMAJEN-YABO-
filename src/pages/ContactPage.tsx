@@ -29,35 +29,19 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
     setSubmitting(true);
     setSubmitError('');
 
-    let savedContact: ContactSubmission & { website?: string } = {
-      id: `con-${Date.now()}`,
-      ...formData,
-      category: formData.category as ContactSubmission['category'],
-      date: new Date().toISOString().split('T')[0],
-      status: 'Unread'
-    };
-
     try {
-      savedContact = await submitCitizenContact(formData as any);
+      await submitCitizenContact(formData as any);
+      setSuccess(true);
+      setFormData({ name: '', email: '', phone: '', category: 'General Inquiry', message: '', website: '' });
     } catch (err: any) {
-      if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
-        setSubmitError(err.message);
-        setSubmitting(false);
-        return;
-      }
+      setSubmitError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to reach backend server. Please check your connection and try again.'
+      );
+    } finally {
+      setSubmitting(false);
     }
-
-    try {
-      const savedContacts = JSON.parse(localStorage.getItem('danmaje_contacts') || '[]');
-      savedContacts.unshift(savedContact);
-      localStorage.setItem('danmaje_contacts', JSON.stringify(savedContacts));
-    } catch {
-      // Storage fallback
-    }
-
-    setSuccess(true);
-    setFormData({ name: '', email: '', phone: '', category: 'General Inquiry', message: '', website: '' });
-    setSubmitting(false);
   };
 
   return (

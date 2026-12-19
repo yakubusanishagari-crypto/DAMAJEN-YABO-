@@ -12,6 +12,7 @@ export interface StoredUploadMetadata {
   sha256: string;
   visibility: 'public' | 'private';
   category: string;
+  ownerAgentId?: string;
   createdAt: string;
 }
 
@@ -51,6 +52,7 @@ export function saveValidatedUpload(params: {
   originalName: string;
   visibility: 'public' | 'private';
   category: string;
+  ownerAgentId?: string;
 }): StoredUploadMetadata & { url: string } {
   const id = `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
   const sha256 = crypto.createHash('sha256').update(params.buffer).digest('hex');
@@ -63,6 +65,7 @@ export function saveValidatedUpload(params: {
     sha256,
     visibility: params.visibility,
     category: params.category.slice(0, 64),
+    ...(params.ownerAgentId ? { ownerAgentId: params.ownerAgentId.slice(0, 128) } : {}),
     createdAt: new Date().toISOString(),
   };
 

@@ -41,39 +41,16 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
       const serverFound = await trackCitizenPetition(q);
       if (serverFound) {
         setSearchedResult(serverFound);
-        setIsTracking(false);
-        return;
+      } else {
+        setSearchedResult(null);
+        setTrackError(`No petition or application ticket was found matching reference "${q.toUpperCase()}". Please verify your reference number or submit a new petition.`);
       }
-    } catch {
-      // Offline / network fallback check in local cache below
-    }
-
-    let found: ProgramApplication | null = null;
-    try {
-      const savedPetitions = localStorage.getItem('danmaje_petitions');
-      if (savedPetitions) {
-        const pets: ProgramApplication[] = JSON.parse(savedPetitions);
-        found = pets.find(a => (a.referenceNumber || '').toLowerCase() === q.toLowerCase()) || null;
-      }
-    } catch {}
-
-    if (!found) {
-      try {
-        const savedApps = localStorage.getItem('danmaje_applications');
-        if (savedApps) {
-          const apps: ProgramApplication[] = JSON.parse(savedApps);
-          found = apps.find(a => (a.referenceNumber || '').toLowerCase() === q.toLowerCase()) || null;
-        }
-      } catch {}
-    }
-
-    if (!found) {
+    } catch (err) {
       setSearchedResult(null);
-      setTrackError(`No petition or application ticket was found matching reference "${q.toUpperCase()}". Please verify your reference number or submit a new petition.`);
-    } else {
-      setSearchedResult(found);
+      setTrackError(err instanceof Error ? err.message : 'Unable to reach petition tracking service. Please try again.');
+    } finally {
+      setIsTracking(false);
     }
-    setIsTracking(false);
   };
 
   const handleGenerateTicket = async (e: React.FormEvent) => {
@@ -113,37 +90,28 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
       ]
     };
 
-    let savedTicket: ProgramApplication = newTicket;
     try {
-      savedTicket = await submitCitizenPetition(newTicket);
+      const savedTicket = await submitCitizenPetition(newTicket);
+      setJustGeneratedRef(savedTicket.referenceNumber);
+      setSearchRef(savedTicket.referenceNumber);
+      setSearchedResult(savedTicket);
+      setTrackError('');
+      setHasSearched(true);
+      setShowGenerateModal(false);
+
+      // Reset form
+      setNewTitle('');
+      setApplicantName('');
+      setApplicantPhone('');
+      setWard('');
+      setDescription('');
     } catch (err) {
-      if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
-        setSubmitTicketError(err.message);
-        setSubmittingTicket(false);
-        return;
-      }
+      setSubmitTicketError(
+        err instanceof Error ? err.message : 'Unable to save petition to backend server. Please try again.'
+      );
+    } finally {
+      setSubmittingTicket(false);
     }
-
-    try {
-      const existing = JSON.parse(localStorage.getItem('danmaje_petitions') || '[]');
-      existing.unshift(savedTicket);
-      localStorage.setItem('danmaje_petitions', JSON.stringify(existing));
-    } catch {}
-
-    setJustGeneratedRef(savedTicket.referenceNumber);
-    setSearchRef(savedTicket.referenceNumber);
-    setSearchedResult(savedTicket);
-    setTrackError('');
-    setHasSearched(true);
-    setShowGenerateModal(false);
-    setSubmittingTicket(false);
-
-    // Reset form
-    setNewTitle('');
-    setApplicantName('');
-    setApplicantPhone('');
-    setWard('');
-    setDescription('');
   };
 
   const handleCopyRef = (text: string) => {

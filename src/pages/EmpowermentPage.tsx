@@ -9,20 +9,24 @@ import {
 import { Language, t, Translations } from '../utils/i18n';
 import { ApplicationSlipModal } from '../components/ApplicationSlipModal';
 import { ApplicationTracker } from '../components/ApplicationTracker';
-import { submitCitizenApplication, uploadValidatedMedia } from '../utils/apiSync';
+import { submitCitizenApplication, uploadValidatedMedia, saveApplicationDraft, loadApplicationDraft } from '../utils/apiSync';
 
 interface Props {
   programs: EmpowermentProgram[];
   setCurrentTab?: (tab: string) => void;
   currentLang?: Language;
   translations?: Translations;
+  targetProgramId?: string | null;
+  onClearTargetProgram?: () => void;
 }
 
 export const EmpowermentPage: React.FC<Props> = ({ 
   programs, 
   setCurrentTab,
   currentLang = 'en', 
-  translations 
+  translations,
+  targetProgramId,
+  onClearTargetProgram,
 }) => {
   const [activeMainTab, setActiveMainTab] = useState<'programs' | 'track'>('programs');
   const [selectedProgram, setSelectedProgram] = useState<EmpowermentProgram | null>(null);
@@ -80,64 +84,71 @@ export const EmpowermentPage: React.FC<Props> = ({
   const [showSlipModal, setShowSlipModal] = useState(false);
   const [trackedRef, setTrackedRef] = useState('');
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
-
-  // Check for saved draft on mount
-  useEffect(() => {
+  const [savedDraftKey, setSavedDraftKey] = useState<string>(() => {
     try {
-      const draft = localStorage.getItem('danmaje_app_draft');
-      if (draft) {
-        setHasSavedDraft(true);
-      }
+      return sessionStorage.getItem('danmaje_draft_key') || '';
     } catch {
-      // Ignore
+      return '';
+    }
+  });
+
+  // Check for saved draft on backend session & handle deep-linked targetProgramId
+  useEffect(() => {
+    if (savedDraftKey) {
+      setHasSavedDraft(true);
     }
 
-    try {
-      const targetId = localStorage.getItem('danmaje_target_program');
-      if (targetId) {
-        localStorage.removeItem('danmaje_target_program');
-        setSelectedCategory('All');
-        setActiveMainTab('programs');
-        setTimeout(() => {
-          const el = document.getElementById(`program-card-${targetId}`);
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            el.classList.add('ring-4', 'ring-[#C6A15B]', 'scale-[1.01]');
-            setTimeout(() => {
-              el.classList.remove('ring-4', 'ring-[#C6A15B]', 'scale-[1.01]');
-            }, 3000);
-          }
-        }, 300);
-      }
-    } catch {}
-  }, [programs]);
+    if (targetProgramId) {
+      setSelectedCategory('All');
+      setActiveMainTab('programs');
+      setTimeout(() => {
+        const el = document.getElementById(`program-card-${targetProgramId}`);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.classList.add('ring-4', 'ring-[#C6A15B]', 'scale-[1.01]');
+          setTimeout(() => {
+            el.classList.remove('ring-4', 'ring-[#C6A15B]', 'scale-[1.01]');
+          }, 3000);
+        }
+        onClearTargetProgram?.();
+      }, 300);
+    }
+  }, [programs, targetProgramId, savedDraftKey, onClearTargetProgram]);
 
-  const handleSaveDraft = () => {
+  const handleSaveDraft = async () => {
     try {
-      localStorage.setItem('danmaje_app_draft', JSON.stringify({
-        programId: selectedProgram?.id,
-        data: formData,
-        savedAt: new Date().toISOString()
-      }));
+      const saved = await saveApplicationDraft({
+        draftKey: savedDraftKey || undefined,
+        programId: selectedProgram?.id || '',
+        step: currentStep,
+        data: formData as unknown as Record<string, unknown>,
+      });
+      setSavedDraftKey(saved.draftKey);
+      try {
+        sessionStorage.setItem('danmaje_draft_key', saved.draftKey);
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
       setDraftSavedMsg(true);
       setHasSavedDraft(true);
-      setTimeout(() => setDraftSavedMsg(false), 3000);
-    } catch {
-      // Ignore
+      setTimeout(() => setDraftSavedMsg(false), 3500);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Unable to save draft to backend.');
     }
   };
 
-  const handleRestoreDraft = () => {
+  const handleRestoreDraft = async () => {
+    if (!savedDraftKey) return;
     try {
-      const raw = localStorage.getItem('danmaje_app_draft');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed.data) {
-          setFormData({ ...initialForm, ...parsed.data });
+      const draft = await loadApplicationDraft(savedDraftKey);
+      if (draft?.data) {
+        setFormData({ ...initialForm, ...(draft.data as Partial<typeof initialForm>) });
+        if (draft.step && draft.step >= 1 && draft.step <= 5) {
+          setCurrentStep(draft.step);
         }
       }
-    } catch {
-      // Ignore
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Unable to restore saved draft from backend.');
     }
   };
 
@@ -390,35 +401,32 @@ export const EmpowermentPage: React.FC<Props> = ({
       notes: 'Submitted via citizen portal. Full bio and attached credentials registered.'
     };
 
-    let savedRecord = newApplication;
     try {
-      savedRecord = await submitCitizenApplication({
+      const savedRecord = await submitCitizenApplication({
         ...newApplication,
         ...(honeypotWebsite ? { website: honeypotWebsite } : {})
       } as Partial<ProgramApplication>);
+
+      try {
+        sessionStorage.removeItem('danmaje_draft_key');
+      } catch {}
+      setSavedDraftKey('');
+      setHasSavedDraft(false);
+
+      setCreatedApplication(savedRecord);
+      setShowSlipModal(true);
+      setFormData(initialForm);
+      setCurrentStep(1);
+      setSelectedProgram(null);
     } catch (err) {
-      if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
-        setSubmitError(err.message);
-        setSubmitting(false);
-        return;
-      }
+      setSubmitError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to reach backend server. Your application was not saved — please try again.'
+      );
+    } finally {
+      setSubmitting(false);
     }
-
-    try {
-      const stored = JSON.parse(localStorage.getItem('danmaje_applications') || '[]');
-      stored.unshift(savedRecord);
-      localStorage.setItem('danmaje_applications', JSON.stringify(stored));
-      localStorage.removeItem('danmaje_app_draft');
-    } catch {
-      // Storage fallback
-    }
-
-    setCreatedApplication(savedRecord);
-    setShowSlipModal(true);
-    setFormData(initialForm);
-    setCurrentStep(1);
-    setSelectedProgram(null);
-    setSubmitting(false);
   };
 
   const isRtl = currentLang === 'ar';
@@ -676,7 +684,9 @@ export const EmpowermentPage: React.FC<Props> = ({
               {draftSavedMsg && (
                 <div className="bg-emerald-50 border border-emerald-300 p-3 rounded-xl text-xs font-bold text-emerald-800 flex items-center gap-2">
                   <CheckCircle className="w-4 h-4 text-emerald-600" />
-                  <span>Your application draft has been saved securely to your browser!</span>
+                  <span>
+                    Your application draft has been saved to the portal backend{savedDraftKey ? ` (Draft Code: ${savedDraftKey})` : ''}.
+                  </span>
                 </div>
               )}
 

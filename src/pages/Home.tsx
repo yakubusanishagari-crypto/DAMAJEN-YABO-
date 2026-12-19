@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
 import { resolveMediaThumbnail, getYouTubeEmbedUrl, extractYouTubeId } from '../utils/youtube';
-import { submitCitizenApplication } from '../utils/apiSync';
+import { fetchMediaEngagement, submitCitizenApplication, toggleMediaLike } from '../utils/apiSync';
 
 interface Props {
   setCurrentTab: (tab: string) => void;
@@ -23,6 +23,7 @@ interface Props {
   stats: ConstituencyStats;
   currentLang: Language;
   translations: Translations;
+  onSelectProgram?: (programId: string) => void;
 }
 
 export const Home: React.FC<Props> = ({ 
@@ -34,7 +35,8 @@ export const Home: React.FC<Props> = ({
   gallery = INITIAL_GALLERY,
   stats, 
   currentLang, 
-  translations 
+  translations,
+  onSelectProgram,
 }) => {
   // Modal states for rich homepage interactions
   const [activeProject, setActiveProject] = useState<Project | null>(null);
@@ -49,34 +51,48 @@ export const Home: React.FC<Props> = ({
     || INITIAL_GALLERY[0];
 
   const [isPlayingInline, setIsPlayingInline] = useState<boolean>(false);
-  const [homepageVideoLiked, setHomepageVideoLiked] = useState<boolean>(() => {
-    return localStorage.getItem(`danmaje_liked_${featuredVideo.id}`) === 'true';
-  });
-  const [homepageLikesCount, setHomepageLikesCount] = useState<number>(() => {
-    const saved = localStorage.getItem(`danmaje_likes_count_${featuredVideo.id}`);
-    return saved ? parseInt(saved, 10) : 486;
-  });
+  const [homepageVideoLiked, setHomepageVideoLiked] = useState<boolean>(false);
+  const [homepageLikesCount, setHomepageLikesCount] = useState<number>(0);
+  const [homepageViewsCount, setHomepageViewsCount] = useState<number>(0);
 
   useEffect(() => {
-    setHomepageVideoLiked(localStorage.getItem(`danmaje_liked_${featuredVideo.id}`) === 'true');
-    const saved = localStorage.getItem(`danmaje_likes_count_${featuredVideo.id}`);
-    setHomepageLikesCount(saved ? parseInt(saved, 10) : 486);
+    let active = true;
     setIsPlayingInline(false);
+    try {
+      setHomepageVideoLiked(sessionStorage.getItem(`danmaje_liked_${featuredVideo.id}`) === 'true');
+    } catch {
+      setHomepageVideoLiked(false);
+    }
+
+    fetchMediaEngagement(featuredVideo.id)
+      .then((item) => {
+        if (!active) return;
+        setHomepageViewsCount(item.views);
+        setHomepageLikesCount(item.likes);
+      })
+      .catch(() => {
+        // Leave initial zeros if offline
+      });
+
+    return () => {
+      active = false;
+    };
   }, [featuredVideo.id]);
 
-  const toggleHomepageLike = () => {
-    if (homepageVideoLiked) {
-      setHomepageVideoLiked(false);
-      const newCount = homepageLikesCount - 1;
-      setHomepageLikesCount(newCount);
-      localStorage.setItem(`danmaje_liked_${featuredVideo.id}`, 'false');
-      localStorage.setItem(`danmaje_likes_count_${featuredVideo.id}`, newCount.toString());
-    } else {
-      setHomepageVideoLiked(true);
-      const newCount = homepageLikesCount + 1;
-      setHomepageLikesCount(newCount);
-      localStorage.setItem(`danmaje_liked_${featuredVideo.id}`, 'true');
-      localStorage.setItem(`danmaje_likes_count_${featuredVideo.id}`, newCount.toString());
+  const toggleHomepageLike = async () => {
+    const action = homepageVideoLiked ? 'unlike' : 'like';
+    try {
+      const updated = await toggleMediaLike(featuredVideo.id, action);
+      setHomepageVideoLiked(!homepageVideoLiked);
+      setHomepageLikesCount(updated.likes);
+      setHomepageViewsCount(updated.views);
+      try {
+        sessionStorage.setItem(`danmaje_liked_${featuredVideo.id}`, (!homepageVideoLiked).toString());
+      } catch {
+        // SessionStorage unavailable
+      }
+    } catch {
+      // Non-fatal UI error
     }
   };
 
@@ -132,32 +148,18 @@ export const Home: React.FC<Props> = ({
       currentStage: 'SUBMITTED'
     };
 
-    let savedRecord = newApp;
     try {
-      savedRecord = await submitCitizenApplication(newApp) as typeof newApp;
+      const savedRecord = await submitCitizenApplication(newApp);
+      setAppReceipt({
+        ref: savedRecord.referenceNumber || refCode,
+        title: applyProgram.title,
+        date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+      });
     } catch (err: any) {
-      if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
-        setAppError(err.message);
-        setAppSubmitting(false);
-        return;
-      }
+      setAppError(err instanceof Error && err.message ? err.message : 'Unable to save application to backend server. Please try again.');
+    } finally {
+      setAppSubmitting(false);
     }
-
-    // Cache locally for immediate offline tracking resilience
-    try {
-      const existing = JSON.parse(localStorage.getItem('danmaje_applications') || '[]');
-      existing.unshift(savedRecord);
-      localStorage.setItem('danmaje_applications', JSON.stringify(existing));
-    } catch {
-      // Storage fallback
-    }
-
-    setAppReceipt({
-      ref: savedRecord.referenceNumber || refCode,
-      title: applyProgram.title,
-      date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-    });
-    setAppSubmitting(false);
   };
 
   const handleCopyRef = (text: string) => {
@@ -784,7 +786,7 @@ export const Home: React.FC<Props> = ({
                 {/* Views */}
                 <div className="flex items-center gap-1.5 text-stone-300 font-medium">
                   <Eye className="w-4 h-4 text-[#D4AF37]" />
-                  <span>{featuredVideo.id === 'gal-vid-1' ? '14,820' : '9,650'} views</span>
+                  <span>{homepageViewsCount.toLocaleString()} views</span>
                 </div>
 
                 <div className="w-1 h-1 rounded-full bg-stone-600"></div>
@@ -880,9 +882,7 @@ export const Home: React.FC<Props> = ({
                 <div className="pt-3">
                   <button
                     onClick={() => {
-                      try {
-                        localStorage.setItem('danmaje_target_program', prog.id);
-                      } catch {}
+                      onSelectProgram?.(prog.id);
                       navigateTo('empowerment');
                     }}
                     className="w-full bg-[#103C2E] hover:bg-[#09291F] active:scale-[0.98] text-[#D4AF37] hover:text-white border border-[#C6A15B]/50 px-6 py-3.5 rounded-xl font-black text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
@@ -1434,6 +1434,17 @@ export const Home: React.FC<Props> = ({
           allVideos={gallery.filter(g => g.type === 'video' || !!g.videoUrl)}
           onSelectVideo={(item) => setActiveVideoTheater(item)}
           onClose={() => setActiveVideoTheater(null)}
+          onEngagementChange={(item) => {
+            if (item.mediaId === featuredVideo.id) {
+              setHomepageViewsCount(item.views);
+              setHomepageLikesCount(item.likes);
+              try {
+                setHomepageVideoLiked(sessionStorage.getItem(`danmaje_liked_${featuredVideo.id}`) === 'true');
+              } catch {
+                // Ignore
+              }
+            }
+          }}
         />
       )}
     </div>

@@ -1,0 +1,778 @@
+{
+  "elections": [
+    {
+      "id": "elec-2026-yabo-shagari",
+      "title": "Yabo / Shagari Federal Constituency General Election",
+      "constituency": "Yabo / Shagari Federal Constituency, Sokoto State",
+      "electionType": "House of Representatives",
+      "electionDate": "2026-10-18",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    }
+  ],
+  "politicalParties": [
+    {
+      "id": "pty-apc",
+      "code": "APC",
+      "name": "All Progressives Congress",
+      "colorHex": "#103C2E",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "pty-pdp",
+      "code": "PDP",
+      "name": "Peoples Democratic Party",
+      "colorHex": "#B91C1C",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "pty-lp",
+      "code": "LP",
+      "name": "Labour Party",
+      "colorHex": "#059669",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "pty-nnpp",
+      "code": "NNPP",
+      "name": "New Nigeria Peoples Party",
+      "colorHex": "#2563EB",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "pty-apga",
+      "code": "APGA",
+      "name": "All Progressives Grand Alliance",
+      "colorHex": "#D97706",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "cand-danmaje",
+      "electionId": "elec-2026-yabo-shagari",
+      "partyId": "pty-apc",
+      "partyCode": "APC",
+      "fullName": "Hon. Umar Yusuf (Danmaje Yabo)",
+      "isPrimaryCandidate": true,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "cand-opponent",
+      "electionId": "elec-2026-yabo-shagari",
+      "partyId": "pty-pdp",
+      "partyCode": "PDP",
+      "fullName": "Main Challenger (PDP)",
+      "isPrimaryCandidate": false,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "cand-others",
+      "electionId": "elec-2026-yabo-shagari",
+      "partyId": "pty-lp",
+      "partyCode": "OTHERS",
+      "fullName": "Other Registered Parties",
+      "isPrimaryCandidate": false,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    }
+  ],
+  "lgas": [
+    {
+      "id": "lga-yabo",
+      "name": "Yabo",
+      "state": "Sokoto",
+      "code": "01/05",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "lga-shagari",
+      "name": "Shagari",
+      "state": "Sokoto",
+      "code": "01/06",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    }
+  ],
+  "wards": [
+    {
+      "id": "ward-yabo-1",
+      "lgaId": "lga-yabo",
+      "lgaName": "Yabo",
+      "name": "Yabo Central Ward",
+      "code": "01/05/01",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-yabo-2",
+      "lgaId": "lga-yabo",
+      "lgaName": "Yabo",
+      "name": "Kuchi Ward",
+      "code": "01/05/02",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-yabo-3",
+      "lgaId": "lga-yabo",
+      "lgaName": "Yabo",
+      "name": "Kilgori Ward",
+      "code": "01/05/03",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-yabo-4",
+      "lgaId": "lga-yabo",
+      "lgaName": "Yabo",
+      "name": "Bingaje Ward",
+      "code": "01/05/04",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-yabo-5",
+      "lgaId": "lga-yabo",
+      "lgaName": "Yabo",
+      "name": "Birnin Ruwa Ward",
+      "code": "01/05/05",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-yabo-6",
+      "lgaId": "lga-yabo",
+      "lgaName": "Yabo",
+      "name": "Fakka Ward",
+      "code": "01/05/06",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-yabo-7",
+      "lgaId": "lga-yabo",
+      "lgaName": "Yabo",
+      "name": "Ruggar Iya Ward",
+      "code": "01/05/07",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-yabo-8",
+      "lgaId": "lga-yabo",
+      "lgaName": "Yabo",
+      "name": "Toranka Ward",
+      "code": "01/05/08",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-yabo-9",
+      "lgaId": "lga-yabo",
+      "lgaName": "Yabo",
+      "name": "Bakale Ward",
+      "code": "01/05/09",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-yabo-10",
+      "lgaId": "lga-yabo",
+      "lgaName": "Yabo",
+      "name": "Muza Ward",
+      "code": "01/05/10",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-1",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Shagari South Ward",
+      "code": "01/06/01",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-2",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Shagari North Ward",
+      "code": "01/06/02",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-3",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Dandin Mahe Ward",
+      "code": "01/06/03",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-4",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Gangam Ward",
+      "code": "01/06/04",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-5",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Horo Birni Ward",
+      "code": "01/06/05",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-6",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Jaredi Ward",
+      "code": "01/06/06",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-7",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Kajiji Ward",
+      "code": "01/06/07",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-8",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Kambama Ward",
+      "code": "01/06/08",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-9",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Lambara Ward",
+      "code": "01/06/09",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-10",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Mandera Ward",
+      "code": "01/06/10",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-11",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Sanyinna Ward",
+      "code": "01/06/11",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ward-shagari-12",
+      "lgaId": "lga-shagari",
+      "lgaName": "Shagari",
+      "name": "Shalla Ward",
+      "code": "01/06/12",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    }
+  ],
+  "pollingUnits": [
+    {
+      "id": "pu-1",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-1",
+      "lgaName": "Yabo",
+      "wardName": "Yabo Central Ward",
+      "name": "Town Hall Polling Unit 001",
+      "code": "01/05/02/001",
+      "registeredVoters": 1100,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "pu-2",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-1",
+      "lgaName": "Yabo",
+      "wardName": "Yabo Central Ward",
+      "name": "Primary School Gate PU 002",
+      "code": "01/05/02/002",
+      "registeredVoters": 1100,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "pu-3",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-2",
+      "lgaName": "Yabo",
+      "wardName": "Kuchi Ward",
+      "name": "Market Square PU 001",
+      "code": "01/05/01/001",
+      "registeredVoters": 1100,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "pu-4",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-3",
+      "lgaName": "Yabo",
+      "wardName": "Kilgori Ward",
+      "name": "Dispensary PU 003",
+      "code": "01/05/03/003",
+      "registeredVoters": 1100,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "pu-5",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-1",
+      "lgaName": "Shagari",
+      "wardName": "Shagari South Ward",
+      "name": "Magajin Gari Open Space",
+      "code": "01/06/01/001",
+      "registeredVoters": 1100,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    }
+  ],
+  "agents": [
+    {
+      "id": "ag-1",
+      "token": "yabo-central-001",
+      "uniqueToken": "yabo-central-001",
+      "password": "",
+      "agentName": "Aliyu Dan-Yabo",
+      "localGovernment": "Yabo",
+      "ward": "Yabo Central Ward",
+      "wardName": "Yabo Central Ward",
+      "pollingUnitName": "Town Hall Polling Unit 001",
+      "pollingUnitCode": "01/05/02/001",
+      "phone": "+234 803 456 7890",
+      "status": "SUBMITTED",
+      "isUsed": true,
+      "createdAt": "2026-10-18 08:00",
+      "passwordHash": "866c21e74efee57b87009e93faaef6181e95869d553b4e1dc37b5c0f498703a494c2d3d17517996ae04a6e36ce55f4f21d0bdda1085803d6f4a343e7ec8ec532",
+      "passwordSalt": "6a675b417db05bd4bdc3becc592861a0",
+      "partyName": "APC",
+      "designation": "Polling Unit Agent",
+      "idCardStatus": "NOT_ENROLLED",
+      "electionId": "elec-2026-yabo-shagari",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ag-2",
+      "token": "yabo-central-002",
+      "uniqueToken": "yabo-central-002",
+      "password": "",
+      "agentName": "Sani Shehu",
+      "localGovernment": "Yabo",
+      "ward": "Yabo Central Ward",
+      "wardName": "Yabo Central Ward",
+      "pollingUnitName": "Primary School Gate PU 002",
+      "pollingUnitCode": "01/05/02/002",
+      "phone": "+234 802 333 4455",
+      "status": "SUBMITTED",
+      "isUsed": true,
+      "createdAt": "2026-10-18 08:15",
+      "passwordHash": "5e643327ef5dcaa825e351361f4cfd7db9744f56bbb75afa95fcee5eb1fae00ce98ed737261bf0e12fcff5417b319f48e9c788fd319bb9925b095904ab5dc571",
+      "passwordSalt": "43e51c10e253cbbad6b0a838d2f067a3",
+      "partyName": "APC",
+      "designation": "Polling Unit Agent",
+      "idCardStatus": "NOT_ENROLLED",
+      "electionId": "elec-2026-yabo-shagari",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ag-3",
+      "token": "kuchi-001",
+      "uniqueToken": "kuchi-001",
+      "password": "",
+      "agentName": "Musa Garba Kuchi",
+      "localGovernment": "Yabo",
+      "ward": "Kuchi Ward",
+      "wardName": "Kuchi Ward",
+      "pollingUnitName": "Market Square PU 001",
+      "pollingUnitCode": "01/05/01/001",
+      "phone": "+234 805 111 2233",
+      "status": "SUBMITTED",
+      "isUsed": true,
+      "createdAt": "2026-10-18 08:30",
+      "passwordHash": "e0d5437f27ab17b8904a436a53c7cebdd0625a1f4d111f618106bad464fe7c10b9891e2dc4c8521dba029806c44d342b9ddab577088f3ad94a15b5549847e0db",
+      "passwordSalt": "9328c87a7bf663c0b86a9f82b3441ec2",
+      "partyName": "APC",
+      "designation": "Polling Unit Agent",
+      "idCardStatus": "NOT_ENROLLED",
+      "electionId": "elec-2026-yabo-shagari",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ag-4",
+      "token": "kilgori-001",
+      "uniqueToken": "kilgori-001",
+      "password": "",
+      "agentName": "Hassan Kilgori",
+      "localGovernment": "Yabo",
+      "ward": "Kilgori Ward",
+      "wardName": "Kilgori Ward",
+      "pollingUnitName": "Dispensary PU 003",
+      "pollingUnitCode": "01/05/03/003",
+      "phone": "+234 809 888 7766",
+      "status": "PENDING",
+      "isUsed": false,
+      "createdAt": "2026-10-18 09:00",
+      "passwordHash": "9657d33db570805bca55407d85e064275130be78ea0744b0ab68ffc909559110fd6b8490817f74a16307afac067d5d1cc1e11100990a40d598668fa6d9a689c6",
+      "passwordSalt": "afbdc9ce5c755c09330d9702cd18cbe2",
+      "partyName": "APC",
+      "designation": "Polling Unit Agent",
+      "idCardStatus": "NOT_ENROLLED",
+      "electionId": "elec-2026-yabo-shagari",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "ag-5",
+      "token": "shagari-south-001",
+      "uniqueToken": "shagari-south-001",
+      "password": "",
+      "agentName": "Garba Shagari",
+      "localGovernment": "Shagari",
+      "ward": "Shagari South Ward",
+      "wardName": "Shagari South Ward",
+      "pollingUnitName": "Magajin Gari Open Space",
+      "pollingUnitCode": "01/06/01/001",
+      "phone": "+234 803 999 1122",
+      "status": "SUBMITTED",
+      "isUsed": true,
+      "createdAt": "2026-10-18 08:45",
+      "passwordHash": "167bb106e2571b212e736c9f6c091642576ce51e5d41864e7ed5d1513c1aedcb5d3f84d495c8752690304c8f7b09f5230cc5b2c4b11939e5f68d21c09aa68520",
+      "passwordSalt": "3eabaa199220866a5350368b70d8be3c",
+      "partyName": "APC",
+      "designation": "Polling Unit Agent",
+      "idCardStatus": "NOT_ENROLLED",
+      "electionId": "elec-2026-yabo-shagari",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    }
+  ],
+  "agentAssignments": [
+    {
+      "id": "assign-ag-1",
+      "agentId": "ag-1",
+      "electionId": "elec-2026-yabo-shagari",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-1",
+      "pollingUnitId": "pu-1",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "assign-ag-2",
+      "agentId": "ag-2",
+      "electionId": "elec-2026-yabo-shagari",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-1",
+      "pollingUnitId": "pu-2",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "assign-ag-3",
+      "agentId": "ag-3",
+      "electionId": "elec-2026-yabo-shagari",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-2",
+      "pollingUnitId": "pu-3",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "assign-ag-4",
+      "agentId": "ag-4",
+      "electionId": "elec-2026-yabo-shagari",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-3",
+      "pollingUnitId": "pu-4",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "assign-ag-5",
+      "agentId": "ag-5",
+      "electionId": "elec-2026-yabo-shagari",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-1",
+      "pollingUnitId": "pu-5",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    }
+  ],
+  "agentIdCards": [],
+  "electionReports": [
+    {
+      "id": "rep-1",
+      "linkId": "yabo-central-001",
+      "agentName": "Aliyu Dan-Yabo",
+      "ward": "Yabo Central Ward",
+      "localGovernment": "Yabo",
+      "pollingUnitName": "Town Hall Polling Unit 001",
+      "pollingUnitCode": "01/05/02/001",
+      "phone": "+234 803 456 7890",
+      "totalRegisteredVoters": 1250,
+      "totalAccreditedVoters": 780,
+      "totalValidVotes": 760,
+      "rejectedVotes": 20,
+      "danmajeVotes": 495,
+      "danmajePartyName": "APC",
+      "opponentVotes": 240,
+      "opponentPartyName": "PDP",
+      "otherPartyVotes": 25,
+      "otherPartyName": "Other Parties",
+      "notes": "Peaceful voting process. High turnout recorded. All party agents present during count.",
+      "verificationStatus": "VERIFIED",
+      "submittedAt": "2026-10-18 15:30"
+    },
+    {
+      "id": "rep-2",
+      "linkId": "yabo-central-002",
+      "agentName": "Sani Shehu",
+      "ward": "Yabo Central Ward",
+      "localGovernment": "Yabo",
+      "pollingUnitName": "Primary School Gate PU 002",
+      "pollingUnitCode": "01/05/02/002",
+      "phone": "+234 802 333 4455",
+      "totalRegisteredVoters": 980,
+      "totalAccreditedVoters": 620,
+      "totalValidVotes": 610,
+      "rejectedVotes": 10,
+      "danmajeVotes": 380,
+      "danmajePartyName": "APC",
+      "opponentVotes": 200,
+      "opponentPartyName": "PDP",
+      "otherPartyVotes": 30,
+      "otherPartyName": "Other Parties",
+      "notes": "Smooth exercise. Zero incident reported.",
+      "verificationStatus": "VERIFIED",
+      "submittedAt": "2026-10-18 16:05"
+    },
+    {
+      "id": "rep-3",
+      "linkId": "kuchi-001",
+      "agentName": "Musa Garba Kuchi",
+      "ward": "Kuchi Ward",
+      "localGovernment": "Yabo",
+      "pollingUnitName": "Market Square PU 001",
+      "pollingUnitCode": "01/05/01/001",
+      "phone": "+234 805 111 2233",
+      "totalRegisteredVoters": 1400,
+      "totalAccreditedVoters": 890,
+      "totalValidVotes": 875,
+      "rejectedVotes": 15,
+      "danmajeVotes": 560,
+      "danmajePartyName": "APC",
+      "opponentVotes": 285,
+      "opponentPartyName": "PDP",
+      "otherPartyVotes": 30,
+      "otherPartyName": "Other Parties",
+      "notes": "Voters came out en masse. Result signed by INEC official and all agents.",
+      "verificationStatus": "VERIFIED",
+      "submittedAt": "2026-10-18 16:40"
+    },
+    {
+      "id": "rep-4",
+      "linkId": "shagari-south-001",
+      "agentName": "Garba Shagari",
+      "ward": "Shagari South Ward",
+      "localGovernment": "Shagari",
+      "pollingUnitName": "Magajin Gari Open Space",
+      "pollingUnitCode": "01/06/01/001",
+      "phone": "+234 803 999 1122",
+      "totalRegisteredVoters": 1100,
+      "totalAccreditedVoters": 700,
+      "totalValidVotes": 685,
+      "rejectedVotes": 15,
+      "danmajeVotes": 430,
+      "danmajePartyName": "APC",
+      "opponentVotes": 225,
+      "opponentPartyName": "PDP",
+      "otherPartyVotes": 30,
+      "otherPartyName": "Other Parties",
+      "notes": "Collation completed successfully. Hon. Umar Yusuf leads comfortably.",
+      "verificationStatus": "VERIFIED",
+      "submittedAt": "2026-10-18 17:10"
+    }
+  ],
+  "candidateVoteScores": [
+    {
+      "id": "score-rep-1-danmaje",
+      "reportId": "rep-1",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-danmaje",
+      "partyCode": "APC",
+      "votes": 495,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-1-opponent",
+      "reportId": "rep-1",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-opponent",
+      "partyCode": "PDP",
+      "votes": 240,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-1-others",
+      "reportId": "rep-1",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-others",
+      "partyCode": "OTHERS",
+      "votes": 25,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-2-danmaje",
+      "reportId": "rep-2",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-danmaje",
+      "partyCode": "APC",
+      "votes": 380,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-2-opponent",
+      "reportId": "rep-2",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-opponent",
+      "partyCode": "PDP",
+      "votes": 200,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-2-others",
+      "reportId": "rep-2",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-others",
+      "partyCode": "OTHERS",
+      "votes": 30,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-3-danmaje",
+      "reportId": "rep-3",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-danmaje",
+      "partyCode": "APC",
+      "votes": 560,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-3-opponent",
+      "reportId": "rep-3",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-opponent",
+      "partyCode": "PDP",
+      "votes": 285,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-3-others",
+      "reportId": "rep-3",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-others",
+      "partyCode": "OTHERS",
+      "votes": 30,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-4-danmaje",
+      "reportId": "rep-4",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-danmaje",
+      "partyCode": "APC",
+      "votes": 430,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-4-opponent",
+      "reportId": "rep-4",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-opponent",
+      "partyCode": "PDP",
+      "votes": 225,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    },
+    {
+      "id": "score-rep-4-others",
+      "reportId": "rep-4",
+      "electionId": "elec-2026-yabo-shagari",
+      "candidateId": "cand-others",
+      "partyCode": "OTHERS",
+      "votes": 30,
+      "createdAt": "2026-12-19T18:19:11.389Z",
+      "updatedAt": "2026-12-19T18:19:11.389Z"
+    }
+  ],
+  "ec8aDocuments": [],
+  "electionIncidents": [],
+  "notifications": [],
+  "verificationRecords": [],
+  "auditLogs": [
+    {
+      "id": "eaud_mxuqr7ci",
+      "actorEmail": "system@danmayeyabo.gov.ng",
+      "actorRole": "System",
+      "action": "Election Database Initialized",
+      "entityType": "system",
+      "entityId": "elec-2026-yabo-shagari",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Initialized 17-collection constituency election and agent registry schema.",
+      "createdAt": "2026-12-19T18:19:11.389Z"
+    }
+  ],
+  "agentSessions": []
+}

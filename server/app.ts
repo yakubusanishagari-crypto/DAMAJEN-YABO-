@@ -16,7 +16,9 @@ import type {
   NewsArticle,
   GalleryItem,
   ContactSubmission,
-  ProgramApplication
+  ProgramApplication,
+  TownHallTopic,
+  MediaEngagementItem
 } from '../src/types.ts';
 import { sanitizeGalleryList } from '../src/utils/youtube.ts';
 import { DEFAULT_TRANSLATIONS, type Translations } from '../src/utils/i18n.ts';
@@ -31,15 +33,31 @@ import {
 } from './auth.ts';
 import {
   analyticsTrackSchema,
+  applicationAdminUpdateSchema,
+  applicationDraftSchema,
   contactSubmissionSchema,
+  contactUpdateSchema,
   formatZodError,
+  gallerySchema,
+  galleryUpdateSchema,
   hasTriggeredHoneypot,
+  legislativeSchema,
+  legislativeUpdateSchema,
   MAX_UPLOAD_BYTES,
+  mediaCommentSchema,
+  mediaLikeSchema,
   newsSchema,
+  newsUpdateSchema,
   petitionSubmissionSchema,
   programApplicationSchema,
+  programSchema,
+  programUpdateSchema,
   projectSchema,
+  projectUpdateSchema,
   statsUpdateSchema,
+  townHallCommentSchema,
+  townHallStatusSchema,
+  townHallTopicCreateSchema,
   uploadRequestSchema,
   verifyMagicBytes
 } from './validation.ts';
@@ -51,6 +69,8 @@ import {
   getVerifiedBackupById,
   listBackups
 } from './backups.ts';
+import { electionStore, mountElectionRoutes } from './election.ts';
+import { verifyFirebaseIdToken } from './firebaseToken.ts';
 
 const APP_STORE_PATH =
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
@@ -93,6 +113,120 @@ const INITIAL_PETITIONS: ProgramApplication[] = [
     notes: 'Initial committee logging complete.'
   }
 ];
+
+const INITIAL_TOWNHALL_TOPICS: TownHallTopic[] = [
+  {
+    id: 'th-1',
+    title: 'Expansion of Solar Powered Water Boreholes in Yabo Rural Wards',
+    category: 'Water & Infrastructure',
+    description:
+      'Proposal to prioritize solar borehole installations across Birnin Tudu, Gandi, and Yabo rural farming settlements for dry-season irrigation and clean domestic water supply.',
+    author: 'Alhaji Bello Yabo',
+    date: '2026-10-18',
+    votes: 342,
+    commentsCount: 2,
+    status: 'Scheduled for Debate',
+    comments: [
+      {
+        id: 'c-1',
+        author: 'Mallam Shehu Shagari',
+        text: 'This will greatly assist dry season farmers in our ward. Full support!',
+        date: '2026-10-19',
+        isVerifiedConstituent: true
+      },
+      {
+        id: 'c-2',
+        author: 'Dr. Zaynab Aliyu',
+        text: 'Clean water access reduces waterborne diseases significantly. Excellent priority.',
+        date: '2026-10-19',
+        isVerifiedConstituent: true
+      }
+    ]
+  },
+  {
+    id: 'th-2',
+    title: 'Establishment of ICT & Digital Skills Hub for Youth in Shagari',
+    category: 'Youth Empowerment',
+    description:
+      'Creation of a dedicated computer training and computer-based test (CBT) center to prepare secondary school graduates for JAMB and remote tech careers.',
+    author: 'Ibrahim Dan-Shagari',
+    date: '2026-10-19',
+    votes: 289,
+    commentsCount: 1,
+    status: 'Open',
+    comments: [
+      {
+        id: 'c-3',
+        author: 'Mustapha Yabo',
+        text: 'Youth empowerment in technology is urgently needed in our constituency.',
+        date: '2026-10-20',
+        isVerifiedConstituent: true
+      }
+    ]
+  }
+];
+
+function createInitialMediaEngagement(): Record<string, MediaEngagementItem> {
+  const now = new Date().toISOString();
+  return {
+    'gal-vid-1': {
+      mediaId: 'gal-vid-1',
+      views: 14820,
+      likes: 486,
+      updatedAt: now,
+      comments: [
+        {
+          id: 'c1',
+          author: 'Malam Ibrahim Bello',
+          ward: 'Yabo Central Ward',
+          text: 'Masha Allah! This speech at the Green Chamber regarding the Federal College of Agricultural Technology Bill will completely transform youth employment in Sokoto State.',
+          date: '1 day ago',
+          likes: 42
+        },
+        {
+          id: 'c2',
+          author: 'Amina Shagari',
+          ward: 'Shagari LGA',
+          text: 'Proud of our representative Hon. Umar Yusuf Danmaje. Highly articulate delivery and passionate advocacy for our farmers.',
+          date: '3 days ago',
+          likes: 29
+        },
+        {
+          id: 'c3',
+          author: 'Dr. Usman Danladi',
+          ward: 'Sokoto Metropolis / Academic Observer',
+          text: 'A well-researched parliamentary bill. Middle-level agricultural manpower is precisely what the North-West zone needs.',
+          date: '5 days ago',
+          likes: 18
+        }
+      ]
+    },
+    'gal-vid-2': {
+      mediaId: 'gal-vid-2',
+      views: 9650,
+      likes: 312,
+      updatedAt: now,
+      comments: [
+        {
+          id: 'c4',
+          author: 'Alhaji Sanusi Kuchi',
+          ward: 'Kuchi Ward, Yabo',
+          text: 'The solar motorized water borehole commissioned in our community has ended decades of water scarcity. May Almighty Allah reward Danmaje Yabo abundantly.',
+          date: '2 days ago',
+          likes: 38
+        },
+        {
+          id: 'c5',
+          author: 'Fatima Abubakar',
+          ward: 'Dandin Mahe Ward',
+          text: 'Our women and children no longer trek miles to fetch river water. Clean potable water is now at our doorsteps.',
+          date: '4 days ago',
+          likes: 21
+        }
+      ]
+    }
+  };
+}
 
 function maskPhone(phone?: string): string {
   if (!phone) return 'Provided';
@@ -186,6 +320,9 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     contacts: [...INITIAL_CONTACTS],
     applications: [...INITIAL_APPLICATIONS],
     petitions: [...INITIAL_PETITIONS],
+    townHallTopics: [...INITIAL_TOWNHALL_TOPICS],
+    mediaEngagement: createInitialMediaEngagement(),
+    applicationDrafts: {} as Record<string, { draftKey: string; programId: string; step: number; data: Record<string, unknown>; savedAt: string }>,
     translations: { ...DEFAULT_TRANSLATIONS } as Translations,
     stats: {
       projectsCount: '24+',
@@ -210,6 +347,15 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         petitions: Array.isArray(parsed.petitions) && parsed.petitions.length > 0
           ? parsed.petitions
           : store.petitions,
+        townHallTopics: Array.isArray(parsed.townHallTopics) && parsed.townHallTopics.length > 0
+          ? parsed.townHallTopics
+          : store.townHallTopics,
+        mediaEngagement: parsed.mediaEngagement && typeof parsed.mediaEngagement === 'object'
+          ? { ...createInitialMediaEngagement(), ...parsed.mediaEngagement }
+          : store.mediaEngagement,
+        applicationDrafts: parsed.applicationDrafts && typeof parsed.applicationDrafts === 'object'
+          ? parsed.applicationDrafts
+          : store.applicationDrafts,
         translations: parsed.translations
           ? { ...DEFAULT_TRANSLATIONS, ...parsed.translations }
           : store.translations,
@@ -807,7 +953,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       const { id } = req.params;
       const index = store.projects.findIndex(p => p.id === id);
       if (index === -1) return res.status(404).json({ error: 'Project not found' });
-      store.projects[index] = { ...store.projects[index], ...req.body, id };
+      const parsed = projectUpdateSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      store.projects[index] = { ...store.projects[index], ...parsed.data, id };
       persistAppStore();
       res.json(store.projects[index]);
     }
@@ -831,7 +981,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/legislative',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
     (req, res) => {
-      const item: LegislativeRecord = { ...req.body, id: `leg-${Date.now()}` };
+      const parsed = legislativeSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      const item: LegislativeRecord = { ...parsed.data, id: `leg-${Date.now()}` };
       store.legislative.unshift(item);
       persistAppStore();
       res.status(201).json(item);
@@ -844,7 +998,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       const { id } = req.params;
       const index = store.legislative.findIndex(l => l.id === id);
       if (index === -1) return res.status(404).json({ error: 'Record not found' });
-      store.legislative[index] = { ...store.legislative[index], ...req.body, id };
+      const parsed = legislativeUpdateSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      store.legislative[index] = { ...store.legislative[index], ...parsed.data, id };
       persistAppStore();
       res.json(store.legislative[index]);
     }
@@ -867,7 +1025,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/programs',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     (req, res) => {
-      const item: EmpowermentProgram = { ...req.body, id: `prog-${Date.now()}` };
+      const parsed = programSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      const item: EmpowermentProgram = { ...parsed.data, id: `prog-${Date.now()}` };
       store.programs.unshift(item);
       persistAppStore();
       res.status(201).json(item);
@@ -880,7 +1042,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       const { id } = req.params;
       const index = store.programs.findIndex(p => p.id === id);
       if (index === -1) return res.status(404).json({ error: 'Program not found' });
-      store.programs[index] = { ...store.programs[index], ...req.body, id };
+      const parsed = programUpdateSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      store.programs[index] = { ...store.programs[index], ...parsed.data, id };
       persistAppStore();
       res.json(store.programs[index]);
     }
@@ -920,7 +1086,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       const { id } = req.params;
       const index = store.news.findIndex(n => n.id === id);
       if (index === -1) return res.status(404).json({ error: 'Article not found' });
-      store.news[index] = { ...store.news[index], ...req.body, id };
+      const parsed = newsUpdateSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      store.news[index] = { ...store.news[index], ...parsed.data, id };
       persistAppStore();
       res.json(store.news[index]);
     }
@@ -943,10 +1113,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/gallery',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     (req, res) => {
-      const item: GalleryItem = { ...req.body, id: `gal-${Date.now()}` };
-      store.gallery.unshift(item);
+      const parsed = gallerySchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      const item: GalleryItem = { ...parsed.data, id: `gal-${Date.now()}` };
+      store.gallery = sanitizeGalleryList([item, ...store.gallery]);
       persistAppStore();
-      res.status(201).json(item);
+      res.status(201).json(store.gallery[0]);
     }
   );
   app.put(
@@ -956,9 +1130,15 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       const { id } = req.params;
       const index = store.gallery.findIndex(g => g.id === id);
       if (index === -1) return res.status(404).json({ error: 'Gallery item not found' });
-      store.gallery[index] = { ...store.gallery[index], ...req.body, id };
+      const parsed = galleryUpdateSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      store.gallery[index] = { ...store.gallery[index], ...parsed.data, id };
+      store.gallery = sanitizeGalleryList(store.gallery);
       persistAppStore();
-      res.json(store.gallery[index]);
+      const updatedItem = store.gallery.find(g => g.id === id) || store.gallery[index];
+      res.json(updatedItem);
     }
   );
   app.delete(
@@ -1014,7 +1194,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       const { id } = req.params;
       const index = store.contacts.findIndex(c => c.id === id);
       if (index === -1) return res.status(404).json({ error: 'Contact not found' });
-      store.contacts[index] = { ...store.contacts[index], ...req.body };
+      const parsed = contactUpdateSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      store.contacts[index] = { ...store.contacts[index], ...parsed.data, id };
       persistAppStore();
       res.json(store.contacts[index]);
     }
@@ -1117,6 +1301,55 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     persistAppStore();
     res.status(201).json(appItem);
   });
+  // Application Draft Persistence (replaces browser localStorage drafts)
+  app.post('/api/applications/drafts', requirePublicWritesOpen, (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'application-draft', 30, 10 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Too many draft saves. Please wait ${rate.retryAfterSeconds} seconds.`,
+        retryAfterSeconds: rate.retryAfterSeconds
+      });
+    }
+    const parsed = applicationDraftSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+    const draftKey =
+      parsed.data.draftKey || `DRF-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+    const savedAt = new Date().toISOString();
+    store.applicationDrafts[draftKey] = {
+      draftKey,
+      programId: parsed.data.programId || '',
+      step: parsed.data.step || 1,
+      data: parsed.data.data,
+      savedAt
+    };
+    // Cap retained drafts at 200 (evict oldest)
+    const keys = Object.keys(store.applicationDrafts);
+    if (keys.length > 200) {
+      const oldest = keys
+        .map(k => ({ k, t: store.applicationDrafts[k].savedAt }))
+        .sort((a, b) => a.t.localeCompare(b.t))
+        .slice(0, keys.length - 200);
+      for (const o of oldest) delete store.applicationDrafts[o.k];
+    }
+    persistAppStore();
+    return res.status(201).json(store.applicationDrafts[draftKey]);
+  });
+
+  app.get('/api/applications/drafts/:key', (req, res) => {
+    const key = String(req.params.key || '').trim();
+    if (!/^[a-zA-Z0-9_-]{4,64}$/.test(key)) {
+      return res.status(400).json({ error: 'Invalid draft code format.' });
+    }
+    const draft = store.applicationDrafts[key];
+    if (!draft) {
+      return res.status(404).json({ error: 'No saved draft found for that draft code.' });
+    }
+    return res.json(draft);
+  });
+
   app.put(
     '/api/applications/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
@@ -1124,7 +1357,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       const { id } = req.params;
       const index = store.applications.findIndex(a => a.id === id);
       if (index === -1) return res.status(404).json({ error: 'Application not found' });
-      store.applications[index] = { ...store.applications[index], ...req.body, id };
+      const parsed = applicationAdminUpdateSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      store.applications[index] = { ...store.applications[index], ...parsed.data, id };
       persistAppStore();
       return res.json(store.applications[index]);
     }
@@ -1215,7 +1452,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       const { id } = req.params;
       const index = store.petitions.findIndex(p => p.id === id);
       if (index === -1) return res.status(404).json({ error: 'Petition not found' });
-      store.petitions[index] = { ...store.petitions[index], ...req.body, id };
+      const parsed = applicationAdminUpdateSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      store.petitions[index] = { ...store.petitions[index], ...parsed.data, id };
       persistAppStore();
       return res.json(store.petitions[index]);
     }
@@ -1233,6 +1474,220 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.json({ success: true });
     }
   );
+
+  // ==================== TOWN HALL & CIVIC PRIORITY FORUM ROUTES ====================
+
+  app.get('/api/townhall', (_req, res) => {
+    res.json(store.townHallTopics);
+  });
+
+  app.post('/api/townhall', requirePublicWritesOpen, (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    if (hasTriggeredHoneypot(req.body)) {
+      authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Town Hall)', 'WARNING', ip, 'Blocked automated town hall proposal.');
+      return res.status(400).json({ error: 'Invalid submission detected.' });
+    }
+    const rate = authEngine.checkRateLimit(ip, 'townhall-create', 8, 10 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Too many proposals submitted. Please wait ${rate.retryAfterSeconds} seconds.`,
+        retryAfterSeconds: rate.retryAfterSeconds
+      });
+    }
+    const parsed = townHallTopicCreateSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+    const { website: _w, _hp: _h, ...clean } = parsed.data;
+    const topic: TownHallTopic = {
+      id: `th-${Date.now()}`,
+      title: clean.title,
+      category: clean.category === 'Infrastructure' ? 'Water & Infrastructure' : clean.category,
+      description: clean.description,
+      author: clean.author,
+      date: new Date().toISOString().split('T')[0],
+      votes: 1,
+      commentsCount: 0,
+      status: 'Open',
+      comments: []
+    };
+    store.townHallTopics.unshift(topic);
+    persistAppStore();
+    return res.status(201).json(topic);
+  });
+
+  app.post('/api/townhall/:id/vote', requirePublicWritesOpen, (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'townhall-vote', 30, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({ error: `Rate limit reached. Try again in ${rate.retryAfterSeconds}s.` });
+    }
+    const index = store.townHallTopics.findIndex(t => t.id === req.params.id);
+    if (index === -1) {
+      return res.status(404).json({ error: 'Town hall proposal not found.' });
+    }
+    store.townHallTopics[index] = {
+      ...store.townHallTopics[index],
+      votes: (store.townHallTopics[index].votes || 0) + 1
+    };
+    persistAppStore();
+    return res.json(store.townHallTopics[index]);
+  });
+
+  app.post('/api/townhall/:id/comments', requirePublicWritesOpen, (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    if (hasTriggeredHoneypot(req.body)) {
+      return res.status(400).json({ error: 'Invalid comment submission.' });
+    }
+    const rate = authEngine.checkRateLimit(ip, 'townhall-comment', 20, 10 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({ error: `Too many comments posted. Wait ${rate.retryAfterSeconds}s.` });
+    }
+    const index = store.townHallTopics.findIndex(t => t.id === req.params.id);
+    if (index === -1) {
+      return res.status(404).json({ error: 'Town hall proposal not found.' });
+    }
+    const parsed = townHallCommentSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+    const newComment = {
+      id: `c-${Date.now()}`,
+      author: parsed.data.author,
+      text: parsed.data.text,
+      date: new Date().toISOString().split('T')[0],
+      isVerifiedConstituent: true
+    };
+    const current = store.townHallTopics[index];
+    const updatedComments = [newComment, ...(current.comments || [])].slice(0, 200);
+    store.townHallTopics[index] = {
+      ...current,
+      comments: updatedComments,
+      commentsCount: (current.commentsCount || 0) + 1
+    };
+    persistAppStore();
+    return res.status(201).json(store.townHallTopics[index]);
+  });
+
+  app.put(
+    '/api/townhall/:id/status',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
+    (req, res) => {
+      const index = store.townHallTopics.findIndex(t => t.id === req.params.id);
+      if (index === -1) return res.status(404).json({ error: 'Town hall proposal not found.' });
+      const parsed = townHallStatusSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      store.townHallTopics[index] = {
+        ...store.townHallTopics[index],
+        status: parsed.data.status
+      };
+      persistAppStore();
+      return res.json(store.townHallTopics[index]);
+    }
+  );
+
+  app.delete(
+    '/api/townhall/:id',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
+    (req, res) => {
+      const before = store.townHallTopics.length;
+      store.townHallTopics = store.townHallTopics.filter(t => t.id !== req.params.id);
+      if (store.townHallTopics.length === before) {
+        return res.status(404).json({ error: 'Town hall proposal not found.' });
+      }
+      persistAppStore();
+      return res.json({ success: true });
+    }
+  );
+
+  // ==================== VIDEO & MEDIA ENGAGEMENT ROUTES ====================
+
+  function getOrCreateMediaRecord(rawId: string): MediaEngagementItem {
+    const cleanId = rawId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80) || 'default-media';
+    if (!store.mediaEngagement[cleanId]) {
+      store.mediaEngagement[cleanId] = {
+        mediaId: cleanId,
+        views: 0,
+        likes: 0,
+        comments: [],
+        updatedAt: new Date().toISOString()
+      };
+    }
+    return store.mediaEngagement[cleanId];
+  }
+
+  app.get('/api/media/engagement', (_req, res) => {
+    res.json(store.mediaEngagement);
+  });
+
+  app.get('/api/media/:id/engagement', (req, res) => {
+    const item = getOrCreateMediaRecord(req.params.id);
+    res.json(item);
+  });
+
+  app.post('/api/media/:id/view', (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'media-view', 60, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({ error: 'View tracking rate limit reached.' });
+    }
+    const item = getOrCreateMediaRecord(req.params.id);
+    item.views += 1;
+    item.updatedAt = new Date().toISOString();
+    persistAppStore();
+    return res.json(item);
+  });
+
+  app.post('/api/media/:id/like', requirePublicWritesOpen, (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'media-like', 40, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({ error: 'Like rate limit reached.' });
+    }
+    const parsed = mediaLikeSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+    const item = getOrCreateMediaRecord(req.params.id);
+    if (parsed.data.action === 'unlike') {
+      item.likes = Math.max(0, item.likes - 1);
+    } else {
+      item.likes += 1;
+    }
+    item.updatedAt = new Date().toISOString();
+    persistAppStore();
+    return res.json(item);
+  });
+
+  app.post('/api/media/:id/comments', requirePublicWritesOpen, (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    if (hasTriggeredHoneypot(req.body)) {
+      return res.status(400).json({ error: 'Invalid comment submission.' });
+    }
+    const rate = authEngine.checkRateLimit(ip, 'media-comment', 20, 10 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({ error: `Too many comments posted. Wait ${rate.retryAfterSeconds}s.` });
+    }
+    const parsed = mediaCommentSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+    const item = getOrCreateMediaRecord(req.params.id);
+    const newComment = {
+      id: `comm-${Date.now()}`,
+      author: parsed.data.author || 'Constituent Observer',
+      ward: parsed.data.ward || 'Yabo / Shagari',
+      text: parsed.data.text,
+      date: 'Just now',
+      likes: 1
+    };
+    item.comments = [newComment, ...(item.comments || [])].slice(0, 200);
+    item.updatedAt = new Date().toISOString();
+    persistAppStore();
+    return res.status(201).json(item);
+  });
 
   // ==================== HARDENED MEDIA & DOCUMENT UPLOAD ROUTES ====================
 
@@ -1309,8 +1764,16 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     if (fileRecord.meta.visibility !== 'public') {
       const { token } = extractAuthFromRequest(req);
       const resolved = token ? authEngine.resolveSessionFromToken(token) : { session: null };
-      if (!resolved.session || resolved.session.scope !== 'FULL_ACCESS') {
-        return res.status(401).json({ error: 'Administrator authentication required to access private documents.' });
+      const isAdminCaller = Boolean(resolved.session && resolved.session.scope === 'FULL_ACCESS');
+      const agentResolved = electionStore.resolveAgentSession(req);
+      const isOwningAgent = Boolean(
+        agentResolved.agent &&
+          fileRecord.meta.ownerAgentId &&
+          fileRecord.meta.ownerAgentId === agentResolved.agent.id
+      );
+
+      if (!isAdminCaller && !isOwningAgent) {
+        return res.status(401).json({ error: 'Administrator or owning agent authentication required to access private documents.' });
       }
       res.setHeader('Cache-Control', 'private, no-store');
     } else {
@@ -1399,6 +1862,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (Array.isArray(d.contacts)) store.contacts = d.contacts;
       if (Array.isArray(d.applications)) store.applications = d.applications;
       if (Array.isArray(d.petitions)) store.petitions = d.petitions;
+      if (Array.isArray(d.townHallTopics)) store.townHallTopics = d.townHallTopics;
+      if (d.mediaEngagement && typeof d.mediaEngagement === 'object') {
+        store.mediaEngagement = { ...createInitialMediaEngagement(), ...d.mediaEngagement };
+      }
+      if (d.applicationDrafts && typeof d.applicationDrafts === 'object') {
+        store.applicationDrafts = d.applicationDrafts;
+      }
       if (d.translations) store.translations = { ...DEFAULT_TRANSLATIONS, ...d.translations };
       if (d.stats) store.stats = { ...store.stats, ...d.stats };
       if (d.analytics) store.analytics = { ...createEmptyAnalytics(), ...d.analytics };
@@ -1443,6 +1913,30 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.json({ success: true, backups: listBackups() });
     }
   );
+
+  // Cloud Run / Uptime health probe & zero-IAM Firebase Auth ID token verifier
+  app.get('/api/health', (_req, res) => {
+    return res.json({
+      status: 'ok',
+      service: 'danmaje-yabo-internal-backend',
+      timestamp: new Date().toISOString(),
+      electionReports: electionStore.state.electionReports.length,
+      registeredAgents: electionStore.state.agents.length,
+    });
+  });
+
+  app.post('/api/auth/firebase-verify', async (req, res) => {
+    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+    if (!idToken) return res.status(400).json({ error: 'Firebase idToken is required.' });
+    const verified = await verifyFirebaseIdToken(idToken);
+    if (!verified) {
+      return res.status(401).json({ error: 'Invalid or expired Firebase authentication token.' });
+    }
+    return res.json({ verified: true, user: verified });
+  });
+
+  // Mount Election, Agent, ID Card, QR Verification, EC8A, Incident & Export routes
+  mountElectionRoutes(app);
 
   return app;
 }

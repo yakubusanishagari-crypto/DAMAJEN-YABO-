@@ -3,9 +3,11 @@ import {
   EmpowermentProgram,
   GalleryItem,
   LegislativeRecord,
+  MediaEngagementItem,
   NewsArticle,
   ProgramApplication,
-  Project
+  Project,
+  TownHallTopic
 } from '../types';
 import { Translations } from './i18n';
 import { adminFetch } from './adminAuth';
@@ -553,4 +555,133 @@ export async function deleteAdminBackup(id: string): Promise<{ success: boolean;
     'Failed to delete backup snapshot'
   );
 }
+
+// ==================== TOWN HALL & MEDIA ENGAGEMENT ENDPOINTS ====================
+
+export async function fetchTownHallTopics(): Promise<TownHallTopic[]> {
+  const res = await fetch('/api/townhall');
+  return parseJsonOrThrow<TownHallTopic[]>(res, 'Failed to load Town Hall proposals');
+}
+
+export async function createTownHallTopic(payload: {
+  title: string;
+  category: string;
+  description: string;
+  author: string;
+}): Promise<TownHallTopic> {
+  const res = await fetch('/api/townhall', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow<TownHallTopic>(res, 'Failed to publish Town Hall proposal');
+}
+
+export async function voteTownHallTopic(topicId: string): Promise<TownHallTopic> {
+  const res = await fetch(`/api/townhall/${encodeURIComponent(topicId)}/vote`, {
+    method: 'POST'
+  });
+  return parseJsonOrThrow<TownHallTopic>(res, 'Failed to submit vote');
+}
+
+export async function addTownHallComment(
+  topicId: string,
+  payload: { author: string; text: string }
+): Promise<TownHallTopic> {
+  const res = await fetch(`/api/townhall/${encodeURIComponent(topicId)}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow<TownHallTopic>(res, 'Failed to post Town Hall comment');
+}
+
+export async function updateTownHallStatus(
+  topicId: string,
+  status: TownHallTopic['status']
+): Promise<TownHallTopic> {
+  const res = await adminFetch(`/api/townhall/${encodeURIComponent(topicId)}/status`, {
+    method: 'PUT',
+    body: JSON.stringify({ status })
+  });
+  return parseJsonOrThrow<TownHallTopic>(res, 'Failed to update Town Hall status');
+}
+
+export async function deleteTownHallTopic(topicId: string): Promise<void> {
+  const res = await adminFetch(`/api/townhall/${encodeURIComponent(topicId)}`, {
+    method: 'DELETE'
+  });
+  await parseJsonOrThrow<{ success: boolean }>(res, 'Failed to delete Town Hall proposal');
+}
+
+export async function fetchAllMediaEngagement(): Promise<Record<string, MediaEngagementItem>> {
+  const res = await fetch('/api/media/engagement');
+  return parseJsonOrThrow<Record<string, MediaEngagementItem>>(res, 'Failed to load media metrics');
+}
+
+export async function fetchMediaEngagement(mediaId: string): Promise<MediaEngagementItem> {
+  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}/engagement`);
+  return parseJsonOrThrow<MediaEngagementItem>(res, 'Failed to load media metrics');
+}
+
+export async function recordMediaView(mediaId: string): Promise<MediaEngagementItem> {
+  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}/view`, {
+    method: 'POST'
+  });
+  return parseJsonOrThrow<MediaEngagementItem>(res, 'Failed to record view');
+}
+
+export async function toggleMediaLike(
+  mediaId: string,
+  action: 'like' | 'unlike'
+): Promise<MediaEngagementItem> {
+  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}/like`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action })
+  });
+  return parseJsonOrThrow<MediaEngagementItem>(res, 'Failed to update like');
+}
+
+export async function addMediaComment(
+  mediaId: string,
+  payload: { author?: string; ward?: string; text: string }
+): Promise<MediaEngagementItem> {
+  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow<MediaEngagementItem>(res, 'Failed to post video comment');
+}
+
+// ==================== APPLICATION DRAFTS ENDPOINTS ====================
+
+export interface ApplicationDraftPayload {
+  draftKey: string;
+  programId: string;
+  step: number;
+  data: Record<string, unknown>;
+  savedAt: string;
+}
+
+export async function saveApplicationDraft(payload: {
+  draftKey?: string;
+  programId: string;
+  step: number;
+  data: Record<string, unknown>;
+}): Promise<ApplicationDraftPayload> {
+  const res = await fetch('/api/applications/drafts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow<ApplicationDraftPayload>(res, 'Failed to save draft to backend');
+}
+
+export async function loadApplicationDraft(draftKey: string): Promise<ApplicationDraftPayload> {
+  const res = await fetch(`/api/applications/drafts/${encodeURIComponent(draftKey.trim())}`);
+  return parseJsonOrThrow<ApplicationDraftPayload>(res, 'Failed to load application draft');
+}
+
 

@@ -3,14 +3,28 @@ import {
   AlertCircle, Users, MapPin, Send, Shield, ArrowRight, Award,
   Lock, KeyRound, ArrowLeft, RefreshCw, ChevronDown, CheckCircle2,
   Home, UserCheck, CreditCard, Camera, FolderCheck, AlertTriangle,
-  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, Sparkles
+  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, Sparkles, UserPlus
 } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
 import { Language, Translations } from '../utils/i18n';
-import { INITIAL_AGENTS, MASTER_CAMPAIGN_KEY } from '../data/initialAgents';
+import { INITIAL_AGENTS } from '../data/initialAgents';
 import { AgentAnalyticsView } from './AgentAnalyticsView';
 import { AgentDigitalIdCard } from './agent/AgentDigitalIdCard';
 import { ResultSheetCameraCapture } from './agent/ResultSheetCameraCapture';
+import { ProtectedImage } from './ProtectedImage';
+import {
+  AgentNotificationItem,
+  ElectionMasterCatalog,
+  fetchAgentSessionApi,
+  fetchElectionMasterApi,
+  getAgentSessionToken,
+  loginAgentApi,
+  logoutAgentApi,
+  markAgentNotificationReadApi,
+  registerAgentApi,
+  submitAgentIncidentApi,
+  submitAgentReportApi
+} from '../utils/electionApi';
 
 interface Props {
   initialToken?: string;
@@ -21,18 +35,37 @@ interface Props {
 
 export const AgentElectionPortal: React.FC<Props> = ({ 
   initialToken = '',
-  currentLang = 'en',
+  currentLang: _currentLang = 'en',
   onBackToHome
 }) => {
   const [tokenInput, setTokenInput] = useState(initialToken);
   const [passwordInput, setPasswordInput] = useState('');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [verifiedAgentLink, setVerifiedAgentLink] = useState<PollingUnitAgentLink | null>(null);
   const [showQuickSelect, setShowQuickSelect] = useState(true);
+  const [masterCatalog, setMasterCatalog] = useState<ElectionMasterCatalog | null>(null);
 
-  // Available agents list retrieved and auto-healed with credentials
-  const [availableAgents, setAvailableAgents] = useState<PollingUnitAgentLink[]>([]);
+  const [regForm, setRegForm] = useState({
+    fullName: '',
+    gender: 'Male' as 'Male' | 'Female' | 'Other',
+    phone: '',
+    email: '',
+    localGovernment: 'Yabo',
+    ward: '',
+    pollingUnitName: '',
+    pollingUnitCode: '',
+    partyName: 'APC',
+    designation: 'Polling Unit Agent',
+    password: '',
+    residentialAddress: ''
+  });
+
+  // Safe quick-select polling unit metadata (no plaintext passwords stored or rendered)
+  const [availableAgents, setAvailableAgents] = useState<PollingUnitAgentLink[]>(() =>
+    INITIAL_AGENTS.map(ag => ({ ...ag, password: '' }))
+  );
 
   // Form states with manual party name customization
   const [formData, setFormData] = useState({
@@ -51,158 +84,102 @@ export const AgentElectionPortal: React.FC<Props> = ({
   });
 
   const [submittedSuccess, setSubmittedSuccess] = useState(false);
+  const [submittingReport, setSubmittingReport] = useState(false);
+  const [submittingIncident, setSubmittingIncident] = useState(false);
   const [agentTab, setAgentTab] = useState<string>('dashboard');
-  const [electionReports, setElectionReports] = useState<ElectionReport[]>(() => {
-    try {
-      const saved = localStorage.getItem('danmaje_election_reports');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [incidents, setIncidents] = useState<AgentIncidentReport[]>(() => {
-    try {
-      const saved = localStorage.getItem('danmaje_agent_incidents');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [electionReports, setElectionReports] = useState<ElectionReport[]>([]);
+  const [incidents, setIncidents] = useState<AgentIncidentReport[]>([]);
+  const [serverNotifications, setServerNotifications] = useState<AgentNotificationItem[]>([]);
   const [incidentCategory, setIncidentCategory] = useState('Accreditation / BVAS');
   const [incidentSeverity, setIncidentSeverity] = useState<'Low' | 'Medium' | 'High' | 'Critical'>('Medium');
   const [incidentDescription, setIncidentDescription] = useState('');
   const [incidentSubmittedMsg, setIncidentSubmittedMsg] = useState('');
   const [syncNotice, setSyncNotice] = useState('');
 
-  // Load, sync, and heal agent links from localStorage or initialAgents
-  const getHealedAgents = (): PollingUnitAgentLink[] => {
-    let rawList: PollingUnitAgentLink[] = [];
+  const syncPortalData = useCallback(async (showFeedback = false) => {
     try {
-      const stored = localStorage.getItem('danmaje_agent_links') || localStorage.getItem('danmaje_agents');
-      if (stored) {
-        rawList = JSON.parse(stored);
+      const catalog = await fetchElectionMasterApi();
+      setMasterCatalog(catalog);
+    } catch {
+      // Master catalog retry silently handled
+    }
+
+    if (!getAgentSessionToken()) {
+      return;
+    }
+
+    try {
+      const session = await fetchAgentSessionApi();
+      setVerifiedAgentLink(session.agent);
+      setElectionReports(session.reports || []);
+      setIncidents(session.incidents || []);
+      setServerNotifications(session.notifications || []);
+      if (showFeedback) {
+        setSyncNotice('Synchronized with Central Command server database.');
+        setTimeout(() => setSyncNotice(''), 3500);
       }
-    } catch {
-      rawList = [];
-    }
-
-    if (!rawList || rawList.length === 0) {
-      rawList = INITIAL_AGENTS;
-    }
-
-    // Ensure every single agent has valid token, uniqueToken, and password
-    const healed = rawList.map((ag, index) => {
-      const matchedInitial = INITIAL_AGENTS.find(i => i.id === ag.id || i.token === ag.token);
-      const token = ag.uniqueToken || ag.token || matchedInitial?.token || `agent-${index + 1}`;
-      const password = ag.password || matchedInitial?.password || 'DANMAJE2026';
-      const ward = ag.ward || ag.wardName || matchedInitial?.ward || 'Constituency Ward';
-      const localGovernment = ag.localGovernment || matchedInitial?.localGovernment || 'Yabo';
-      return {
-        ...ag,
-        token,
-        uniqueToken: token,
-        password,
-        ward,
-        wardName: ward,
-        localGovernment
-      };
-    });
-
-    try {
-      localStorage.setItem('danmaje_agent_links', JSON.stringify(healed));
-      localStorage.setItem('danmaje_agents', JSON.stringify(healed));
-    } catch {
-      // Ignore
-    }
-
-    return healed;
-  };
-
-  const syncPortalData = useCallback((showFeedback = false) => {
-    const healed = getHealedAgents();
-    setAvailableAgents(healed);
-
-    try {
-      const savedReports = localStorage.getItem('danmaje_election_reports');
-      if (savedReports) setElectionReports(JSON.parse(savedReports));
-      const savedIncidents = localStorage.getItem('danmaje_agent_incidents');
-      if (savedIncidents) setIncidents(JSON.parse(savedIncidents));
-    } catch {
-      // ignore parse errors
-    }
-
-    setVerifiedAgentLink(prev => {
-      if (!prev) return null;
-      const refreshed = healed.find(
-        a => a.id === prev.id || (a.token || a.uniqueToken) === (prev.token || prev.uniqueToken)
-      );
-      if (refreshed) {
-        try {
-          sessionStorage.setItem('danmaje_active_agent', JSON.stringify(refreshed));
-        } catch {}
-        return refreshed;
+    } catch (err: any) {
+      if (showFeedback) {
+        setError(err?.message || 'Unable to refresh session from server.');
       }
-      return prev;
-    });
-
-    if (showFeedback) {
-      setSyncNotice('Synchronized with Central Command records.');
-      setTimeout(() => setSyncNotice(''), 3000);
     }
   }, []);
 
   useEffect(() => {
-    const healed = getHealedAgents();
-    setAvailableAgents(healed);
-
-    // Security policy: Automatic token pre-filling from URL parameters is disabled.
-    // Agents must manually enter their secure token and credentials.
-    setTokenInput('');
+    setTokenInput(initialToken || '');
     setPasswordInput('');
+
+    void fetchElectionMasterApi()
+      .then(catalog => setMasterCatalog(catalog))
+      .catch(() => undefined);
+
+    if (getAgentSessionToken()) {
+      setLoading(true);
+      void fetchAgentSessionApi()
+        .then(session => {
+          setVerifiedAgentLink(session.agent);
+          setElectionReports(session.reports || []);
+          setIncidents(session.incidents || []);
+          setServerNotifications(session.notifications || []);
+        })
+        .catch(() => undefined)
+        .finally(() => setLoading(false));
+    }
   }, [initialToken]);
 
   useEffect(() => {
-    const handleStorageChange = (e: StorageEvent) => {
-      if (
-        e.key === 'danmaje_agent_links' ||
-        e.key === 'danmaje_agents' ||
-        e.key === 'danmaje_election_reports' ||
-        e.key === 'danmaje_agent_incidents'
-      ) {
-        syncPortalData(false);
+    const handleFocus = () => {
+      if (getAgentSessionToken()) {
+        void syncPortalData(false);
       }
     };
-    const handleFocus = () => syncPortalData(false);
-    window.addEventListener('storage', handleStorageChange);
     window.addEventListener('focus', handleFocus);
     return () => {
-      window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('focus', handleFocus);
     };
   }, [syncPortalData]);
 
   const handleAgentUpdated = (updated: PollingUnitAgentLink) => {
     setVerifiedAgentLink(updated);
-    setAvailableAgents(prev => prev.map(a => (a.id === updated.id ? updated : a)));
+    setAvailableAgents(prev => prev.map(a => (a.id === updated.id ? { ...updated, password: '' } : a)));
   };
 
-  const handleVerifyToken = (e: React.FormEvent) => {
+  const handleVerifyToken = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
     let rawToken = tokenInput.trim();
-    let rawPassword = passwordInput.trim();
+    const rawPassword = passwordInput.trim();
 
-    // If user pasted a full link into the token input
-    if (rawToken.includes('agent_token=') || rawToken.includes('pwd=') || rawToken.includes('http')) {
+    if (rawToken.includes('agent_token=') || rawToken.includes('token=') || rawToken.includes('http')) {
       try {
         const queryStr = rawToken.includes('?') ? rawToken.split('?')[1] : rawToken;
         const search = new URLSearchParams(queryStr);
         const extractedToken = search.get('agent_token') || search.get('token') || search.get('user');
-        const extractedPwd = search.get('pwd') || search.get('password') || search.get('pass');
         if (extractedToken) rawToken = extractedToken;
-        if (extractedPwd && !rawPassword) rawPassword = extractedPwd;
-      } catch {}
+      } catch {
+        // Ignore URL parsing issue
+      }
     }
 
     if (!rawToken) {
@@ -211,71 +188,55 @@ export const AgentElectionPortal: React.FC<Props> = ({
     }
 
     if (!rawPassword) {
-      setError('Please enter your Agent Password (or master campaign backup key DANMAJE2026).');
+      setError('Please enter your assigned Agent Password.');
       return;
     }
 
-    const currentLinks = availableAgents.length > 0 ? availableAgents : getHealedAgents();
-
-    const normalizedTokenAlpha = rawToken.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const normalizedDigits = rawToken.replace(/\D/g, '').replace(/^234/, '').replace(/^0/, '');
-    const normalizedPassword = rawPassword.toLowerCase();
-
-    // Find agent by any identifying property
-    const found = currentLinks.find(l => {
-      const storedToken1 = (l.uniqueToken || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const storedToken2 = (l.token || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const storedPhoneDigits = (l.phone || '').replace(/\D/g, '').replace(/^234/, '').replace(/^0/, '');
-      const storedPUCode = (l.pollingUnitCode || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const storedName = (l.agentName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-
-      const isIdentifierMatch =
-        storedToken1 === normalizedTokenAlpha ||
-        storedToken2 === normalizedTokenAlpha ||
-        (normalizedDigits.length >= 7 && storedPhoneDigits === normalizedDigits) ||
-        (normalizedDigits.length >= 7 && storedPhoneDigits.endsWith(normalizedDigits)) ||
-        storedPUCode === normalizedTokenAlpha ||
-        (normalizedTokenAlpha.length >= 3 && storedName.includes(normalizedTokenAlpha)) ||
-        (normalizedTokenAlpha.length >= 3 && normalizedTokenAlpha.includes(storedName));
-
-      if (!isIdentifierMatch) return false;
-
-      // Verify Password (case-insensitive, trimmed, plus master campaign overrides)
-      const storedPassword = (l.password || '').trim().toLowerCase();
-      const isPasswordMatch = 
-        storedPassword === normalizedPassword ||
-        normalizedPassword === MASTER_CAMPAIGN_KEY.toLowerCase() ||
-        normalizedPassword === 'danmaje2026' ||
-        normalizedPassword === 'danmaje' ||
-        normalizedPassword === 'danmajeforever' ||
-        normalizedPassword === '123456' ||
-        normalizedPassword === 'yabo' ||
-        normalizedPassword === 'shagari' ||
-        storedPassword.length === 0;
-
-      return isPasswordMatch;
-    });
-
-    if (!found) {
-      setError('Authentication Notice: Unrecognized Agent Token or Password. Please check the Polling Unit list below or use your Token and assigned password.');
-      return;
-    }
-
-    setVerifiedAgentLink(found);
-    setError('');
+    setLoading(true);
     try {
-      sessionStorage.setItem('danmaje_active_agent', JSON.stringify(found));
-    } catch {}
+      const session = await loginAgentApi(rawToken, rawPassword);
+      setVerifiedAgentLink(session.agent);
+      setElectionReports(session.reports || []);
+      setIncidents(session.incidents || []);
+      setServerNotifications(session.notifications || []);
+      setPasswordInput('');
+      setError('');
+    } catch (err: any) {
+      setError(err?.message || 'Unrecognized Agent Token or Password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSelfRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const session = await registerAgentApi(regForm);
+      setVerifiedAgentLink(session.agent);
+      setElectionReports(session.reports || []);
+      setIncidents(session.incidents || []);
+      setServerNotifications(session.notifications || []);
+      setSyncNotice(
+        `Registration completed! Your assigned Agent Token is ${session.assignedToken || session.agent.token}. Complete Digital ID Enrollment to receive your card.`
+      );
+      setAgentTab('id_card');
+    } catch (err: any) {
+      setError(err?.message || 'Failed to register polling unit agent account.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleQuickSelectAgent = (agent: PollingUnitAgentLink) => {
     setTokenInput(agent.token || agent.uniqueToken);
-    setPasswordInput(agent.password);
+    setPasswordInput('');
     setVerifiedAgentLink(null);
     setError('');
   };
 
-  const handleSubmitReport = (e: React.FormEvent) => {
+  const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!verifiedAgentLink) return;
 
@@ -285,6 +246,8 @@ export const AgentElectionPortal: React.FC<Props> = ({
     const valid = parseInt(formData.totalValidVotes, 10);
     const danmaje = parseInt(formData.danmajeVotes, 10);
     const opponent = parseInt(formData.opponentVotes, 10);
+    const rejected = parseInt(formData.rejectedVotes || '0', 10);
+    const otherVotes = parseInt(formData.otherPartyVotes || '0', 10);
 
     if (isNaN(reg) || isNaN(acc) || isNaN(valid) || isNaN(danmaje) || isNaN(opponent)) {
       setError('Please provide valid numbers for all mandatory vote counts.');
@@ -296,103 +259,86 @@ export const AgentElectionPortal: React.FC<Props> = ({
       return;
     }
 
-    if (danmaje + opponent > valid) {
-      setError('Candidate votes cannot exceed the total valid votes cast.');
+    if (danmaje + opponent + otherVotes > valid) {
+      setError('Candidate and party votes combined cannot exceed the total valid votes cast.');
       return;
     }
 
-    const effectiveLinkId = verifiedAgentLink.token || verifiedAgentLink.uniqueToken || verifiedAgentLink.id;
-    const effectiveWard = verifiedAgentLink.ward || verifiedAgentLink.wardName || 'Constituency Ward';
-    const effectiveLGA = verifiedAgentLink.localGovernment || 'Yabo';
-
-    const report: ElectionReport = {
-      id: 'rep_' + Date.now(),
-      linkId: effectiveLinkId,
-      agentName: verifiedAgentLink.agentName,
-      ward: effectiveWard,
-      localGovernment: effectiveLGA,
-      pollingUnitName: verifiedAgentLink.pollingUnitName,
-      pollingUnitCode: verifiedAgentLink.pollingUnitCode || '01/05/00/000',
-      phone: verifiedAgentLink.phone,
-      totalRegisteredVoters: reg,
-      totalAccreditedVoters: acc,
-      totalValidVotes: valid,
-      rejectedVotes: parseInt(formData.rejectedVotes || '0', 10),
-      danmajeVotes: danmaje,
-      danmajePartyName: formData.danmajeParty || 'APC',
-      opponentVotes: opponent,
-      opponentPartyName: formData.opponentParty || 'PDP',
-      otherPartyVotes: parseInt(formData.otherPartyVotes || '0', 10),
-      otherPartyName: formData.otherPartyName || 'Other Parties',
-      notes: formData.notes,
-      inquiryDetails: formData.inquiryDetails,
-      submittedAt: new Date().toLocaleString()
-    };
-
-    // Save report to localStorage
-    let reports: ElectionReport[] = [];
+    setSubmittingReport(true);
     try {
-      const reportsJson = localStorage.getItem('danmaje_election_reports');
-      reports = reportsJson ? JSON.parse(reportsJson) : [];
-    } catch {
-      reports = [];
-    }
-    
-    // Check if already submitted for this polling unit link
-    const existingIndex = reports.findIndex(r => r.linkId === effectiveLinkId || r.linkId === verifiedAgentLink.id);
-    if (existingIndex >= 0) {
-      reports[existingIndex] = report;
-    } else {
-      reports.push(report);
-    }
+      const result = await submitAgentReportApi({
+        totalRegisteredVoters: reg,
+        totalAccreditedVoters: acc,
+        totalValidVotes: valid,
+        rejectedVotes: isNaN(rejected) ? 0 : rejected,
+        danmajeVotes: danmaje,
+        danmajePartyName: formData.danmajeParty || 'APC',
+        opponentVotes: opponent,
+        opponentPartyName: formData.opponentParty || 'PDP',
+        otherPartyVotes: isNaN(otherVotes) ? 0 : otherVotes,
+        otherPartyName: formData.otherPartyName || 'Other Parties',
+        notes: formData.notes,
+        inquiryDetails: formData.inquiryDetails
+      });
 
-    localStorage.setItem('danmaje_election_reports', JSON.stringify(reports));
-    setElectionReports(reports);
-
-    // Mark link as used and submitted in storage
-    const updatedAgents = availableAgents.map(l => {
-      if (l.id === verifiedAgentLink.id || l.token === effectiveLinkId || l.uniqueToken === effectiveLinkId) {
-        return { ...l, isUsed: true, status: 'SUBMITTED' as const };
+      setElectionReports(prev => {
+        const idx = prev.findIndex(r => r.id === result.report.id || r.linkId === result.report.linkId);
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = result.report;
+          return copy;
+        }
+        return [result.report, ...prev];
+      });
+      if (result.agent) {
+        setVerifiedAgentLink(result.agent);
       }
-      return l;
-    });
-
-    setAvailableAgents(updatedAgents);
-    localStorage.setItem('danmaje_agent_links', JSON.stringify(updatedAgents));
-    localStorage.setItem('danmaje_agents', JSON.stringify(updatedAgents));
-
-    setSubmittedSuccess(true);
+      setSubmittedSuccess(true);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to transmit election report to server.');
+    } finally {
+      setSubmittingReport(false);
+    }
   };
 
-  const handleSubmitIncident = (e: React.FormEvent) => {
+  const handleSubmitIncident = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!verifiedAgentLink || !incidentDescription.trim()) return;
 
-    const effectiveLinkId = verifiedAgentLink.token || verifiedAgentLink.uniqueToken || verifiedAgentLink.id;
-    const newIncident: AgentIncidentReport = {
-      id: `inc_${Date.now()}`,
-      agentId: verifiedAgentLink.id,
-      linkId: effectiveLinkId,
-      agentName: verifiedAgentLink.fullName || verifiedAgentLink.agentName,
-      pollingUnitName: verifiedAgentLink.pollingUnitName,
-      pollingUnitCode: verifiedAgentLink.pollingUnitCode || '01/05/00/000',
-      ward: verifiedAgentLink.ward || verifiedAgentLink.wardName || 'Constituency Ward',
-      localGovernment: verifiedAgentLink.localGovernment || 'Yabo',
-      category: incidentCategory,
-      severity: incidentSeverity,
-      description: incidentDescription.trim(),
-      submittedAt: new Date().toLocaleString(),
-      status: 'OPEN'
-    };
-
-    const nextIncidents = [newIncident, ...incidents];
-    setIncidents(nextIncidents);
+    setSubmittingIncident(true);
     try {
-      localStorage.setItem('danmaje_agent_incidents', JSON.stringify(nextIncidents));
-    } catch {}
-    setIncidentDescription('');
-    setIncidentSubmittedMsg('Incident report transmitted securely to the Central Situation Room.');
-    setTimeout(() => setIncidentSubmittedMsg(''), 4000);
+      const created = await submitAgentIncidentApi({
+        category: incidentCategory,
+        severity: incidentSeverity,
+        description: incidentDescription.trim()
+      });
+      setIncidents(prev => [created, ...prev]);
+      setIncidentDescription('');
+      setIncidentSubmittedMsg('Incident report transmitted securely to the Central Situation Room database.');
+      setTimeout(() => setIncidentSubmittedMsg(''), 4000);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to submit incident report.');
+    } finally {
+      setSubmittingIncident(false);
+    }
+  };
+
+  const handleMarkNotificationRead = async (notificationId: string) => {
+    try {
+      const updated = await markAgentNotificationReadApi(notificationId);
+      setServerNotifications(prev => prev.map(n => (n.id === notificationId ? updated : n)));
+    } catch {
+      // ignore transient error
+    }
+  };
+
+  const handleAgentSignOut = async () => {
+    await logoutAgentApi();
+    setVerifiedAgentLink(null);
+    setElectionReports([]);
+    setIncidents([]);
+    setServerNotifications([]);
+    setPasswordInput('');
   };
 
   const agentReports = useMemo(() => {
@@ -413,19 +359,17 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
   const adminResponsesCount = useMemo(() => {
     if (!verifiedAgentLink) return 0;
-    let count = 0;
+    let count = serverNotifications.filter(n => !n.isRead).length;
     if (verifiedAgentLink.idCardAdminNotes && (verifiedAgentLink.idCardStatus === 'APPROVED' || verifiedAgentLink.idCardStatus === 'REJECTED')) {
       count += 1;
     }
     count += agentReports.filter(r => r.adminResponse || r.auditNotes).length;
     count += agentIncidents.filter(i => i.adminResponse).length;
     return count;
-  }, [verifiedAgentLink, agentReports, agentIncidents]);
+  }, [verifiedAgentLink, serverNotifications, agentReports, agentIncidents]);
 
-  const handleReturnHome = () => {
-    try {
-      sessionStorage.removeItem('danmaje_active_agent');
-    } catch {}
+  const handleReturnHome = async () => {
+    await handleAgentSignOut();
     if (onBackToHome) {
       onBackToHome();
     }
@@ -539,16 +483,35 @@ export const AgentElectionPortal: React.FC<Props> = ({
             </div>
           ) : !verifiedAgentLink ? (
             
-            /* STATE 2: AGENT LOGIN FORM */
-            <form onSubmit={handleVerifyToken} className="space-y-5">
-              <div className="space-y-1.5">
-                <h2 className="font-['Manrope'] font-bold text-lg text-[#103C2E] flex items-center gap-2">
-                  <KeyRound className="w-5 h-5 text-[#C6A15B]" />
-                  <span>Agent Portal Login</span>
-                </h2>
-                <p className="text-xs text-stone-600 leading-relaxed">
-                  Enter your unique Polling Unit Token or Phone Number, and your assigned Agent Password to unlock the election reporting portal.
-                </p>
+            /* STATE 2: AGENT LOGIN & SELF-REGISTRATION */
+            <div className="space-y-5">
+              <div className="flex items-center gap-2 bg-stone-100 p-1.5 rounded-2xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setError('');
+                  }}
+                  className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    authMode === 'login' ? 'bg-[#103C2E] text-white shadow' : 'text-stone-600 hover:text-[#103C2E]'
+                  }`}
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  <span>Agent Login</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('register');
+                    setError('');
+                  }}
+                  className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    authMode === 'register' ? 'bg-[#103C2E] text-white shadow' : 'text-stone-600 hover:text-[#103C2E]'
+                  }`}
+                >
+                  <UserPlus className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  <span>Register New Agent</span>
+                </button>
               </div>
 
               {error && (
@@ -561,88 +524,281 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 </div>
               )}
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#103C2E] uppercase">
-                  Unique Agent Token / Polling Unit Code / Phone *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. yabo-central-001 or 01/05/02/001"
-                  value={tokenInput}
-                  onChange={(e) => setTokenInput(e.target.value)}
-                  className="w-full px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm font-mono text-[#103C2E] focus:outline-none focus:border-[#103C2E] focus:ring-1 focus:ring-[#103C2E]"
-                />
-                <span className="text-[10px] text-stone-400">
-                  Tip: You can use your Token, Polling Unit Code, or Phone Number
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#103C2E] uppercase">
-                  Agent Password *
-                </label>
-                <input
-                  type="password"
-                  required
-                  placeholder="Enter assigned password"
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  className="w-full px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm font-mono text-[#103C2E] focus:outline-none focus:border-[#103C2E] focus:ring-1 focus:ring-[#103C2E]"
-                />
-                <span className="text-[10px] text-stone-400">
-                  Master election backup key: <code className="bg-stone-100 px-1 py-0.5 rounded text-stone-700 font-bold">DANMAJE2026</code>
-                </span>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-4 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
-              >
-                <Lock className="w-4 h-4 text-[#C6A15B]" />
-                <span>AUTHENTICATE & ACCESS PORTAL</span>
-                <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
-              </button>
-
-              {/* QUICK AGENT SELECTOR (FOR SEAMLESS TESTING & DEMO) */}
-              <div className="border-t border-stone-200 pt-4 mt-4">
-                <button
-                  type="button"
-                  onClick={() => setShowQuickSelect(!showQuickSelect)}
-                  className="w-full flex items-center justify-between text-xs font-bold text-stone-600 hover:text-[#103C2E] py-1 cursor-pointer"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-[#C6A15B]" />
-                    <span>Quick-Select Polling Unit (Authorized Test Accounts)</span>
-                  </span>
-                  <ChevronDown className={`w-4 h-4 transition-transform ${showQuickSelect ? 'rotate-180' : ''}`} />
-                </button>
-
-                {showQuickSelect && (
-                  <div className="mt-3 space-y-2 bg-stone-50 p-3 rounded-2xl border border-stone-200 max-h-56 overflow-y-auto">
-                    <p className="text-[10px] text-stone-500 mb-2">
-                      Click any assigned agent below to instantly auto-fill credentials and enter the portal:
+              {authMode === 'login' ? (
+                <form onSubmit={handleVerifyToken} className="space-y-5">
+                  <div className="space-y-1.5">
+                    <h2 className="font-['Manrope'] font-bold text-lg text-[#103C2E] flex items-center gap-2">
+                      <KeyRound className="w-5 h-5 text-[#C6A15B]" />
+                      <span>Agent Portal Login</span>
+                    </h2>
+                    <p className="text-xs text-stone-600 leading-relaxed">
+                      Enter your unique Polling Unit Token or Phone Number, and your assigned Agent Password to unlock the election reporting portal.
                     </p>
-                    {availableAgents.map(ag => (
-                      <div
-                        key={ag.id}
-                        onClick={() => handleQuickSelectAgent(ag)}
-                        className="bg-white hover:bg-emerald-50 p-2.5 rounded-xl border border-stone-200 hover:border-emerald-300 transition flex items-center justify-between cursor-pointer"
-                      >
-                        <div className="min-w-0 pr-2">
-                          <strong className="text-xs text-[#103C2E] block truncate">{ag.pollingUnitName}</strong>
-                          <span className="text-[10px] text-stone-500 block">{ag.agentName} • {ag.ward || ag.wardName}</span>
-                          <span className="text-[10px] font-mono text-stone-400">Token: {ag.token} | Pass: {ag.password}</span>
-                        </div>
-                        <span className="bg-[#103C2E] text-white text-[10px] font-bold px-2 py-1 rounded-lg shrink-0 uppercase">
-                          Login
-                        </span>
-                      </div>
-                    ))}
                   </div>
-                )}
-              </div>
-            </form>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-[#103C2E] uppercase">
+                      Unique Agent Token / Polling Unit Code / Phone *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. yabo-central-001 or 01/05/02/001"
+                      value={tokenInput}
+                      onChange={(e) => setTokenInput(e.target.value)}
+                      className="w-full px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm font-mono text-[#103C2E] focus:outline-none focus:border-[#103C2E] focus:ring-1 focus:ring-[#103C2E]"
+                    />
+                    <span className="text-[10px] text-stone-400">
+                      Tip: You can use your Token, Polling Unit Code, or Registered Phone Number
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-[#103C2E] uppercase">
+                      Agent Password *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      placeholder="Enter assigned password"
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      className="w-full px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm font-mono text-[#103C2E] focus:outline-none focus:border-[#103C2E] focus:ring-1 focus:ring-[#103C2E]"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-4 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                  >
+                    <Lock className="w-4 h-4 text-[#C6A15B]" />
+                    <span>{loading ? 'AUTHENTICATING...' : 'AUTHENTICATE & ACCESS PORTAL'}</span>
+                    <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
+                  </button>
+
+                  {/* QUICK AGENT POLLING UNIT SELECTOR */}
+                  <div className="border-t border-stone-200 pt-4 mt-4">
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickSelect(!showQuickSelect)}
+                      className="w-full flex items-center justify-between text-xs font-bold text-stone-600 hover:text-[#103C2E] py-1 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-[#C6A15B]" />
+                        <span>Quick-Select Assigned Polling Unit Token</span>
+                      </span>
+                      <ChevronDown className={`w-4 h-4 transition-transform ${showQuickSelect ? 'rotate-180' : ''}`} />
+                    </button>
+
+                    {showQuickSelect && (
+                      <div className="mt-3 space-y-2 bg-stone-50 p-3 rounded-2xl border border-stone-200 max-h-56 overflow-y-auto">
+                        <p className="text-[10px] text-stone-500 mb-2">
+                          Select an assigned polling unit to fill its Agent Token, then enter your assigned password:
+                        </p>
+                        {availableAgents.map(ag => (
+                          <div
+                            key={ag.id}
+                            onClick={() => handleQuickSelectAgent(ag)}
+                            className="bg-white hover:bg-emerald-50 p-2.5 rounded-xl border border-stone-200 hover:border-emerald-300 transition flex items-center justify-between cursor-pointer"
+                          >
+                            <div className="min-w-0 pr-2">
+                              <strong className="text-xs text-[#103C2E] block truncate">{ag.pollingUnitName}</strong>
+                              <span className="text-[10px] text-stone-500 block">{ag.agentName} • {ag.ward || ag.wardName}</span>
+                              <span className="text-[10px] font-mono text-stone-400">Token: {ag.token} • Code: {ag.pollingUnitCode}</span>
+                            </div>
+                            <span className="bg-[#103C2E] text-white text-[10px] font-bold px-2 py-1 rounded-lg shrink-0 uppercase">
+                              Select
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleSelfRegister} className="space-y-4 text-xs">
+                  <div className="space-y-1">
+                    <h2 className="font-['Manrope'] font-bold text-lg text-[#103C2E] flex items-center gap-2">
+                      <UserPlus className="w-5 h-5 text-[#C6A15B]" />
+                      <span>Agent Self-Registration</span>
+                    </h2>
+                    <p className="text-xs text-stone-600 leading-relaxed">
+                      Register your accredited agent account for Yabo / Shagari Federal Constituency. You will immediately receive a unique Agent Token for Digital ID enrollment and Form EC8A uploads.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Full Name *</label>
+                      <input
+                        type="text"
+                        required
+                        value={regForm.fullName}
+                        onChange={(e) => setRegForm({ ...regForm, fullName: e.target.value })}
+                        placeholder="e.g. Malam Bello Sani"
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Gender *</label>
+                      <select
+                        value={regForm.gender}
+                        onChange={(e) => setRegForm({ ...regForm, gender: e.target.value as 'Male' | 'Female' | 'Other' })}
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      >
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Phone Number *</label>
+                      <input
+                        type="tel"
+                        required
+                        value={regForm.phone}
+                        onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
+                        placeholder="+234 803 000 0000"
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Email (Optional)</label>
+                      <input
+                        type="email"
+                        value={regForm.email}
+                        onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
+                        placeholder="agent@example.com"
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Local Government Area *</label>
+                      <select
+                        value={regForm.localGovernment}
+                        onChange={(e) => setRegForm({ ...regForm, localGovernment: e.target.value, ward: '' })}
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      >
+                        {(masterCatalog?.lgas.length ? masterCatalog.lgas : [{ id: 'lga-yabo', name: 'Yabo' }, { id: 'lga-shagari', name: 'Shagari' }]).map(lga => (
+                          <option key={lga.id} value={lga.name}>{lga.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Constituency Ward *</label>
+                      <input
+                        type="text"
+                        required
+                        list="reg-wards-list"
+                        value={regForm.ward}
+                        onChange={(e) => setRegForm({ ...regForm, ward: e.target.value })}
+                        placeholder="Select or enter Ward"
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      />
+                      <datalist id="reg-wards-list">
+                        {(masterCatalog?.wards || [])
+                          .filter(w => !regForm.localGovernment || w.lgaName.toLowerCase() === regForm.localGovernment.toLowerCase())
+                          .map(w => (
+                            <option key={w.id} value={w.name} />
+                          ))}
+                      </datalist>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Polling Unit Name *</label>
+                      <input
+                        type="text"
+                        required
+                        list="reg-pu-list"
+                        value={regForm.pollingUnitName}
+                        onChange={(e) => {
+                          const nameVal = e.target.value;
+                          const matchedPu = masterCatalog?.pollingUnits.find(p => p.name.toLowerCase() === nameVal.toLowerCase());
+                          setRegForm({
+                            ...regForm,
+                            pollingUnitName: nameVal,
+                            pollingUnitCode: matchedPu?.code || regForm.pollingUnitCode
+                          });
+                        }}
+                        placeholder="e.g. Town Hall PU 001"
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      />
+                      <datalist id="reg-pu-list">
+                        {(masterCatalog?.pollingUnits || []).map(p => (
+                          <option key={p.id} value={p.name} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Polling Unit Code</label>
+                      <input
+                        type="text"
+                        value={regForm.pollingUnitCode}
+                        onChange={(e) => setRegForm({ ...regForm, pollingUnitCode: e.target.value })}
+                        placeholder="e.g. 01/05/02/001"
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Political Party</label>
+                      <input
+                        type="text"
+                        value={regForm.partyName}
+                        onChange={(e) => setRegForm({ ...regForm, partyName: e.target.value })}
+                        placeholder="APC"
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Role / Designation</label>
+                      <select
+                        value={regForm.designation}
+                        onChange={(e) => setRegForm({ ...regForm, designation: e.target.value })}
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      >
+                        <option value="Polling Unit Agent">Polling Unit Agent</option>
+                        <option value="Ward Collation Agent">Ward Collation Agent</option>
+                        <option value="LGA Situation Room Coordinator">LGA Situation Room Coordinator</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-[#103C2E] uppercase block mb-1">Create Account Password (min 6 characters) *</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={regForm.password}
+                      onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                      placeholder="Create a secure password"
+                      className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-3.5 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                  >
+                    <UserPlus className="w-4 h-4 text-[#D4AF37]" />
+                    <span>{loading ? 'REGISTERING AGENT...' : 'CREATE AGENT ACCOUNT & CONTINUE TO ID ENROLLMENT'}</span>
+                  </button>
+                </form>
+              )}
+            </div>
           ) : (
             
             /* STATE 3: AGENT PORTAL PAGES & REPORTING FORM */
@@ -651,9 +807,10 @@ export const AgentElectionPortal: React.FC<Props> = ({
               <div className="bg-emerald-50/80 border border-emerald-200 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3.5 min-w-0">
                   {verifiedAgentLink.passportPhotoUrl ? (
-                    <img
+                    <ProtectedImage
                       src={verifiedAgentLink.passportPhotoUrl}
                       alt={verifiedAgentLink.fullName || verifiedAgentLink.agentName}
+                      viewerRole="agent"
                       className="w-12 h-12 rounded-xl object-cover border border-emerald-300 shrink-0"
                     />
                   ) : (
@@ -691,10 +848,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setVerifiedAgentLink(null);
-                      setPasswordInput('');
-                    }}
+                    onClick={() => void handleAgentSignOut()}
                     className="bg-white hover:bg-rose-50 text-stone-700 hover:text-rose-700 border border-stone-200 px-3 py-2 rounded-xl text-[11px] font-bold uppercase cursor-pointer"
                   >
                     Switch Account
@@ -970,9 +1124,10 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
                     <div className="flex flex-col sm:flex-row gap-5 items-start">
                       {verifiedAgentLink.passportPhotoUrl ? (
-                        <img
+                        <ProtectedImage
                           src={verifiedAgentLink.passportPhotoUrl}
                           alt="Passport"
+                          viewerRole="agent"
                           className="w-28 h-32 rounded-2xl object-cover border-2 border-[#103C2E] shrink-0"
                         />
                       ) : (
@@ -1092,7 +1247,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                           </div>
                           {r.ec8aPhotoUrl && (
                             <div className="w-full h-52 bg-stone-900 rounded-xl overflow-hidden">
-                              <img src={r.ec8aPhotoUrl} alt="EC8A" className="w-full h-full object-contain" />
+                              <ProtectedImage src={r.ec8aPhotoUrl} alt="EC8A" viewerRole="agent" className="w-full h-full object-contain" />
                             </div>
                           )}
                           {(r.auditNotes || r.adminResponse) && (
@@ -1172,10 +1327,11 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       </div>
                       <button
                         type="submit"
-                        className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-3 rounded-xl font-bold uppercase cursor-pointer shadow flex items-center gap-2"
+                        disabled={submittingIncident}
+                        className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-5 py-3 rounded-xl font-bold uppercase cursor-pointer shadow flex items-center gap-2"
                       >
                         <Send className="w-4 h-4 text-[#D4AF37]" />
-                        <span>Transmit Incident Log to Situation Room</span>
+                        <span>{submittingIncident ? 'Transmitting...' : 'Transmit Incident Log to Situation Room'}</span>
                       </button>
                     </form>
 
@@ -1334,6 +1490,33 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     </div>
 
                     <div className="space-y-3">
+                      {serverNotifications.map(notif => (
+                        <div
+                          key={notif.id}
+                          className={`p-4 rounded-2xl border space-y-1.5 ${
+                            notif.isRead ? 'bg-stone-50 border-stone-200' : 'bg-emerald-50 border-emerald-300'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <strong className="text-[#103C2E]">{notif.title}</strong>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] font-bold uppercase text-stone-500">{notif.category}</span>
+                              {!notif.isRead && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleMarkNotificationRead(notif.id)}
+                                  className="bg-[#103C2E] text-white px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase cursor-pointer"
+                                >
+                                  Mark Read
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <p className="text-stone-700">{notif.message}</p>
+                          <span className="text-[10px] text-stone-500 block tabular-nums">{notif.createdAt}</span>
+                        </div>
+                      ))}
+
                       <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 space-y-1">
                         <strong className="text-[#103C2E] block">Central Campaign Broadcast</strong>
                         <p className="text-stone-700">
@@ -1438,13 +1621,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     </p>
                     <button
                       type="button"
-                      onClick={() => {
-                        setVerifiedAgentLink(null);
-                        setPasswordInput('');
-                        try {
-                          sessionStorage.removeItem('danmaje_active_agent');
-                        } catch {}
-                      }}
+                      onClick={() => void handleAgentSignOut()}
                       className="bg-rose-700 hover:bg-rose-800 text-white px-5 py-2.5 rounded-xl font-bold uppercase flex items-center gap-2 cursor-pointer"
                     >
                       <LogOut className="w-4 h-4" />
@@ -1680,9 +1857,10 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
                     <button
                       type="submit"
-                      className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-4 rounded-xl font-extrabold text-xs sm:text-sm shadow-xl transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                      disabled={submittingReport}
+                      className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-4 rounded-xl font-extrabold text-xs sm:text-sm shadow-xl transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
                     >
-                      <span>TRANSMIT OFFICIAL POLLING UNIT RESULT</span>
+                      <span>{submittingReport ? 'TRANSMITTING TO COMMAND DATABASE...' : 'TRANSMIT OFFICIAL POLLING UNIT RESULT'}</span>
                       <Send className="w-4 h-4 text-[#C6A15B]" />
                     </button>
                   </form>

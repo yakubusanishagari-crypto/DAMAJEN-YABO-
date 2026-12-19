@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { FileCheck, CheckCircle2, XCircle, Search, ZoomIn, Eye, ShieldCheck, AlertTriangle, FileText } from 'lucide-react';
-import { ElectionReport, PollingUnitAgentLink } from '../../types';
+import { PollingUnitAgentLink, ElectionReport } from '../../types';
+import { reviewAdminEc8aApi } from '../../utils/electionApi';
+import { ProtectedImage } from '../ProtectedImage';
 
 interface Props {
   electionReports: ElectionReport[];
@@ -8,10 +10,12 @@ interface Props {
   agents: PollingUnitAgentLink[];
 }
 
-export const ResultSheetEvidenceReview: React.FC<Props> = ({ electionReports, setElectionReports, agents }) => {
+export const ResultSheetEvidenceReview: React.FC<Props> = ({ electionReports, setElectionReports }) => {
   const [selectedReport, setSelectedReport] = useState<ElectionReport | null>(null);
   const [reviewNote, setReviewNote] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
+  const [submittingDecision, setSubmittingDecision] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const reportsWithEvidence = electionReports.filter(r => r.ec8aPhotoUrl);
 
@@ -21,28 +25,42 @@ export const ResultSheetEvidenceReview: React.FC<Props> = ({ electionReports, se
     (r.agentName || '').toLowerCase().includes(searchFilter.toLowerCase())
   );
 
-  const handleApprove = (reportId: string) => {
-    const updated = electionReports.map(r => r.id === reportId ? {
-      ...r,
-      evidenceVerifiedStatus: 'APPROVED' as const,
-      auditNotes: reviewNote || 'Evidence approved by Chief Reviewer.'
-    } : r);
-    setElectionReports(updated);
-    localStorage.setItem('danmaje_election_reports', JSON.stringify(updated));
-    setSelectedReport(null);
-    setReviewNote('');
+  const handleApprove = async (reportId: string) => {
+    setActionError(null);
+    setSubmittingDecision(true);
+    try {
+      const updatedReport = await reviewAdminEc8aApi(
+        reportId,
+        'APPROVED',
+        reviewNote.trim() || 'Evidence approved by Chief Reviewer.'
+      );
+      setElectionReports((prev) => prev.map((r) => (r.id === reportId ? updatedReport : r)));
+      setSelectedReport(null);
+      setReviewNote('');
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to approve Form EC8A evidence.');
+    } finally {
+      setSubmittingDecision(false);
+    }
   };
 
-  const handleReject = (reportId: string) => {
-    const updated = electionReports.map(r => r.id === reportId ? {
-      ...r,
-      evidenceVerifiedStatus: 'REJECTED' as const,
-      auditNotes: reviewNote || 'Evidence rejected due to discrepancy or blurriness.'
-    } : r);
-    setElectionReports(updated);
-    localStorage.setItem('danmaje_election_reports', JSON.stringify(updated));
-    setSelectedReport(null);
-    setReviewNote('');
+  const handleReject = async (reportId: string) => {
+    setActionError(null);
+    setSubmittingDecision(true);
+    try {
+      const updatedReport = await reviewAdminEc8aApi(
+        reportId,
+        'REJECTED',
+        reviewNote.trim() || 'Evidence rejected due to discrepancy or blurriness.'
+      );
+      setElectionReports((prev) => prev.map((r) => (r.id === reportId ? updatedReport : r)));
+      setSelectedReport(null);
+      setReviewNote('');
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to reject Form EC8A evidence.');
+    } finally {
+      setSubmittingDecision(false);
+    }
   };
 
   return (
@@ -82,8 +100,8 @@ export const ResultSheetEvidenceReview: React.FC<Props> = ({ electionReports, se
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredReports.map(rep => (
             <div key={rep.id} className="bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden flex flex-col justify-between">
-              <div className="relative h-48 bg-stone-900 overflow-hidden group cursor-pointer" onClick={() => setSelectedReport(rep)}>
-                <img src={rep.ec8aPhotoUrl} alt="EC8A" className="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+              <div className="relative h-48 bg-stone-900 overflow-hidden group cursor-pointer" onClick={() => { setActionError(null); setSelectedReport(rep); }}>
+                <ProtectedImage src={rep.ec8aPhotoUrl} viewerRole="admin" alt="EC8A" className="w-full h-full object-cover group-hover:scale-105 transition duration-300" fallbackText="Loading EC8A..." />
                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2 text-white font-bold text-xs">
                   <ZoomIn className="w-5 h-5" />
                   <span>Inspect Photograph</span>
@@ -149,7 +167,7 @@ export const ResultSheetEvidenceReview: React.FC<Props> = ({ electionReports, se
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Photo Zoom View */}
               <div className="bg-stone-900 rounded-2xl overflow-hidden flex items-center justify-center min-h-[320px] max-h-[480px]">
-                <img src={selectedReport.ec8aPhotoUrl} alt="EC8A Full" className="w-full h-full object-contain" />
+                <ProtectedImage src={selectedReport.ec8aPhotoUrl} viewerRole="admin" alt="EC8A Full" className="w-full h-full object-contain" fallbackText="Loading EC8A Photograph..." />
               </div>
 
               {/* Vote Comparison & Audit Actions */}
@@ -182,21 +200,29 @@ export const ResultSheetEvidenceReview: React.FC<Props> = ({ electionReports, se
                   ></textarea>
                 </div>
 
+                {actionError && (
+                  <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl text-xs">
+                    {actionError}
+                  </div>
+                )}
+
                 <div className="flex gap-3 pt-2">
                   <button
+                    disabled={submittingDecision}
                     onClick={() => handleApprove(selectedReport.id)}
-                    className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white py-3 rounded-xl font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow"
+                    className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white py-3 rounded-xl font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Approve Evidence</span>
+                    <span>{submittingDecision ? 'Saving...' : 'Approve Evidence'}</span>
                   </button>
 
                   <button
+                    disabled={submittingDecision}
                     onClick={() => handleReject(selectedReport.id)}
-                    className="flex-1 bg-rose-700 hover:bg-rose-800 text-white py-3 rounded-xl font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow"
+                    className="flex-1 bg-rose-700 hover:bg-rose-800 text-white py-3 rounded-xl font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60"
                   >
                     <XCircle className="w-4 h-4" />
-                    <span>Reject Evidence</span>
+                    <span>{submittingDecision ? 'Saving...' : 'Reject Evidence'}</span>
                   </button>
                 </div>
               </div>

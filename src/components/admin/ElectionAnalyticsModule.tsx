@@ -4,6 +4,7 @@ import {
   MapPin, AlertTriangle, Users, TrendingUp, ShieldCheck, FileSpreadsheet, CheckSquare
 } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport } from '../../types';
+import { downloadElectionExportFile } from '../../utils/electionApi';
 
 interface Props {
   agents: PollingUnitAgentLink[];
@@ -11,8 +12,8 @@ interface Props {
 }
 
 export const ElectionAnalyticsModule: React.FC<Props> = ({ agents, electionReports }) => {
-  const [exportFormat, setExportFormat] = useState<'csv' | 'summary' | 'print'>('csv');
   const [notification, setNotification] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   // Deduplicate reports by PU code or ID
   const deduplicatedReports = React.useMemo(() => {
@@ -59,35 +60,49 @@ export const ElectionAnalyticsModule: React.FC<Props> = ({ agents, electionRepor
 
   const otherShare = Math.max(0, 100 - danmajeShare - opponentShare);
 
-  // Export CSV Dataset
-  const handleExportCSV = () => {
-    const headers = ['Report ID', 'Polling Unit Name', 'PU Code', 'Ward', 'LGA', 'Registered Voters', 'Accredited Voters', 'Valid Votes', 'Rejected Votes', 'Danmaje Votes', 'Opponent Votes', 'Submitted At'];
-    const rows = deduplicatedReports.map(r => [
-      r.id,
-      `"${r.pollingUnitName || 'N/A'}"`,
-      r.pollingUnitCode || 'N/A',
-      `"${r.ward || 'N/A'}"`,
-      `"${r.localGovernment || 'Yabo/Shagari'}"`,
-      r.totalRegisteredVoters || 0,
-      r.totalAccreditedVoters || 0,
-      r.totalValidVotes || 0,
-      r.rejectedVotes || 0,
-      r.danmajeVotes,
-      r.opponentVotes,
-      r.submittedAt || new Date().toISOString()
-    ]);
+  // Export CSV Dataset from authenticated server endpoint
+  const handleExportCSV = async () => {
+    setExportError(null);
+    try {
+      await downloadElectionExportFile(
+        '/api/admin/election/export/csv',
+        `election_analytics_${new Date().toISOString().split('T')[0]}.csv`
+      );
+      setNotification('Election Analytics CSV dataset downloaded from server.');
+      setTimeout(() => setNotification(null), 3500);
+    } catch (err: any) {
+      setExportError(err?.message || 'Unable to export CSV dataset.');
+    }
+  };
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `election_analytics_export_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  // Export Multi-sheet Excel Workbook (.xls)
+  const handleExportExcel = async () => {
+    setExportError(null);
+    try {
+      await downloadElectionExportFile(
+        '/api/admin/election/export/excel',
+        `election_analytics_${new Date().toISOString().split('T')[0]}.xls`
+      );
+      setNotification('Election Analytics Excel workbook downloaded from server.');
+      setTimeout(() => setNotification(null), 3500);
+    } catch (err: any) {
+      setExportError(err?.message || 'Unable to export Excel workbook.');
+    }
+  };
 
-    setNotification('Election Analytics CSV dataset downloaded successfully.');
-    setTimeout(() => setNotification(null), 3500);
+  // Export Official A4 Executive PDF Report
+  const handleExportServerPdf = async () => {
+    setExportError(null);
+    try {
+      await downloadElectionExportFile(
+        '/api/admin/election/export/pdf',
+        `Election_Analytics_Report_${new Date().toISOString().split('T')[0]}.pdf`
+      );
+      setNotification('Official A4 Executive Analytics PDF downloaded from server.');
+      setTimeout(() => setNotification(null), 3500);
+    } catch (err: any) {
+      setExportError(err?.message || 'Unable to generate PDF analytics report.');
+    }
   };
 
   // Export Executive Summary Text Report
@@ -145,13 +160,18 @@ NOTE: Field observations and agent transmission dockets are compiled for situati
 
   return (
     <div className="space-y-8 print:space-y-4">
-      {/* Notification Banner */}
+      {/* Notification / Error Banners */}
       {notification && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 px-4 py-3 rounded-xl flex items-center justify-between gap-3 shadow-sm print:hidden">
           <div className="flex items-center gap-2 text-xs font-bold">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>{notification}</span>
           </div>
+        </div>
+      )}
+      {exportError && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-bold print:hidden">
+          {exportError}
         </div>
       )}
 
@@ -172,8 +192,9 @@ NOTE: Field observations and agent transmission dockets are compiled for situati
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0 print:hidden">
           <button
+            type="button"
             onClick={handleExportCSV}
-            className="flex items-center gap-2 bg-[#D4AF37] hover:bg-[#c49f30] text-[#09291F] px-4 py-2.5 rounded-xl font-extrabold text-xs shadow-md transition cursor-pointer"
+            className="flex items-center gap-2 bg-[#D4AF37] hover:bg-[#c49f30] text-[#09291F] px-3.5 py-2.5 rounded-xl font-extrabold text-xs shadow-md transition cursor-pointer"
             title="Download CSV Dataset"
           >
             <FileSpreadsheet className="w-4 h-4" />
@@ -181,21 +202,43 @@ NOTE: Field observations and agent transmission dockets are compiled for situati
           </button>
 
           <button
-            onClick={handleExportSummary}
-            className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-4 py-2.5 rounded-xl font-bold text-xs border border-white/20 shadow-md transition cursor-pointer"
-            title="Download Executive Summary"
+            type="button"
+            onClick={handleExportExcel}
+            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2.5 rounded-xl font-extrabold text-xs shadow-md transition cursor-pointer"
+            title="Download Excel Workbook"
           >
-            <FileText className="w-4 h-4" />
-            <span>Executive Summary</span>
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Excel (.xls)</span>
           </button>
 
           <button
+            type="button"
+            onClick={handleExportServerPdf}
+            className="flex items-center gap-2 bg-white hover:bg-stone-100 text-[#09291F] px-3.5 py-2.5 rounded-xl font-extrabold text-xs shadow-md transition cursor-pointer"
+            title="Download Server PDF Report"
+          >
+            <Download className="w-4 h-4" />
+            <span>PDF Report</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportSummary}
+            className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-3.5 py-2.5 rounded-xl font-bold text-xs border border-white/20 shadow-md transition cursor-pointer"
+            title="Download Executive Summary"
+          >
+            <FileText className="w-4 h-4" />
+            <span>Summary</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handlePrintPDF}
-            className="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 rounded-xl font-bold text-xs shadow-md transition cursor-pointer"
-            title="Print Analytical PDF Report"
+            className="flex items-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 py-2.5 rounded-xl font-bold text-xs shadow-md transition cursor-pointer"
+            title="Print Analytical View"
           >
             <Printer className="w-4 h-4" />
-            <span>Print Report</span>
+            <span>Print</span>
           </button>
         </div>
       </div>

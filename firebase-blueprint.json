@@ -122,6 +122,41 @@
       },
       "required": ["id", "title", "category", "imageUrl", "date", "description", "updatedBy", "createdAt", "updatedAt"]
     },
+    "PortalTownHallTopic": {
+      "title": "PortalTownHallTopic",
+      "description": "Constituency Town Hall proposal, vote tally, and civic deliberations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 4, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "author": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 40 },
+        "votes": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Open", "Under Review", "Scheduled for Debate"], "maxLength": 32 },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "description", "author", "date", "votes", "commentsCount", "status", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "MediaEngagement": {
+      "title": "MediaEngagement",
+      "description": "Video and media engagement counters synced from the internal portal backend.",
+      "type": "object",
+      "properties": {
+        "mediaId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "views": { "type": "number" },
+        "likes": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mediaId", "views", "likes", "commentsCount", "updatedBy", "createdAt", "updatedAt"]
+    },
     "CitizenSubmission": {
       "title": "CitizenSubmission",
       "description": "Constituent contact enquiry containing personal contact details (strict PII isolation).",
@@ -207,6 +242,340 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "ElectionEvent": {
+      "title": "ElectionEvent",
+      "description": "Election master definition for constituency collation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "constituency": { "type": "string", "maxLength": 160 },
+        "electionType": { "type": "string", "maxLength": 80 },
+        "electionDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["UPCOMING", "ACTIVE", "CLOSED"], "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "constituency", "electionType", "electionDate", "status", "createdAt", "updatedAt"]
+    },
+    "PoliticalParty": {
+      "title": "PoliticalParty",
+      "description": "Registered political party metadata and branding.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "colorHex": { "type": "string", "maxLength": 16 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "createdAt", "updatedAt"]
+    },
+    "ElectionCandidate": {
+      "title": "ElectionCandidate",
+      "description": "Candidate running in an election linked to a political party.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "electionId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "partyId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "partyCode": { "type": "string", "maxLength": 24 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "isPrimaryCandidate": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "electionId", "partyId", "partyCode", "fullName", "isPrimaryCandidate", "createdAt", "updatedAt"]
+    },
+    "LocalGovernmentArea": {
+      "title": "LocalGovernmentArea",
+      "description": "Local Government Area inside Yabo/Shagari Federal Constituency.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "state": { "type": "string", "maxLength": 80 },
+        "code": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "state", "code", "createdAt", "updatedAt"]
+    },
+    "ConstituencyWard": {
+      "title": "ConstituencyWard",
+      "description": "Electoral ward belonging to an LGA.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "lgaId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "lgaName": { "type": "string", "maxLength": 120 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "lgaId", "lgaName", "name", "code", "createdAt", "updatedAt"]
+    },
+    "PollingUnitRecord": {
+      "title": "PollingUnitRecord",
+      "description": "INEC Polling Unit record linked to Ward and LGA.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "lgaId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "wardId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "lgaName": { "type": "string", "maxLength": 120 },
+        "wardName": { "type": "string", "maxLength": 120 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "code": { "type": "string", "maxLength": 40 },
+        "registeredVoters": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "lgaId", "wardId", "lgaName", "wardName", "name", "code", "registeredVoters", "createdAt", "updatedAt"]
+    },
+    "PollingUnitAgent": {
+      "title": "PollingUnitAgent",
+      "description": "PII-protected Polling Unit Agent registration and credential metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "token": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "agentName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "gender": { "type": "string", "maxLength": 16 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 120 },
+        "localGovernment": { "type": "string", "maxLength": 120 },
+        "ward": { "type": "string", "maxLength": 120 },
+        "pollingUnitName": { "type": "string", "maxLength": 160 },
+        "pollingUnitCode": { "type": "string", "maxLength": 40 },
+        "partyName": { "type": "string", "maxLength": 40 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "passportPhotoUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["PENDING", "SUBMITTED", "VERIFIED", "REVOKED", "SUSPENDED"], "maxLength": 24 },
+        "idCardStatus": { "type": "string", "enum": ["NOT_ENROLLED", "PENDING_APPROVAL", "APPROVED", "REJECTED"], "maxLength": 24 },
+        "idCardNumber": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "token", "agentName", "phone", "localGovernment", "ward", "pollingUnitName", "pollingUnitCode", "status", "idCardStatus", "createdAt", "updatedAt"]
+    },
+    "AgentAssignment": {
+      "title": "AgentAssignment",
+      "description": "Assignment mapping an accredited agent to an election and polling unit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "agentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "electionId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "lgaId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "wardId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "pollingUnitId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["ACTIVE", "REASSIGNED", "REVOKED"], "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "agentId", "electionId", "lgaId", "wardId", "pollingUnitId", "status", "createdAt", "updatedAt"]
+    },
+    "AgentIdCard": {
+      "title": "AgentIdCard",
+      "description": "PII-protected digital identification card dossier for an enrolled agent.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "agentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "cardNumber": { "type": "string", "maxLength": 64 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "gender": { "type": "string", "maxLength": 16 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "partyName": { "type": "string", "maxLength": 40 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "localGovernment": { "type": "string", "maxLength": 120 },
+        "ward": { "type": "string", "maxLength": 120 },
+        "pollingUnitName": { "type": "string", "maxLength": 160 },
+        "pollingUnitCode": { "type": "string", "maxLength": 40 },
+        "passportPhotoUrl": { "type": "string", "maxLength": 500 },
+        "verificationStatus": { "type": "string", "enum": ["PENDING_APPROVAL", "APPROVED", "REJECTED", "REVOKED", "SUSPENDED"], "maxLength": 24 },
+        "issueDate": { "type": "string", "maxLength": 40 },
+        "expiryDate": { "type": "string", "maxLength": 40 },
+        "qrVerificationToken": { "type": "string", "maxLength": 128 },
+        "adminNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "agentId", "cardNumber", "fullName", "gender", "phone", "partyName", "designation", "localGovernment", "ward", "pollingUnitName", "pollingUnitCode", "passportPhotoUrl", "verificationStatus", "issueDate", "expiryDate", "qrVerificationToken", "createdAt", "updatedAt"]
+    },
+    "AgentCardVerification": {
+      "title": "AgentCardVerification",
+      "description": "Public non-PII QR verification ledger entry for instant CR80 card authentication.",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "cardNumber": { "type": "string", "maxLength": 64 },
+        "agentDisplayName": { "type": "string", "maxLength": 120 },
+        "partyName": { "type": "string", "maxLength": 40 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "localGovernment": { "type": "string", "maxLength": 120 },
+        "ward": { "type": "string", "maxLength": 120 },
+        "pollingUnitName": { "type": "string", "maxLength": 160 },
+        "verificationStatus": { "type": "string", "enum": ["PENDING_APPROVAL", "APPROVED", "REJECTED", "REVOKED", "SUSPENDED"], "maxLength": 24 },
+        "issueDate": { "type": "string", "maxLength": 40 },
+        "expiryDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["token", "cardNumber", "agentDisplayName", "partyName", "designation", "localGovernment", "ward", "pollingUnitName", "verificationStatus", "issueDate", "expiryDate", "createdAt", "updatedAt"]
+    },
+    "ElectionReportDoc": {
+      "title": "ElectionReportDoc",
+      "description": "Polling unit field observation and election tally transmission record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "electionId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "agentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "linkId": { "type": "string", "maxLength": 128 },
+        "agentName": { "type": "string", "maxLength": 120 },
+        "localGovernment": { "type": "string", "maxLength": 120 },
+        "ward": { "type": "string", "maxLength": 120 },
+        "pollingUnitName": { "type": "string", "maxLength": 160 },
+        "pollingUnitCode": { "type": "string", "maxLength": 40 },
+        "totalRegisteredVoters": { "type": "number" },
+        "totalAccreditedVoters": { "type": "number" },
+        "totalValidVotes": { "type": "number" },
+        "rejectedVotes": { "type": "number" },
+        "danmajeVotes": { "type": "number" },
+        "opponentVotes": { "type": "number" },
+        "otherPartyVotes": { "type": "number" },
+        "ec8aPhotoUrl": { "type": "string", "maxLength": 500 },
+        "verificationStatus": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED"], "maxLength": 24 },
+        "evidenceVerifiedStatus": { "type": "string", "enum": ["PENDING", "PENDING_REVIEW", "APPROVED", "REJECTED"], "maxLength": 24 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "inquiryDetails": { "type": "string", "maxLength": 2000 },
+        "adminResponse": { "type": "string", "maxLength": 2000 },
+        "submittedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "electionId", "agentId", "linkId", "agentName", "localGovernment", "ward", "pollingUnitName", "pollingUnitCode", "totalRegisteredVoters", "totalAccreditedVoters", "totalValidVotes", "rejectedVotes", "danmajeVotes", "opponentVotes", "otherPartyVotes", "verificationStatus", "submittedAt", "createdAt", "updatedAt"]
+    },
+    "CandidateVoteScore": {
+      "title": "CandidateVoteScore",
+      "description": "Candidate-level polling unit vote entry linked to an election report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "reportId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "electionId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "candidateId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "partyCode": { "type": "string", "maxLength": 24 },
+        "votes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "reportId", "electionId", "candidateId", "partyCode", "votes", "createdAt", "updatedAt"]
+    },
+    "Ec8aDocument": {
+      "title": "Ec8aDocument",
+      "description": "Official INEC Form EC8A photograph bound to a polling unit report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "reportId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "agentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "electionId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "pollingUnitCode": { "type": "string", "maxLength": 40 },
+        "pollingUnitName": { "type": "string", "maxLength": 160 },
+        "fileUrl": { "type": "string", "maxLength": 500 },
+        "storagePath": { "type": "string", "maxLength": 300 },
+        "sha256": { "type": "string", "maxLength": 128 },
+        "verificationStatus": { "type": "string", "enum": ["PENDING_REVIEW", "APPROVED", "REJECTED"], "maxLength": 24 },
+        "reviewNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "reportId", "agentId", "electionId", "pollingUnitCode", "pollingUnitName", "fileUrl", "storagePath", "sha256", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "ElectionIncident": {
+      "title": "ElectionIncident",
+      "description": "Field election incident report with admin response workflow.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "agentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "pollingUnitCode": { "type": "string", "maxLength": 40 },
+        "pollingUnitName": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 80 },
+        "severity": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"], "maxLength": 16 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["OPEN", "ACKNOWLEDGED", "RESOLVED"], "maxLength": 24 },
+        "adminResponse": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "agentId", "pollingUnitCode", "pollingUnitName", "category", "severity", "description", "status", "createdAt", "updatedAt"]
+    },
+    "PortalNotification": {
+      "title": "PortalNotification",
+      "description": "Targeted notification for an agent or administrator.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "recipientUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "recipientRole": { "type": "string", "enum": ["ADMIN", "AGENT"], "maxLength": 16 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "category": { "type": "string", "maxLength": 40 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientUid", "recipientRole", "title", "message", "category", "isRead", "createdAt", "updatedAt"]
+    },
+    "VerificationRecord": {
+      "title": "VerificationRecord",
+      "description": "Administrative verification decision record for ID cards, reports, or EC8A sheets.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["AGENT", "ID_CARD", "ELECTION_REPORT", "EC8A_DOCUMENT", "INCIDENT"], "maxLength": 32 },
+        "targetId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "agentOwnerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "decision": { "type": "string", "maxLength": 32 },
+        "reviewerEmail": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "targetType", "targetId", "agentOwnerUid", "decision", "reviewerEmail", "notes", "createdAt", "updatedAt"]
+    },
+    "ElectionAuditLog": {
+      "title": "ElectionAuditLog",
+      "description": "Append-only security and election verification audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 160 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["SUCCESS", "WARNING", "BLOCKED"], "maxLength": 16 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorEmail", "actorRole", "action", "entityType", "entityId", "status", "details", "createdAt"]
     }
   },
   "firestore": {
@@ -234,6 +603,14 @@
       "schema": { "$ref": "#/entities/PortalGallery" },
       "description": "Media gallery records."
     },
+    "/portal_townhall/{topicId}": {
+      "schema": { "$ref": "#/entities/PortalTownHallTopic" },
+      "description": "Constituency Town Hall proposals and vote counts."
+    },
+    "/portal_media_engagement/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaEngagement" },
+      "description": "Broadcast video views and engagement counters."
+    },
     "/citizen_submissions/{contactId}": {
       "schema": { "$ref": "#/entities/CitizenSubmission" },
       "description": "Constituent contact enquiries (PII protected)."
@@ -253,6 +630,74 @@
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminRosterEntry" },
       "description": "Firebase UID allowlist for administrator access."
+    },
+    "/elections/{electionId}": {
+      "schema": { "$ref": "#/entities/ElectionEvent" },
+      "description": "Official election configurations."
+    },
+    "/political_parties/{partyId}": {
+      "schema": { "$ref": "#/entities/PoliticalParty" },
+      "description": "Registered political parties."
+    },
+    "/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/ElectionCandidate" },
+      "description": "Election candidates linked to parties and elections."
+    },
+    "/lgas/{lgaId}": {
+      "schema": { "$ref": "#/entities/LocalGovernmentArea" },
+      "description": "Local Government Areas in the constituency."
+    },
+    "/wards/{wardId}": {
+      "schema": { "$ref": "#/entities/ConstituencyWard" },
+      "description": "Electoral wards mapped to LGAs."
+    },
+    "/polling_units/{pollingUnitId}": {
+      "schema": { "$ref": "#/entities/PollingUnitRecord" },
+      "description": "INEC polling unit master registry."
+    },
+    "/agents/{agentId}": {
+      "schema": { "$ref": "#/entities/PollingUnitAgent" },
+      "description": "Accredited polling unit agents (PII protected)."
+    },
+    "/agent_assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/AgentAssignment" },
+      "description": "Mapping between agents, elections, and polling units."
+    },
+    "/agent_id_cards/{cardId}": {
+      "schema": { "$ref": "#/entities/AgentIdCard" },
+      "description": "Issued and pending Agent Digital ID Card records (PII protected)."
+    },
+    "/agent_card_verifications/{token}": {
+      "schema": { "$ref": "#/entities/AgentCardVerification" },
+      "description": "Public non-PII QR verification ledger for physical/digital CR80 card checks."
+    },
+    "/election_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ElectionReportDoc" },
+      "description": "Polling unit election result submissions and field observations."
+    },
+    "/candidate_vote_scores/{scoreId}": {
+      "schema": { "$ref": "#/entities/CandidateVoteScore" },
+      "description": "Normalized candidate vote scores per polling unit report."
+    },
+    "/ec8a_documents/{docId}": {
+      "schema": { "$ref": "#/entities/Ec8aDocument" },
+      "description": "Form EC8A photographic evidence linked to reports and Cloud Storage."
+    },
+    "/election_incidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/ElectionIncident" },
+      "description": "Field election incident logs and administrator responses."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/PortalNotification" },
+      "description": "Targeted alerts for agents and administrators."
+    },
+    "/verification_records/{recordId}": {
+      "schema": { "$ref": "#/entities/VerificationRecord" },
+      "description": "Formal verification and audit decision records."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ElectionAuditLog" },
+      "description": "Append-only election and administrative audit trail."
     }
   }
 }

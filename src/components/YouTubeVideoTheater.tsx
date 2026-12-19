@@ -1,183 +1,127 @@
 import React, { useState, useEffect } from 'react';
-import { GalleryItem } from '../types';
+import { GalleryItem, MediaCommentItem, MediaEngagementItem } from '../types';
 import { 
   X, ThumbsUp, MessageSquare, Share2, Eye, 
-  Calendar, Send, Play, Check, AlertCircle, RefreshCw
+  Calendar, Send, Play, Check, AlertCircle
 } from 'lucide-react';
 import { extractYouTubeId, getYouTubeEmbedUrl, resolveMediaThumbnail, fetchYouTubeMetadata } from '../utils/youtube';
-
-interface CommentItem {
-  id: string;
-  author: string;
-  ward?: string;
-  text: string;
-  date: string;
-  likes: number;
-}
+import { addMediaComment, recordMediaView, toggleMediaLike } from '../utils/apiSync';
 
 interface Props {
   video: GalleryItem;
   allVideos: GalleryItem[];
   onSelectVideo: (item: GalleryItem) => void;
   onClose: () => void;
+  onEngagementChange?: (item: MediaEngagementItem) => void;
 }
 
 export const YouTubeVideoTheater: React.FC<Props> = ({ 
   video, 
   allVideos, 
   onSelectVideo, 
-  onClose 
+  onClose,
+  onEngagementChange,
 }) => {
   const youtubeId = extractYouTubeId(video.videoUrl);
   const embedUrl = youtubeId ? getYouTubeEmbedUrl(youtubeId, true) : '';
 
-  // YouTube original title and metadata
   const [ytTitle, setYtTitle] = useState<string>(video.youtubeTitle || '');
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
 
-  // Synchronize dynamic states whenever selected video changes
   const [viewsCount, setViewsCount] = useState<number>(0);
   const [hasLiked, setHasLiked] = useState<boolean>(false);
   const [likesCount, setLikesCount] = useState<number>(0);
-  const [comments, setComments] = useState<CommentItem[]>([]);
+  const [comments, setComments] = useState<MediaCommentItem[]>([]);
   const [copied, setCopied] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   // New comment inputs
   const [authorName, setAuthorName] = useState('');
   const [wardName, setWardName] = useState('Yabo/Shagari Constituent');
   const [commentText, setCommentText] = useState('');
+  const [postingComment, setPostingComment] = useState(false);
 
-  // Re-sync states when video changes
+  // Sync views, likes, comments from backend whenever video changes
   useEffect(() => {
+    let active = true;
     setIsPlaying(true);
-    const key = `danmaje_views_${video.id}`;
-    const savedViews = localStorage.getItem(key);
-    const initialBase = video.id === 'gal-vid-1' ? 14820 : 9650;
-    if (savedViews) {
-      setViewsCount(parseInt(savedViews, 10));
-    } else {
-      const newV = initialBase + 1;
-      localStorage.setItem(key, newV.toString());
-      setViewsCount(newV);
+    setActionError('');
+
+    try {
+      setHasLiked(sessionStorage.getItem(`danmaje_liked_${video.id}`) === 'true');
+    } catch {
+      setHasLiked(false);
     }
 
-    const savedLiked = localStorage.getItem(`danmaje_liked_${video.id}`) === 'true';
-    setHasLiked(savedLiked);
+    recordMediaView(video.id)
+      .then((item) => {
+        if (!active) return;
+        setViewsCount(item.views);
+        setLikesCount(item.likes);
+        setComments(Array.isArray(item.comments) ? item.comments : []);
+        onEngagementChange?.(item);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setActionError(err instanceof Error ? err.message : 'Unable to load video metrics from backend.');
+      });
 
-    const baseLikes = video.id === 'gal-vid-1' ? 486 : 312;
-    const savedLikes = localStorage.getItem(`danmaje_likes_count_${video.id}`);
-    setLikesCount(savedLikes ? parseInt(savedLikes, 10) : baseLikes);
-
-    const savedComm = localStorage.getItem(`danmaje_comments_${video.id}`);
-    if (savedComm) {
-      try {
-        setComments(JSON.parse(savedComm));
-      } catch {
-        setComments(getInitialComments(video.id));
-      }
-    } else {
-      setComments(getInitialComments(video.id));
-    }
-
-    // Retrieve original YouTube title if not present
     if (video.videoUrl) {
       fetchYouTubeMetadata(video.videoUrl).then(meta => {
-        if (meta && meta.title) {
+        if (active && meta && meta.title) {
           setYtTitle(meta.title);
         }
       });
     }
+
+    return () => {
+      active = false;
+    };
   }, [video.id, video.videoUrl]);
 
-  const getInitialComments = (vidId: string): CommentItem[] => {
-    if (vidId === 'gal-vid-1') {
-      return [
-        {
-          id: 'c1',
-          author: 'Malam Ibrahim Bello',
-          ward: 'Yabo Central Ward',
-          text: 'Masha Allah! This speech at the Green Chamber regarding the Federal College of Agricultural Technology Bill will completely transform youth employment in Sokoto State.',
-          date: '1 day ago',
-          likes: 42
-        },
-        {
-          id: 'c2',
-          author: 'Amina Shagari',
-          ward: 'Shagari LGA',
-          text: 'Proud of our representative Hon. Umar Yusuf Danmaje. Highly articulate delivery and passionate advocacy for our farmers.',
-          date: '3 days ago',
-          likes: 29
-        },
-        {
-          id: 'c3',
-          author: 'Dr. Usman Danladi',
-          ward: 'Sokoto Metropolis / Academic Observer',
-          text: 'A well-researched parliamentary bill. Middle-level agricultural manpower is precisely what the North-West zone needs.',
-          date: '5 days ago',
-          likes: 18
-        }
-      ];
-    }
-    return [
-      {
-        id: 'c4',
-        author: 'Alhaji Sanusi Kuchi',
-        ward: 'Kuchi Ward, Yabo',
-        text: 'The solar motorized water borehole commissioned in our community has ended decades of water scarcity. May Almighty Allah reward Danmaje Yabo abundantly.',
-        date: '2 days ago',
-        likes: 38
-      },
-      {
-        id: 'c5',
-        author: 'Fatima Abubakar',
-        ward: 'Dandin Mahe Ward',
-        text: 'Our women and children no longer trek miles to fetch river water. Clean potable water is now at our doorsteps.',
-        date: '4 days ago',
-        likes: 21
+  // Handle Like click via backend
+  const handleToggleLike = async () => {
+    const nextAction = hasLiked ? 'unlike' : 'like';
+    setActionError('');
+    try {
+      const updated = await toggleMediaLike(video.id, nextAction);
+      setHasLiked(!hasLiked);
+      setLikesCount(updated.likes);
+      setViewsCount(updated.views);
+      setComments(Array.isArray(updated.comments) ? updated.comments : comments);
+      try {
+        sessionStorage.setItem(`danmaje_liked_${video.id}`, (!hasLiked).toString());
+      } catch {
+        // SessionStorage unavailable
       }
-    ];
-  };
-
-  // Persist comments when updated
-  useEffect(() => {
-    if (comments.length > 0) {
-      localStorage.setItem(`danmaje_comments_${video.id}`, JSON.stringify(comments));
-    }
-  }, [comments, video.id]);
-
-  // Handle Like click
-  const handleToggleLike = () => {
-    if (hasLiked) {
-      setHasLiked(false);
-      const newL = likesCount - 1;
-      setLikesCount(newL);
-      localStorage.setItem(`danmaje_liked_${video.id}`, 'false');
-      localStorage.setItem(`danmaje_likes_count_${video.id}`, newL.toString());
-    } else {
-      setHasLiked(true);
-      const newL = likesCount + 1;
-      setLikesCount(newL);
-      localStorage.setItem(`danmaje_liked_${video.id}`, 'true');
-      localStorage.setItem(`danmaje_likes_count_${video.id}`, newL.toString());
+      onEngagementChange?.(updated);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to save video like.');
     }
   };
 
-  // Handle Comment Submission
-  const handleAddComment = (e: React.FormEvent) => {
+  // Handle Comment Submission via backend
+  const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!commentText.trim()) return;
-
-    const newComment: CommentItem = {
-      id: `comm-${Date.now()}`,
-      author: authorName.trim() || 'Constituent Observer',
-      ward: wardName.trim() || 'Yabo / Shagari',
-      text: commentText.trim(),
-      date: 'Just now',
-      likes: 1
-    };
-
-    setComments([newComment, ...comments]);
-    setCommentText('');
+    if (!commentText.trim() || postingComment) return;
+    setPostingComment(true);
+    setActionError('');
+    try {
+      const updated = await addMediaComment(video.id, {
+        author: authorName.trim() || 'Constituent Observer',
+        ward: wardName.trim() || 'Yabo / Shagari',
+        text: commentText.trim(),
+      });
+      setComments(Array.isArray(updated.comments) ? updated.comments : []);
+      setViewsCount(updated.views);
+      setLikesCount(updated.likes);
+      setCommentText('');
+      onEngagementChange?.(updated);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to post comment to backend.');
+    } finally {
+      setPostingComment(false);
+    }
   };
 
   // Handle Share link
@@ -339,6 +283,13 @@ export const YouTubeVideoTheater: React.FC<Props> = ({
                 <span className="text-[11px] text-stone-400">Public Constituency Forum</span>
               </div>
 
+              {actionError && (
+                <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-500/40 text-rose-200 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                  <span>{actionError}</span>
+                </div>
+              )}
+
               {/* Add Comment Form */}
               <form onSubmit={handleAddComment} className="bg-[#0A261E] p-4 rounded-2xl border border-[#C6A15B]/30 space-y-3 shadow-md">
                 <span className="text-xs font-bold text-[#D4AF37] block">
@@ -372,10 +323,11 @@ export const YouTubeVideoTheater: React.FC<Props> = ({
                   <span className="text-[11px] text-stone-400">Moderated official portal</span>
                   <button
                     type="submit"
-                    className="bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] font-bold px-4 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer shadow-md uppercase tracking-wider"
+                    disabled={postingComment}
+                    className="bg-[#D4AF37] hover:bg-[#C6A15B] disabled:opacity-60 text-[#09291F] font-bold px-4 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition cursor-pointer shadow-md uppercase tracking-wider"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>POST COMMENT</span>
+                    <span>{postingComment ? 'POSTING...' : 'POST COMMENT'}</span>
                   </button>
                 </div>
               </form>

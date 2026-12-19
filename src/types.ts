@@ -293,3 +293,42 @@ export interface UssdSessionRecord {
   status: 'COMPLETED' | 'TIMEOUT';
 }
 
+export interface TownHallComment {
+  id: string;
+  author: string;
+  text: string;
+  date: string;
+  isVerifiedConstituent?: boolean;
+}
+
+export interface TownHallTopic {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  author: string;
+  date: string;
+  votes: number;
+  commentsCount: number;
+  status: 'Open' | 'Under Review' | 'Scheduled for Debate';
+  comments: TownHallComment[];
+}
+
+export interface MediaCommentItem {
+  id: string;
+  author: string;
+  ward?: string;
+  text: string;
+  date: string;
+  likes: number;
+}
+
+export interface MediaEngagementItem {
+  mediaId: string;
+  views: number;
+  likes: number;
+  comments: MediaCommentItem[];
+  updatedAt: string;
+}
+
+
