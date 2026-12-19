@@ -1,13 +1,16 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  X, CheckCircle, AlertCircle, Copy, Check, Users, MapPin, 
-  Send, BarChart2, Shield, ArrowRight, Phone, Award, Building2,
-  Lock, KeyRound, ArrowLeft, RefreshCw, ChevronDown, CheckCircle2
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  AlertCircle, Users, MapPin, Send, Shield, ArrowRight, Award,
+  Lock, KeyRound, ArrowLeft, RefreshCw, ChevronDown, CheckCircle2,
+  Home, UserCheck, CreditCard, Camera, FolderCheck, AlertTriangle,
+  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, Sparkles
 } from 'lucide-react';
-import { PollingUnitAgentLink, ElectionReport } from '../types';
+import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
 import { Language, Translations } from '../utils/i18n';
 import { INITIAL_AGENTS, MASTER_CAMPAIGN_KEY } from '../data/initialAgents';
 import { AgentAnalyticsView } from './AgentAnalyticsView';
+import { AgentDigitalIdCard } from './agent/AgentDigitalIdCard';
+import { ResultSheetCameraCapture } from './agent/ResultSheetCameraCapture';
 
 interface Props {
   initialToken?: string;
@@ -48,6 +51,28 @@ export const AgentElectionPortal: React.FC<Props> = ({
   });
 
   const [submittedSuccess, setSubmittedSuccess] = useState(false);
+  const [agentTab, setAgentTab] = useState<string>('dashboard');
+  const [electionReports, setElectionReports] = useState<ElectionReport[]>(() => {
+    try {
+      const saved = localStorage.getItem('danmaje_election_reports');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [incidents, setIncidents] = useState<AgentIncidentReport[]>(() => {
+    try {
+      const saved = localStorage.getItem('danmaje_agent_incidents');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [incidentCategory, setIncidentCategory] = useState('Accreditation / BVAS');
+  const [incidentSeverity, setIncidentSeverity] = useState<'Low' | 'Medium' | 'High' | 'Critical'>('Medium');
+  const [incidentDescription, setIncidentDescription] = useState('');
+  const [incidentSubmittedMsg, setIncidentSubmittedMsg] = useState('');
+  const [syncNotice, setSyncNotice] = useState('');
 
   // Load, sync, and heal agent links from localStorage or initialAgents
   const getHealedAgents = (): PollingUnitAgentLink[] => {
@@ -93,6 +118,39 @@ export const AgentElectionPortal: React.FC<Props> = ({
     return healed;
   };
 
+  const syncPortalData = useCallback((showFeedback = false) => {
+    const healed = getHealedAgents();
+    setAvailableAgents(healed);
+
+    try {
+      const savedReports = localStorage.getItem('danmaje_election_reports');
+      if (savedReports) setElectionReports(JSON.parse(savedReports));
+      const savedIncidents = localStorage.getItem('danmaje_agent_incidents');
+      if (savedIncidents) setIncidents(JSON.parse(savedIncidents));
+    } catch {
+      // ignore parse errors
+    }
+
+    setVerifiedAgentLink(prev => {
+      if (!prev) return null;
+      const refreshed = healed.find(
+        a => a.id === prev.id || (a.token || a.uniqueToken) === (prev.token || prev.uniqueToken)
+      );
+      if (refreshed) {
+        try {
+          sessionStorage.setItem('danmaje_active_agent', JSON.stringify(refreshed));
+        } catch {}
+        return refreshed;
+      }
+      return prev;
+    });
+
+    if (showFeedback) {
+      setSyncNotice('Synchronized with Central Command records.');
+      setTimeout(() => setSyncNotice(''), 3000);
+    }
+  }, []);
+
   useEffect(() => {
     const healed = getHealedAgents();
     setAvailableAgents(healed);
@@ -102,6 +160,31 @@ export const AgentElectionPortal: React.FC<Props> = ({
     setTokenInput('');
     setPasswordInput('');
   }, [initialToken]);
+
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (
+        e.key === 'danmaje_agent_links' ||
+        e.key === 'danmaje_agents' ||
+        e.key === 'danmaje_election_reports' ||
+        e.key === 'danmaje_agent_incidents'
+      ) {
+        syncPortalData(false);
+      }
+    };
+    const handleFocus = () => syncPortalData(false);
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [syncPortalData]);
+
+  const handleAgentUpdated = (updated: PollingUnitAgentLink) => {
+    setVerifiedAgentLink(updated);
+    setAvailableAgents(prev => prev.map(a => (a.id === updated.id ? updated : a)));
+  };
 
   const handleVerifyToken = (e: React.FormEvent) => {
     e.preventDefault();
@@ -264,6 +347,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
     }
 
     localStorage.setItem('danmaje_election_reports', JSON.stringify(reports));
+    setElectionReports(reports);
 
     // Mark link as used and submitted in storage
     const updatedAgents = availableAgents.map(l => {
@@ -280,6 +364,64 @@ export const AgentElectionPortal: React.FC<Props> = ({
     setSubmittedSuccess(true);
   };
 
+  const handleSubmitIncident = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifiedAgentLink || !incidentDescription.trim()) return;
+
+    const effectiveLinkId = verifiedAgentLink.token || verifiedAgentLink.uniqueToken || verifiedAgentLink.id;
+    const newIncident: AgentIncidentReport = {
+      id: `inc_${Date.now()}`,
+      agentId: verifiedAgentLink.id,
+      linkId: effectiveLinkId,
+      agentName: verifiedAgentLink.fullName || verifiedAgentLink.agentName,
+      pollingUnitName: verifiedAgentLink.pollingUnitName,
+      pollingUnitCode: verifiedAgentLink.pollingUnitCode || '01/05/00/000',
+      ward: verifiedAgentLink.ward || verifiedAgentLink.wardName || 'Constituency Ward',
+      localGovernment: verifiedAgentLink.localGovernment || 'Yabo',
+      category: incidentCategory,
+      severity: incidentSeverity,
+      description: incidentDescription.trim(),
+      submittedAt: new Date().toLocaleString(),
+      status: 'OPEN'
+    };
+
+    const nextIncidents = [newIncident, ...incidents];
+    setIncidents(nextIncidents);
+    try {
+      localStorage.setItem('danmaje_agent_incidents', JSON.stringify(nextIncidents));
+    } catch {}
+    setIncidentDescription('');
+    setIncidentSubmittedMsg('Incident report transmitted securely to the Central Situation Room.');
+    setTimeout(() => setIncidentSubmittedMsg(''), 4000);
+  };
+
+  const agentReports = useMemo(() => {
+    if (!verifiedAgentLink) return [];
+    const effectiveId = verifiedAgentLink.token || verifiedAgentLink.uniqueToken || verifiedAgentLink.id;
+    return electionReports.filter(
+      r => r.linkId === effectiveId || r.linkId === verifiedAgentLink.id || r.linkId === verifiedAgentLink.token
+    );
+  }, [verifiedAgentLink, electionReports]);
+
+  const agentIncidents = useMemo(() => {
+    if (!verifiedAgentLink) return [];
+    const effectiveId = verifiedAgentLink.token || verifiedAgentLink.uniqueToken || verifiedAgentLink.id;
+    return incidents.filter(
+      i => i.agentId === verifiedAgentLink.id || i.linkId === effectiveId
+    );
+  }, [verifiedAgentLink, incidents]);
+
+  const adminResponsesCount = useMemo(() => {
+    if (!verifiedAgentLink) return 0;
+    let count = 0;
+    if (verifiedAgentLink.idCardAdminNotes && (verifiedAgentLink.idCardStatus === 'APPROVED' || verifiedAgentLink.idCardStatus === 'REJECTED')) {
+      count += 1;
+    }
+    count += agentReports.filter(r => r.adminResponse || r.auditNotes).length;
+    count += agentIncidents.filter(i => i.adminResponse).length;
+    return count;
+  }, [verifiedAgentLink, agentReports, agentIncidents]);
+
   const handleReturnHome = () => {
     try {
       sessionStorage.removeItem('danmaje_active_agent');
@@ -291,8 +433,8 @@ export const AgentElectionPortal: React.FC<Props> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF9F5] py-8 sm:py-12 px-4 sm:px-8">
-      <div className="max-w-xl mx-auto space-y-6">
+    <div className={`min-h-screen bg-[#FAF9F5] py-6 sm:py-10 px-4 sm:px-8 ${verifiedAgentLink && !submittedSuccess ? 'pb-28' : ''}`}>
+      <div className={`${verifiedAgentLink ? 'max-w-5xl' : 'max-w-xl'} mx-auto space-y-6 transition-all`}>
         
         {/* Navigation Bar / Return */}
         <div className="flex items-center justify-between">
@@ -336,7 +478,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
           {submittedSuccess ? (
             <div className="text-center space-y-5 py-6">
               <div className="w-16 h-16 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto shadow-sm">
-                <CheckCircle className="w-10 h-10" />
+                <CheckCircle2 className="w-10 h-10" />
               </div>
               <div className="space-y-1">
                 <h2 className="font-['Manrope'] font-extrabold text-2xl text-[#103C2E]">
@@ -503,263 +645,1117 @@ export const AgentElectionPortal: React.FC<Props> = ({
             </form>
           ) : (
             
-            /* STATE 3: REPORTING FORM */
-            <form onSubmit={handleSubmitReport} className="space-y-6">
-              <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-2xl space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-200/60 px-2.5 py-0.5 rounded flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-800" />
-                    Verified Polling Unit Agent
-                  </span>
+            /* STATE 3: AGENT PORTAL PAGES & REPORTING FORM */
+            <div className="space-y-6">
+              {/* Compact Active Agent Identity Strip */}
+              <div className="bg-emerald-50/80 border border-emerald-200 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  {verifiedAgentLink.passportPhotoUrl ? (
+                    <img
+                      src={verifiedAgentLink.passportPhotoUrl}
+                      alt={verifiedAgentLink.fullName || verifiedAgentLink.agentName}
+                      className="w-12 h-12 rounded-xl object-cover border border-emerald-300 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-xl bg-[#103C2E] text-[#D4AF37] flex items-center justify-center font-black text-base shrink-0">
+                      {(verifiedAgentLink.fullName || verifiedAgentLink.agentName || 'A').charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900">
+                        {verifiedAgentLink.status === 'REVOKED' || verifiedAgentLink.status === 'SUSPENDED'
+                          ? `Account ${verifiedAgentLink.status}`
+                          : 'Verified Polling Unit Agent'}
+                      </span>
+                      <span className="text-stone-300">•</span>
+                      <span className="text-[11px] font-mono text-stone-600 tabular-nums">{verifiedAgentLink.pollingUnitCode}</span>
+                    </div>
+                    <h3 className="font-['Manrope'] font-extrabold text-base text-[#103C2E] truncate">
+                      {verifiedAgentLink.fullName || verifiedAgentLink.agentName} — {verifiedAgentLink.pollingUnitName}
+                    </h3>
+                    <p className="text-xs text-stone-600 truncate">
+                      {verifiedAgentLink.ward || verifiedAgentLink.wardName} • {verifiedAgentLink.localGovernment} LGA • {verifiedAgentLink.phone}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => syncPortalData(true)}
+                    className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-200 px-3 py-2 rounded-xl text-[11px] font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Sync</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
                       setVerifiedAgentLink(null);
                       setPasswordInput('');
                     }}
-                    className="text-xs text-stone-500 hover:text-stone-800 underline font-medium cursor-pointer"
+                    className="bg-white hover:bg-rose-50 text-stone-700 hover:text-rose-700 border border-stone-200 px-3 py-2 rounded-xl text-[11px] font-bold uppercase cursor-pointer"
                   >
                     Switch Account
                   </button>
                 </div>
-                <h3 className="font-['Manrope'] font-bold text-base text-[#103C2E]">
-                  {verifiedAgentLink.pollingUnitName}
-                </h3>
-                <p className="text-xs text-stone-600">
-                  Ward: <strong>{verifiedAgentLink.ward || verifiedAgentLink.wardName}</strong> | Code: <strong>{verifiedAgentLink.pollingUnitCode}</strong>
-                </p>
-                <p className="text-xs text-stone-600">
-                  Assigned Agent: <strong>{verifiedAgentLink.agentName}</strong> ({verifiedAgentLink.phone})
-                </p>
               </div>
 
-              {error && (
-                <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3.5 rounded-xl text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{error}</span>
+              {syncNotice && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{syncNotice}</span>
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#103C2E]">Total Registered Voters (PU) *</label>
-                  <input
-                    type="number"
-                    required
-                    min="1"
-                    placeholder="e.g. 750"
-                    value={formData.totalRegisteredVoters}
-                    onChange={(e) => setFormData({ ...formData, totalRegisteredVoters: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E]"
+              {/* Tab Contents */}
+              <>
+                {agentTab === 'id_card' && (
+                  <AgentDigitalIdCard
+                    agent={verifiedAgentLink}
+                    onAgentUpdated={handleAgentUpdated}
+                    onRefresh={() => syncPortalData(true)}
                   />
-                </div>
+                )}
 
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#103C2E]">Total Accredited Voters *</label>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    placeholder="e.g. 420"
-                    value={formData.totalAccreditedVoters}
-                    onChange={(e) => setFormData({ ...formData, totalAccreditedVoters: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E]"
+                {agentTab === 'camera' && (
+                  <ResultSheetCameraCapture
+                    agent={verifiedAgentLink}
+                    electionReports={electionReports}
+                    setElectionReports={setElectionReports}
                   />
-                </div>
-              </div>
+                )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#103C2E]">Total Valid Votes Cast *</label>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    placeholder="e.g. 405"
-                    value={formData.totalValidVotes}
-                    onChange={(e) => setFormData({ ...formData, totalValidVotes: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E]"
-                  />
-                </div>
+                {agentTab === 'dashboard' && (
+                  <div className="space-y-6 text-xs">
+                    {/* Distinguished Welcome Card */}
+                    <div className="bg-[#103C2E] text-white rounded-3xl p-6 sm:p-8 shadow-lg border border-[#C6A15B]/50 relative overflow-hidden">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                        <div className="space-y-2.5 max-w-2xl">
+                          <div className="flex items-center gap-2 text-[#D4AF37] text-[11px] font-black uppercase tracking-widest">
+                            <Sparkles className="w-4 h-4" />
+                            <span>Official Agent Command Home • Yabo / Shagari Federal Constituency</span>
+                          </div>
+                          <h2 className="font-['Manrope'] font-black text-2xl sm:text-3xl text-white leading-tight">
+                            Assalamu Alaikum & Welcome, {verifiedAgentLink.fullName || verifiedAgentLink.agentName}
+                          </h2>
+                          <p className="text-sm text-emerald-100 leading-relaxed">
+                            Thank you for your patriotic commitment as an accredited polling unit representative for{' '}
+                            <strong className="text-[#D4AF37]">Hon. Umar Yusuf Yabo (Danmajen Yabo)</strong>. Your vigilance,
+                            timely Form EC8A transmission, and accurate reporting safeguard every vote at{' '}
+                            <strong className="text-white">{verifiedAgentLink.pollingUnitName}</strong>.
+                          </p>
+                        </div>
 
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#103C2E]">Rejected / Void Ballots *</label>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    placeholder="e.g. 15"
-                    value={formData.rejectedVotes}
-                    onChange={(e) => setFormData({ ...formData, rejectedVotes: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E]"
-                  />
-                </div>
-              </div>
+                        <div className="bg-white/10 border border-white/20 rounded-2xl p-4 space-y-2 shrink-0 md:min-w-[230px]">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37] block">
+                            Digital ID Card Status
+                          </span>
+                          <strong className="text-sm font-black block">
+                            {verifiedAgentLink.idCardStatus === 'APPROVED'
+                              ? 'Approved & Active'
+                              : verifiedAgentLink.idCardStatus === 'PENDING_APPROVAL'
+                              ? 'Pending Admin Approval'
+                              : verifiedAgentLink.idCardStatus === 'REJECTED'
+                              ? 'Action Required (Rejected)'
+                              : 'Enrollment Required'}
+                          </strong>
+                          <button
+                            type="button"
+                            onClick={() => setAgentTab('id_card')}
+                            className="w-full bg-[#D4AF37] hover:bg-[#c59f2c] text-[#09291F] py-2 px-3 rounded-xl font-black text-[11px] uppercase cursor-pointer transition"
+                          >
+                            {verifiedAgentLink.idCardStatus === 'APPROVED'
+                              ? 'Open My ID Card'
+                              : verifiedAgentLink.idCardStatus === 'PENDING_APPROVAL'
+                              ? 'Track Approval'
+                              : 'Enroll for ID Card'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
 
-              <div className="bg-[#FAF9F5] p-5 rounded-2xl border-2 border-[#C6A15B]/40 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h4 className="font-['Manrope'] font-bold text-sm text-[#103C2E] uppercase tracking-wider flex items-center gap-2">
-                    <Award className="w-4 h-4 text-[#C6A15B]" />
-                    <span>Certified Candidate Vote Scores</span>
-                  </h4>
-                  <span className="text-[10px] text-stone-500 font-semibold uppercase bg-stone-100 px-2 py-0.5 rounded">
-                    Manual Party Customization Active
-                  </span>
-                </div>
+                    {/* 4-Metric Readiness Strip */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-1">
+                        <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">Assigned Polling Unit</span>
+                        <strong className="text-sm font-black text-[#103C2E] block truncate">{verifiedAgentLink.pollingUnitName}</strong>
+                        <span className="text-[11px] text-stone-600 block tabular-nums">
+                          {verifiedAgentLink.ward || verifiedAgentLink.wardName} • {verifiedAgentLink.pollingUnitCode}
+                        </span>
+                      </div>
 
-                {/* Hon. Umar Yusuf (Danmaje) Party & Score */}
-                <div className="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-300 space-y-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-[#103C2E]">
-                      Hon. Umar Yusuf (Danmaje Yabo) Score *
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-stone-500 font-bold uppercase">Candidate Party:</span>
-                      <input
-                        type="text"
-                        required
-                        value={formData.danmajeParty}
-                        onChange={(e) => setFormData({ ...formData, danmajeParty: e.target.value.toUpperCase() })}
-                        placeholder="APC"
-                        className="w-20 px-2.5 py-1 bg-white border border-emerald-400 rounded-lg text-xs font-black text-center text-emerald-800 uppercase focus:outline-none"
-                        title="Agent can write party name manually"
-                      />
+                      <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-1">
+                        <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">Result Transmission</span>
+                        <strong className={`text-sm font-black block tabular-nums ${agentReports.length > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          {agentReports.length > 0 ? `${agentReports.length} Report Transmitted` : 'Awaiting Submission'}
+                        </strong>
+                        <span className="text-[11px] text-stone-600 block">
+                          {agentReports[0]?.danmajeVotes !== undefined
+                            ? `Recorded Danmaje Votes: ${agentReports[0].danmajeVotes}`
+                            : 'Ready for Form EC8A entry'}
+                        </span>
+                      </div>
+
+                      <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-1">
+                        <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">EC8A Photo Evidence</span>
+                        <strong className={`text-sm font-black block ${agentReports.some(r => r.ec8aPhotoUrl) ? 'text-emerald-700' : 'text-stone-700'}`}>
+                          {agentReports.some(r => r.ec8aPhotoUrl)
+                            ? agentReports.find(r => r.ec8aPhotoUrl)?.evidenceVerifiedStatus || 'UPLOADED'
+                            : 'Not Uploaded Yet'}
+                        </strong>
+                        <span className="text-[11px] text-stone-600 block">Direct Android camera capture</span>
+                      </div>
+
+                      <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-1">
+                        <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">Admin Responses</span>
+                        <strong className="text-sm font-black text-[#103C2E] block tabular-nums">
+                          {adminResponsesCount} {adminResponsesCount === 1 ? 'Message' : 'Messages'}
+                        </strong>
+                        <span className="text-[11px] text-stone-600 block">Decisions, approvals & directives</span>
+                      </div>
+                    </div>
+
+                    {/* Quick Action Launcher Grid */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                      {[
+                        { id: 'id_card', label: 'ID Card & Enroll', Icon: CreditCard, accent: 'bg-emerald-50 text-[#103C2E] border-emerald-200' },
+                        { id: 'report', label: 'Submit Votes', Icon: Send, accent: 'bg-white text-[#103C2E] border-stone-200' },
+                        { id: 'camera', label: 'Capture EC8A', Icon: Camera, accent: 'bg-amber-50 text-amber-900 border-amber-200' },
+                        { id: 'incident', label: 'Log Incident', Icon: AlertTriangle, accent: 'bg-white text-[#103C2E] border-stone-200' },
+                        { id: 'history', label: 'My History', Icon: History, accent: 'bg-white text-[#103C2E] border-stone-200' },
+                        { id: 'notifications', label: 'Admin Replies', Icon: Bell, accent: 'bg-white text-[#103C2E] border-stone-200' }
+                      ].map(action => (
+                        <button
+                          key={action.id}
+                          type="button"
+                          onClick={() => setAgentTab(action.id)}
+                          className={`${action.accent} border rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-center hover:border-[#103C2E] transition cursor-pointer shadow-xs`}
+                        >
+                          <action.Icon className="w-5 h-5" />
+                          <span className="font-bold text-[11px] uppercase tracking-wide">{action.label}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Live Admin Responses & Situation Room Feed */}
+                    <div className="bg-white p-6 rounded-3xl border border-stone-200 shadow-xs space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
+                        <h4 className="font-['Manrope'] font-extrabold text-[#103C2E] uppercase text-sm flex items-center gap-2">
+                          <MessageSquare className="w-4 h-4 text-[#C6A15B]" />
+                          <span>Central Command & Admin Responses</span>
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => syncPortalData(true)}
+                          className="text-[11px] font-bold text-[#103C2E] hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Check for New Replies</span>
+                        </button>
+                      </div>
+
+                      <div className="space-y-3">
+                        {/* ID Card Decision Feedback */}
+                        {verifiedAgentLink.idCardStatus && verifiedAgentLink.idCardStatus !== 'NOT_ENROLLED' && (
+                          <div
+                            className={`p-4 rounded-2xl border space-y-1 ${
+                              verifiedAgentLink.idCardStatus === 'APPROVED'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                                : verifiedAgentLink.idCardStatus === 'REJECTED'
+                                ? 'bg-rose-50 border-rose-200 text-rose-950'
+                                : 'bg-amber-50 border-amber-200 text-amber-950'
+                            }`}
+                          >
+                            <div className="flex flex-wrap justify-between items-center gap-2">
+                              <strong className="uppercase text-xs">Digital ID Card Enrollment Status</strong>
+                              <span className="font-black text-[11px] uppercase tabular-nums">
+                                {verifiedAgentLink.idCardStatus.replace('_', ' ')}
+                                {verifiedAgentLink.idCardReviewedAt ? ` • ${verifiedAgentLink.idCardReviewedAt}` : ''}
+                              </span>
+                            </div>
+                            <p className="text-xs leading-relaxed">
+                              {verifiedAgentLink.idCardAdminNotes ||
+                                (verifiedAgentLink.idCardStatus === 'PENDING_APPROVAL'
+                                  ? 'Your ID Card enrollment has been sent to the Admin Dashboard for approval.'
+                                  : 'Awaiting review.')}
+                            </p>
+                          </div>
+                        )}
+
+                        {/* Election Report Admin Responses */}
+                        {agentReports.map(r => (
+                          <div key={r.id} className="bg-stone-50 p-4 rounded-2xl border border-stone-200 space-y-2">
+                            <div className="flex flex-wrap justify-between items-center gap-2">
+                              <span className="font-bold text-[#103C2E]">
+                                Result Transmission — {r.pollingUnitName}
+                              </span>
+                              <span className="font-bold text-[11px] uppercase text-emerald-800 tabular-nums">
+                                Report: {r.verificationStatus || 'PENDING'} • Evidence: {r.evidenceVerifiedStatus || 'NONE'}
+                              </span>
+                            </div>
+                            <p className="text-stone-600 tabular-nums">
+                              Valid Votes: <strong>{r.totalValidVotes}</strong> | Hon. Umar Yusuf: <strong>{r.danmajeVotes}</strong> | Opponent: <strong>{r.opponentVotes}</strong>
+                            </p>
+                            {(r.adminResponse || r.auditNotes) ? (
+                              <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-emerald-950">
+                                <strong className="block text-[10px] uppercase text-emerald-800">
+                                  Admin Response {r.adminRespondedAt ? `(${r.adminRespondedAt})` : ''}:
+                                </strong>
+                                <p>{r.adminResponse || r.auditNotes}</p>
+                              </div>
+                            ) : (
+                              <p className="text-stone-500 italic">Awaiting official confirmation from Central Collation Admin.</p>
+                            )}
+                          </div>
+                        ))}
+
+                        {/* Incident Log Admin Responses */}
+                        {agentIncidents.map(inc => (
+                          <div key={inc.id} className="bg-stone-50 p-4 rounded-2xl border border-stone-200 space-y-2">
+                            <div className="flex flex-wrap justify-between items-center gap-2">
+                              <span className="font-bold text-[#103C2E]">
+                                Incident Log: {inc.category} ({inc.severity})
+                              </span>
+                              <span className="font-bold text-[11px] uppercase text-amber-800 tabular-nums">
+                                {inc.status} • {inc.submittedAt}
+                              </span>
+                            </div>
+                            <p className="text-stone-700">{inc.description}</p>
+                            {inc.adminResponse ? (
+                              <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-emerald-950">
+                                <strong className="block text-[10px] uppercase text-emerald-800">
+                                  Situation Room Admin Reply {inc.adminRespondedAt ? `(${inc.adminRespondedAt})` : ''}:
+                                </strong>
+                                <p>{inc.adminResponse}</p>
+                              </div>
+                            ) : (
+                              <p className="text-stone-500 italic">Pending Situation Room Admin response.</p>
+                            )}
+                          </div>
+                        ))}
+
+                        {agentReports.length === 0 &&
+                          agentIncidents.length === 0 &&
+                          (!verifiedAgentLink.idCardStatus || verifiedAgentLink.idCardStatus === 'NOT_ENROLLED') && (
+                            <p className="text-stone-500 text-center py-6 bg-stone-50 rounded-2xl border border-stone-200">
+                              No activity recorded yet. Start by enrolling for your Digital Agent ID Card or submitting your polling unit vote tally.
+                            </p>
+                          )}
+                      </div>
                     </div>
                   </div>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    placeholder="Enter votes (e.g. 280)"
-                    value={formData.danmajeVotes}
-                    onChange={(e) => setFormData({ ...formData, danmajeVotes: e.target.value })}
-                    className="w-full px-4 py-3 bg-white border-2 border-emerald-500 rounded-xl text-base font-black text-[#103C2E] focus:outline-none"
-                  />
-                </div>
+                )}
 
-                {/* Main Opponent Party & Score */}
-                <div className="bg-rose-50/70 p-3.5 rounded-xl border border-rose-300 space-y-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-rose-900">
-                      Main Opponent Candidate Score *
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-stone-500 font-bold uppercase">Opponent Party:</span>
-                      <input
-                        type="text"
-                        required
-                        value={formData.opponentParty}
-                        onChange={(e) => setFormData({ ...formData, opponentParty: e.target.value.toUpperCase() })}
-                        placeholder="PDP"
-                        className="w-20 px-2.5 py-1 bg-white border border-rose-300 rounded-lg text-xs font-black text-center text-rose-800 uppercase focus:outline-none"
-                        title="Agent can write opponent party name manually"
-                      />
+                {agentTab === 'profile' && (
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-5 text-xs shadow-sm">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-200 pb-4">
+                      <div>
+                        <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
+                          ACCREDITED AGENT PROFILE
+                        </span>
+                        <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E] uppercase mt-1">
+                          Official Credentials & Personal Dossier
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAgentTab('id_card')}
+                        className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl font-bold text-[11px] uppercase cursor-pointer"
+                      >
+                        Update ID Enrollment Details
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-5 items-start">
+                      {verifiedAgentLink.passportPhotoUrl ? (
+                        <img
+                          src={verifiedAgentLink.passportPhotoUrl}
+                          alt="Passport"
+                          className="w-28 h-32 rounded-2xl object-cover border-2 border-[#103C2E] shrink-0"
+                        />
+                      ) : (
+                        <div className="w-28 h-32 rounded-2xl bg-stone-100 border border-stone-300 flex items-center justify-center text-stone-400 text-center p-2 shrink-0">
+                          No Photo Uploaded Yet
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 w-full">
+                        <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-0.5">
+                          <span className="text-stone-400 font-bold uppercase text-[10px]">Full Name</span>
+                          <strong className="text-sm font-bold text-[#103C2E] block">{verifiedAgentLink.fullName || verifiedAgentLink.agentName}</strong>
+                        </div>
+                        <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-0.5">
+                          <span className="text-stone-400 font-bold uppercase text-[10px]">Gender</span>
+                          <strong className="text-sm font-bold text-[#103C2E] block">{verifiedAgentLink.gender || 'Not specified (Set in ID Card)'}</strong>
+                        </div>
+                        <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-0.5">
+                          <span className="text-stone-400 font-bold uppercase text-[10px]">Phone Number</span>
+                          <strong className="text-sm font-mono font-bold text-stone-800 block tabular-nums">{verifiedAgentLink.phone}</strong>
+                        </div>
+                        <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-0.5">
+                          <span className="text-stone-400 font-bold uppercase text-[10px]">Political Party & Role</span>
+                          <strong className="text-sm font-bold text-[#103C2E] block">
+                            {verifiedAgentLink.partyName || 'APC'} • {verifiedAgentLink.designation || 'Polling Unit Agent'}
+                          </strong>
+                        </div>
+                        <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-0.5">
+                          <span className="text-stone-400 font-bold uppercase text-[10px]">Local Government & Ward</span>
+                          <strong className="text-sm font-bold text-[#103C2E] block">
+                            {verifiedAgentLink.localGovernment} • {verifiedAgentLink.ward || verifiedAgentLink.wardName}
+                          </strong>
+                        </div>
+                        <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-0.5">
+                          <span className="text-stone-400 font-bold uppercase text-[10px]">Assigned Polling Unit</span>
+                          <strong className="text-sm font-bold text-[#103C2E] block">
+                            {verifiedAgentLink.pollingUnitName} ({verifiedAgentLink.pollingUnitCode || '01/05/00/000'})
+                          </strong>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    placeholder="Enter opponent votes (e.g. 110)"
-                    value={formData.opponentVotes}
-                    onChange={(e) => setFormData({ ...formData, opponentVotes: e.target.value })}
-                    className="w-full px-4 py-3 bg-white border-2 border-rose-400 rounded-xl text-base font-black text-rose-800 focus:outline-none"
-                  />
-                </div>
+                )}
 
-                {/* Other Parties */}
-                <div className="bg-stone-50 p-3.5 rounded-xl border border-stone-200 space-y-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-stone-700">
-                      Other Registered Parties Combined Score
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-stone-500 font-bold uppercase">Parties:</span>
-                      <input
-                        type="text"
-                        value={formData.otherPartyName}
-                        onChange={(e) => setFormData({ ...formData, otherPartyName: e.target.value })}
-                        placeholder="Other Parties (LP, NNPP, APGA)"
-                        className="w-48 px-2.5 py-1 bg-white border border-stone-300 rounded-lg text-xs font-medium text-stone-700 focus:outline-none"
-                      />
+                {agentTab === 'assignment' && (
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-5 text-xs shadow-sm">
+                    <div className="border-b border-stone-200 pb-4">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
+                        POLLING UNIT JURISDICTION
+                      </span>
+                      <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E] uppercase mt-1">
+                        Official Polling Unit Assignment Details
+                      </h3>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-emerald-50/70 p-6 rounded-2xl border border-emerald-200">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-emerald-800 block">Polling Unit Name</span>
+                        <strong className="text-sm text-[#103C2E]">{verifiedAgentLink.pollingUnitName}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-emerald-800 block">INEC Delimitation Code</span>
+                        <strong className="text-sm font-mono text-[#103C2E] tabular-nums">{verifiedAgentLink.pollingUnitCode || '01/05/00/000'}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-emerald-800 block">Constituency Ward</span>
+                        <strong className="text-sm text-[#103C2E]">{verifiedAgentLink.ward || verifiedAgentLink.wardName}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-emerald-800 block">Local Government Area</span>
+                        <strong className="text-sm text-[#103C2E]">{verifiedAgentLink.localGovernment}</strong>
+                      </div>
+                      <div className="sm:col-span-2 pt-2 border-t border-emerald-200">
+                        <span className="text-[10px] font-bold uppercase text-emerald-800 block">Federal Constituency</span>
+                        <strong className="text-sm text-[#103C2E]">Yabo / Shagari Federal Constituency, Sokoto State • Hon. Umar Yusuf Yabo</strong>
+                      </div>
                     </div>
                   </div>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="e.g. 15"
-                    value={formData.otherPartyVotes}
-                    onChange={(e) => setFormData({ ...formData, otherPartyVotes: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-white border border-stone-300 rounded-xl text-xs font-bold text-stone-800 focus:outline-none"
-                  />
-                </div>
+                )}
 
-                {/* Real-time calculated difference preview */}
-                <div className="bg-[#103C2E] text-white p-3.5 rounded-xl text-xs flex justify-between items-center font-bold">
-                  <span>Calculated Net Margin (Lead):</span>
-                  <span className="text-[#D4AF37] text-sm font-black">
-                    {(!isNaN(parseInt(formData.danmajeVotes)) && !isNaN(parseInt(formData.opponentVotes)))
-                      ? `${(parseInt(formData.danmajeVotes) - parseInt(formData.opponentVotes)) >= 0 ? '+' : ''}${parseInt(formData.danmajeVotes) - parseInt(formData.opponentVotes)} Votes (${formData.danmajeParty || 'APC'} vs ${formData.opponentParty || 'PDP'})`
-                      : 'Enter candidate votes above'}
-                  </span>
-                </div>
+                {agentTab === 'documents' && (
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-4">
+                      <div>
+                        <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
+                          SECURE DOCUMENT VAULT
+                        </span>
+                        <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E] uppercase mt-1">
+                          Uploaded Form EC8A Photographs & Admin Review
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAgentTab('camera')}
+                        className="bg-[#103C2E] text-white px-4 py-2 rounded-xl font-bold text-[11px] uppercase cursor-pointer"
+                      >
+                        Upload New EC8A Photo
+                      </button>
+                    </div>
+                    {agentReports.filter(r => r.ec8aPhotoUrl).length === 0 ? (
+                      <div className="text-stone-500 py-12 text-center bg-stone-50 rounded-2xl border border-stone-200">
+                        No Form EC8A photographs uploaded yet. Open the <strong>EC8A Cam</strong> icon below to capture and submit your result sheet.
+                      </div>
+                    ) : (
+                      agentReports.filter(r => r.ec8aPhotoUrl).map(r => (
+                        <div key={r.id} className="p-4 bg-stone-50 rounded-2xl border border-stone-200 space-y-3">
+                          <div className="flex flex-wrap justify-between items-center gap-2">
+                            <div>
+                              <strong className="text-sm text-[#103C2E]">Form EC8A Result Sheet Photograph</strong>
+                              <span className="text-[10px] text-stone-500 block tabular-nums">Submitted: {r.submittedAt}</span>
+                            </div>
+                            <span className={`font-black text-xs uppercase ${
+                              r.evidenceVerifiedStatus === 'APPROVED' ? 'text-emerald-700' :
+                              r.evidenceVerifiedStatus === 'REJECTED' ? 'text-rose-700' : 'text-amber-700'
+                            }`}>
+                              {r.evidenceVerifiedStatus || 'PENDING_REVIEW'}
+                            </span>
+                          </div>
+                          {r.ec8aPhotoUrl && (
+                            <div className="w-full h-52 bg-stone-900 rounded-xl overflow-hidden">
+                              <img src={r.ec8aPhotoUrl} alt="EC8A" className="w-full h-full object-contain" />
+                            </div>
+                          )}
+                          {(r.auditNotes || r.adminResponse) && (
+                            <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-emerald-950">
+                              <strong className="block text-[10px] uppercase text-emerald-800">Admin Reviewer Response:</strong>
+                              <p>{r.auditNotes || r.adminResponse}</p>
+                            </div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
 
-                {/* LIVE AGENT ANALYTICS BAR CHART & PIE/DONUT CHART BREAKDOWN */}
-                <AgentAnalyticsView
-                  danmajeVotes={parseInt(formData.danmajeVotes || '0', 10)}
-                  opponentVotes={parseInt(formData.opponentVotes || '0', 10)}
-                  otherVotes={parseInt(formData.otherPartyVotes || '0', 10)}
-                  danmajeParty={formData.danmajeParty}
-                  opponentParty={formData.opponentParty}
-                  registered={parseInt(formData.totalRegisteredVoters || '0', 10)}
-                  accredited={parseInt(formData.totalAccreditedVoters || '0', 10)}
-                  valid={parseInt(formData.totalValidVotes || '0', 10)}
-                  rejected={parseInt(formData.rejectedVotes || '0', 10)}
-                />
-              </div>
+                {agentTab === 'incident' && (
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-5 text-xs shadow-sm">
+                    <div className="border-b border-stone-200 pb-4">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
+                        SITUATION ROOM ESCALATION
+                      </span>
+                      <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E] uppercase mt-1">
+                        Incident & Irregularity Reporting Desk
+                      </h3>
+                      <p className="text-stone-600 mt-1">
+                        Report security concerns, BVAS delays, ballot discrepancies, or urgent requests directly to the Admin Situation Room and track replies below.
+                      </p>
+                    </div>
 
-              {/* Collation Inquiries & Incident Notes */}
-              <div className="space-y-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#103C2E] flex items-center justify-between">
-                    <span>Incident & Irregularity Log (Optional)</span>
-                    <span className="text-[10px] text-stone-400">Security / Ballot reconciliation</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="Record voter turnout issues, security conditions, ballot paper reconciliation, or INEC signing status..."
-                    value={formData.notes}
-                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#103C2E] resize-none"
-                  ></textarea>
-                </div>
+                    {incidentSubmittedMsg && (
+                      <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 p-3.5 rounded-xl font-bold flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{incidentSubmittedMsg}</span>
+                      </div>
+                    )}
 
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#103C2E] flex items-center justify-between">
-                    <span>Agent Inquiry / Question for Central Collation Desk (Optional)</span>
-                    <span className="text-[10px] text-stone-400">Direct message to Situation Room</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="Submit any procedural inquiry, question on collation guidelines, or urgent request to the central collation headquarters..."
-                    value={formData.inquiryDetails}
-                    onChange={(e) => setFormData({ ...formData, inquiryDetails: e.target.value })}
-                    className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#103C2E] resize-none"
-                  ></textarea>
-                </div>
-              </div>
+                    <form onSubmit={handleSubmitIncident} className="space-y-4 bg-stone-50 p-5 rounded-2xl border border-stone-200">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="font-bold text-[#103C2E] uppercase block">Incident Category</label>
+                          <select
+                            value={incidentCategory}
+                            onChange={(e) => setIncidentCategory(e.target.value)}
+                            className="w-full px-3 py-2.5 bg-white border border-stone-200 rounded-xl font-semibold text-[#103C2E]"
+                          >
+                            <option value="Accreditation / BVAS">Accreditation / BVAS Issue</option>
+                            <option value="Voting Materials Delay">Voting Materials / EC8A Delay</option>
+                            <option value="Security / Disruption">Security / Disruption Alert</option>
+                            <option value="Collation Discrepancy">Collation / Tally Discrepancy</option>
+                            <option value="Logistics Support">Agent Logistics / Urgent Support</option>
+                            <option value="Other">Other Field Observation</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-bold text-[#103C2E] uppercase block">Urgency / Severity</label>
+                          <select
+                            value={incidentSeverity}
+                            onChange={(e) => setIncidentSeverity(e.target.value as 'Low' | 'Medium' | 'High' | 'Critical')}
+                            className="w-full px-3 py-2.5 bg-white border border-stone-200 rounded-xl font-semibold text-[#103C2E]"
+                          >
+                            <option value="Low">Low — Routine Observation</option>
+                            <option value="Medium">Medium — Needs Attention</option>
+                            <option value="High">High — Urgent Escalation</option>
+                            <option value="Critical">Critical — Immediate Intervention</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-bold text-[#103C2E] uppercase block">Incident Description *</label>
+                        <textarea
+                          rows={4}
+                          required
+                          value={incidentDescription}
+                          onChange={(e) => setIncidentDescription(e.target.value)}
+                          placeholder="Describe clearly what occurred at your polling unit, time observed, and any assistance required..."
+                          className="w-full p-3.5 bg-white border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#103C2E]"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-3 rounded-xl font-bold uppercase cursor-pointer shadow flex items-center gap-2"
+                      >
+                        <Send className="w-4 h-4 text-[#D4AF37]" />
+                        <span>Transmit Incident Log to Situation Room</span>
+                      </button>
+                    </form>
 
-              <button
-                type="submit"
-                className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-4 rounded-xl font-extrabold text-xs sm:text-sm shadow-xl transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
-              >
-                <span>TRANSMIT OFFICIAL POLLING UNIT RESULT</span>
-                <Send className="w-4 h-4 text-[#C6A15B]" />
-              </button>
-            </form>
+                    {/* Logged Incidents & Admin Replies */}
+                    <div className="space-y-3 pt-2">
+                      <h4 className="font-bold text-[#103C2E] uppercase text-xs">My Submitted Incident Logs & Admin Replies ({agentIncidents.length})</h4>
+                      {agentIncidents.length === 0 ? (
+                        <p className="text-stone-500 italic">No incident logs submitted from this polling unit yet.</p>
+                      ) : (
+                        agentIncidents.map(inc => (
+                          <div key={inc.id} className="p-4 bg-stone-50 rounded-2xl border border-stone-200 space-y-2">
+                            <div className="flex flex-wrap justify-between items-center gap-2">
+                              <strong className="text-[#103C2E]">{inc.category} • {inc.severity}</strong>
+                              <span className="font-bold text-[11px] uppercase text-amber-800 tabular-nums">{inc.status} • {inc.submittedAt}</span>
+                            </div>
+                            <p className="text-stone-700">{inc.description}</p>
+                            {inc.adminResponse ? (
+                              <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-emerald-950">
+                                <strong className="block text-[10px] uppercase text-emerald-800">
+                                  Admin Response ({inc.adminRespondedAt}):
+                                </strong>
+                                <p>{inc.adminResponse}</p>
+                              </div>
+                            ) : (
+                              <span className="text-stone-500 italic block">Awaiting Situation Room reply...</span>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {agentTab === 'history' && (
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                    <div className="border-b border-stone-200 pb-4">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
+                        AUDIT TRAIL
+                      </span>
+                      <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E] uppercase mt-1">
+                        My Transmission Submission History & Admin Feedback
+                      </h3>
+                    </div>
+                    {agentReports.length === 0 ? (
+                      <div className="text-stone-500 py-12 text-center bg-stone-50 rounded-2xl border border-stone-200">
+                        No submissions recorded yet.
+                      </div>
+                    ) : (
+                      agentReports.map(r => (
+                        <div key={r.id} className="p-4 bg-stone-50 rounded-2xl border border-stone-200 space-y-2.5">
+                          <div className="flex flex-wrap justify-between items-center gap-2">
+                            <span className="font-bold text-[#103C2E] text-sm">Polling Unit Result Transmission</span>
+                            <span className="text-stone-500 font-mono tabular-nums">{r.submittedAt}</span>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono bg-white p-3 rounded-xl border border-stone-200 text-[11px] tabular-nums">
+                            <div>Registered: {r.totalRegisteredVoters}</div>
+                            <div>Accredited: {r.totalAccreditedVoters}</div>
+                            <div>Valid: {r.totalValidVotes}</div>
+                            <div>Danmaje: <strong className="text-emerald-700">{r.danmajeVotes}</strong></div>
+                          </div>
+                          {r.inquiryDetails && (
+                            <div className="bg-amber-50 p-2.5 rounded-xl border border-amber-200 text-amber-950">
+                              <strong>My Inquiry:</strong> {r.inquiryDetails}
+                            </div>
+                          )}
+                          {(r.adminResponse || r.auditNotes) ? (
+                            <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200 text-emerald-950">
+                              <strong className="block text-[10px] uppercase text-emerald-800">
+                                Admin Verification ({r.verificationStatus || r.evidenceVerifiedStatus || 'REVIEWED'}):
+                              </strong>
+                              <p>{r.adminResponse || r.auditNotes}</p>
+                            </div>
+                          ) : (
+                            <div className="text-amber-700 text-[11px] font-medium">Status: Awaiting Chief Reviewer Verification</div>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {agentTab === 'verification' && (
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                    <div className="border-b border-stone-200 pb-4">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
+                        SECURITY & ACCREDITATION CLEARANCE
+                      </span>
+                      <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E] uppercase mt-1">
+                        Agent Verification & ID Card Approval Status
+                      </h3>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="p-5 bg-emerald-50 rounded-2xl border border-emerald-200 text-emerald-950 space-y-1.5">
+                        <div className="flex items-center gap-2 font-bold text-sm">
+                          <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                          <span>Polling Unit Portal Accreditation: Active</span>
+                        </div>
+                        <p className="text-emerald-800 leading-relaxed">
+                          Assigned to {verifiedAgentLink.pollingUnitName} ({verifiedAgentLink.pollingUnitCode}) under Hon. Umar Yusuf Yabo.
+                        </p>
+                      </div>
+
+                      <div
+                        className={`p-5 rounded-2xl border space-y-1.5 ${
+                          verifiedAgentLink.idCardStatus === 'APPROVED'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                            : verifiedAgentLink.idCardStatus === 'REJECTED'
+                            ? 'bg-rose-50 border-rose-200 text-rose-950'
+                            : 'bg-amber-50 border-amber-200 text-amber-950'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 font-bold text-sm">
+                          {verifiedAgentLink.idCardStatus === 'APPROVED' ? (
+                            <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0" />
+                          ) : verifiedAgentLink.idCardStatus === 'REJECTED' ? (
+                            <XCircle className="w-5 h-5 text-rose-700 shrink-0" />
+                          ) : (
+                            <Clock className="w-5 h-5 text-amber-700 shrink-0" />
+                          )}
+                          <span>
+                            ID Card Approval:{' '}
+                            {verifiedAgentLink.idCardStatus
+                              ? verifiedAgentLink.idCardStatus.replace('_', ' ')
+                              : 'NOT ENROLLED'}
+                          </span>
+                        </div>
+                        <p className="leading-relaxed">
+                          {verifiedAgentLink.idCardAdminNotes ||
+                            'Submit your Full Name, Gender, Phone Number, and Passport Photo on the ID Card page for Admin approval.'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {agentTab === 'notifications' && (
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-4">
+                      <div>
+                        <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
+                          BROADCAST ALERTS & ADMIN REPLIES
+                        </span>
+                        <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E] uppercase mt-1">
+                          Central Campaign Messages & Admin Responses
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => syncPortalData(true)}
+                        className="bg-stone-100 hover:bg-stone-200 text-[#103C2E] px-3.5 py-2 rounded-xl font-bold text-[11px] uppercase flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Refresh Messages</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 space-y-1">
+                        <strong className="text-[#103C2E] block">Central Campaign Broadcast</strong>
+                        <p className="text-stone-700">
+                          All polling unit agents are directed to enroll for their Digital ID Card and ensure Form EC8A photographs are captured clearly before transmitting.
+                        </p>
+                        <span className="text-[10px] text-stone-500 block pt-1">Headquarters • Official Standing Order</span>
+                      </div>
+
+                      {verifiedAgentLink.idCardAdminNotes && (
+                        <div
+                          className={`p-4 rounded-2xl border space-y-1 ${
+                            verifiedAgentLink.idCardStatus === 'REJECTED'
+                              ? 'bg-rose-50 border-rose-200 text-rose-950'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                          }`}
+                        >
+                          <strong className="block">
+                            Admin Decision on Digital ID Card ({verifiedAgentLink.idCardStatus?.replace('_', ' ')})
+                          </strong>
+                          <p>{verifiedAgentLink.idCardAdminNotes}</p>
+                          {verifiedAgentLink.idCardReviewedAt && (
+                            <span className="text-[10px] opacity-75 block tabular-nums">Reviewed: {verifiedAgentLink.idCardReviewedAt}</span>
+                          )}
+                        </div>
+                      )}
+
+                      {agentReports.filter(r => r.adminResponse || r.auditNotes).map(r => (
+                        <div key={r.id} className="p-4 bg-amber-50 rounded-2xl border border-amber-200 space-y-1">
+                          <strong className="text-amber-950 block">Admin Feedback on {r.pollingUnitName}</strong>
+                          <p className="text-stone-800">{r.adminResponse || r.auditNotes}</p>
+                          <span className="text-[10px] text-stone-500 block pt-1 tabular-nums">
+                            Status: {r.verificationStatus || r.evidenceVerifiedStatus || 'REVIEWED'}
+                            {r.adminRespondedAt ? ` • ${r.adminRespondedAt}` : ''}
+                          </span>
+                        </div>
+                      ))}
+
+                      {agentIncidents.filter(i => i.adminResponse).map(inc => (
+                        <div key={inc.id} className="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 space-y-1">
+                          <strong className="text-[#103C2E] block">Situation Room Reply ({inc.category})</strong>
+                          <p className="text-stone-800">{inc.adminResponse}</p>
+                          <span className="text-[10px] text-stone-500 block pt-1 tabular-nums">
+                            Status: {inc.status} • {inc.adminRespondedAt}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {agentTab === 'support' && (
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                    <div className="border-b border-stone-200 pb-4">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
+                        HELP DESK
+                      </span>
+                      <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E] uppercase mt-1">
+                        Help & Situation Room Support Desk
+                      </h3>
+                    </div>
+                    <p className="text-stone-600">Need technical assistance, ID card approval help, or legal guidance during voting? Contact the Central Collation Headquarters:</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono font-bold text-[#103C2E]">
+                      <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200">
+                        <span className="text-[10px] text-stone-400 uppercase font-sans block">Hotline</span>
+                        <span>+234 800 000 0000</span>
+                      </div>
+                      <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200">
+                        <span className="text-[10px] text-stone-400 uppercase font-sans block">Support Email</span>
+                        <span className="break-all">support@danmayeyabo.gov.ng</span>
+                      </div>
+                      <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200">
+                        <span className="text-[10px] text-stone-400 uppercase font-sans block">Situation Room</span>
+                        <span>+234 803 000 0000</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAgentTab('incident')}
+                      className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold uppercase cursor-pointer"
+                    >
+                      Send Direct Message via Incident Desk
+                    </button>
+                  </div>
+                )}
+
+                {agentTab === 'security' && (
+                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                    <div className="border-b border-stone-200 pb-4">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
+                        ACCOUNT PROTECTION
+                      </span>
+                      <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E] uppercase mt-1">
+                        Account Security & Credentials
+                      </h3>
+                    </div>
+                    <p className="text-stone-600 leading-relaxed">
+                      Your agent token{' '}
+                      <code className="bg-stone-100 px-1.5 py-0.5 rounded font-mono font-bold text-[#103C2E]">
+                        {verifiedAgentLink.token || verifiedAgentLink.uniqueToken}
+                      </code>{' '}
+                      and credentials are restricted to manual login for polling unit security. Never share your token or password with unauthorized persons.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVerifiedAgentLink(null);
+                        setPasswordInput('');
+                        try {
+                          sessionStorage.removeItem('danmaje_active_agent');
+                        } catch {}
+                      }}
+                      className="bg-rose-700 hover:bg-rose-800 text-white px-5 py-2.5 rounded-xl font-bold uppercase flex items-center gap-2 cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Sign Out & Lock Agent Portal</span>
+                    </button>
+                  </div>
+                )}
+
+                {agentTab === 'report' && (
+                  (verifiedAgentLink.status === 'REVOKED' || verifiedAgentLink.status === 'SUSPENDED') ? (
+                    <div className="bg-rose-50 border border-rose-200 text-rose-900 p-6 rounded-2xl space-y-2 text-xs">
+                      <strong className="text-sm uppercase block">Account {verifiedAgentLink.status}</strong>
+                      <p>Your account is currently {verifiedAgentLink.status.toLowerCase()} by the Administrator. Result submissions are paused until reactivation.</p>
+                    </div>
+                  ) : (
+                  <form onSubmit={handleSubmitReport} className="space-y-6">
+
+                    {error && (
+                      <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3.5 rounded-xl text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{error}</span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-[#103C2E]">Total Registered Voters (PU) *</label>
+                        <input
+                          type="number"
+                          required
+                          min="1"
+                          placeholder="e.g. 750"
+                          value={formData.totalRegisteredVoters}
+                          onChange={(e) => setFormData({ ...formData, totalRegisteredVoters: e.target.value })}
+                          className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-[#103C2E]">Total Accredited Voters *</label>
+                        <input
+                          type="number"
+                          required
+                          min="0"
+                          placeholder="e.g. 420"
+                          value={formData.totalAccreditedVoters}
+                          onChange={(e) => setFormData({ ...formData, totalAccreditedVoters: e.target.value })}
+                          className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-[#103C2E]">Total Valid Votes Cast *</label>
+                        <input
+                          type="number"
+                          required
+                          min="0"
+                          placeholder="e.g. 405"
+                          value={formData.totalValidVotes}
+                          onChange={(e) => setFormData({ ...formData, totalValidVotes: e.target.value })}
+                          className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E]"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-[#103C2E]">Rejected / Void Ballots *</label>
+                        <input
+                          type="number"
+                          required
+                          min="0"
+                          placeholder="e.g. 15"
+                          value={formData.rejectedVotes}
+                          onChange={(e) => setFormData({ ...formData, rejectedVotes: e.target.value })}
+                          className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="bg-[#FAF9F5] p-5 rounded-2xl border-2 border-[#C6A15B]/40 space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <h4 className="font-['Manrope'] font-bold text-sm text-[#103C2E] uppercase tracking-wider flex items-center gap-2">
+                          <Award className="w-4 h-4 text-[#C6A15B]" />
+                          <span>Certified Candidate Vote Scores</span>
+                        </h4>
+                        <span className="text-[10px] text-stone-500 font-semibold uppercase bg-stone-100 px-2 py-0.5 rounded">
+                          Manual Party Customization Active
+                        </span>
+                      </div>
+
+                      {/* Hon. Umar Yusuf (Danmaje) Party & Score */}
+                      <div className="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-300 space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-[#103C2E]">
+                            Hon. Umar Yusuf (Danmaje Yabo) Score *
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-stone-500 font-bold uppercase">Candidate Party:</span>
+                            <input
+                              type="text"
+                              required
+                              value={formData.danmajeParty}
+                              onChange={(e) => setFormData({ ...formData, danmajeParty: e.target.value.toUpperCase() })}
+                              placeholder="APC"
+                              className="w-20 px-2.5 py-1 bg-white border border-emerald-400 rounded-lg text-xs font-black text-center text-emerald-800 uppercase focus:outline-none"
+                              title="Agent can write party name manually"
+                            />
+                          </div>
+                        </div>
+                        <input
+                          type="number"
+                          required
+                          min="0"
+                          placeholder="Enter votes (e.g. 280)"
+                          value={formData.danmajeVotes}
+                          onChange={(e) => setFormData({ ...formData, danmajeVotes: e.target.value })}
+                          className="w-full px-4 py-3 bg-white border-2 border-emerald-500 rounded-xl text-base font-black text-[#103C2E] focus:outline-none"
+                        />
+                      </div>
+
+                      {/* Main Opponent Party & Score */}
+                      <div className="bg-rose-50/70 p-3.5 rounded-xl border border-rose-300 space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-rose-900">
+                            Main Opponent Candidate Score *
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-stone-500 font-bold uppercase">Opponent Party:</span>
+                            <input
+                              type="text"
+                              required
+                              value={formData.opponentParty}
+                              onChange={(e) => setFormData({ ...formData, opponentParty: e.target.value.toUpperCase() })}
+                              placeholder="PDP"
+                              className="w-20 px-2.5 py-1 bg-white border border-rose-300 rounded-lg text-xs font-black text-center text-rose-800 uppercase focus:outline-none"
+                              title="Agent can write opponent party name manually"
+                            />
+                          </div>
+                        </div>
+                        <input
+                          type="number"
+                          required
+                          min="0"
+                          placeholder="Enter opponent votes (e.g. 110)"
+                          value={formData.opponentVotes}
+                          onChange={(e) => setFormData({ ...formData, opponentVotes: e.target.value })}
+                          className="w-full px-4 py-3 bg-white border-2 border-rose-400 rounded-xl text-base font-black text-rose-800 focus:outline-none"
+                        />
+                      </div>
+
+                      {/* Other Parties */}
+                      <div className="bg-stone-50 p-3.5 rounded-xl border border-stone-200 space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-stone-700">
+                            Other Registered Parties Combined Score
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-stone-500 font-bold uppercase">Parties:</span>
+                            <input
+                              type="text"
+                              value={formData.otherPartyName}
+                              onChange={(e) => setFormData({ ...formData, otherPartyName: e.target.value })}
+                              placeholder="Other Parties (LP, NNPP, APGA)"
+                              className="w-48 px-2.5 py-1 bg-white border border-stone-300 rounded-lg text-xs font-medium text-stone-700 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="e.g. 15"
+                          value={formData.otherPartyVotes}
+                          onChange={(e) => setFormData({ ...formData, otherPartyVotes: e.target.value })}
+                          className="w-full px-4 py-2.5 bg-white border border-stone-300 rounded-xl text-xs font-bold text-stone-800 focus:outline-none"
+                        />
+                      </div>
+
+                      {/* Real-time calculated difference preview */}
+                      <div className="bg-[#103C2E] text-white p-3.5 rounded-xl text-xs flex justify-between items-center font-bold">
+                        <span>Calculated Net Margin (Lead):</span>
+                        <span className="text-[#D4AF37] text-sm font-black">
+                          {(!isNaN(parseInt(formData.danmajeVotes)) && !isNaN(parseInt(formData.opponentVotes)))
+                            ? `${(parseInt(formData.danmajeVotes) - parseInt(formData.opponentVotes)) >= 0 ? '+' : ''}${parseInt(formData.danmajeVotes) - parseInt(formData.opponentVotes)} Votes (${formData.danmajeParty || 'APC'} vs ${formData.opponentParty || 'PDP'})`
+                            : 'Enter candidate votes above'}
+                        </span>
+                      </div>
+
+                      {/* LIVE AGENT ANALYTICS BAR CHART & PIE/DONUT CHART BREAKDOWN */}
+                      <AgentAnalyticsView
+                        danmajeVotes={parseInt(formData.danmajeVotes || '0', 10)}
+                        opponentVotes={parseInt(formData.opponentVotes || '0', 10)}
+                        otherVotes={parseInt(formData.otherPartyVotes || '0', 10)}
+                        danmajeParty={formData.danmajeParty}
+                        opponentParty={formData.opponentParty}
+                        registered={parseInt(formData.totalRegisteredVoters || '0', 10)}
+                        accredited={parseInt(formData.totalAccreditedVoters || '0', 10)}
+                        valid={parseInt(formData.totalValidVotes || '0', 10)}
+                        rejected={parseInt(formData.rejectedVotes || '0', 10)}
+                      />
+                    </div>
+
+                    {/* Collation Inquiries & Incident Notes */}
+                    <div className="space-y-3">
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-[#103C2E] flex items-center justify-between">
+                          <span>Incident & Irregularity Log (Optional)</span>
+                          <span className="text-[10px] text-stone-400">Security / Ballot reconciliation</span>
+                        </label>
+                        <textarea
+                          rows={2}
+                          placeholder="Record voter turnout issues, security conditions, ballot paper reconciliation, or INEC signing status..."
+                          value={formData.notes}
+                          onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                          className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#103C2E] resize-none"
+                        ></textarea>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-[#103C2E] flex items-center justify-between">
+                          <span>Agent Inquiry / Question for Central Collation Desk (Optional)</span>
+                          <span className="text-[10px] text-stone-400">Direct message to Situation Room</span>
+                        </label>
+                        <textarea
+                          rows={2}
+                          placeholder="Submit any procedural inquiry, question on collation guidelines, or urgent request to the central collation headquarters..."
+                          value={formData.inquiryDetails}
+                          onChange={(e) => setFormData({ ...formData, inquiryDetails: e.target.value })}
+                          className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#103C2E] resize-none"
+                        ></textarea>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-4 rounded-xl font-extrabold text-xs sm:text-sm shadow-xl transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                    >
+                      <span>TRANSMIT OFFICIAL POLLING UNIT RESULT</span>
+                      <Send className="w-4 h-4 text-[#C6A15B]" />
+                    </button>
+                  </form>
+                  )
+                )}
+              </>
+            </div>
           )}
         </div>
       </div>
+
+      {/* Fixed Bottom Horizontal Icon Navigation Bar (13 Agent Pages) */}
+      {verifiedAgentLink && !submittedSuccess && (
+        <nav
+          aria-label="Agent Portal Navigation"
+          className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200 shadow-[0_-6px_24px_rgba(16,60,46,0.08)] print:hidden"
+        >
+          <div className="max-w-5xl mx-auto px-2 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {[
+              { id: 'dashboard', label: 'Home', Icon: Home },
+              { id: 'profile', label: 'Profile', Icon: UserCheck },
+              { id: 'id_card', label: 'ID Card', Icon: CreditCard, dot: verifiedAgentLink.idCardStatus },
+              { id: 'assignment', label: 'PU Unit', Icon: MapPin },
+              { id: 'report', label: 'Report', Icon: Send },
+              { id: 'camera', label: 'EC8A Cam', Icon: Camera },
+              { id: 'documents', label: 'Docs', Icon: FolderCheck },
+              { id: 'incident', label: 'Incident', Icon: AlertTriangle },
+              { id: 'history', label: 'History', Icon: History },
+              { id: 'verification', label: 'Verify', Icon: ShieldCheck },
+              { id: 'notifications', label: 'Alerts', Icon: Bell, badge: adminResponsesCount },
+              { id: 'support', label: 'Support', Icon: LifeBuoy },
+              { id: 'security', label: 'Security', Icon: Lock }
+            ].map(item => {
+              const isActive = agentTab === item.id;
+              const NavIcon = item.Icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setAgentTab(item.id);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`relative shrink-0 min-w-[68px] min-h-[52px] px-2 py-1.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
+                    isActive
+                      ? 'bg-[#103C2E] text-white shadow-sm'
+                      : 'text-stone-600 hover:bg-stone-100 hover:text-[#103C2E]'
+                  }`}
+                >
+                  <NavIcon className={`w-4 h-4 ${isActive ? 'text-[#D4AF37]' : ''}`} />
+                  <span className="text-[10px] font-bold tracking-tight whitespace-nowrap">{item.label}</span>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="absolute top-1 right-2 bg-rose-600 text-white text-[9px] font-black px-1 rounded-full leading-tight tabular-nums">
+                      {item.badge}
+                    </span>
+                  )}
+                  {item.dot && item.dot !== 'NOT_ENROLLED' && (
+                    <span
+                      className={`absolute top-1.5 right-2.5 w-2 h-2 rounded-full ${
+                        item.dot === 'APPROVED'
+                          ? 'bg-emerald-500'
+                          : item.dot === 'REJECTED'
+                          ? 'bg-rose-500'
+                          : 'bg-amber-400'
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 };

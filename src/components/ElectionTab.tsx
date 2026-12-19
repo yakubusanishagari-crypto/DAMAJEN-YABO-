@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
-import { PollingUnitAgentLink, ElectionReport } from '../types';
-import { Plus, X, Trash2, Copy, Printer, MessageCircle, CheckCircle2, ExternalLink, ShieldCheck, BarChart3, CheckSquare } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
+import { Plus, X, Trash2, Copy, Printer, MessageCircle, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send } from 'lucide-react';
 import { ElectionAnalyticsModule } from './admin/ElectionAnalyticsModule';
+import { ResultSheetEvidenceReview } from './admin/ResultSheetEvidenceReview';
+import { AgentIdCardManagement } from './admin/AgentIdCardManagement';
 
 interface Props {
   agents: PollingUnitAgentLink[];
@@ -23,7 +25,103 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [copiedToken, setCopiedToken] = useState('');
   const [copiedType, setCopiedType] = useState('');
   const [showCollationDocket, setShowCollationDocket] = useState(false);
-  const [subView, setSubView] = useState<'transmission' | 'analytics'>('transmission');
+  const [subView, setSubView] = useState<'transmission' | 'id_cards' | 'inquiries' | 'analytics' | 'evidence_review'>('transmission');
+
+  // Incident & Inquiry Admin Response States
+  const [incidents, setIncidents] = useState<AgentIncidentReport[]>(() => {
+    try {
+      const saved = localStorage.getItem('danmaje_agent_incidents');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [replyingReport, setReplyingReport] = useState<ElectionReport | null>(null);
+  const [reportReplyText, setReportReplyText] = useState('');
+  const [reportVerifyStatus, setReportVerifyStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED'>('VERIFIED');
+  const [replyingIncident, setReplyingIncident] = useState<AgentIncidentReport | null>(null);
+  const [incidentReplyText, setIncidentReplyText] = useState('');
+  const [incidentStatus, setIncidentStatus] = useState<'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED'>('RESOLVED');
+
+  const syncFromStorage = useCallback(() => {
+    try {
+      const storedAgents = localStorage.getItem('danmaje_agent_links') || localStorage.getItem('danmaje_agents');
+      if (storedAgents) {
+        const parsed = JSON.parse(storedAgents);
+        if (Array.isArray(parsed) && parsed.length > 0) setAgents(parsed);
+      }
+      const storedReports = localStorage.getItem('danmaje_election_reports');
+      if (storedReports) {
+        const parsed = JSON.parse(storedReports);
+        if (Array.isArray(parsed)) setElectionReports(parsed);
+      }
+      const storedIncidents = localStorage.getItem('danmaje_agent_incidents');
+      if (storedIncidents) {
+        const parsed = JSON.parse(storedIncidents);
+        if (Array.isArray(parsed)) setIncidents(parsed);
+      }
+    } catch {
+      // ignore storage parse error
+    }
+  }, [setAgents, setElectionReports]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (
+        e.key === 'danmaje_agent_links' ||
+        e.key === 'danmaje_agents' ||
+        e.key === 'danmaje_election_reports' ||
+        e.key === 'danmaje_agent_incidents'
+      ) {
+        syncFromStorage();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', syncFromStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', syncFromStorage);
+    };
+  }, [syncFromStorage]);
+
+  const pendingIdCardCount = agents.filter(a => a.idCardStatus === 'PENDING_APPROVAL').length;
+  const openIncidentsCount = incidents.filter(i => i.status === 'OPEN').length + electionReports.filter(r => r.inquiryDetails && !r.adminResponse).length;
+
+  const handleSaveReportReply = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replyingReport) return;
+    const now = new Date().toLocaleString();
+    const trimmed = reportReplyText.trim() || (reportVerifyStatus === 'VERIFIED' ? 'Result verified and cleared by Central Collation Desk.' : 'Reviewed by Central Collation Desk.');
+    const updated = electionReports.map(r => r.id === replyingReport.id ? {
+      ...r,
+      verificationStatus: reportVerifyStatus,
+      adminResponse: trimmed,
+      auditNotes: trimmed,
+      adminRespondedAt: now,
+      adminRespondedBy: 'Central Election Administrator'
+    } : r);
+    setElectionReports(updated);
+    localStorage.setItem('danmaje_election_reports', JSON.stringify(updated));
+    setReplyingReport(null);
+    setReportReplyText('');
+  };
+
+  const handleSaveIncidentReply = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replyingIncident) return;
+    const now = new Date().toLocaleString();
+    const updated = incidents.map(inc => inc.id === replyingIncident.id ? {
+      ...inc,
+      status: incidentStatus,
+      adminResponse: incidentReplyText.trim() || 'Situation Room acknowledged your report and dispatched field coordinators.',
+      adminRespondedAt: now,
+      adminRespondedBy: 'Situation Room Admin'
+    } : inc);
+    setIncidents(updated);
+    localStorage.setItem('danmaje_agent_incidents', JSON.stringify(updated));
+    setReplyingIncident(null);
+    setIncidentReplyText('');
+  };
 
   // Deduplicate election reports so that multiple submissions for the same PU code don't cause duplicate tallies
   const deduplicatedReports = React.useMemo(() => {
@@ -163,17 +261,27 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
             Real-time collation of polling unit agent reports across all wards in the constituency for Hon. Umar Yusuf.
           </p>
         </div>
-        <button
-          onClick={() => setShowNewAgentModal(true)}
-          className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs uppercase shadow flex items-center gap-2 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 text-[#C6A15B]" />
-          <span>Assign Agent & Generate Link</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={syncFromStorage}
+            className="bg-white hover:bg-stone-50 text-[#103C2E] border border-stone-200 px-3.5 py-2.5 rounded-xl font-bold text-xs uppercase shadow-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Sync Live Agent Data</span>
+          </button>
+          <button
+            onClick={() => setShowNewAgentModal(true)}
+            className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs uppercase shadow flex items-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 text-[#C6A15B]" />
+            <span>Assign Agent & Generate Link</span>
+          </button>
+        </div>
       </div>
 
       {/* Subview Toggle Bar */}
-      <div className="flex items-center gap-2 border-b border-stone-200 pb-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 pb-3">
         <button
           onClick={() => setSubView('transmission')}
           className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
@@ -183,7 +291,41 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
           }`}
         >
           <CheckSquare className="w-4 h-4" />
-          <span>Agent Links & Transmission Dockets</span>
+          <span>Agent Links & Dockets</span>
+        </button>
+
+        <button
+          onClick={() => { syncFromStorage(); setSubView('id_cards'); }}
+          className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+            subView === 'id_cards'
+              ? 'bg-[#103C2E] text-white shadow-md'
+              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+          }`}
+        >
+          <CreditCard className="w-4 h-4 text-[#D4AF37]" />
+          <span>ID Card Enrollments & Registry</span>
+          {pendingIdCardCount > 0 && (
+            <span className="bg-amber-400 text-[#09291F] px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums">
+              {pendingIdCardCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => { syncFromStorage(); setSubView('inquiries'); }}
+          className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+            subView === 'inquiries'
+              ? 'bg-[#103C2E] text-white shadow-md'
+              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+          }`}
+        >
+          <MessageSquare className="w-4 h-4 text-emerald-400" />
+          <span>Inquiries & Incident Logs</span>
+          {openIncidentsCount > 0 && (
+            <span className="bg-rose-500 text-white px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums">
+              {openIncidentsCount}
+            </span>
+          )}
         </button>
 
         <button
@@ -195,12 +337,164 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
           }`}
         >
           <BarChart3 className="w-4 h-4 text-[#D4AF37]" />
-          <span>Advanced Election Analytics & Statistics</span>
+          <span>Election Analytics</span>
+        </button>
+
+        <button
+          onClick={() => setSubView('evidence_review')}
+          className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+            subView === 'evidence_review'
+              ? 'bg-[#103C2E] text-white shadow-md'
+              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+          }`}
+        >
+          <FileCheck className="w-4 h-4 text-emerald-400" />
+          <span>Form EC8A Evidence Review</span>
         </button>
       </div>
 
-      {subView === 'analytics' ? (
+      {subView === 'id_cards' ? (
+        <AgentIdCardManagement agents={agents} setAgents={setAgents} onSyncFromStorage={syncFromStorage} />
+      ) : subView === 'inquiries' ? (
+        <div className="space-y-6">
+          <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h4 className="font-['Manrope'] font-extrabold text-lg text-[#103C2E] uppercase">
+                Agent Incident Logs & Direct Inquiries Desk
+              </h4>
+              <p className="text-xs text-stone-500">
+                Review field incidents and procedural questions sent by Polling Unit Agents. Your replies appear immediately in the Agent Portal.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={syncFromStorage}
+              className="bg-stone-100 hover:bg-stone-200 text-[#103C2E] px-4 py-2 rounded-xl font-bold text-xs uppercase flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh Feed</span>
+            </button>
+          </div>
+
+          {/* Dedicated Incident Reports List */}
+          <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm space-y-4">
+            <h5 className="font-bold text-sm text-[#103C2E] uppercase flex items-center gap-2 border-b border-stone-100 pb-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              <span>Field Situation Room Incident Reports ({incidents.length})</span>
+            </h5>
+
+            {incidents.length === 0 ? (
+              <div className="py-10 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200">
+                No dedicated incident reports logged by agents yet.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {incidents.map(inc => (
+                  <div key={inc.id} className="p-4 rounded-2xl border border-stone-200 bg-stone-50/70 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <strong className="text-[#103C2E] text-sm">{inc.pollingUnitName}</strong>
+                        <span className="text-stone-500 ml-2">({inc.ward} • {inc.localGovernment})</span>
+                        <span className="block text-[11px] text-stone-600">Agent: <strong>{inc.agentName}</strong> • {inc.submittedAt}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${
+                          inc.severity === 'Critical' || inc.severity === 'High' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          {inc.severity} • {inc.category}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${
+                          inc.status === 'RESOLVED' ? 'bg-emerald-100 text-emerald-800' :
+                          inc.status === 'ACKNOWLEDGED' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          {inc.status}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-stone-800 bg-white p-3 rounded-xl border border-stone-200">{inc.description}</p>
+                    {inc.adminResponse && (
+                      <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl text-emerald-950">
+                        <strong className="block text-[10px] uppercase text-emerald-800">Admin Response ({inc.adminRespondedAt}):</strong>
+                        <p>{inc.adminResponse}</p>
+                      </div>
+                    )}
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplyingIncident(inc);
+                          setIncidentReplyText(inc.adminResponse || '');
+                          setIncidentStatus(inc.status === 'OPEN' ? 'RESOLVED' : inc.status);
+                        }}
+                        className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl font-bold text-[11px] uppercase flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Reply className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        <span>{inc.adminResponse ? 'Update Admin Response' : 'Respond to Agent'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Election Report Inquiries & Notes */}
+          <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm space-y-4">
+            <h5 className="font-bold text-sm text-[#103C2E] uppercase flex items-center gap-2 border-b border-stone-100 pb-2">
+              <MessageSquare className="w-4 h-4 text-emerald-700" />
+              <span>Polling Unit Result Inquiries & Verification Replies</span>
+            </h5>
+            {deduplicatedReports.filter(r => r.inquiryDetails || r.notes || r.adminResponse).length === 0 ? (
+              <div className="py-10 text-center text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200">
+                No inquiries attached to polling unit result transmissions yet.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {deduplicatedReports.filter(r => r.inquiryDetails || r.notes || r.adminResponse).map(rep => (
+                  <div key={rep.id} className="p-4 rounded-2xl border border-stone-200 bg-stone-50/70 space-y-2 text-xs">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div>
+                        <strong className="text-[#103C2E]">{rep.pollingUnitName}</strong>
+                        <span className="text-stone-500 ml-2">Agent: {rep.agentName} ({rep.phone})</span>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${
+                        rep.verificationStatus === 'VERIFIED' ? 'bg-emerald-100 text-emerald-800' :
+                        rep.verificationStatus === 'REJECTED' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {rep.verificationStatus || 'PENDING'}
+                      </span>
+                    </div>
+                    {rep.inquiryDetails && <p className="bg-amber-50 p-2.5 rounded-xl border border-amber-200 text-amber-950"><strong>Agent Inquiry:</strong> {rep.inquiryDetails}</p>}
+                    {rep.notes && <p className="bg-white p-2.5 rounded-xl border border-stone-200 text-stone-700"><strong>Field Notes:</strong> {rep.notes}</p>}
+                    {rep.adminResponse && (
+                      <p className="bg-emerald-50 p-2.5 rounded-xl border border-emerald-200 text-emerald-950">
+                        <strong>Admin Reply ({rep.adminRespondedAt || 'Verified'}):</strong> {rep.adminResponse}
+                      </p>
+                    )}
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplyingReport(rep);
+                          setReportReplyText(rep.adminResponse || rep.auditNotes || '');
+                          setReportVerifyStatus(rep.verificationStatus || 'VERIFIED');
+                        }}
+                        className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl font-bold text-[11px] uppercase flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Reply className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        <span>Reply & Verify Report</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : subView === 'analytics' ? (
         <ElectionAnalyticsModule agents={agents} electionReports={electionReports} />
+      ) : subView === 'evidence_review' ? (
+        <ResultSheetEvidenceReview electionReports={electionReports} setElectionReports={setElectionReports} agents={agents} />
       ) : (
         <>
           {/* KPI Summary Cards */}
@@ -649,7 +943,7 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                         {margin >= 0 ? `+${margin}` : margin}
                       </span>
                     </td>
-                    <td className="p-3 text-stone-600 text-xs max-w-xs space-y-1">
+                    <td className="p-3 text-stone-600 text-xs max-w-xs space-y-1.5">
                       {rep.inquiryDetails && (
                         <div className="bg-amber-50 p-1.5 rounded border border-amber-200 text-amber-900 text-[11px]">
                           <strong>Inquiry:</strong> {rep.inquiryDetails}
@@ -660,9 +954,26 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                           <strong>Note:</strong> {rep.notes}
                         </div>
                       )}
-                      {!rep.inquiryDetails && !rep.notes && (
+                      {rep.adminResponse && (
+                        <div className="bg-emerald-50 p-1.5 rounded border border-emerald-200 text-emerald-900 text-[11px]">
+                          <strong>Admin Reply:</strong> {rep.adminResponse}
+                        </div>
+                      )}
+                      {!rep.inquiryDetails && !rep.notes && !rep.adminResponse && (
                         <span className="text-stone-400 italic text-[11px]">Certified - Normal conduct</span>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplyingReport(rep);
+                          setReportReplyText(rep.adminResponse || rep.auditNotes || '');
+                          setReportVerifyStatus(rep.verificationStatus || 'VERIFIED');
+                        }}
+                        className="mt-1 inline-flex items-center gap-1 bg-stone-100 hover:bg-[#103C2E] hover:text-white text-[#103C2E] px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition cursor-pointer"
+                      >
+                        <Reply className="w-3 h-3" />
+                        <span>{rep.adminResponse ? 'Edit Reply' : 'Respond / Verify'}</span>
+                      </button>
                     </td>
                   </tr>
                 );
@@ -888,6 +1199,118 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         </div>
       )}
         </>
+      )}
+
+      {/* Admin Reply & Verification Modal for Election Report */}
+      {replyingReport && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handleSaveReportReply} className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-[#C6A15B] text-xs">
+            <div className="flex justify-between items-center border-b border-stone-100 pb-3">
+              <div>
+                <h4 className="font-['Manrope'] font-extrabold text-base text-[#103C2E] uppercase">
+                  Respond to Agent & Verify Result
+                </h4>
+                <span className="text-stone-500">{replyingReport.pollingUnitName} • {replyingReport.agentName}</span>
+              </div>
+              <button type="button" onClick={() => setReplyingReport(null)} className="text-stone-400 hover:text-stone-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {replyingReport.inquiryDetails && (
+              <div className="bg-amber-50 p-3 rounded-xl border border-amber-200 text-amber-950">
+                <strong className="block text-[10px] uppercase">Agent Inquiry:</strong>
+                <p>{replyingReport.inquiryDetails}</p>
+              </div>
+            )}
+            <div className="space-y-1">
+              <label className="font-bold text-[#103C2E] uppercase block">Verification Decision</label>
+              <select
+                value={reportVerifyStatus}
+                onChange={(e) => setReportVerifyStatus(e.target.value as 'PENDING' | 'VERIFIED' | 'REJECTED')}
+                className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-bold text-[#103C2E]"
+              >
+                <option value="VERIFIED">VERIFIED — Result Accepted</option>
+                <option value="PENDING">PENDING — Needs Further Review</option>
+                <option value="REJECTED">REJECTED — Correction Requested</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="font-bold text-[#103C2E] uppercase block">Official Admin Response (Visible to Agent)</label>
+              <textarea
+                rows={4}
+                required
+                placeholder="Write clear feedback or directives back to the polling unit agent..."
+                value={reportReplyText}
+                onChange={(e) => setReportReplyText(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#103C2E]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setReplyingReport(null)} className="px-4 py-2.5 rounded-xl bg-stone-100 text-stone-700 font-bold uppercase cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" className="px-5 py-2.5 rounded-xl bg-[#103C2E] text-white font-bold uppercase flex items-center gap-1.5 cursor-pointer">
+                <Send className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>Send Response & Save</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Admin Reply Modal for Field Incident Log */}
+      {replyingIncident && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <form onSubmit={handleSaveIncidentReply} className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-[#C6A15B] text-xs">
+            <div className="flex justify-between items-center border-b border-stone-100 pb-3">
+              <div>
+                <h4 className="font-['Manrope'] font-extrabold text-base text-[#103C2E] uppercase">
+                  Situation Room Incident Response
+                </h4>
+                <span className="text-stone-500">{replyingIncident.pollingUnitName} • {replyingIncident.agentName}</span>
+              </div>
+              <button type="button" onClick={() => setReplyingIncident(null)} className="text-stone-400 hover:text-stone-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="bg-stone-50 p-3 rounded-xl border border-stone-200 text-stone-800">
+              <strong className="block text-[10px] uppercase text-stone-500">{replyingIncident.category} ({replyingIncident.severity})</strong>
+              <p>{replyingIncident.description}</p>
+            </div>
+            <div className="space-y-1">
+              <label className="font-bold text-[#103C2E] uppercase block">Incident Status</label>
+              <select
+                value={incidentStatus}
+                onChange={(e) => setIncidentStatus(e.target.value as 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED')}
+                className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-bold text-[#103C2E]"
+              >
+                <option value="ACKNOWLEDGED">ACKNOWLEDGED — Situation Room Reviewing</option>
+                <option value="RESOLVED">RESOLVED — Directive Issued</option>
+                <option value="OPEN">OPEN — Remains Under Monitoring</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="font-bold text-[#103C2E] uppercase block">Direct Reply to Agent *</label>
+              <textarea
+                rows={4}
+                required
+                placeholder="Write official guidance or action taken to display in the agent portal..."
+                value={incidentReplyText}
+                onChange={(e) => setIncidentReplyText(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#103C2E]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setReplyingIncident(null)} className="px-4 py-2.5 rounded-xl bg-stone-100 text-stone-700 font-bold uppercase cursor-pointer">
+                Cancel
+              </button>
+              <button type="submit" className="px-5 py-2.5 rounded-xl bg-[#103C2E] text-white font-bold uppercase flex items-center gap-1.5 cursor-pointer">
+                <Send className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>Send Reply to Agent</span>
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

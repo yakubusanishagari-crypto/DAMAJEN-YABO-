@@ -175,6 +175,15 @@ export interface ProgramApplication {
   verifiedBy?: string;
 }
 
+export type IdCardEnrollmentStatus = 'NOT_ENROLLED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+
+export interface IdCardAuditEvent {
+  action: string;
+  timestamp: string;
+  actor: string;
+  note?: string;
+}
+
 export interface PollingUnitAgentLink {
   id: string;
   agentName: string;
@@ -189,7 +198,26 @@ export interface PollingUnitAgentLink {
   password: string;
   createdAt: string;
   isUsed: boolean;
-  status?: 'PENDING' | 'SUBMITTED';
+  status?: 'PENDING' | 'SUBMITTED' | 'VERIFIED' | 'REVOKED' | 'SUSPENDED' | string;
+  // Agent ID Card Enrollment & Admin Approval Fields
+  fullName?: string;
+  gender?: 'Male' | 'Female' | string;
+  email?: string;
+  dateOfBirth?: string;
+  nin?: string;
+  votersCardNumber?: string;
+  residentialAddress?: string;
+  partyName?: string;
+  designation?: string;
+  passportPhotoUrl?: string;
+  emergencyContact?: string;
+  idCardStatus?: IdCardEnrollmentStatus;
+  idCardSubmittedAt?: string;
+  idCardReviewedAt?: string;
+  idCardReviewedBy?: string;
+  idCardAdminNotes?: string;
+  idCardNumber?: string;
+  idCardHistory?: IdCardAuditEvent[];
 }
 
 export interface ElectionReport {
@@ -214,7 +242,33 @@ export interface ElectionReport {
   notes?: string;
   inquiryDetails?: string;
   incidentsReported?: string;
+  ec8aPhotoUrl?: string;
+  evidenceVerifiedStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'PENDING_REVIEW';
+  auditNotes?: string;
+  verificationStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  adminResponse?: string;
+  adminRespondedAt?: string;
+  adminRespondedBy?: string;
   submittedAt: string;
+}
+
+export interface AgentIncidentReport {
+  id: string;
+  agentId: string;
+  linkId: string;
+  agentName: string;
+  pollingUnitName: string;
+  pollingUnitCode: string;
+  ward: string;
+  localGovernment: string;
+  category: string;
+  severity: 'Low' | 'Medium' | 'High' | 'Critical';
+  description: string;
+  submittedAt: string;
+  status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+  adminResponse?: string;
+  adminRespondedAt?: string;
+  adminRespondedBy?: string;
 }
 
 export interface SmsBroadcastRecord {

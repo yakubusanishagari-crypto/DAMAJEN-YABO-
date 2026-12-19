@@ -212,6 +212,38 @@ export default function App() {
     localStorage.setItem('danmaje_election_reports', JSON.stringify(electionReports));
   }, [electionReports]);
 
+  // Keep App state synchronized with updates from Agent Portal (ID card enrollments, reports, EC8A evidence)
+  useEffect(() => {
+    const syncStorage = () => {
+      try {
+        const storedAgents = localStorage.getItem('danmaje_agent_links') || localStorage.getItem('danmaje_agents');
+        if (storedAgents) {
+          const parsed = JSON.parse(storedAgents);
+          if (Array.isArray(parsed) && parsed.length > 0) setAgents(parsed);
+        }
+        const storedReports = localStorage.getItem('danmaje_election_reports');
+        if (storedReports) {
+          const parsed = JSON.parse(storedReports);
+          if (Array.isArray(parsed)) setElectionReports(parsed);
+        }
+      } catch {
+        // Ignore parse failures
+      }
+    };
+
+    if (adminOpen) {
+      syncStorage();
+    }
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'danmaje_agent_links' || e.key === 'danmaje_agents' || e.key === 'danmaje_election_reports') {
+        syncStorage();
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [adminOpen]);
+
   // Synchronize public portal datasets from backend API on mount
   useEffect(() => {
     let active = true;
