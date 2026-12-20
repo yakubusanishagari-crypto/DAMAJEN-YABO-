@@ -14,6 +14,7 @@ import {
   LogOut,
   Mail,
   Menu,
+  MessageSquare,
   Settings,
   Shield,
   Users,
@@ -29,7 +30,8 @@ import {
   NewsArticle,
   PollingUnitAgentLink,
   ProgramApplication,
-  Project
+  Project,
+  TownHallTopic
 } from '../types';
 import { ConstituencyStats } from '../App';
 import { Language, Translations } from '../utils/i18n';
@@ -65,11 +67,13 @@ import {
   deleteAdminPetition,
   deleteAdminProgram,
   deleteAdminProject,
+  deleteTownHallTopic,
   fetchAdminApplications,
   fetchAdminAnalytics,
   fetchAdminContacts,
   fetchAdminPetitions,
   fetchPublicPortalBootstrap,
+  fetchTownHallTopics,
   resetAdminAnalytics,
   saveAdminStats,
   saveAdminTranslations,
@@ -79,7 +83,8 @@ import {
   updateAdminNews,
   updateAdminPetition,
   updateAdminProgram,
-  updateAdminProject
+  updateAdminProject,
+  updateTownHallStatus
 } from '../utils/apiSync';
 import { DashboardTab, LocalActivityLog } from '../components/admin/types';
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
@@ -92,6 +97,7 @@ import { AdminApplicationsTab } from '../components/admin/AdminApplicationsTab';
 import { AdminPetitionsTab } from '../components/admin/AdminPetitionsTab';
 import { AdminGalleryTab } from '../components/admin/AdminGalleryTab';
 import { AdminEnquiriesTab } from '../components/admin/AdminEnquiriesTab';
+import { AdminTownHallTab } from '../components/admin/AdminTownHallTab';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import { DossierReviewModal } from '../components/admin/DossierReviewModal';
 
@@ -136,6 +142,7 @@ const getAllowedTabsForRole = (role: AdminRole): DashboardTab[] => {
         'petitions',
         'gallery',
         'enquiries',
+        'townhall',
         'election',
         'cybersecurity',
         'settings'
@@ -150,10 +157,11 @@ const getAllowedTabsForRole = (role: AdminRole): DashboardTab[] => {
         'empowerment',
         'gallery',
         'enquiries',
+        'townhall',
         'settings'
       ];
     case 'News Editor':
-      return ['overview', 'analytics', 'news', 'gallery', 'enquiries'];
+      return ['overview', 'analytics', 'news', 'gallery', 'enquiries', 'townhall'];
     case 'Projects Manager':
       return ['overview', 'analytics', 'projects', 'empowerment', 'applications', 'petitions'];
     case 'Translation Manager':
@@ -198,12 +206,14 @@ export const AdminDashboard: React.FC<Props> = ({
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'users' | 'stats' | 'translations' | 'security'>('security');
+  const [settingsTab, setSettingsTab] = useState<'users' | 'stats' | 'translations' | 'storage' | 'security'>('security');
   const [cmsError, setCmsError] = useState<string | null>(null);
 
-  // Server-backed applications & petitions state
+  // Server-backed applications, petitions, town hall & election alert state
   const [applications, setApplications] = useState<ProgramApplication[]>([]);
   const [petitions, setPetitions] = useState<ProgramApplication[]>([]);
+  const [townHallTopics, setTownHallTopics] = useState<TownHallTopic[]>([]);
+  const [openElectionIncidents, setOpenElectionIncidents] = useState(0);
 
   // Review & Modal State
   const [reviewTarget, setReviewTarget] = useState<{ record: ProgramApplication; isPetition: boolean } | null>(null);
@@ -326,6 +336,15 @@ export const AdminDashboard: React.FC<Props> = ({
     }
   }, [setContacts]);
 
+  const syncTownHallTopics = useCallback(async () => {
+    try {
+      const data = await fetchTownHallTopics();
+      setTownHallTopics(data);
+    } catch (err: any) {
+      setCmsError(err?.message || 'Unable to sync Town Hall proposals from server.');
+    }
+  }, []);
+
   const syncRoleScopedWorkspace = useCallback(
     async (user: AuthenticatedAdminUser) => {
       try {
@@ -343,8 +362,12 @@ export const AdminDashboard: React.FC<Props> = ({
 
       if (['Chief Administrator', 'Content Manager', 'News Editor'].includes(user.role)) {
         try {
-          const contactRows = await fetchAdminContacts();
+          const [contactRows, topicRows] = await Promise.all([
+            fetchAdminContacts(),
+            fetchTownHallTopics()
+          ]);
           setContacts(contactRows);
+          setTownHallTopics(topicRows);
         } catch {}
       }
 
@@ -364,6 +387,9 @@ export const AdminDashboard: React.FC<Props> = ({
           const electionData = await fetchAdminElectionOverviewApi();
           if (Array.isArray(electionData.agents)) setAgents(electionData.agents);
           if (Array.isArray(electionData.electionReports)) setElectionReports(electionData.electionReports);
+          if (Array.isArray(electionData.incidents)) {
+            setOpenElectionIncidents(electionData.incidents.filter(i => i.status === 'OPEN').length);
+          }
         } catch {}
       }
     },
@@ -457,19 +483,35 @@ export const AdminDashboard: React.FC<Props> = ({
     };
   }, [authenticatedUser, sessionInfo, fetchServerSecurityData, handleLogout]);
 
-  // Refresh applications/petitions/analytics from backend when switching tabs
+  // Refresh role-scoped queues when switching tabs + 15s live polling / window focus sync
   useEffect(() => {
     if (!authenticatedUser) return;
     if (activeTab === 'applications') {
-      syncApplications();
+      void syncApplications();
     } else if (activeTab === 'petitions') {
-      syncPetitions();
+      void syncPetitions();
     } else if (activeTab === 'enquiries') {
-      syncContacts();
+      void syncContacts();
+    } else if (activeTab === 'townhall') {
+      void syncTownHallTopics();
     } else if (activeTab === 'analytics' || activeTab === 'overview') {
       void syncServerAnalytics();
+      void syncRoleScopedWorkspace(authenticatedUser);
     }
-  }, [activeTab, authenticatedUser, syncApplications, syncPetitions, syncContacts, syncServerAnalytics]);
+  }, [activeTab, authenticatedUser, syncApplications, syncPetitions, syncContacts, syncTownHallTopics, syncServerAnalytics, syncRoleScopedWorkspace]);
+
+  useEffect(() => {
+    if (!authenticatedUser) return;
+    const interval = setInterval(() => {
+      void syncRoleScopedWorkspace(authenticatedUser);
+    }, 15000);
+    const onFocus = () => void syncRoleScopedWorkspace(authenticatedUser);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [authenticatedUser, syncRoleScopedWorkspace]);
 
   const allowedTabs = getAllowedTabsForRole(adminRole);
 
@@ -874,6 +916,32 @@ export const AdminDashboard: React.FC<Props> = ({
     }
   };
 
+  // Town Hall Moderation
+  const handleUpdateTownHallStatus = async (
+    id: string,
+    status: TownHallTopic['status']
+  ): Promise<void> => {
+    setCmsError(null);
+    try {
+      const updatedRecord = await updateTownHallStatus(id, status);
+      setTownHallTopics(prev => prev.map(t => (t.id === id ? updatedRecord : t)));
+      recordLocalActivity(`Updated Town Hall proposal #${id} status to ${status}`);
+    } catch (err: any) {
+      setCmsError(err?.message || 'Failed to update Town Hall proposal status.');
+    }
+  };
+
+  const handleDeleteTownHallTopic = async (id: string): Promise<void> => {
+    setCmsError(null);
+    try {
+      await deleteTownHallTopic(id);
+      setTownHallTopics(prev => prev.filter(t => t.id !== id));
+      recordLocalActivity(`Deleted Town Hall proposal #${id}`);
+    } catch (err: any) {
+      setCmsError(err?.message || 'Failed to delete Town Hall proposal.');
+    }
+  };
+
   // Headline Stats & Translations
   const handleSaveStats = async (nextStats: ConstituencyStats): Promise<boolean> => {
     setCmsError(null);
@@ -913,9 +981,10 @@ export const AdminDashboard: React.FC<Props> = ({
     { id: 'petitions', label: '8. PETITIONS & TICKETS', icon: FileCheck, count: petitions.length },
     { id: 'gallery', label: '9. PHOTOS & VIDEOS', icon: Film, count: gallery.length },
     { id: 'enquiries', label: '10. ENQUIRIES', icon: Mail, count: contacts.length },
-    { id: 'election', label: '11. ELECTION RESULTS & AGENTS', icon: CheckSquare },
-    { id: 'cybersecurity', label: '12. SECURITY OPERATIONS', icon: Shield },
-    { id: 'settings', label: '13. USER SETTINGS', icon: Settings }
+    { id: 'townhall', label: '11. TOWN HALL FORUM', icon: MessageSquare, count: townHallTopics.length },
+    { id: 'election', label: '12. ELECTION RESULTS & AGENTS', icon: CheckSquare },
+    { id: 'cybersecurity', label: '13. SECURITY OPERATIONS', icon: Shield },
+    { id: 'settings', label: '14. USER SETTINGS', icon: Settings }
   ];
   const navItems = allNavItems.filter(item => allowedTabs.includes(item.id));
 
@@ -1083,6 +1152,10 @@ export const AdminDashboard: React.FC<Props> = ({
               petitions={petitions}
               contacts={contacts}
               gallery={gallery}
+              townHallTopics={townHallTopics}
+              agents={agents}
+              electionReports={electionReports}
+              openElectionIncidents={openElectionIncidents}
               analyticsStore={analyticsStore}
               allowedTabs={allowedTabs}
               setActiveTab={setActiveTab}
@@ -1182,6 +1255,15 @@ export const AdminDashboard: React.FC<Props> = ({
               onRefresh={syncContacts}
               onUpdateStatus={handleUpdateEnquiryStatus}
               onDelete={handleDeleteEnquiry}
+            />
+          )}
+
+          {activeTab === 'townhall' && (
+            <AdminTownHallTab
+              topics={townHallTopics}
+              onRefresh={() => void syncTownHallTopics()}
+              onUpdateStatus={handleUpdateTownHallStatus}
+              onDelete={handleDeleteTownHallTopic}
             />
           )}
 

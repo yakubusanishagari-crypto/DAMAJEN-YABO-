@@ -9,6 +9,7 @@ export type DashboardTab =
   | 'petitions'
   | 'gallery'
   | 'enquiries'
+  | 'townhall'
   | 'election'
   | 'cybersecurity'
   | 'settings';

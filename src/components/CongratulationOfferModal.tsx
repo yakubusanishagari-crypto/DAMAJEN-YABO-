@@ -1,9 +1,10 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ProgramApplication } from '../types';
 import { 
   Printer, Download, X, Award, CheckCircle2, ShieldCheck, 
   MapPin, Calendar, FileText, Building2, User 
 } from 'lucide-react';
+import { getInMemoryAuthToken } from '../utils/adminAuth';
 
 interface Props {
   application: ProgramApplication;
@@ -12,6 +13,47 @@ interface Props {
 
 export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose }) => {
   const offerRef = useRef<HTMLDivElement>(null);
+  const [resolvedPassportPhoto, setResolvedPassportPhoto] = useState<string>(
+    application.passportPhoto && !application.passportPhoto.startsWith('/api/files/')
+      ? application.passportPhoto
+      : ''
+  );
+
+  useEffect(() => {
+    let active = true;
+    const raw = application.passportPhoto || '';
+    if (!raw) {
+      setResolvedPassportPhoto('');
+      return;
+    }
+    if (!raw.startsWith('/api/files/')) {
+      setResolvedPassportPhoto(raw);
+      return;
+    }
+
+    const token = getInMemoryAuthToken();
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    fetch(raw, { headers, credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error('Protected file'))))
+      .then((blob) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (active && typeof reader.result === 'string') {
+            setResolvedPassportPhoto(reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(() => {
+        if (active) setResolvedPassportPhoto('');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [application.passportPhoto]);
 
   const handlePrint = () => {
     window.print();
@@ -71,7 +113,7 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
       <div><strong>LGA / WARD:</strong> ${application.lga || 'Yabo/Shagari'} • ${application.wardOrTown}</div>
     </div>
     <div class="photo-frame">
-      ${application.passportPhoto ? `<img src="${application.passportPhoto}" alt="Applicant Photo" />` : '<div style="display:flex;height:100%;align-items:center;justify-content:center;font-size:10px;color:#888;">OFFICIAL BIOMETRIC PHOTO</div>'}
+      ${resolvedPassportPhoto ? `<img src="${resolvedPassportPhoto}" alt="Applicant Photo" />` : '<div style="display:flex;height:100%;align-items:center;justify-content:center;font-size:10px;color:#888;">OFFICIAL BIOMETRIC PHOTO</div>'}
     </div>
   </div>
 
@@ -249,9 +291,9 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
 
             {/* Prominent Biometric Passport Photo */}
             <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-xl overflow-hidden border-2 border-[#D4AF37] bg-stone-100 shadow-md shrink-0 flex flex-col items-center justify-center relative p-0.5">
-              {application.passportPhoto ? (
+              {resolvedPassportPhoto ? (
                 <img
-                  src={application.passportPhoto}
+                  src={resolvedPassportPhoto}
                   alt={application.applicantName}
                   className="w-full h-full object-cover rounded-lg"
                 />

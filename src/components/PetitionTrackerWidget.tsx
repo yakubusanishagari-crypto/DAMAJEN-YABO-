@@ -295,6 +295,8 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
                 <input
                   type="text"
                   required
+                  minLength={3}
+                  maxLength={200}
                   placeholder="e.g. Request for solar borehole repair in ward"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
@@ -307,7 +309,9 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
                 <textarea
                   rows={3}
                   required
-                  placeholder="Provide details regarding your petition, request, or service ticket..."
+                  minLength={10}
+                  maxLength={5000}
+                  placeholder="Provide details regarding your petition, request, or service ticket (min 10 chars)..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium"
@@ -344,8 +348,8 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
               <h3 className="font-mono font-black text-xl text-[#103C2E]">{searchedResult.referenceNumber}</h3>
             </div>
             <span className="bg-emerald-100 text-emerald-800 px-4 py-2 rounded-full text-xs font-black uppercase tracking-wider border border-emerald-300 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
-              STATUS: {searchedResult.status}
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+              <span>STATUS: {searchedResult.status}</span>
             </span>
           </div>
 

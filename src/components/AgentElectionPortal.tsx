@@ -148,14 +148,20 @@ export const AgentElectionPortal: React.FC<Props> = ({
   }, [initialToken]);
 
   useEffect(() => {
-    const handleFocus = () => {
-      if (getAgentSessionToken()) {
+    const syncWhenActive = () => {
+      if (document.visibilityState === 'visible' && getAgentSessionToken()) {
         void syncPortalData(false);
       }
     };
-    window.addEventListener('focus', handleFocus);
+    const interval = window.setInterval(syncWhenActive, 15000);
+    window.addEventListener('focus', syncWhenActive);
+    document.addEventListener('visibilitychange', syncWhenActive);
+    window.addEventListener('online', syncWhenActive);
     return () => {
-      window.removeEventListener('focus', handleFocus);
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncWhenActive);
+      document.removeEventListener('visibilitychange', syncWhenActive);
+      window.removeEventListener('online', syncWhenActive);
     };
   }, [syncPortalData]);
 

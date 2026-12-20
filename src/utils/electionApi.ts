@@ -1,5 +1,3 @@
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { auth, storage } from '../firebase';
 import { AgentIncidentReport, ElectionReport, PollingUnitAgentLink } from '../types';
 import { adminFetch } from './adminAuth';
 
@@ -167,32 +165,6 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
     throw new Error((data as { error?: string })?.error || `Request failed with status ${res.status}`);
   }
   return data as T;
-}
-
-export async function uploadToFirebaseStorageIfAuthed(
-  dataUrlOrBlob: string | Blob,
-  pathBuilder: (uid: string) => string,
-  mimeType = 'image/jpeg'
-): Promise<{ storagePath: string; downloadUrl: string } | null> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) return null;
-
-  try {
-    let blob: Blob;
-    if (typeof dataUrlOrBlob === 'string') {
-      const response = await fetch(dataUrlOrBlob);
-      blob = await response.blob();
-    } else {
-      blob = dataUrlOrBlob;
-    }
-    const targetPath = pathBuilder(user.uid);
-    const storageRef = ref(storage, targetPath);
-    await uploadBytes(storageRef, blob, { contentType: blob.type || mimeType });
-    const downloadUrl = await getDownloadURL(storageRef);
-    return { storagePath: targetPath, downloadUrl };
-  } catch {
-    return null;
-  }
 }
 
 // ==================== PUBLIC & AGENT API FUNCTIONS ====================

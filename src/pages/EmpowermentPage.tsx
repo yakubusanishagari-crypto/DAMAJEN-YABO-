@@ -9,7 +9,7 @@ import {
 import { Language, t, Translations } from '../utils/i18n';
 import { ApplicationSlipModal } from '../components/ApplicationSlipModal';
 import { ApplicationTracker } from '../components/ApplicationTracker';
-import { submitCitizenApplication, uploadValidatedMedia, saveApplicationDraft, loadApplicationDraft } from '../utils/apiSync';
+import { submitCitizenApplication, uploadValidatedMedia, prepareAndUploadImageFile, inferUploadMimeType, saveApplicationDraft, loadApplicationDraft } from '../utils/apiSync';
 
 interface Props {
   programs: EmpowermentProgram[];
@@ -79,6 +79,7 @@ export const EmpowermentPage: React.FC<Props> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [uploadError, setUploadError] = useState('');
+  const [passportPreviewUrl, setPassportPreviewUrl] = useState('');
   const [honeypotWebsite, setHoneypotWebsite] = useState('');
   const [createdApplication, setCreatedApplication] = useState<ProgramApplication | null>(null);
   const [showSlipModal, setShowSlipModal] = useState(false);
@@ -152,52 +153,56 @@ export const EmpowermentPage: React.FC<Props> = ({
     }
   };
 
-  // Document Upload Handler (validates size, MIME type & uploads via hardened server check)
-  const handleFileUpload = (docType: string, e: React.ChangeEvent<HTMLInputElement>) => {
+  // Document Upload Handler (optimizes images, validates size & MIME type, and uploads via hardened server check)
+  const handleFileUpload = async (docType: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setUploadError('');
 
-    const allowed: Array<'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf'> = [
-      'image/jpeg',
-      'image/png',
-      'image/webp',
-      'application/pdf',
-    ];
-    if (!allowed.includes(file.type as any)) {
+    const detectedMime = inferUploadMimeType(file);
+    if (!detectedMime) {
       setUploadError('Unsupported document format. Please upload JPG, PNG, WEBP, or PDF files only.');
       return;
     }
-    if (file.size > 4 * 1024 * 1024) {
-      setUploadError('Uploaded file exceeds the 4 MB maximum limit.');
-      return;
-    }
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = reader.result as string;
-      let storedUrl = dataUrl;
-      try {
+    try {
+      let storedUrl = '';
+      let sizeLabel = `${(file.size / 1024).toFixed(1)} KB`;
+
+      if (detectedMime === 'application/pdf') {
+        if (file.size > 5 * 1024 * 1024) {
+          setUploadError('Uploaded PDF exceeds the 5 MB maximum limit.');
+          return;
+        }
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Failed to read selected PDF file.'));
+          reader.readAsDataURL(file);
+        });
         const uploaded = await uploadValidatedMedia({
-          fileName: file.name,
-          mimeType: file.type as 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf',
+          fileName: file.name || `${docType}.pdf`,
+          mimeType: 'application/pdf',
           dataBase64: dataUrl,
           visibility: 'private',
           category: docType,
         });
         storedUrl = uploaded.url;
-      } catch (err) {
-        if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
-          setUploadError(err.message);
-          return;
-        }
+      } else {
+        const uploaded = await prepareAndUploadImageFile(file, {
+          visibility: 'private',
+          category: docType,
+        });
+        storedUrl = uploaded.url;
+        sizeLabel = `${(uploaded.sizeBytes / 1024).toFixed(1)} KB`;
       }
 
       const newDoc: AttachedDocument = {
         id: `doc-${Date.now()}`,
         name: file.name,
         type: docType,
-        size: `${(file.size / 1024).toFixed(1)} KB`,
+        size: sizeLabel,
         dataUrl: storedUrl,
         uploadedAt: new Date().toISOString().split('T')[0]
       };
@@ -205,8 +210,9 @@ export const EmpowermentPage: React.FC<Props> = ({
         ...prev,
         documents: [...prev.documents.filter(d => d.type !== docType), newDoc]
       }));
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to upload document to server.');
+    }
   };
 
   const handleRemoveDoc = (docType: string) => {
@@ -232,41 +238,26 @@ export const EmpowermentPage: React.FC<Props> = ({
     }));
   };
 
-  const handlePassportPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePassportPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setUploadError('');
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setUploadError('Passport photograph must be a JPG, PNG, or WEBP image.');
-      return;
-    }
-    if (file.size > 4 * 1024 * 1024) {
-      setUploadError('Passport photograph exceeds the 4 MB limit.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = reader.result as string;
-      try {
-        await uploadValidatedMedia({
-          fileName: file.name,
-          mimeType: file.type as 'image/jpeg' | 'image/png' | 'image/webp',
-          dataBase64: dataUrl,
-          visibility: 'private',
-          category: 'passport_photo',
-        });
-      } catch (err) {
-        if (err instanceof Error && err.message && !err.message.toLowerCase().includes('fetch')) {
-          setUploadError(err.message);
-          return;
-        }
-      }
+    try {
+      const uploaded = await prepareAndUploadImageFile(file, {
+        visibility: 'private',
+        category: 'passport_photo',
+        fixedWidth: 320,
+        fixedHeight: 380,
+      });
+      setPassportPreviewUrl(uploaded.previewDataUrl);
       setFormData(prev => ({
         ...prev,
-        passportPhoto: dataUrl
+        passportPhoto: uploaded.url
       }));
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to upload passport photograph.');
+    }
   };
 
   const handleUseSamplePassport = () => {
@@ -286,6 +277,7 @@ export const EmpowermentPage: React.FC<Props> = ({
         <text x="150" y="310" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="#D4AF37" text-anchor="middle" letter-spacing="1">OFFICIAL CITIZEN PASSPORT</text>
       </svg>
     `);
+    setPassportPreviewUrl(samplePassportDataUrl);
     setFormData(prev => ({
       ...prev,
       passportPhoto: samplePassportDataUrl
@@ -331,11 +323,22 @@ export const EmpowermentPage: React.FC<Props> = ({
   };
 
   // Step Validation
-  const canProceedStep1 = formData.applicantName.trim() && formData.phone.trim() && formData.nin.trim() && formData.wardOrTown.trim();
-  const canProceedStep2 = formData.highestEducation && formData.employmentStatus && formData.qualifications.trim();
-  const canProceedStep3 = formData.statement.trim() && formData.statement.length >= 20;
+  const canProceedStep1 = Boolean(formData.applicantName.trim() && formData.phone.trim() && formData.nin.trim() && formData.wardOrTown.trim());
+  const canProceedStep2 = Boolean(formData.highestEducation && formData.employmentStatus && formData.qualifications.trim());
+  const canProceedStep3 = Boolean(formData.statement.trim() && formData.statement.trim().length >= 10);
   const canProceedStep4 = true; // Documents can be optional or uploaded
   const canSubmit = canProceedStep1 && canProceedStep2 && canProceedStep3 && formData.attestationAgreed;
+
+  const currentStepHint =
+    currentStep === 1 && !canProceedStep1
+      ? 'Complete Full Legal Name, NIN (11 digits), Primary Phone, and Ward / Community to continue.'
+      : currentStep === 2 && !canProceedStep2
+      ? 'Complete your Highest Education Level, Current Vocation, and Academic / Skill Qualifications to continue.'
+      : currentStep === 3 && !canProceedStep3
+      ? 'Please enter a personal statement of at least 10 characters explaining how this programme supports you.'
+      : currentStep === 5 && !formData.attestationAgreed
+      ? 'Tick the Solemn Applicant Attestation & Declaration checkbox above before submitting.'
+      : '';
 
   const handleApplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -413,9 +416,14 @@ export const EmpowermentPage: React.FC<Props> = ({
       setSavedDraftKey('');
       setHasSavedDraft(false);
 
-      setCreatedApplication(savedRecord);
+      setCreatedApplication(
+        passportPreviewUrl && savedRecord.passportPhoto?.startsWith('/api/files/')
+          ? { ...savedRecord, passportPhoto: passportPreviewUrl }
+          : savedRecord
+      );
       setShowSlipModal(true);
       setFormData(initialForm);
+      setPassportPreviewUrl('');
       setCurrentStep(1);
       setSelectedProgram(null);
     } catch (err) {
@@ -707,9 +715,9 @@ export const EmpowermentPage: React.FC<Props> = ({
                     <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
                       {/* Photo Frame */}
                       <div className="w-28 h-36 rounded-xl overflow-hidden border-2 border-[#103C2E] bg-white shrink-0 shadow-sm flex flex-col items-center justify-center relative">
-                        {formData.passportPhoto ? (
+                        {(passportPreviewUrl || formData.passportPhoto) ? (
                           <img
-                            src={formData.passportPhoto}
+                            src={passportPreviewUrl || formData.passportPhoto}
                             alt="Passport Photo Preview"
                             className="w-full h-full object-cover"
                           />
@@ -759,7 +767,10 @@ export const EmpowermentPage: React.FC<Props> = ({
                           {formData.passportPhoto && (
                             <button
                               type="button"
-                              onClick={() => setFormData(prev => ({ ...prev, passportPhoto: '' }))}
+                              onClick={() => {
+                                setPassportPreviewUrl('');
+                                setFormData(prev => ({ ...prev, passportPhoto: '' }));
+                              }}
                               className="text-rose-600 hover:text-rose-800 p-2 text-xs font-bold cursor-pointer flex items-center gap-1"
                               title="Remove uploaded photo"
                             >
@@ -1121,11 +1132,11 @@ export const EmpowermentPage: React.FC<Props> = ({
                       )}
                     </div>
 
-                    {formData.passportPhoto ? (
+                    {(passportPreviewUrl || formData.passportPhoto) ? (
                       <div className="flex items-center justify-between p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs">
                         <div className="flex items-center gap-3">
                           <img
-                            src={formData.passportPhoto}
+                            src={passportPreviewUrl || formData.passportPhoto}
                             alt="Passport Preview"
                             className="w-10 h-12 object-cover rounded-md border border-[#103C2E]"
                           />
@@ -1136,7 +1147,10 @@ export const EmpowermentPage: React.FC<Props> = ({
                         </div>
                         <button
                           type="button"
-                          onClick={() => setFormData(prev => ({ ...prev, passportPhoto: '' }))}
+                          onClick={() => {
+                            setPassportPreviewUrl('');
+                            setFormData(prev => ({ ...prev, passportPhoto: '' }));
+                          }}
                           className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
                           title="Remove photo"
                         >
@@ -1423,6 +1437,13 @@ export const EmpowermentPage: React.FC<Props> = ({
                 <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                   <span>{submitError || uploadError}</span>
+                </div>
+              )}
+
+              {currentStepHint && (
+                <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs flex items-center gap-2">
+                  <Info className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>{currentStepHint}</span>
                 </div>
               )}
 

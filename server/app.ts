@@ -61,7 +61,13 @@ import {
   uploadRequestSchema,
   verifyMagicBytes
 } from './validation.ts';
-import { listUploadStats, loadStoredUpload, saveValidatedUpload } from './uploads.ts';
+import {
+  deleteStoredUpload,
+  listStoredUploads,
+  listUploadStats,
+  loadStoredUpload,
+  saveValidatedUpload
+} from './uploads.ts';
 import {
   createBackupSnapshot,
   deleteBackupById,
@@ -288,7 +294,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }
     next();
   });
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '16mb' }));
 
   const createEmptyAnalytics = (baselineDate = new Date().toISOString()) => ({
     baselineDate,
@@ -341,13 +347,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         ...store,
         ...parsed,
         gallery: parsed.gallery ? sanitizeGalleryList(parsed.gallery) : store.gallery,
-        applications: Array.isArray(parsed.applications) && parsed.applications.length > 0
+        applications: Array.isArray(parsed.applications)
           ? parsed.applications
           : store.applications,
-        petitions: Array.isArray(parsed.petitions) && parsed.petitions.length > 0
+        petitions: Array.isArray(parsed.petitions)
           ? parsed.petitions
           : store.petitions,
-        townHallTopics: Array.isArray(parsed.townHallTopics) && parsed.townHallTopics.length > 0
+        townHallTopics: Array.isArray(parsed.townHallTopics)
           ? parsed.townHallTopics
           : store.townHallTopics,
         mediaEngagement: parsed.mediaEngagement && typeof parsed.mediaEngagement === 'object'
@@ -1165,7 +1171,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Enquiry)', 'WARNING', ip, 'Blocked automated bot contact submission.');
       return res.status(400).json({ error: 'Invalid submission detected.' });
     }
-    const rate = authEngine.checkRateLimit(ip, 'contact-submit', 6, 10 * 60 * 1000);
+    const rate = authEngine.checkRateLimit(ip, 'contact-submit', 25, 10 * 60 * 1000);
     if (!rate.allowed) {
       return res.status(429).json({
         error: `Too many enquiry submissions. Please wait ${rate.retryAfterSeconds} seconds.`,
@@ -1277,7 +1283,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Application)', 'WARNING', ip, 'Blocked automated bot application submission.');
       return res.status(400).json({ error: 'Invalid submission detected.' });
     }
-    const rate = authEngine.checkRateLimit(ip, 'application-submit', 6, 10 * 60 * 1000);
+    const rate = authEngine.checkRateLimit(ip, 'application-submit', 25, 10 * 60 * 1000);
     if (!rate.allowed) {
       return res.status(429).json({
         error: `Too many application submissions from this network. Please wait ${rate.retryAfterSeconds} seconds.`,
@@ -1292,6 +1298,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     const rawRef = cleanApp.referenceNumber || referenceCode || `DAN-EMP-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
     const appItem: ProgramApplication = {
       ...cleanApp,
+      email: cleanApp.email || '',
       id: cleanApp.id || `app-${Date.now()}`,
       referenceNumber: String(rawRef).trim(),
       date: cleanApp.date || new Date().toISOString().split('T')[0],
@@ -1410,7 +1417,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Petition)', 'WARNING', ip, 'Blocked automated bot petition submission.');
       return res.status(400).json({ error: 'Invalid submission detected.' });
     }
-    const rate = authEngine.checkRateLimit(ip, 'petition-submit', 6, 10 * 60 * 1000);
+    const rate = authEngine.checkRateLimit(ip, 'petition-submit', 25, 10 * 60 * 1000);
     if (!rate.allowed) {
       return res.status(429).json({
         error: `Too many petition submissions. Please wait ${rate.retryAfterSeconds} seconds.`,
@@ -1487,7 +1494,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Town Hall)', 'WARNING', ip, 'Blocked automated town hall proposal.');
       return res.status(400).json({ error: 'Invalid submission detected.' });
     }
-    const rate = authEngine.checkRateLimit(ip, 'townhall-create', 8, 10 * 60 * 1000);
+    const rate = authEngine.checkRateLimit(ip, 'townhall-create', 25, 10 * 60 * 1000);
     if (!rate.allowed) {
       return res.status(429).json({
         error: `Too many proposals submitted. Please wait ${rate.retryAfterSeconds} seconds.`,
@@ -1693,7 +1700,18 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   app.post('/api/uploads', requirePublicWritesOpen, (req, res) => {
     const ip = authEngine.getClientIp(req);
-    const rate = authEngine.checkRateLimit(ip, 'media-upload', 15, 10 * 60 * 1000);
+    const { token } = extractAuthFromRequest(req);
+    const resolved = token ? authEngine.resolveSessionFromToken(token) : { session: null };
+    const isAdminCaller = Boolean(resolved.session && resolved.session.scope === 'FULL_ACCESS');
+    const agentResolved = electionStore.resolveAgentSession(req);
+    const isAuthenticatedUploader = isAdminCaller || Boolean(agentResolved.agent);
+
+    const rate = authEngine.checkRateLimit(
+      ip,
+      isAuthenticatedUploader ? 'media-upload-auth' : 'media-upload-public',
+      isAuthenticatedUploader ? 200 : 40,
+      10 * 60 * 1000
+    );
     if (!rate.allowed) {
       return res.status(429).json({
         error: `Upload rate limit reached. Please wait ${rate.retryAfterSeconds} seconds.`,
@@ -1706,12 +1724,8 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.status(400).json({ error: formatZodError(parsed.error) });
     }
 
-    const { token } = extractAuthFromRequest(req);
-    const resolved = token ? authEngine.resolveSessionFromToken(token) : { session: null };
-    const isAdminCaller = Boolean(resolved.session && resolved.session.scope === 'FULL_ACCESS');
-
     const { fileName, mimeType, dataBase64, visibility, category } = parsed.data;
-    const rawBase64 = dataBase64.includes(',') ? dataBase64.split(',').pop() || '' : dataBase64;
+    const rawBase64 = (dataBase64.includes(',') ? dataBase64.split(',').pop() || '' : dataBase64).replace(/\s+/g, '');
 
     let buffer: Buffer;
     try {
@@ -1724,7 +1738,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.status(400).json({ error: 'Uploaded file is empty.' });
     }
     if (buffer.length > MAX_UPLOAD_BYTES) {
-      return res.status(413).json({ error: 'Uploaded file exceeds the 4 MB security size limit.' });
+      return res.status(413).json({ error: 'Uploaded file exceeds the 5 MB security size limit.' });
     }
 
     if (!verifyMagicBytes(buffer, mimeType)) {
@@ -1785,6 +1799,42 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     res.setHeader('Content-Disposition', `inline; filename="${fileRecord.meta.originalName}"`);
     return res.send(fileRecord.buffer);
   });
+
+  app.get(
+    '/api/admin/uploads',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
+    (_req, res) => {
+      return res.json({
+        files: listStoredUploads(),
+        stats: listUploadStats(),
+      });
+    }
+  );
+
+  app.delete(
+    '/api/admin/uploads/:id',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
+    (req: AuthenticatedRequest, res) => {
+      const result = deleteStoredUpload(req.params.id);
+      if (!result.deleted) {
+        return res.status(404).json({ error: 'Stored file not found.' });
+      }
+      const ip = authEngine.getClientIp(req);
+      authEngine.logEvent(
+        req.adminSession!.email,
+        req.adminSession!.role,
+        'Stored Media Permanently Deleted',
+        'WARNING',
+        ip,
+        `Permanently deleted stored file ${req.params.id} (${result.meta?.originalName || 'unknown'}).`
+      );
+      return res.json({
+        success: true,
+        files: listStoredUploads(),
+        stats: listUploadStats(),
+      });
+    }
+  );
 
   // ==================== DATABASE BACKUP & RESTORE ROUTES (CHIEF ADMIN ONLY) ====================
 
@@ -1937,6 +1987,22 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // Mount Election, Agent, ID Card, QR Verification, EC8A, Incident & Export routes
   mountElectionRoutes(app);
+
+  // Structured JSON error handler for body-parser limits (413 Payload Too Large / malformed JSON)
+  app.use('/api', (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!err) return next();
+    if (err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413) {
+      return res.status(413).json({
+        error: 'Upload payload is too large for the server. Please upload an image/PDF under 5 MB.'
+      });
+    }
+    if (err instanceof SyntaxError && (err as any).status === 400) {
+      return res.status(400).json({ error: 'Malformed JSON request payload.' });
+    }
+    return res.status(err.status || err.statusCode || 500).json({
+      error: err.message || 'Internal server error processing request.'
+    });
+  });
 
   return app;
 }

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Award, CheckCircle, Download, Eye, FileText, Printer, Shield, User, X } from 'lucide-react';
 import { ApplicationStatus, AttachedDocument, ProgramApplication } from '../../types';
+import { ProtectedImage } from '../ProtectedImage';
+import { adminFetch } from '../../utils/adminAuth';
 
 interface Props {
   record: ProgramApplication;
@@ -65,10 +67,12 @@ export const DossierReviewModal: React.FC<Props> = ({
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
               <div className="w-24 h-32 rounded-xl overflow-hidden border-2 border-[#103C2E] bg-stone-100 shrink-0 shadow-md flex flex-col items-center justify-center relative">
                 {record.passportPhoto ? (
-                  <img
+                  <ProtectedImage
                     src={record.passportPhoto}
+                    viewerRole="admin"
                     alt={record.applicantName}
                     className="w-full h-full object-cover"
+                    fallbackText="Citizen Photo"
                   />
                 ) : (
                   <div className="text-center p-2 text-stone-400">
@@ -402,11 +406,16 @@ export const DossierReviewModal: React.FC<Props> = ({
             </div>
 
             <div className="bg-stone-50 p-6 rounded-2xl border border-stone-200 text-center space-y-3">
-              {previewDocModal.dataUrl && previewDocModal.dataUrl.startsWith('data:image') ? (
-                <img
+              {previewDocModal.dataUrl &&
+              (previewDocModal.dataUrl.startsWith('data:image') ||
+                (previewDocModal.dataUrl.startsWith('/api/files/') &&
+                  /\.(jpg|jpeg|png|webp)$/i.test(previewDocModal.name || ''))) ? (
+                <ProtectedImage
                   src={previewDocModal.dataUrl}
+                  viewerRole="admin"
                   alt={previewDocModal.name}
                   className="max-h-80 mx-auto rounded-lg shadow-sm border border-stone-300"
+                  fallbackText="Loading protected document image..."
                 />
               ) : (
                 <div className="space-y-2 py-4">
@@ -422,14 +431,36 @@ export const DossierReviewModal: React.FC<Props> = ({
 
             <div className="flex justify-end gap-2">
               {previewDocModal.dataUrl && (
-                <a
-                  href={previewDocModal.dataUrl}
-                  download={previewDocModal.name}
-                  className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold uppercase transition flex items-center gap-1.5 shadow-sm"
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const src = previewDocModal.dataUrl || '';
+                    if (src.startsWith('/api/files/')) {
+                      const res = await adminFetch(src);
+                      if (!res.ok) return;
+                      const blob = await res.blob();
+                      const objUrl = URL.createObjectURL(blob);
+                      const link = document.createElement('a');
+                      link.href = objUrl;
+                      link.download = previewDocModal.name || 'document';
+                      document.body.appendChild(link);
+                      link.click();
+                      document.body.removeChild(link);
+                      setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+                    } else {
+                      const link = document.createElement('a');
+                      link.href = src;
+                      link.download = previewDocModal.name || 'document';
+                      document.body.appendChild(link);
+                      link.click();
+                      document.body.removeChild(link);
+                    }
+                  }}
+                  className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold uppercase transition flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
                   <Download className="w-4 h-4 text-[#C6A15B]" />
                   <span>Download File</span>
-                </a>
+                </button>
               )}
               <button
                 onClick={() => setPreviewDocModal(null)}

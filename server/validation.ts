@@ -60,10 +60,10 @@ export const programApplicationSchema = optionalHoneypot.extend({
   nin: z
     .string()
     .trim()
-    .max(20)
-    .refine((v) => !v || /^[0-9*\-\s]{6,20}$/.test(v), 'Invalid NIN format.')
+    .max(25)
+    .refine((v) => !v || /^[a-zA-Z0-9*\-\s]{6,25}$/.test(v), 'Invalid NIN / ID format.')
     .optional(),
-  email: z.string().trim().email('Please provide a valid applicant email address.').max(120),
+  email: z.string().trim().email('Please provide a valid applicant email address.').max(120).optional().or(z.literal('')),
   phone: z
     .string()
     .trim()
@@ -98,6 +98,7 @@ export const programApplicationSchema = optionalHoneypot.extend({
   status: z.string().trim().max(40).optional(),
   currentStage: cleanText(40).optional(),
   timeline: z.array(z.any()).max(25).optional(),
+  publicFeedback: cleanText(2000).optional(),
   notes: cleanText(2000).optional(),
 });
 
@@ -194,12 +195,17 @@ export const ALLOWED_UPLOAD_MIME_TYPES = [
 
 export type AllowedUploadMime = (typeof ALLOWED_UPLOAD_MIME_TYPES)[number];
 
-export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB decoded binary limit
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB decoded binary limit
+
+const normalizedUploadMime = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim().toLowerCase() === 'image/jpg' ? 'image/jpeg' : typeof v === 'string' ? v.trim().toLowerCase() : v),
+  z.enum(ALLOWED_UPLOAD_MIME_TYPES)
+);
 
 export const uploadRequestSchema = z.object({
   fileName: z.string().trim().min(1).max(160),
-  mimeType: z.enum(ALLOWED_UPLOAD_MIME_TYPES),
-  dataBase64: z.string().min(8).max(6_200_000),
+  mimeType: normalizedUploadMime,
+  dataBase64: z.string().min(8).max(7_500_000),
   visibility: z.enum(['public', 'private']).optional().default('private'),
   category: z.string().trim().max(64).optional().default('general'),
 });
@@ -227,8 +233,10 @@ export function verifyMagicBytes(buffer: Buffer, mimeType: AllowedUploadMime): b
         buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
         buffer.subarray(8, 12).toString('ascii') === 'WEBP'
       );
-    case 'application/pdf':
-      return buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    case 'application/pdf': {
+      const head = buffer.subarray(0, Math.min(16, buffer.length)).toString('ascii');
+      return head.includes('%PDF-');
+    }
     default:
       return false;
   }
@@ -309,10 +317,15 @@ export const electionReportSubmitSchema = z.object({
   inquiryDetails: cleanText(2000).optional().default(''),
 });
 
+const normalizedImageMime = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim().toLowerCase() === 'image/jpg' ? 'image/jpeg' : typeof v === 'string' ? v.trim().toLowerCase() : v),
+  z.enum(['image/jpeg', 'image/png', 'image/webp'])
+);
+
 export const ec8aUploadSchema = z.object({
   fileName: z.string().trim().min(1).max(160),
-  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
-  dataBase64: z.string().min(16).max(6_500_000),
+  mimeType: normalizedImageMime,
+  dataBase64: z.string().min(16).max(7_500_000),
   reportId: z.string().trim().max(128).optional(),
   storagePath: cleanText(300).optional(),
   cloudDownloadUrl: cleanText(500).optional(),

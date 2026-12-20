@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { Camera, Upload, RefreshCw, CheckCircle2, AlertCircle, FileCheck } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport } from '../../types';
-import { uploadEc8aEvidenceApi, uploadToFirebaseStorageIfAuthed } from '../../utils/electionApi';
+import { uploadEc8aEvidenceApi } from '../../utils/electionApi';
 
 interface Props {
   agent: PollingUnitAgentLink;
@@ -22,15 +22,21 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setErrorMsg(null);
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    const lowerName = (file.name || '').toLowerCase();
+    const looksLikeImage =
+      file.type.startsWith('image/') ||
+      /\.(jpg|jpeg|png|webp|gif|bmp|heic|heif)$/i.test(lowerName) ||
+      file.type === '';
+    if (!looksLikeImage) {
       setErrorMsg('Please select a valid image file (JPEG, PNG, WEBP).');
       return;
     }
 
-    if (file.size > 15 * 1024 * 1024) {
-      setErrorMsg('Image size exceeds 15MB limit. Please capture a compressed photo.');
+    if (file.size > 20 * 1024 * 1024) {
+      setErrorMsg('Image size exceeds 20MB limit. Please capture a smaller photo.');
       return;
     }
 
@@ -86,21 +92,12 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
       const existingReport = electionReports.find(
         (r) => r.linkId === linkId || r.linkId === agent.id || r.linkId === agent.token
       );
-      const reportRefId = existingReport?.id || `rep_${Date.now().toString(36)}`;
-
-      const cloudUpload = await uploadToFirebaseStorageIfAuthed(
-        capturedImage,
-        (uid) => `ec8a-documents/${uid}/${reportRefId}/${Date.now()}-ec8a.jpg`,
-        'image/jpeg'
-      );
 
       const result = await uploadEc8aEvidenceApi({
         fileName: capturedFileName.endsWith('.jpg') || capturedFileName.endsWith('.jpeg') ? capturedFileName : 'form-ec8a.jpg',
         mimeType: 'image/jpeg',
         dataBase64: capturedImage,
         reportId: existingReport?.id,
-        storagePath: cloudUpload?.storagePath,
-        cloudDownloadUrl: cloudUpload?.downloadUrl,
       });
 
       const serverReport = result.report;

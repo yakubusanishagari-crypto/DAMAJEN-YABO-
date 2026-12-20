@@ -31,3 +31,21 @@
   --color-charcoal: #242824;
   --color-muted: #6B716D;
 }
+
+@media print {
+  body {
+    background-color: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .cr80-print-card {
+    width: 85.6mm !important;
+    height: 53.98mm !important;
+    border-radius: 3.18mm !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

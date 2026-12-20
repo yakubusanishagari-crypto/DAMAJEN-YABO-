@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { AlertCircle, Edit, Play, Plus, RefreshCw, Save, Star, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, Edit, HardDrive, Play, Plus, RefreshCw, Save, Star, Trash2, Upload } from 'lucide-react';
 import { GalleryItem } from '../../types';
+import { prepareAndUploadImageFile } from '../../utils/apiSync';
+import { AdminMediaStorageVault } from './AdminMediaStorageVault';
 import {
   extractYouTubeId,
   fetchYouTubeMetadata,
@@ -26,7 +28,9 @@ export const AdminGalleryTab: React.FC<Props> = ({
   onResyncAllThumbnails
 }) => {
   const [showAddMedia, setShowAddMedia] = useState(false);
+  const [showStorageVault, setShowStorageVault] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [isFetchingYtMeta, setIsFetchingYtMeta] = useState(false);
   const [detectedYtThumb, setDetectedYtThumb] = useState('');
@@ -79,20 +83,23 @@ export const AdminGalleryTab: React.FC<Props> = ({
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setUploadError('');
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 8 * 1024 * 1024) {
-        setUploadError('Image file size exceeds 8MB. Please choose an optimized image.');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const result = reader.result as string;
-        setNewMedia(prev => ({ ...prev, imageUrl: result }));
-      };
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const uploaded = await prepareAndUploadImageFile(file, {
+        visibility: 'public',
+        category: 'admin-gallery',
+        useAdminAuth: true
+      });
+      setNewMedia(prev => ({ ...prev, imageUrl: uploaded.url }));
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to upload photograph.');
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -118,11 +125,16 @@ export const AdminGalleryTab: React.FC<Props> = ({
     e.preventDefault();
     setUploadError('');
 
+    const cleanTitle = newMedia.title.trim() || detectedYtTitle || 'Constituency Media Record';
+    const cleanDescription = newMedia.description.trim() || cleanTitle;
+
     if (editingMedia) {
       setSaving(true);
       const ok = await onUpdateMedia({
         ...editingMedia,
         ...newMedia,
+        title: cleanTitle,
+        description: cleanDescription,
         videoUrl: newMedia.type === 'video' ? newMedia.videoUrl.trim() : undefined
       });
       setSaving(false);
@@ -150,7 +162,7 @@ export const AdminGalleryTab: React.FC<Props> = ({
 
     setSaving(true);
     const ok = await onCreateMedia({
-      title: newMedia.title.trim() || detectedYtTitle || 'Constituency Video Record',
+      title: cleanTitle,
       type: newMedia.type,
       category: newMedia.category,
       imageUrl: finalImageUrl || YOUTUBE_PLACEHOLDER_THUMBNAIL,
@@ -158,7 +170,7 @@ export const AdminGalleryTab: React.FC<Props> = ({
       showOnHomepage: newMedia.type === 'video' ? newMedia.showOnHomepage : false,
       youtubeTitle: newMedia.youtubeTitle || detectedYtTitle || undefined,
       date: new Date().toISOString().split('T')[0],
-      description: newMedia.description
+      description: cleanDescription
     });
     setSaving(false);
     if (ok) resetForm();
@@ -190,7 +202,19 @@ export const AdminGalleryTab: React.FC<Props> = ({
             Upload official constituency photographs or embed YouTube video broadcasts with authentic metadata and thumbnail previews.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowStorageVault(!showStorageVault)}
+            className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer uppercase transition ${
+              showStorageVault
+                ? 'bg-[#C6A15B] text-[#09291F]'
+                : 'bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300'
+            }`}
+          >
+            <HardDrive className="w-3.5 h-3.5" />
+            <span>{showStorageVault ? 'HIDE STORAGE VAULT' : 'MEDIA STORAGE VAULT'}</span>
+          </button>
           <button
             onClick={() => void onResyncAllThumbnails()}
             className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer uppercase"
@@ -215,6 +239,15 @@ export const AdminGalleryTab: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {showStorageVault && (
+        <AdminMediaStorageVault
+          onSelectFileUrl={(url) => {
+            setNewMedia(prev => ({ ...prev, type: 'photo', imageUrl: url }));
+            setShowAddMedia(true);
+          }}
+        />
+      )}
 
       {/* Media Form */}
       {showAddMedia && (
@@ -285,29 +318,41 @@ export const AdminGalleryTab: React.FC<Props> = ({
           {newMedia.type === 'photo' ? (
             <div className="space-y-3 bg-stone-50 p-5 rounded-2xl border border-stone-200">
               <label className="text-xs font-bold text-[#103C2E] block uppercase">Direct Image File or Link</label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition">
                   <Upload className="w-3.5 h-3.5 text-[#C6A15B]" />
-                  <span>Select Image File</span>
-                  <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
+                  <span>{uploadingPhoto ? 'Uploading...' : 'Select Image File'}</span>
+                  <input type="file" accept="image/*" disabled={uploadingPhoto} onChange={(e) => void handleFileUpload(e)} className="hidden" />
                 </label>
-                <span className="text-[11px] text-stone-500">Max 8MB file size</span>
+                <span className="text-[11px] text-stone-500">Auto-optimized up to 5 MB</span>
               </div>
               <input
-                type="url"
-                placeholder="Or enter Image URL"
+                type="text"
+                placeholder="/api/files/... or external Image URL"
                 value={newMedia.imageUrl}
                 onChange={(e) => setNewMedia({ ...newMedia, imageUrl: e.target.value })}
-                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs"
+                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs font-mono"
               />
+              {newMedia.imageUrl && (
+                <div className="flex items-center gap-3 pt-1">
+                  <img
+                    src={newMedia.imageUrl}
+                    alt="Uploaded media preview"
+                    className="w-24 h-16 rounded-xl object-cover border border-stone-300 bg-white"
+                  />
+                  <span className="text-xs font-bold text-emerald-800">
+                    Photo ready to save permanently across all devices
+                  </span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3 bg-stone-50 p-5 rounded-2xl border border-stone-200">
               <label className="text-xs font-bold text-[#103C2E] block uppercase">YouTube Video Link or ID *</label>
               <input
-                type="url"
+                type="text"
                 required
-                placeholder="e.g. https://www.youtube.com/watch?v=ScMzIvxBSi4 or youtu.be/ScMzIvxBSi4"
+                placeholder="e.g. https://www.youtube.com/watch?v=ScMzIvxBSi4 or ScMzIvxBSi4"
                 value={newMedia.videoUrl}
                 onChange={(e) => handleVideoUrlChange(e.target.value)}
                 className="w-full px-4 py-2.5 bg-white border border-stone-200 rounded-xl text-xs sm:text-sm"
@@ -329,6 +374,17 @@ export const AdminGalleryTab: React.FC<Props> = ({
               )}
             </div>
           )}
+
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-[#103C2E] uppercase">Description / Event Context</label>
+            <textarea
+              rows={2}
+              placeholder="Brief event summary, location, or broadcast details..."
+              value={newMedia.description}
+              onChange={(e) => setNewMedia({ ...newMedia, description: e.target.value })}
+              className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm"
+            ></textarea>
+          </div>
 
           <div className="flex justify-end gap-3 pt-2">
             <button

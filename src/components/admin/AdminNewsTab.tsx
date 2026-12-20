@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Edit, Play, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
+import { AlertCircle, Edit, Play, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
 import { NewsArticle } from '../../types';
+import { prepareAndUploadImageFile } from '../../utils/apiSync';
 
 interface Props {
   news: NewsArticle[];
@@ -24,6 +25,8 @@ export const AdminNewsTab: React.FC<Props> = ({
   const [newsHomepageFilter, setNewsHomepageFilter] = useState('ALL');
   const [editingNews, setEditingNews] = useState<NewsArticle | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadError, setUploadError] = useState('');
 
   const [newNews, setNewNews] = useState({
     title: '',
@@ -37,16 +40,27 @@ export const AdminNewsTab: React.FC<Props> = ({
     tagsString: 'Yabo, Shagari, Green Chamber'
   });
 
-  const handleNewsImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleNewsImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, isEdit = false) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 8 * 1024 * 1024) return;
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const result = reader.result as string;
-        setNewNews(prev => ({ ...prev, imageUrl: result }));
-      };
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+    setUploadError('');
+    setUploadingPhoto(true);
+    try {
+      const uploaded = await prepareAndUploadImageFile(file, {
+        visibility: 'public',
+        category: 'admin-news',
+        useAdminAuth: true
+      });
+      if (isEdit) {
+        setEditingNews(prev => (prev ? { ...prev, imageUrl: uploaded.url } : null));
+      } else {
+        setNewNews(prev => ({ ...prev, imageUrl: uploaded.url }));
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to upload featured news image.');
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -274,17 +288,23 @@ export const AdminNewsTab: React.FC<Props> = ({
               <div className="flex items-center gap-3">
                 <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition">
                   <Upload className="w-3.5 h-3.5 text-[#C6A15B]" />
-                  <span>Upload File</span>
-                  <input type="file" accept="image/*" onChange={handleNewsImageUpload} className="hidden" />
+                  <span>{uploadingPhoto ? 'Uploading...' : 'Upload File'}</span>
+                  <input type="file" accept="image/*" disabled={uploadingPhoto} onChange={(e) => void handleNewsImageUpload(e, false)} className="hidden" />
                 </label>
-                <span className="text-[11px] text-stone-500">JPG, PNG, WEBP (Max 8MB)</span>
+                <span className="text-[11px] text-stone-500">JPG, PNG, WEBP (Auto-optimized)</span>
               </div>
+              {uploadError && (
+                <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2 rounded-xl text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{uploadError}</span>
+                </div>
+              )}
               <input
-                type="url"
-                placeholder="Or paste external image URL"
+                type="text"
+                placeholder="/api/files/... or external image URL"
                 value={newNews.imageUrl}
                 onChange={(e) => setNewNews({ ...newNews, imageUrl: e.target.value })}
-                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs"
+                className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs font-mono"
               />
             </div>
 
@@ -293,7 +313,7 @@ export const AdminNewsTab: React.FC<Props> = ({
                 Optional Embedded YouTube Video URL
               </label>
               <input
-                type="url"
+                type="text"
                 placeholder="https://www.youtube.com/watch?v=... or youtu.be/..."
                 value={newNews.videoUrl}
                 onChange={(e) => setNewNews({ ...newNews, videoUrl: e.target.value })}
@@ -396,6 +416,31 @@ export const AdminNewsTab: React.FC<Props> = ({
               onChange={(e) => setEditingNews({ ...editingNews, content: e.target.value })}
               className="w-full px-4 py-3 bg-white border border-stone-300 rounded-xl text-xs sm:text-sm"
             ></textarea>
+          </div>
+
+          <div className="bg-white p-4 rounded-2xl border border-stone-300 space-y-2.5">
+            <label className="text-xs font-bold text-[#103C2E] block uppercase">Update Featured Image</label>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition">
+                <Upload className="w-3.5 h-3.5 text-[#C6A15B]" />
+                <span>{uploadingPhoto ? 'Uploading...' : 'Upload New Image'}</span>
+                <input type="file" accept="image/*" disabled={uploadingPhoto} onChange={(e) => void handleNewsImageUpload(e, true)} className="hidden" />
+              </label>
+              {editingNews.imageUrl && (
+                <img
+                  src={editingNews.imageUrl}
+                  alt={editingNews.title}
+                  className="w-16 h-11 rounded-lg object-cover border border-stone-300"
+                />
+              )}
+            </div>
+            <input
+              type="text"
+              placeholder="/api/files/... or external image URL"
+              value={editingNews.imageUrl || ''}
+              onChange={(e) => setEditingNews({ ...editingNews, imageUrl: e.target.value })}
+              className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs font-mono"
+            />
           </div>
 
           <div className="flex justify-end gap-3 pt-2">

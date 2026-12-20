@@ -39,6 +39,41 @@ export interface ConstituencyStats {
   wardsCount: string;
 }
 
+const PORTAL_SNAPSHOT_STORAGE_KEY = 'danmaje_portal_snapshot_v1';
+
+interface CachedPortalSnapshot {
+  stats?: ConstituencyStats;
+  translations?: Translations;
+  projects?: Project[];
+  legislative?: LegislativeRecord[];
+  programs?: EmpowermentProgram[];
+  news?: NewsArticle[];
+  gallery?: GalleryItem[];
+  savedAt?: string;
+}
+
+function readCachedPortalSnapshot(): CachedPortalSnapshot | null {
+  try {
+    const raw = window.localStorage.getItem(PORTAL_SNAPSHOT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedPortalSnapshot;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedPortalSnapshot(snapshot: CachedPortalSnapshot): void {
+  try {
+    window.localStorage.setItem(
+      PORTAL_SNAPSHOT_STORAGE_KEY,
+      JSON.stringify({ ...snapshot, savedAt: new Date().toISOString() })
+    );
+  } catch {
+    // Ignore browser quota or private-mode storage restrictions
+  }
+}
+
 export default function App() {
   const urlParams = new URLSearchParams(window.location.search);
   const agentToken = urlParams.get('agent_token');
@@ -77,25 +112,41 @@ export default function App() {
     }
   }, []);
 
-  const [stats, setStats] = useState<ConstituencyStats>({
-    projectsCount: '24+',
-    billsCount: '12+',
-    citizensCount: '4,500+',
-    wardsCount: '22'
-  });
+  const [initialCache] = useState<CachedPortalSnapshot | null>(() => readCachedPortalSnapshot());
 
-  const [translations, setTranslations] = useState<Translations>(DEFAULT_TRANSLATIONS);
+  const [stats, setStats] = useState<ConstituencyStats>(() =>
+    initialCache?.stats || {
+      projectsCount: '24+',
+      billsCount: '12+',
+      citizensCount: '4,500+',
+      wardsCount: '22'
+    }
+  );
+
+  const [translations, setTranslations] = useState<Translations>(() =>
+    initialCache?.translations ? { ...DEFAULT_TRANSLATIONS, ...initialCache.translations } : DEFAULT_TRANSLATIONS
+  );
 
   useEffect(() => {
     document.documentElement.dir = currentLang === 'ar' ? 'rtl' : 'ltr';
     document.documentElement.lang = currentLang;
   }, [currentLang]);
 
-  const [projects, setProjects] = useState<Project[]>(INITIAL_PROJECTS);
-  const [legislative, setLegislative] = useState<LegislativeRecord[]>(INITIAL_LEGISLATIVE);
-  const [programs, setPrograms] = useState<EmpowermentProgram[]>(INITIAL_PROGRAMS);
-  const [news, setNews] = useState<NewsArticle[]>(INITIAL_NEWS);
-  const [gallery, setGallery] = useState<GalleryItem[]>(() => sanitizeGalleryList(INITIAL_GALLERY));
+  const [projects, setProjects] = useState<Project[]>(() =>
+    Array.isArray(initialCache?.projects) ? initialCache.projects : INITIAL_PROJECTS
+  );
+  const [legislative, setLegislative] = useState<LegislativeRecord[]>(() =>
+    Array.isArray(initialCache?.legislative) ? initialCache.legislative : INITIAL_LEGISLATIVE
+  );
+  const [programs, setPrograms] = useState<EmpowermentProgram[]>(() =>
+    Array.isArray(initialCache?.programs) ? initialCache.programs : INITIAL_PROGRAMS
+  );
+  const [news, setNews] = useState<NewsArticle[]>(() =>
+    Array.isArray(initialCache?.news) ? initialCache.news : INITIAL_NEWS
+  );
+  const [gallery, setGallery] = useState<GalleryItem[]>(() =>
+    sanitizeGalleryList(Array.isArray(initialCache?.gallery) ? initialCache.gallery : INITIAL_GALLERY)
+  );
 
   // Protected admin-only collections (hydrated strictly after authenticated admin sign-in)
   const [contacts, setContacts] = useState<ContactSubmission[]>([]);
@@ -105,30 +156,67 @@ export default function App() {
   const hydratePublicBootstrap = useCallback(async () => {
     try {
       const data = await fetchPublicPortalBootstrap();
+      const nextTranslations = data.translations
+        ? { ...DEFAULT_TRANSLATIONS, ...data.translations }
+        : undefined;
+      const nextGallery = Array.isArray(data.gallery) ? sanitizeGalleryList(data.gallery) : undefined;
+
       if (data.stats) setStats(data.stats);
-      if (data.translations) setTranslations({ ...DEFAULT_TRANSLATIONS, ...data.translations });
+      if (nextTranslations) setTranslations(nextTranslations);
       if (Array.isArray(data.projects)) setProjects(data.projects);
       if (Array.isArray(data.legislative)) setLegislative(data.legislative);
       if (Array.isArray(data.programs)) setPrograms(data.programs);
       if (Array.isArray(data.news)) setNews(data.news);
-      if (Array.isArray(data.gallery)) setGallery(sanitizeGalleryList(data.gallery));
+      if (nextGallery) setGallery(nextGallery);
+
+      writeCachedPortalSnapshot({
+        stats: data.stats,
+        translations: nextTranslations,
+        projects: Array.isArray(data.projects) ? data.projects : undefined,
+        legislative: Array.isArray(data.legislative) ? data.legislative : undefined,
+        programs: Array.isArray(data.programs) ? data.programs : undefined,
+        news: Array.isArray(data.news) ? data.news : undefined,
+        gallery: nextGallery
+      });
     } catch {
-      // Transient backend error: retain rendered state without crashing
+      // Transient backend error: retain rendered/cached state without crashing
     }
   }, []);
 
-  // Synchronize public portal datasets from backend API on mount and when Admin modal closes
-  useEffect(() => {
-    if (!adminOpen) {
-      void hydratePublicBootstrap();
-    }
-  }, [adminOpen, hydratePublicBootstrap]);
-
-  const isAgentPortalRoute = 
-    Boolean(agentToken) || 
-    urlParams.get('portal') === 'agent' || 
-    urlParams.get('agent') === 'true' || 
+  const isAgentPortalRoute =
+    Boolean(agentToken) ||
+    urlParams.get('portal') === 'agent' ||
+    urlParams.get('agent') === 'true' ||
     window.location.pathname.includes('agent');
+
+  // Synchronize public portal datasets from server storage on mount, focus/visibility, and every 20s across Android & laptop
+  useEffect(() => {
+    if (adminOpen || isAgentPortalRoute) return;
+    void hydratePublicBootstrap();
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void hydratePublicBootstrap();
+      }
+    }, 20000);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void hydratePublicBootstrap();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('online', handleVisibilityOrFocus);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleVisibilityOrFocus);
+    };
+  }, [adminOpen, isAgentPortalRoute, hydratePublicBootstrap]);
 
   if (isAgentPortalRoute) {
     return (

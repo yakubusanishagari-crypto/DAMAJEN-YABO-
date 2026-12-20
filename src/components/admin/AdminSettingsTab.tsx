@@ -14,14 +14,15 @@ import {
   setInMemoryAuthToken
 } from '../../utils/adminAuth';
 import { Translations } from '../../utils/i18n';
+import { AdminMediaStorageVault } from './AdminMediaStorageVault';
 import { DashboardTab } from './types';
 
 interface Props {
   authenticatedUser: AuthenticatedAdminUser;
   adminRole: AdminRole;
   sessionInfo: SessionInfo | null;
-  settingsTab: 'users' | 'stats' | 'translations' | 'security';
-  setSettingsTab: (tab: 'users' | 'stats' | 'translations' | 'security') => void;
+  settingsTab: 'users' | 'stats' | 'translations' | 'storage' | 'security';
+  setSettingsTab: (tab: 'users' | 'stats' | 'translations' | 'storage' | 'security') => void;
   setActiveTab: (tab: DashboardTab) => void;
   stats: ConstituencyStats;
   onSaveStats: (stats: ConstituencyStats) => Promise<boolean>;
@@ -316,6 +317,16 @@ export const AdminSettingsTab: React.FC<Props> = ({
             }`}
           >
             Multilingual Dictionary (RTL)
+          </button>
+        )}
+        {(adminRole === 'Chief Administrator' || adminRole === 'Content Manager') && (
+          <button
+            onClick={() => setSettingsTab('storage')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+              settingsTab === 'storage' ? 'bg-[#103C2E] text-white shadow' : 'bg-white text-stone-700 border border-stone-200'
+            }`}
+          >
+            Media Storage Vault
           </button>
         )}
         <button
@@ -667,6 +678,11 @@ export const AdminSettingsTab: React.FC<Props> = ({
             ))}
           </div>
         </div>
+      )}
+
+      {/* Sub-Tab 3b: Permanent Local Media Storage Vault */}
+      {settingsTab === 'storage' && (adminRole === 'Chief Administrator' || adminRole === 'Content Manager') && (
+        <AdminMediaStorageVault />
       )}
 
       {/* Sub-Tab 4: Security & Session */}

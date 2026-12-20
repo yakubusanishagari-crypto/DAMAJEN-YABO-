@@ -471,6 +471,92 @@ export interface UploadedMediaResponse {
   visibility: 'public' | 'private';
 }
 
+export function inferUploadMimeType(
+  file: Pick<File, 'name' | 'type'>
+): 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf' | null {
+  const rawType = (file.type || '').trim().toLowerCase();
+  if (rawType === 'image/jpg' || rawType === 'image/jpeg') return 'image/jpeg';
+  if (rawType === 'image/png') return 'image/png';
+  if (rawType === 'image/webp') return 'image/webp';
+  if (rawType === 'application/pdf') return 'application/pdf';
+
+  const ext = (file.name || '').split('.').pop()?.toLowerCase() || '';
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+  if (ext === 'png') return 'image/png';
+  if (ext === 'webp') return 'image/webp';
+  if (ext === 'pdf') return 'application/pdf';
+  if (rawType.startsWith('image/')) return 'image/jpeg';
+  return null;
+}
+
+export async function optimizeImageFileToDataUrl(
+  file: File,
+  options: { maxDim?: number; quality?: number; fixedWidth?: number; fixedHeight?: number } = {}
+): Promise<{ dataUrl: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; fileName: string }> {
+  const maxDim = options.maxDim ?? 1600;
+  const quality = options.quality ?? 0.86;
+
+  const rawDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read selected image file.'));
+    reader.readAsDataURL(file);
+  });
+
+  return await new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        let targetW = img.width || 1;
+        let targetH = img.height || 1;
+
+        if (options.fixedWidth && options.fixedHeight) {
+          targetW = options.fixedWidth;
+          targetH = options.fixedHeight;
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, targetW, targetH);
+            const scale = Math.max(targetW / img.width, targetH / img.height);
+            const drawW = img.width * scale;
+            const drawH = img.height * scale;
+            ctx.drawImage(img, (targetW - drawW) / 2, (targetH - drawH) / 2, drawW, drawH);
+          }
+        } else {
+          if (targetW > maxDim || targetH > maxDim) {
+            const ratio = Math.min(maxDim / targetW, maxDim / targetH);
+            targetW = Math.max(1, Math.round(targetW * ratio));
+            targetH = Math.max(1, Math.round(targetH * ratio));
+          }
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, targetW, targetH);
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+          }
+        }
+
+        const outDataUrl = canvas.toDataURL('image/jpeg', quality);
+        const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '');
+        resolve({
+          dataUrl: outDataUrl,
+          mimeType: 'image/jpeg',
+          fileName: `${baseName || 'photo'}.jpg`
+        });
+      } catch {
+        reject(new Error('Unable to compress selected image in browser.'));
+      }
+    };
+    img.onerror = () => reject(new Error('Unsupported or corrupted image file. Please select a valid JPG, PNG, or WEBP photo.'));
+    img.src = rawDataUrl;
+  });
+}
+
 export async function uploadValidatedMedia(payload: {
   fileName: string;
   mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
@@ -479,19 +565,94 @@ export async function uploadValidatedMedia(payload: {
   category?: string;
   useAdminAuth?: boolean;
 }): Promise<UploadedMediaResponse> {
-  const fetcher = payload.useAdminAuth ? adminFetch : fetch;
-  const res = await fetcher('/api/uploads', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fileName: payload.fileName,
-      mimeType: payload.mimeType,
-      dataBase64: payload.dataBase64,
-      visibility: payload.visibility || 'private',
-      category: payload.category || 'general'
-    })
+  const body = JSON.stringify({
+    fileName: payload.fileName,
+    mimeType: payload.mimeType,
+    dataBase64: payload.dataBase64,
+    visibility: payload.visibility || 'private',
+    category: payload.category || 'general'
   });
+
+  const res = payload.useAdminAuth
+    ? await adminFetch('/api/uploads', { method: 'POST', body })
+    : await fetch('/api/uploads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body
+      });
+
   return parseJsonOrThrow<UploadedMediaResponse>(res, 'File upload validation failed');
+}
+
+export async function prepareAndUploadImageFile(
+  file: File,
+  options: {
+    visibility?: 'public' | 'private';
+    category?: string;
+    useAdminAuth?: boolean;
+    maxDim?: number;
+    fixedWidth?: number;
+    fixedHeight?: number;
+  } = {}
+): Promise<UploadedMediaResponse & { previewDataUrl: string }> {
+  const detectedMime = inferUploadMimeType(file);
+  if (!detectedMime || detectedMime === 'application/pdf') {
+    throw new Error('Please select a valid image file (JPG, PNG, or WEBP).');
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error('Selected image file is too large (over 20 MB). Please pick a smaller image.');
+  }
+
+  const optimized = await optimizeImageFileToDataUrl(file, {
+    maxDim: options.maxDim ?? 1600,
+    fixedWidth: options.fixedWidth,
+    fixedHeight: options.fixedHeight
+  });
+
+  const uploaded = await uploadValidatedMedia({
+    fileName: optimized.fileName,
+    mimeType: optimized.mimeType,
+    dataBase64: optimized.dataUrl,
+    visibility: options.visibility || 'private',
+    category: options.category || 'general',
+    useAdminAuth: options.useAdminAuth
+  });
+
+  return {
+    ...uploaded,
+    previewDataUrl: optimized.dataUrl
+  };
+}
+
+export interface StoredUploadRecord {
+  id: string;
+  url: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  visibility: 'public' | 'private';
+  category: string;
+  ownerAgentId?: string;
+  createdAt: string;
+}
+
+export interface AdminUploadVaultResponse {
+  files: StoredUploadRecord[];
+  stats: { count: number; totalBytes: number };
+}
+
+export async function fetchAdminStoredUploads(): Promise<AdminUploadVaultResponse> {
+  const res = await adminFetch('/api/admin/uploads');
+  return parseJsonOrThrow<AdminUploadVaultResponse>(res, 'Failed to fetch stored uploads');
+}
+
+export async function deleteAdminStoredUpload(id: string): Promise<AdminUploadVaultResponse> {
+  const res = await adminFetch(`/api/admin/uploads/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  });
+  return parseJsonOrThrow<AdminUploadVaultResponse>(res, 'Failed to delete stored file');
 }
 
 // ==================== ADMIN BACKUP & RESTORE ENDPOINTS ====================

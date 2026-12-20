@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ProgramApplication } from '../types';
 import { Printer, Download, X, CheckCircle2, ShieldCheck, QrCode, FileText, ArrowRight, Award, User } from 'lucide-react';
 import { CongratulationOfferModal } from './CongratulationOfferModal';
+import { getInMemoryAuthToken } from '../utils/adminAuth';
 
 interface Props {
   application: ProgramApplication;
@@ -12,6 +13,47 @@ interface Props {
 export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, onTrack }) => {
   const slipRef = useRef<HTMLDivElement>(null);
   const [showCongratOffer, setShowCongratOffer] = useState(false);
+  const [resolvedPassportPhoto, setResolvedPassportPhoto] = useState<string>(
+    application.passportPhoto && !application.passportPhoto.startsWith('/api/files/')
+      ? application.passportPhoto
+      : ''
+  );
+
+  useEffect(() => {
+    let active = true;
+    const raw = application.passportPhoto || '';
+    if (!raw) {
+      setResolvedPassportPhoto('');
+      return;
+    }
+    if (!raw.startsWith('/api/files/')) {
+      setResolvedPassportPhoto(raw);
+      return;
+    }
+
+    const token = getInMemoryAuthToken();
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    fetch(raw, { headers, credentials: 'same-origin' })
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error('Protected file'))))
+      .then((blob) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (active && typeof reader.result === 'string') {
+            setResolvedPassportPhoto(reader.result);
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(() => {
+        if (active) setResolvedPassportPhoto('');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [application.passportPhoto]);
 
   const isPetition = Boolean(
     application.referenceNumber?.startsWith('DAN-PET') ||
@@ -130,9 +172,9 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
         </div>
       </div>
     </div>
-    ${!isPetition && application.passportPhoto ? `
+    ${!isPetition && resolvedPassportPhoto ? `
     <div style="width: 105px; height: 130px; border: 2px solid #C6A15B; background: #faf9f5; padding: 2px; text-align: center; border-radius: 4px; shrink: 0;">
-      <img src="${application.passportPhoto}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 2px;" alt="Passport" />
+      <img src="${resolvedPassportPhoto}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 2px;" alt="Passport" />
     </div>` : ''}
   </div>
 
@@ -375,9 +417,9 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
               {/* Passport Photograph Box (Omitted for Petitions) */}
               {!isPetition && (
                 <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-xl overflow-hidden border-2 border-[#C6A15B] bg-white shrink-0 shadow-sm flex flex-col items-center justify-center p-0.5 relative">
-                  {application.passportPhoto ? (
+                  {resolvedPassportPhoto ? (
                     <img
-                      src={application.passportPhoto}
+                      src={resolvedPassportPhoto}
                       alt={application.applicantName}
                       className="w-full h-full object-cover rounded-lg"
                     />

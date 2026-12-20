@@ -20,7 +20,7 @@ import {
   type AuthenticatedRequest,
 } from './auth.ts';
 import { buildAgentIdCardPdf, buildElectionAnalyticsPdf } from './pdfGenerator.ts';
-import { saveValidatedUpload } from './uploads.ts';
+import { loadStoredUpload, saveValidatedUpload } from './uploads.ts';
 import {
   adminCreateAgentSchema,
   adminReviewDecisionSchema,
@@ -1216,27 +1216,33 @@ export function mountElectionRoutes(app: express.Application) {
       return res.status(400).json({ error: formatZodError(parsed.error) });
     }
 
-    const rawBase64 = parsed.data.dataBase64.includes(',')
-      ? parsed.data.dataBase64.split(',').pop() || ''
-      : parsed.data.dataBase64;
+    const rawBase64 = (
+      parsed.data.dataBase64.includes(',')
+        ? parsed.data.dataBase64.split(',').pop() || ''
+        : parsed.data.dataBase64
+    ).replace(/\s+/g, '');
     const buffer = Buffer.from(rawBase64, 'base64');
     if (!buffer.length || buffer.length > MAX_UPLOAD_BYTES) {
-      return res.status(413).json({ error: 'Passport photograph must be under 4 MB.' });
+      return res.status(413).json({ error: 'Passport photograph must be under 5 MB.' });
     }
     if (!verifyMagicBytes(buffer, parsed.data.mimeType)) {
       return res.status(400).json({ error: 'Uploaded passport file does not match valid JPEG/PNG/WEBP image bytes.' });
     }
 
-    const saved = saveValidatedUpload({
-      buffer,
-      mimeType: parsed.data.mimeType,
-      originalName: parsed.data.fileName,
-      visibility: 'private',
-      category: 'agent-passport',
-      ownerAgentId: agent.id,
-    });
+    try {
+      const saved = saveValidatedUpload({
+        buffer,
+        mimeType: parsed.data.mimeType,
+        originalName: parsed.data.fileName,
+        visibility: 'private',
+        category: 'agent-passport',
+        ownerAgentId: agent.id,
+      });
 
-    return res.status(201).json(saved);
+      return res.status(201).json(saved);
+    } catch {
+      return res.status(500).json({ error: 'Unable to store passport photograph on server.' });
+    }
   });
 
   // 7. Agent Digital ID Card Enrollment Submission
@@ -1376,6 +1382,34 @@ export function mountElectionRoutes(app: express.Application) {
       targetAgent.idCardNumber ||
       `DAN-${(targetAgent.localGovernment || 'YAB').substring(0, 3).toUpperCase()}-${targetAgent.id.slice(-4).toUpperCase()}`;
 
+    let passportPhotoBuffer: Buffer | undefined;
+    const rawPhotoUrl = String(targetAgent.passportPhotoUrl || '').trim();
+    if (rawPhotoUrl.startsWith('/api/files/')) {
+      const uploadId = rawPhotoUrl.slice('/api/files/'.length).split('?')[0].trim();
+      const loaded = loadStoredUpload(uploadId);
+      if (loaded?.buffer?.length) {
+        passportPhotoBuffer = loaded.buffer;
+      }
+    } else if (rawPhotoUrl.startsWith('data:image/') && rawPhotoUrl.includes(';base64,')) {
+      try {
+        const b64 = rawPhotoUrl.split(';base64,').pop() || '';
+        const decoded = Buffer.from(b64, 'base64');
+        if (decoded.length > 0) passportPhotoBuffer = decoded;
+      } catch {
+        // Ignore malformed inline image fallback
+      }
+    }
+
+    let officialCrestBuffer: Buffer | undefined;
+    try {
+      const crestPath = path.join(process.cwd(), 'public', 'official_logo.png');
+      if (fs.existsSync(crestPath)) {
+        officialCrestBuffer = fs.readFileSync(crestPath);
+      }
+    } catch {
+      // Optional crest fallback
+    }
+
     const pdf = buildAgentIdCardPdf({
       cardNumber,
       fullName: targetAgent.fullName || targetAgent.agentName,
@@ -1396,6 +1430,8 @@ export function mountElectionRoutes(app: express.Application) {
       verificationUrl: `${origin}/?verify_agent=${encodeURIComponent(targetAgent.id)}&token=${encodeURIComponent(
         targetAgent.token || targetAgent.uniqueToken
       )}`,
+      passportPhotoBuffer,
+      officialCrestBuffer,
     });
 
     res.setHeader('Content-Type', 'application/pdf');
@@ -1558,12 +1594,14 @@ export function mountElectionRoutes(app: express.Application) {
       return res.status(400).json({ error: formatZodError(parsed.error) });
     }
 
-    const rawBase64 = parsed.data.dataBase64.includes(',')
-      ? parsed.data.dataBase64.split(',').pop() || ''
-      : parsed.data.dataBase64;
+    const rawBase64 = (
+      parsed.data.dataBase64.includes(',')
+        ? parsed.data.dataBase64.split(',').pop() || ''
+        : parsed.data.dataBase64
+    ).replace(/\s+/g, '');
     const buffer = Buffer.from(rawBase64, 'base64');
     if (!buffer.length || buffer.length > MAX_UPLOAD_BYTES) {
-      return res.status(413).json({ error: 'Form EC8A photograph must be under 4 MB.' });
+      return res.status(413).json({ error: 'Form EC8A photograph must be under 5 MB.' });
     }
     if (!verifyMagicBytes(buffer, parsed.data.mimeType)) {
       electionStore.logAudit({
@@ -1579,14 +1617,19 @@ export function mountElectionRoutes(app: express.Application) {
       return res.status(400).json({ error: 'Uploaded EC8A image failed binary signature validation.' });
     }
 
-    const saved = saveValidatedUpload({
-      buffer,
-      mimeType: parsed.data.mimeType,
-      originalName: parsed.data.fileName,
-      visibility: 'private',
-      category: 'ec8a-evidence',
-      ownerAgentId: agent.id,
-    });
+    let saved: ReturnType<typeof saveValidatedUpload>;
+    try {
+      saved = saveValidatedUpload({
+        buffer,
+        mimeType: parsed.data.mimeType,
+        originalName: parsed.data.fileName,
+        visibility: 'private',
+        category: 'ec8a-evidence',
+        ownerAgentId: agent.id,
+      });
+    } catch {
+      return res.status(500).json({ error: 'Unable to store Form EC8A photograph on server.' });
+    }
 
     const effectiveToken = agent.token || agent.uniqueToken || agent.id;
     const nowDisplay = new Date().toLocaleString();

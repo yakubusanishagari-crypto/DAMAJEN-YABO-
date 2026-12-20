@@ -16,11 +16,27 @@ export interface StoredUploadMetadata {
   createdAt: string;
 }
 
-const UPLOADS_DIR =
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
-    ? path.join('/tmp', 'danmaje-uploads')
-    : path.join(process.cwd(), 'data', 'uploads');
+function resolveWritableUploadsDir(): string {
+  const candidates =
+    process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+      ? [path.join('/tmp', 'danmaje-uploads')]
+      : [path.join(process.cwd(), 'data', 'uploads'), path.join('/tmp', 'danmaje-uploads')];
 
+  for (const dir of candidates) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const probe = path.join(dir, `.probe_${process.pid}_${Date.now()}`);
+      fs.writeFileSync(probe, 'ok');
+      fs.unlinkSync(probe);
+      return dir;
+    } catch {
+      // Try next candidate directory
+    }
+  }
+  return candidates[candidates.length - 1];
+}
+
+const UPLOADS_DIR = resolveWritableUploadsDir();
 const INDEX_PATH = path.join(UPLOADS_DIR, 'index.json');
 
 function readIndex(): Record<string, StoredUploadMetadata> {
@@ -38,12 +54,10 @@ function readIndex(): Record<string, StoredUploadMetadata> {
 }
 
 function writeIndex(index: Record<string, StoredUploadMetadata>): void {
-  try {
-    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-    fs.writeFileSync(INDEX_PATH, JSON.stringify(index, null, 2), { mode: 0o600 });
-  } catch {
-    // Ignore on read-only runtime
-  }
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  const tempPath = `${INDEX_PATH}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tempPath, JSON.stringify(index, null, 2), { mode: 0o600 });
+  fs.renameSync(tempPath, INDEX_PATH);
 }
 
 export function saveValidatedUpload(params: {
@@ -75,8 +89,12 @@ export function saveValidatedUpload(params: {
     const index = readIndex();
     index[id] = meta;
     writeIndex(index);
-  } catch {
-    throw new Error('Unable to persist validated media file to storage.');
+  } catch (err) {
+    throw new Error(
+      err instanceof Error && err.message
+        ? `Unable to persist validated media file to storage: ${err.message}`
+        : 'Unable to persist validated media file to storage.'
+    );
   }
 
   return {
@@ -113,3 +131,37 @@ export function listUploadStats(): { count: number; totalBytes: number } {
     totalBytes: items.reduce((sum, item) => sum + (item.sizeBytes || 0), 0),
   };
 }
+
+export function listStoredUploads(): Array<StoredUploadMetadata & { url: string }> {
+  const index = readIndex();
+  return Object.values(index)
+    .filter((item) => item && item.id)
+    .map((item) => ({
+      ...item,
+      url: `/api/files/${item.id}`,
+    }))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+}
+
+export function deleteStoredUpload(id: string): { deleted: boolean; meta?: StoredUploadMetadata } {
+  if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
+    return { deleted: false };
+  }
+  const index = readIndex();
+  const existing = index[id];
+  if (!existing) {
+    return { deleted: false };
+  }
+  const filePath = path.join(UPLOADS_DIR, `${id}.bin`);
+  try {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {
+    // Continue removing index record if binary already absent
+  }
+  delete index[id];
+  writeIndex(index);
+  return { deleted: true, meta: existing };
+}
+

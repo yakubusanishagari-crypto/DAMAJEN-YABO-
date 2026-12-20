@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Camera, Edit, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlertCircle, Camera, Edit, Plus, Search, Trash2, X } from 'lucide-react';
 import { Project, ProjectStatus } from '../../types';
+import { prepareAndUploadImageFile } from '../../utils/apiSync';
 
 interface Props {
   projects: Project[];
@@ -22,6 +23,8 @@ export const AdminProjectsTab: React.FC<Props> = ({
   const [projectSearch, setProjectSearch] = useState('');
   const [projectCategoryFilter, setProjectCategoryFilter] = useState('ALL');
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [newProj, setNewProj] = useState({
     title: '',
@@ -38,16 +41,27 @@ export const AdminProjectsTab: React.FC<Props> = ({
     updates: []
   });
 
-  const handleProjectImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleProjectImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, isEdit = false) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 8 * 1024 * 1024) return;
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const result = reader.result as string;
-        setNewProj(prev => ({ ...prev, images: [result] }));
-      };
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+    setUploadError('');
+    setUploadingPhoto(true);
+    try {
+      const uploaded = await prepareAndUploadImageFile(file, {
+        visibility: 'public',
+        category: 'admin-project',
+        useAdminAuth: true
+      });
+      if (isEdit) {
+        setEditingProject(prev => (prev ? { ...prev, images: [uploaded.url] } : null));
+      } else {
+        setNewProj(prev => ({ ...prev, images: [uploaded.url] }));
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to upload project photograph.');
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -197,17 +211,23 @@ export const AdminProjectsTab: React.FC<Props> = ({
             <div className="flex flex-wrap items-center gap-3">
               <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition">
                 <Camera className="w-4 h-4 text-[#C6A15B]" />
-                <span>Upload Photo File</span>
-                <input type="file" accept="image/*" onChange={handleProjectImageUpload} className="hidden" />
+                <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo File'}</span>
+                <input type="file" accept="image/*" disabled={uploadingPhoto} onChange={(e) => void handleProjectImageUpload(e, false)} className="hidden" />
               </label>
               <span className="text-[11px] text-stone-500 font-medium">Supports JPG, PNG, WEBP (Direct Camera or Gallery)</span>
             </div>
+            {uploadError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2.5 rounded-xl text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{uploadError}</span>
+              </div>
+            )}
 
             <div className="space-y-1">
-              <label className="text-[11px] text-stone-500 font-semibold uppercase">Or Image URL</label>
+              <label className="text-[11px] text-stone-500 font-semibold uppercase">Uploaded File Path or External Image Link</label>
               <input
-                type="url"
-                placeholder="https://images.unsplash.com/... or direct image link"
+                type="text"
+                placeholder="/api/files/... or https://images.unsplash.com/..."
                 value={newProj.images[0] || ''}
                 onChange={(e) => setNewProj({ ...newProj, images: [e.target.value] })}
                 className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs font-mono"
@@ -353,27 +373,25 @@ export const AdminProjectsTab: React.FC<Props> = ({
             <div className="flex flex-wrap items-center gap-3">
               <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition">
                 <Camera className="w-4 h-4 text-[#C6A15B]" />
-                <span>Upload New Photo</span>
+                <span>{uploadingPhoto ? 'Uploading...' : 'Upload New Photo'}</span>
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      const reader = new FileReader();
-                      reader.onloadend = () => {
-                        setEditingProject(prev => (prev ? { ...prev, images: [reader.result as string] } : null));
-                      };
-                      reader.readAsDataURL(file);
-                    }
-                  }}
+                  disabled={uploadingPhoto}
+                  onChange={(e) => void handleProjectImageUpload(e, true)}
                   className="hidden"
                 />
               </label>
             </div>
+            {uploadError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2.5 rounded-xl text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{uploadError}</span>
+              </div>
+            )}
             <input
-              type="url"
-              placeholder="Or update image URL"
+              type="text"
+              placeholder="/api/files/... or https://images.unsplash.com/..."
               value={editingProject.images?.[0] || ''}
               onChange={(e) => setEditingProject({ ...editingProject, images: [e.target.value] })}
               className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs font-mono"

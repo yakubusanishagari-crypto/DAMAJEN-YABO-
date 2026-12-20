@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
-import { Plus, X, Trash2, Copy, Printer, MessageCircle, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, CloudUpload, Shield } from 'lucide-react';
+import { Plus, X, Trash2, Copy, Printer, MessageCircle, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield } from 'lucide-react';
 import { ElectionAnalyticsModule } from './admin/ElectionAnalyticsModule';
 import { ResultSheetEvidenceReview } from './admin/ResultSheetEvidenceReview';
 import { AgentIdCardManagement } from './admin/AgentIdCardManagement';
@@ -12,8 +12,6 @@ import {
   respondAdminIncidentApi,
   verifyAdminReportApi
 } from '../utils/electionApi';
-import { syncElectionOverviewToFirestore } from '../utils/firestoreService';
-import { auth } from '../firebase';
 
 interface Props {
   agents: PollingUnitAgentLink[];
@@ -41,7 +39,6 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [syncingServer, setSyncingServer] = useState(false);
   const [creatingAgent, setCreatingAgent] = useState(false);
   const [savingReply, setSavingReply] = useState(false);
-  const [cloudSyncing, setCloudSyncing] = useState(false);
   const [showAuditLogsPanel, setShowAuditLogsPanel] = useState(false);
   const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -79,39 +76,16 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
 
   useEffect(() => {
     void syncFromServer(false);
+    const interval = setInterval(() => {
+      void syncFromServer(false);
+    }, 15000);
     const onFocus = () => void syncFromServer(false);
     window.addEventListener('focus', onFocus);
     return () => {
+      clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
   }, [syncFromServer]);
-
-  const handleCloudFirestoreSync = async () => {
-    if (!overviewSnapshot) {
-      setActionBanner({ type: 'error', text: 'Sync from server first before syncing to Cloud Firestore.' });
-      return;
-    }
-    if (!auth.currentUser || !auth.currentUser.emailVerified) {
-      setActionBanner({
-        type: 'error',
-        text: 'Sign in with a verified Google Admin account in Dashboard Settings before pushing snapshots to Cloud Firestore.'
-      });
-      return;
-    }
-    setCloudSyncing(true);
-    setActionBanner(null);
-    try {
-      const result = await syncElectionOverviewToFirestore(overviewSnapshot);
-      setActionBanner({
-        type: 'success',
-        text: `Cloud Firestore synchronized (${result.syncedRecords} schema-validated records committed).`
-      });
-    } catch (err: any) {
-      setActionBanner({ type: 'error', text: err?.message || 'Cloud Firestore sync error.' });
-    } finally {
-      setCloudSyncing(false);
-    }
-  };
 
   const pendingIdCardCount = agents.filter(a => a.idCardStatus === 'PENDING_APPROVAL').length;
   const openIncidentsCount = incidents.filter(i => i.status === 'OPEN').length + electionReports.filter(r => r.inquiryDetails && !r.adminResponse).length;
@@ -322,15 +296,6 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
             <span>{syncingServer ? 'Syncing...' : 'Sync Live Server Data'}</span>
           </button>
           <button
-            type="button"
-            onClick={() => void handleCloudFirestoreSync()}
-            disabled={cloudSyncing}
-            className="bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 px-3.5 py-2.5 rounded-xl font-bold text-xs uppercase shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-          >
-            <CloudUpload className="w-3.5 h-3.5 text-emerald-700" />
-            <span>{cloudSyncing ? 'Pushing...' : 'Sync to Firestore'}</span>
-          </button>
-          <button
             onClick={() => setShowNewAgentModal(true)}
             className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs uppercase shadow flex items-center gap-2 cursor-pointer"
           >
@@ -352,6 +317,47 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
           <button type="button" onClick={() => setActionBanner(null)} className="text-stone-500 hover:text-stone-800 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {(overviewSnapshot?.notifications || []).length > 0 && (
+        <div className="bg-white rounded-2xl border border-stone-200 p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[#103C2E]">
+              Recent Incoming Agent &amp; Field Notifications
+            </span>
+            <span className="text-[11px] font-mono text-stone-500 tabular-nums">
+              {(overviewSnapshot?.notifications || []).length} logged alert(s)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {(overviewSnapshot?.notifications || []).slice(0, 3).map((note) => {
+              const targetView =
+                note.category === 'ID_CARD_ENROLLMENT' || note.category === 'AGENT_REGISTRATION'
+                  ? 'id_cards'
+                  : note.category === 'EC8A_UPLOAD'
+                  ? 'evidence_review'
+                  : note.category === 'INCIDENT_ALERT'
+                  ? 'inquiries'
+                  : 'transmission';
+              return (
+                <button
+                  key={note.id}
+                  type="button"
+                  onClick={() => setSubView(targetView)}
+                  className="text-left p-3 rounded-xl bg-stone-50 hover:bg-emerald-50/70 border border-stone-200 transition cursor-pointer space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-[11px] text-[#103C2E] truncate">{note.title}</strong>
+                    <span className="text-[10px] font-mono text-stone-400 shrink-0">
+                      {(note.createdAt || '').slice(11, 16) || 'Live'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-stone-600 line-clamp-2 leading-snug">{note.message}</p>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 

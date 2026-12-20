@@ -310,14 +310,22 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
     assert.strictEqual(approvedAgent.idCardStatus, 'APPROVED');
     assert.ok(approvedAgent.idCardNumber.startsWith('DAN-'));
 
-    // Approved agent downloads CR80 PDF binary
+    // Approved agent downloads 2-page rounded CR80 PDF binary (Front & Back, photo embedded, zero link text on back)
     const pdfRes = await fetch(`${baseUrl}/api/agents/id-card/pdf`, {
       headers: { 'X-Agent-Session': registeredSessionToken },
     });
     assert.strictEqual(pdfRes.status, 200);
     assert.strictEqual(pdfRes.headers.get('content-type'), 'application/pdf');
     const pdfBytes = Buffer.from(await pdfRes.arrayBuffer());
-    assert.ok(pdfBytes.toString('ascii', 0, 8).startsWith('%PDF-1.4'));
+    const pdfText = pdfBytes.toString('latin1');
+    assert.ok(pdfText.startsWith('%PDF-1.4'));
+    assert.ok(pdfText.includes('/Count 2'));
+    assert.ok(pdfText.includes('/Subtype /Image'));
+    assert.ok(pdfText.includes('W\nn\n'));
+    assert.strictEqual(pdfText.includes('verify_agent='), false);
+    assert.strictEqual(pdfText.includes('QR VERIFY:'), false);
+    assert.strictEqual(pdfText.includes('http://'), false);
+    assert.strictEqual(pdfText.includes('https://'), false);
 
     // Public QR verification returns valid=true and strips all PII
     const qrRes = await fetch(`${baseUrl}/api/agents/verify-qr?id=${encodeURIComponent(registeredAgentId)}&token=${encodeURIComponent(registeredAgentToken)}`);
@@ -715,6 +723,35 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
     const missingTrackRes = await fetch(`${baseUrl}/api/applications/track?ref=DAN-MISSING-000`);
     assert.strictEqual(missingTrackRes.status, 404);
 
+    // Optional empty email & alphanumeric ID format must still succeed & reach Admin applications queue
+    const optionalEmailAppRes = await fetch(`${baseUrl}/api/applications`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        referenceNumber: 'DAN-EMP-2026-88422',
+        programId: 'prog-1',
+        programTitle: 'Youth Agro-Allied Grant 2026',
+        programCategory: 'Agricultural Support',
+        applicantName: 'Ibrahim Bello Shagari',
+        nin: '90F5B842109A',
+        email: '',
+        phone: '+2348035556677',
+        lga: 'Shagari',
+        wardOrTown: 'Shagari Ward',
+        qualifications: 'Farm Cooperative Member',
+        statement: 'Requesting irrigation pump support for dry season farming in Shagari.',
+      }),
+    });
+    assert.strictEqual(optionalEmailAppRes.status, 201);
+
+    const adminAppsRes = await fetch(`${baseUrl}/api/applications`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(adminAppsRes.status, 200);
+    const adminApps = await adminAppsRes.json() as Array<{ referenceNumber: string; applicantName: string }>;
+    assert.ok(adminApps.some((a) => a.referenceNumber === 'DAN-EMP-2026-88421'));
+    assert.ok(adminApps.some((a) => a.referenceNumber === 'DAN-EMP-2026-88422' && a.applicantName === 'Ibrahim Bello Shagari'));
+
     // 4. Petition ticket creation & public lookup
     const petRes = await fetch(`${baseUrl}/api/petitions`, {
       method: 'POST',
@@ -820,4 +857,204 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
       }
     }
   });
+
+  test('Upload pipeline supports public CMS media, enforces private ACL downgrade, 4.5MB images, mobile MIME/PDF BOM, magic-bytes, and JSON 413 errors', async () => {
+    // 1. Admin public upload (also testing image/jpg normalization) + end-to-end CMS Gallery / News / Project links
+    const jpegHeaderBytes = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]),
+      Buffer.alloc(128, 0x20),
+    ]);
+    const jpgDataUri = `data:image/jpg;base64,${jpegHeaderBytes.toString('base64')}`;
+
+    const publicUploadRes = await fetch(`${baseUrl}/api/uploads`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        fileName: 'gallery-photo.JPG',
+        mimeType: 'image/jpg',
+        dataBase64: jpgDataUri,
+        visibility: 'public',
+      }),
+    });
+    assert.strictEqual(publicUploadRes.status, 201);
+    const publicUpload = await publicUploadRes.json() as { url: string; visibility: string; mimeType: string };
+    assert.strictEqual(publicUpload.visibility, 'public');
+    assert.strictEqual(publicUpload.mimeType, 'image/jpeg');
+    assert.ok(publicUpload.url.startsWith('/api/files/'));
+
+    // Public file must load without auth
+    const publicFetchRes = await fetch(`${baseUrl}${publicUpload.url}`);
+    assert.strictEqual(publicFetchRes.status, 200);
+
+    // Works inside /api/gallery, /api/news, and /api/projects (previously failed with raw base64 >1000 chars)
+    const galRes = await fetch(`${baseUrl}/api/gallery`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        type: 'photo',
+        title: 'Yabo Solar Hub Launch',
+        description: 'Commissioned constituency center.',
+        date: '2026-04-01',
+        category: 'Projects',
+        imageUrl: publicUpload.url,
+      }),
+    });
+    assert.strictEqual(galRes.status, 201);
+
+    const newsRes = await fetch(`${baseUrl}/api/news`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        title: 'Constituency Outreach Press Brief',
+        excerpt: 'Briefing summary for constituency upload verification test.',
+        content: 'Detailed press briefing confirming uploaded banner persistence.',
+        date: '2026-04-01',
+        author: 'Media Directorate',
+        category: 'Constituency News',
+        imageUrl: publicUpload.url,
+      }),
+    });
+    assert.strictEqual(newsRes.status, 201);
+
+    const projWithUploadRes = await fetch(`${baseUrl}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        title: 'Shagari Feeder Road Culvert',
+        category: 'Roads & Infrastructure',
+        location: 'Shagari Central',
+        status: 'Ongoing',
+        year: '2026',
+        description: 'Project using validated /api/uploads URL.',
+        images: [publicUpload.url],
+      }),
+    });
+    assert.strictEqual(projWithUploadRes.status, 201);
+
+    // 2. Unauthenticated caller requesting visibility:'public' MUST be downgraded to 'private'
+    const anonUploadRes = await fetch(`${baseUrl}/api/uploads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'citizen-passport.png',
+        mimeType: 'image/png',
+        dataBase64: VALID_1X1_PNG_BASE64,
+        visibility: 'public',
+      }),
+    });
+    assert.strictEqual(anonUploadRes.status, 201);
+    const anonUpload = await anonUploadRes.json() as { url: string; visibility: string };
+    assert.strictEqual(anonUpload.visibility, 'private');
+
+    const anonPrivateGet = await fetch(`${baseUrl}${anonUpload.url}`);
+    assert.strictEqual(anonPrivateGet.status, 401);
+
+    const adminPrivateGet = await fetch(`${baseUrl}${anonUpload.url}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(adminPrivateGet.status, 200);
+
+    // 3. Valid 4.5 MB JPEG upload succeeds under new 5 MB binary / 16 MB JSON limits
+    const largeJpeg = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]),
+      Buffer.alloc(4.5 * 1024 * 1024, 0xab),
+    ]);
+    const largeUploadRes = await fetch(`${baseUrl}/api/uploads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'high-res-camera.jpg',
+        mimeType: 'image/jpeg',
+        dataBase64: `data:image/jpeg;base64,${largeJpeg.toString('base64')}`,
+      }),
+    });
+    assert.strictEqual(largeUploadRes.status, 201);
+
+    // 4. PDF with leading UTF-8 BOM passes magic-byte check
+    const bomPdfBuffer = Buffer.concat([
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      Buffer.from('%PDF-1.4\n%Danmaje test PDF\n%%EOF\n', 'utf-8'),
+    ]);
+    const pdfUploadRes = await fetch(`${baseUrl}/api/uploads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'supporting-doc.pdf',
+        mimeType: 'application/pdf',
+        dataBase64: `data:application/pdf;base64,${bomPdfBuffer.toString('base64')}`,
+      }),
+    });
+    assert.strictEqual(pdfUploadRes.status, 201);
+
+    // 5. Spoofed MIME / invalid magic bytes rejected with 400 JSON
+    const badMagicRes = await fetch(`${baseUrl}/api/uploads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName: 'fake-image.jpg',
+        mimeType: 'image/jpeg',
+        dataBase64: `data:image/jpeg;base64,${Buffer.from('not-a-real-jpeg').toString('base64')}`,
+      }),
+    });
+    assert.strictEqual(badMagicRes.status, 400);
+    const badMagicBody = await badMagicRes.json() as { error: string };
+    assert.ok(typeof badMagicBody.error === 'string' && badMagicBody.error.length > 0);
+
+    // 6. Oversized >16 MB JSON payload returns structured JSON 413 instead of HTML error page
+    const hugeBody = JSON.stringify({
+      fileName: 'huge.jpg',
+      mimeType: 'image/jpeg',
+      dataBase64: 'A'.repeat(17 * 1024 * 1024),
+    });
+    const tooLargeRes = await fetch(`${baseUrl}/api/uploads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: hugeBody,
+    });
+    assert.strictEqual(tooLargeRes.status, 413);
+    assert.ok((tooLargeRes.headers.get('content-type') || '').includes('application/json'));
+    const tooLargeBody = await tooLargeRes.json() as { error: string };
+    assert.ok(tooLargeBody.error.toLowerCase().includes('large'));
+
+    // 7. Admin Media Storage Vault enumerates stored files and supports permanent deletion
+    const vaultAnonRes = await fetch(`${baseUrl}/api/admin/uploads`);
+    assert.strictEqual(vaultAnonRes.status, 401);
+
+    const vaultListRes = await fetch(`${baseUrl}/api/admin/uploads`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(vaultListRes.status, 200);
+    const vaultList = await vaultListRes.json() as {
+      files: Array<{ id: string; url: string; sizeBytes: number }>;
+      stats: { count: number; totalBytes: number };
+    };
+    const uploadedPublicId = publicUpload.url.split('/').pop()!;
+    assert.ok(vaultList.files.some((f) => f.id === uploadedPublicId));
+    assert.ok(vaultList.stats.count >= 1 && vaultList.stats.totalBytes > 0);
+
+    const delAnonRes = await fetch(`${baseUrl}/api/admin/uploads/${encodeURIComponent(uploadedPublicId)}`, {
+      method: 'DELETE',
+    });
+    assert.strictEqual(delAnonRes.status, 401);
+
+    const delAdminRes = await fetch(`${baseUrl}/api/admin/uploads/${encodeURIComponent(uploadedPublicId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(delAdminRes.status, 200);
+
+    // Deleted file is permanently gone from both Vault list and /api/files/:id
+    const afterDeleteFileRes = await fetch(`${baseUrl}${publicUpload.url}`);
+    assert.strictEqual(afterDeleteFileRes.status, 404);
+
+    const vaultAfterRes = await fetch(`${baseUrl}/api/admin/uploads`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const vaultAfter = await vaultAfterRes.json() as { files: Array<{ id: string }> };
+    assert.strictEqual(vaultAfter.files.some((f) => f.id === uploadedPublicId), false);
+  });
 });
+

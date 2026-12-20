@@ -15,12 +15,15 @@ import {
 } from 'lucide-react';
 import {
   ContactSubmission,
+  ElectionReport,
   EmpowermentProgram,
   GalleryItem,
   LegislativeRecord,
   NewsArticle,
+  PollingUnitAgentLink,
   ProgramApplication,
-  Project
+  Project,
+  TownHallTopic
 } from '../../types';
 import { AuthAuditLogItem } from '../../utils/adminAuth';
 import { AnalyticsStore } from '../../utils/analytics';
@@ -35,6 +38,10 @@ interface Props {
   petitions?: ProgramApplication[];
   contacts: ContactSubmission[];
   gallery: GalleryItem[];
+  townHallTopics?: TownHallTopic[];
+  agents?: PollingUnitAgentLink[];
+  electionReports?: ElectionReport[];
+  openElectionIncidents?: number;
   analyticsStore?: AnalyticsStore;
   allowedTabs: DashboardTab[];
   setActiveTab: (tab: DashboardTab) => void;
@@ -51,6 +58,10 @@ export const AdminOverviewTab: React.FC<Props> = ({
   petitions = [],
   contacts,
   gallery,
+  townHallTopics = [],
+  agents = [],
+  electionReports = [],
+  openElectionIncidents = 0,
   analyticsStore,
   allowedTabs,
   setActiveTab,
@@ -66,6 +77,11 @@ export const AdminOverviewTab: React.FC<Props> = ({
     p => !['APPROVED', 'COMPLETED', 'RESOLVED', 'REJECTED'].includes(p.status)
   ).length;
   const unreadContacts = contacts.filter(c => c.status === 'Unread').length;
+  const openTownHallCount = townHallTopics.filter(t => t.status === 'Open').length;
+  const pendingIdCards = agents.filter(a => a.idCardStatus === 'PENDING_APPROVAL').length;
+  const pendingReportsCount = electionReports.filter(
+    r => !r.verificationStatus || r.verificationStatus === 'PENDING' || r.evidenceVerifiedStatus === 'PENDING_REVIEW'
+  ).length;
   const featuredBroadcastCount = gallery.filter(g => g.showOnHomepage).length;
 
   const recentFeed =
@@ -375,6 +391,44 @@ export const AdminOverviewTab: React.FC<Props> = ({
                 </button>
               )}
             </div>
+
+            {allowedTabs.includes('townhall') && (
+              <div className="p-3.5 bg-stone-50 rounded-xl border border-stone-200 flex items-center justify-between gap-3">
+                <div>
+                  <strong className="text-[#103C2E] block text-xs">Town Hall Proposals</strong>
+                  <span className="text-stone-600 text-[11px] tabular-nums">
+                    {openTownHallCount} open · {townHallTopics.length} total forum topics
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('townhall')}
+                  className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer shrink-0"
+                >
+                  Moderate
+                </button>
+              </div>
+            )}
+
+            {allowedTabs.includes('election') && (
+              <div className="p-3.5 bg-emerald-50/80 rounded-xl border border-emerald-200 flex items-center justify-between gap-3">
+                <div>
+                  <strong className="text-[#103C2E] block text-xs">
+                    Election Command &amp; Agent Credentials
+                  </strong>
+                  <span className="text-emerald-900 text-[11px] tabular-nums">
+                    {pendingIdCards} ID card(s) · {pendingReportsCount} report/EC8A · {openElectionIncidents} open incident(s)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('election')}
+                  className="bg-[#103C2E] hover:bg-[#09291F] text-white px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer shrink-0"
+                >
+                  Command
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

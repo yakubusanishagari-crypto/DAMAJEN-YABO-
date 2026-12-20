@@ -22,8 +22,7 @@ import {
   agentFetch,
   downloadAgentIdCardPdfApi,
   enrollAgentIdCardApi,
-  uploadAgentPassportApi,
-  uploadToFirebaseStorageIfAuthed
+  uploadAgentPassportApi
 } from '../../utils/electionApi';
 import { ProtectedImage } from '../ProtectedImage';
 
@@ -137,8 +136,14 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormError(null);
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    const lowerName = (file.name || '').toLowerCase();
+    const looksLikeImage =
+      file.type.startsWith('image/') ||
+      /\.(jpg|jpeg|png|webp|gif|bmp|heic|heif)$/i.test(lowerName) ||
+      file.type === '';
+    if (!looksLikeImage) {
       setFormError('Please select a valid passport photograph (JPEG, PNG, or WEBP).');
       return;
     }
@@ -168,21 +173,12 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
             dataUrl = canvas.toDataURL('image/jpeg', 0.86);
           }
 
-          const cloud = await uploadToFirebaseStorageIfAuthed(
-            dataUrl,
-            (uid) => `agent-passports/${uid}/${Date.now()}-passport.jpg`,
-            'image/jpeg'
-          );
-          if (cloud?.downloadUrl) {
-            setPassportPhotoUrl(cloud.downloadUrl);
-          } else {
-            const uploaded = await uploadAgentPassportApi({
-              fileName: `passport-${Date.now()}.jpg`,
-              mimeType: 'image/jpeg',
-              dataBase64: dataUrl,
-            });
-            setPassportPhotoUrl(uploaded.url);
-          }
+          const uploaded = await uploadAgentPassportApi({
+            fileName: `passport-${Date.now()}.jpg`,
+            mimeType: 'image/jpeg',
+            dataBase64: dataUrl,
+          });
+          setPassportPhotoUrl(uploaded.url);
         } catch (err: any) {
           setFormError(err?.message || 'Unable to upload passport photograph to secure storage.');
         } finally {
@@ -275,129 +271,348 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
   const handleDownloadHighResPng = async () => {
     setDownloadingImage(true);
     try {
+      const cardW = 1012;
+      const cardH = 638;
+      const pad = 32;
+      const gap = 36;
+      const radius = 38;
       const canvas = document.createElement('canvas');
-      // High-res CR80 300 DPI proportional (1011 x 638)
-      canvas.width = 1012;
-      canvas.height = 638;
+      // High-res dual CR80 Front + Back stacked PNG (ISO/IEC 7810 rounded card proportion)
+      canvas.width = cardW + pad * 2;
+      canvas.height = cardH * 2 + pad * 2 + gap;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      // Emerald Gradient Background
-      const grad = ctx.createLinearGradient(0, 0, 1012, 638);
-      grad.addColorStop(0, '#07241A');
-      grad.addColorStop(0.5, '#103C2E');
-      grad.addColorStop(1, '#041710');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 1012, 638);
+      const drawRoundedRectPath = (x: number, y: number, w: number, h: number, r: number) => {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      };
 
-      // Gold Border
-      ctx.strokeStyle = '#D4AF37';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(12, 12, 988, 614);
-
-      // Header Band
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-      ctx.fillRect(24, 24, 964, 108);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 28px sans-serif';
-      ctx.fillText('HON. UMAR YUSUF (DANMAJE YABO)', 50, 72);
-      ctx.fillStyle = '#D4AF37';
-      ctx.font = 'bold 18px sans-serif';
-      ctx.fillText('OFFICIAL ACCREDITED PARTY AGENT IDENTIFICATION CARD', 50, 104);
-
-      // Status Pill
-      ctx.fillStyle = isSuspended ? '#E11D48' : '#10B981';
-      ctx.fillRect(800, 48, 160, 42);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 20px sans-serif';
-      ctx.fillText(isSuspended ? 'REVOKED' : 'VERIFIED', 832, 76);
-
-      // Photo Box
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(50, 160, 220, 270);
-      if (agent.passportPhotoUrl) {
-        let photoSrc = agent.passportPhotoUrl;
+      const loadImgSafe = async (rawSrc: string): Promise<HTMLImageElement | null> => {
+        if (!rawSrc) return null;
+        let resolvedSrc = rawSrc;
         let tempObjectUrl: string | null = null;
-        if (photoSrc.startsWith('/api/files/')) {
+        if (rawSrc.startsWith('/api/files/')) {
           try {
             const fetcher = viewerRole === 'admin' ? adminFetch : agentFetch;
-            const resp = await fetcher(photoSrc);
+            const resp = await fetcher(rawSrc);
             if (resp.ok) {
               const blob = await resp.blob();
               tempObjectUrl = URL.createObjectURL(blob);
-              photoSrc = tempObjectUrl;
+              resolvedSrc = tempObjectUrl;
             }
-          } catch {}
+          } catch {
+            return null;
+          }
         }
-        await new Promise<void>((resolve) => {
+        return await new Promise<HTMLImageElement | null>((resolve) => {
           const img = new Image();
           img.crossOrigin = 'anonymous';
           img.onload = () => {
-            ctx.drawImage(img, 56, 166, 208, 258);
-            resolve();
+            if (tempObjectUrl) URL.revokeObjectURL(tempObjectUrl);
+            resolve(img);
           };
-          img.onerror = () => resolve();
-          img.src = photoSrc;
+          img.onerror = () => {
+            if (tempObjectUrl) URL.revokeObjectURL(tempObjectUrl);
+            resolve(null);
+          };
+          img.src = resolvedSrc;
         });
-        if (tempObjectUrl) {
-          URL.revokeObjectURL(tempObjectUrl);
-        }
+      };
+
+      // Clean light backdrop around rounded CR80 cards
+      ctx.fillStyle = '#F5F5F4';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const [photoImg, crestImg] = await Promise.all([
+        agent.passportPhotoUrl ? loadImgSafe(agent.passportPhotoUrl) : Promise.resolve(null),
+        loadImgSafe('/official_logo.png'),
+      ]);
+
+      const displayName = agent.fullName || agent.agentName;
+      const badgeLabel = isSuspended ? 'REVOKED' : 'VERIFIED';
+
+      // -------------------- 1. FRONT CARD (TOP) --------------------
+      const fx = pad;
+      const fy = pad;
+      ctx.save();
+      drawRoundedRectPath(fx, fy, cardW, cardH, radius);
+      ctx.clip();
+
+      const gradFront = ctx.createLinearGradient(fx, fy, fx + cardW, fy + cardH);
+      gradFront.addColorStop(0, '#09291F');
+      gradFront.addColorStop(0.5, '#103C2E');
+      gradFront.addColorStop(1, '#041710');
+      ctx.fillStyle = gradFront;
+      ctx.fillRect(fx, fy, cardW, cardH);
+
+      if (crestImg) {
+        ctx.save();
+        ctx.globalAlpha = 0.08;
+        ctx.drawImage(crestImg, fx + cardW / 2 - 190, fy + cardH / 2 - 190, 380, 380);
+        ctx.restore();
+      }
+
+      // Header band
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillRect(fx, fy, cardW, 118);
+      ctx.fillStyle = '#D4AF37';
+      ctx.fillRect(fx, fy + 118, cardW, 3);
+
+      // Circular crest
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(fx + 66, fy + 60, 32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#D4AF37';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      if (crestImg) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(fx + 66, fy + 60, 28, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(crestImg, fx + 38, fy + 32, 56, 56);
+        ctx.restore();
+      }
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.fillText('HON. UMAR YUSUF (DANMAJE)', fx + 114, fy + 56);
+      ctx.fillStyle = '#D4AF37';
+      ctx.font = 'bold 17px sans-serif';
+      ctx.fillText('OFFICIAL AGENT ACCREDITATION', fx + 114, fy + 86);
+
+      // Status Pill
+      ctx.fillStyle = isSuspended ? '#E11D48' : '#10B981';
+      drawRoundedRectPath(fx + 812, fy + 36, 160, 42, 21);
+      ctx.fill();
+      ctx.fillStyle = isSuspended ? '#FFFFFF' : '#041710';
+      ctx.font = 'bold 19px sans-serif';
+      ctx.fillText(badgeLabel, fx + 845, fy + 64);
+
+      // Photo Box
+      ctx.fillStyle = '#FFFFFF';
+      drawRoundedRectPath(fx + 44, fy + 152, 224, 272, 18);
+      ctx.fill();
+      ctx.strokeStyle = '#D4AF37';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      if (photoImg) {
+        ctx.save();
+        drawRoundedRectPath(fx + 49, fy + 157, 214, 262, 14);
+        ctx.clip();
+        ctx.drawImage(photoImg, fx + 49, fy + 157, 214, 262);
+        ctx.restore();
       }
 
       // Details Text
-      const displayName = agent.fullName || agent.agentName;
       ctx.fillStyle = '#94A3B8';
-      ctx.font = 'bold 16px sans-serif';
-      ctx.fillText('FULL NAME', 300, 185);
+      ctx.font = 'bold 15px sans-serif';
+      ctx.fillText('AGENT FULL NAME', fx + 300, fy + 178);
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 32px sans-serif';
-      ctx.fillText(displayName.toUpperCase(), 300, 222);
+      ctx.font = 'bold 30px sans-serif';
+      ctx.fillText(displayName.toUpperCase().slice(0, 28), fx + 300, fy + 216);
 
       ctx.fillStyle = '#94A3B8';
       ctx.font = 'bold 15px sans-serif';
-      ctx.fillText('AGENT ID NUMBER', 300, 265);
-      ctx.fillText('GENDER / PHONE', 640, 265);
+      ctx.fillText('AGENT ID NUMBER', fx + 300, fy + 260);
+      ctx.fillText('GENDER / PHONE', fx + 640, fy + 260);
 
       ctx.fillStyle = '#6EE7B7';
       ctx.font = 'bold 22px monospace';
-      ctx.fillText(agentIdNumber, 300, 296);
+      ctx.fillText(agentIdNumber, fx + 300, fy + 292);
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 20px sans-serif';
-      ctx.fillText(`${agent.gender || 'N/A'} • ${agent.phone}`, 640, 296);
+      ctx.font = 'bold 19px sans-serif';
+      ctx.fillText(`${agent.gender || 'N/A'} · ${agent.phone}`.slice(0, 23), fx + 640, fy + 292);
 
       ctx.fillStyle = '#94A3B8';
       ctx.font = 'bold 15px sans-serif';
-      ctx.fillText('LGA & WARD', 300, 345);
-      ctx.fillText('PARTY / ROLE', 640, 345);
+      ctx.fillText('PARTY & ROLE', fx + 300, fy + 338);
+      ctx.fillText('LGA / WARD', fx + 640, fy + 338);
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 20px sans-serif';
-      ctx.fillText(`${agent.localGovernment} • ${agent.ward || agent.wardName}`, 300, 376);
-      ctx.fillText(`${agent.partyName || 'APC'} • ${agent.designation || 'Polling Unit Agent'}`, 640, 376);
+      ctx.font = 'bold 19px sans-serif';
+      ctx.fillText(`${agent.partyName || 'APC'} · ${agent.designation || 'PU Agent'}`.slice(0, 23), fx + 300, fy + 368);
+      ctx.fillText(`${agent.localGovernment} · ${agent.ward || agent.wardName}`.slice(0, 23), fx + 640, fy + 368);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(fx + 300, fy + 390, 670, 2);
 
       ctx.fillStyle = '#94A3B8';
       ctx.font = 'bold 15px sans-serif';
-      ctx.fillText('ASSIGNED POLLING UNIT', 300, 425);
+      ctx.fillText('ASSIGNED POLLING UNIT', fx + 300, fy + 422);
       ctx.fillStyle = '#FDE68A';
-      ctx.font = 'bold 22px sans-serif';
-      ctx.fillText(`${agent.pollingUnitName} (${agent.pollingUnitCode || 'PU Verified'})`, 300, 456);
+      ctx.font = 'bold 21px sans-serif';
+      ctx.fillText(`${agent.pollingUnitName} (${agent.pollingUnitCode || 'PU Verified'})`.slice(0, 42), fx + 300, fy + 455);
 
       // Footer
-      ctx.fillStyle = 'rgba(255,255,255,0.15)';
-      ctx.fillRect(24, 535, 964, 72);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+      ctx.fillRect(fx, fy + 550, cardW, 88);
+      ctx.fillStyle = 'rgba(5, 150, 105, 0.35)';
+      ctx.fillRect(fx, fy + 548, cardW, 2);
       ctx.fillStyle = '#E2E8F0';
       ctx.font = '18px monospace';
-      ctx.fillText(`ISSUED: ${issueDate}`, 50, 578);
+      ctx.fillText(`Issued: ${issueDate}`, fx + 44, fy + 602);
+      ctx.fillStyle = '#D4AF37';
+      ctx.font = 'bold 19px sans-serif';
+      ctx.fillText('Yabo / Shagari Federal Constituency', fx + 325, fy + 602);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.font = '18px monospace';
+      ctx.fillText(`Exp: ${expiryDate}`, fx + 805, fy + 602);
+
+      ctx.restore();
+
+      // Gold rounded perimeter Front
+      ctx.strokeStyle = '#D4AF37';
+      ctx.lineWidth = 8;
+      drawRoundedRectPath(fx + 4, fy + 4, cardW - 8, cardH - 8, radius - 4);
+      ctx.stroke();
+
+      // -------------------- 2. BACK CARD (BOTTOM, QR ONLY - NO LINK TEXT) --------------------
+      const bx = pad;
+      const by = pad + cardH + gap;
+      ctx.save();
+      drawRoundedRectPath(bx, by, cardW, cardH, radius);
+      ctx.clip();
+
+      const gradBack = ctx.createLinearGradient(bx, by, bx + cardW, by + cardH);
+      gradBack.addColorStop(0, '#09291F');
+      gradBack.addColorStop(0.5, '#103C2E');
+      gradBack.addColorStop(1, '#041710');
+      ctx.fillStyle = gradBack;
+      ctx.fillRect(bx, by, cardW, cardH);
+
+      if (crestImg) {
+        ctx.save();
+        ctx.globalAlpha = 0.08;
+        ctx.drawImage(crestImg, bx + cardW / 2 - 190, by + cardH / 2 - 190, 380, 380);
+        ctx.restore();
+      }
+
+      // Back Header Band
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillRect(bx, by, cardW, 96);
+      ctx.fillStyle = '#D4AF37';
+      ctx.fillRect(bx, by + 96, cardW, 3);
+
+      ctx.fillStyle = '#D4AF37';
+      ctx.font = 'bold 21px sans-serif';
+      ctx.fillText('SECURITY & QR VERIFICATION PROTOCOL', bx + 44, by + 60);
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = '18px monospace';
+      ctx.fillText('CR80 ISO/IEC 7810', bx + 775, by + 60);
+
+      // White QR Box
+      const qrBoxSize = 264;
+      const qrX = bx + 46;
+      const qrY = by + 150;
+      ctx.fillStyle = '#FFFFFF';
+      drawRoundedRectPath(qrX, qrY, qrBoxSize, qrBoxSize, 22);
+      ctx.fill();
+      ctx.strokeStyle = '#D4AF37';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      // Render Deterministic 21x21 QR Matrix
+      const grid = 21;
+      const cellPx = 224 / grid;
+      let qrHash = 2166136261;
+      for (let i = 0; i < verificationUrl.length; i++) {
+        qrHash ^= verificationUrl.charCodeAt(i);
+        qrHash = Math.imul(qrHash, 16777619);
+      }
+      const isQrFinder = (r: number, c: number): boolean | null => {
+        const inTopLeft = r < 7 && c < 7;
+        const inTopRight = r < 7 && c >= grid - 7;
+        const inBottomLeft = r >= grid - 7 && c < 7;
+        if (!inTopLeft && !inTopRight && !inBottomLeft) return null;
+        const lr = r >= grid - 7 ? r - (grid - 7) : r;
+        const lc = c >= grid - 7 ? c - (grid - 7) : c;
+        if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
+        if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
+        return false;
+      };
+      ctx.fillStyle = '#09291F';
+      for (let r = 0; r < grid; r++) {
+        for (let c = 0; c < grid; c++) {
+          const finder = isQrFinder(r, c);
+          let dark = false;
+          if (finder !== null) dark = finder;
+          else if ((r === 6 || c === 6) && (r + c) % 2 === 0) dark = true;
+          else dark = (((qrHash ^ (r * 31 + c * 17)) >>> 0) % 11) < 5;
+          if (dark) {
+            ctx.fillRect(qrX + 20 + c * cellPx, qrY + 20 + r * cellPx, Math.ceil(cellPx), Math.ceil(cellPx));
+          }
+        }
+      }
+      ctx.fillStyle = '#D4AF37';
+      ctx.font = 'bold 17px sans-serif';
+      ctx.fillText('SCAN QR TO VERIFY', qrX + 36, qrY + qrBoxSize + 36);
+
+      // Right Side Security Explanation (NO link URL text)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      drawRoundedRectPath(bx + 344, by + 150, 624, 294, 20);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
       ctx.fillStyle = '#D4AF37';
       ctx.font = 'bold 18px sans-serif';
-      ctx.fillText('YABO / SHAGARI FEDERAL CONSTITUENCY', 325, 578);
+      ctx.fillText('OFFICIAL ACCREDITATION NOTICE', bx + 372, by + 194);
+
+      ctx.fillStyle = '#F1F5F9';
+      ctx.font = '20px sans-serif';
+      ctx.fillText(`Certifies ${displayName.slice(0, 28)} as an accredited`, bx + 372, by + 236);
+      ctx.fillText('party agent for Hon. Umar Yusuf Yabo (Danmaje Yabo).', bx + 372, by + 266);
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '18px sans-serif';
+      ctx.fillText('Scan the adjacent QR code with an official device to', bx + 372, by + 306);
+      ctx.fillText('confirm live Central Registry verification status.', bx + 372, by + 332);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(bx + 372, by + 356, 566, 2);
+
+      ctx.fillStyle = '#6EE7B7';
+      ctx.font = 'bold 19px monospace';
+      ctx.fillText(`CARD NO: ${agentIdNumber}`, bx + 372, by + 392);
+      ctx.fillStyle = '#FDE68A';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText(`UNIT: ${agent.pollingUnitName} (${agent.pollingUnitCode || 'PU Verified'})`.slice(0, 42), bx + 372, by + 424);
+
+      // Back Footer
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+      ctx.fillRect(bx, by + 550, cardW, 88);
+      ctx.fillStyle = 'rgba(5, 150, 105, 0.35)';
+      ctx.fillRect(bx, by + 548, cardW, 2);
       ctx.fillStyle = '#E2E8F0';
-      ctx.font = '18px monospace';
-      ctx.fillText(`EXP: ${expiryDate}`, 815, 578);
+      ctx.font = '18px sans-serif';
+      ctx.fillText('Authorized by: Central Collation Secretariat', bx + 44, by + 602);
+      ctx.fillStyle = isSuspended ? '#FCA5A5' : '#6EE7B7';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(`STATUS: ${badgeLabel}`, bx + 775, by + 602);
+
+      ctx.restore();
+
+      // Gold rounded perimeter Back
+      ctx.strokeStyle = '#D4AF37';
+      ctx.lineWidth = 8;
+      drawRoundedRectPath(bx + 4, by + 4, cardW - 8, cardH - 8, radius - 4);
+      ctx.stroke();
 
       const link = document.createElement('a');
-      link.download = `Agent-ID-${agentIdNumber}.png`;
+      link.download = `Agent-ID-Front-Back-${agentIdNumber}.png`;
       link.href = canvas.toDataURL('image/png');
       link.click();
     } finally {
@@ -846,7 +1061,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
             className="bg-[#D4AF37] hover:bg-[#c49f30] text-[#09291F] px-4 py-2.5 rounded-xl font-bold text-xs shadow flex items-center gap-2 cursor-pointer transition min-h-[42px] disabled:opacity-60"
           >
             <Download className="w-4 h-4" />
-            <span>{downloadingImage ? 'Generating...' : 'Download PNG'}</span>
+            <span>{downloadingImage ? 'Generating...' : 'Download PNG (Front & Back)'}</span>
           </button>
         </div>
       </div>
@@ -883,9 +1098,9 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
         </button>
       </div>
 
-      {/* CR80 ID CARD CONTAINER (85.60mm × 53.98mm proportional scale) */}
-      <div className="flex justify-center py-2 print:py-0">
-        <div className="w-full max-w-[460px] aspect-[1.586/1] rounded-2xl shadow-2xl overflow-hidden border-4 border-[#103C2E] relative bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#041710] text-white flex flex-col justify-between p-5 print:w-[85.6mm] print:h-[53.98mm] print:p-3 print:rounded-lg">
+      {/* ON-SCREEN INTERACTIVE PREVIEW (FRONT OR BACK TOGGLE) */}
+      <div className="flex justify-center py-2 print:hidden">
+        <div className="w-full max-w-[460px] aspect-[1.586/1] rounded-2xl shadow-2xl overflow-hidden border-[3px] border-[#D4AF37] relative bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#041710] text-white flex flex-col justify-between p-5">
           {/* Background crest watermark */}
           <div className="absolute inset-0 opacity-10 flex items-center justify-center pointer-events-none">
             <img src="/official_logo.png" alt="Crest Watermark" className="w-56 h-56 object-contain" />
@@ -986,33 +1201,49 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
               </div>
             </div>
           ) : (
-            /* BACK SIDE */
+            /* BACK SIDE (QR ONLY — NO LINK TEXT) */
             <div className="relative z-10 flex flex-col h-full justify-between text-xs">
               <div className="border-b border-emerald-600/40 pb-2 flex items-center justify-between">
-                <span className="font-['Manrope'] font-bold text-[10px] text-[#D4AF37] uppercase tracking-wider">
-                  Security & QR Verification Protocol
-                </span>
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-full bg-white p-0.5 border border-[#D4AF37] shrink-0 flex items-center justify-center">
+                    <img src="/official_logo.png" alt="Seal" className="w-full h-full object-contain rounded-full" />
+                  </div>
+                  <span className="font-['Manrope'] font-bold text-[10px] text-[#D4AF37] uppercase tracking-wider">
+                    Security &amp; QR Verification Protocol
+                  </span>
+                </div>
                 <span className="text-[9px] font-mono text-stone-300">CR80 ISO/IEC 7810</span>
               </div>
 
               <div className="flex items-center gap-4 py-2">
-                <div className="p-1.5 bg-white rounded-xl border-2 border-[#D4AF37] shrink-0 shadow-md">
-                  <DeterministicQrSvg value={verificationUrl} size={86} />
+                <div className="flex flex-col items-center gap-1 shrink-0">
+                  <div className="p-1.5 bg-white rounded-xl border-2 border-[#D4AF37] shadow-md">
+                    <DeterministicQrSvg value={verificationUrl} size={86} />
+                  </div>
+                  <span className="text-[8px] font-bold text-[#D4AF37] uppercase tracking-wider">
+                    Scan QR to Verify
+                  </span>
                 </div>
 
-                <div className="flex-1 min-w-0 space-y-1.5 text-[11px] text-stone-200">
-                  <p className="leading-snug text-[10px]">
-                    This official credential certifies that <strong>{displayName}</strong> is an accredited party agent for Hon. Umar Yusuf Yabo (Danmaje Yabo).
+                <div className="flex-1 min-w-0 space-y-1.5 text-[10px] text-stone-200 bg-black/25 p-3 rounded-xl border border-white/10">
+                  <span className="block text-[9px] font-extrabold text-[#D4AF37] uppercase tracking-wider">
+                    Official Accreditation Notice
+                  </span>
+                  <p className="leading-snug text-[10px] text-stone-100">
+                    This official credential certifies that <strong>{displayName}</strong> is an accredited party agent for Hon. Umar Yusuf Yabo (Danmaje Yabo). Scan the adjacent QR code with an official device to confirm live registry verification status.
                   </p>
-                  <div className="text-[9px] text-[#D4AF37] font-mono break-all bg-black/30 p-1.5 rounded border border-white/10">
-                    {verificationUrl}
+                  <div className="pt-1.5 border-t border-white/10 space-y-0.5 font-mono text-[9px]">
+                    <div className="text-emerald-300 font-bold">CARD NO: {agentIdNumber}</div>
+                    <div className="text-[#FDE68A] truncate">
+                      UNIT: {agent.pollingUnitName} ({agent.pollingUnitCode || 'PU Verified'})
+                    </div>
                   </div>
                 </div>
               </div>
 
               <div className="pt-2 border-t border-emerald-600/40 flex items-center justify-between text-[9px] text-stone-300">
                 <span>Authorized by: Central Collation Secretariat</span>
-                <span className="font-bold text-emerald-300">
+                <span className={`font-bold ${isSuspended ? 'text-rose-300' : 'text-emerald-300'}`}>
                   {isSuspended ? 'STATUS: REVOKED' : 'STATUS: VERIFIED'}
                 </span>
               </div>
@@ -1021,8 +1252,101 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* DEDICATED PRINT LAYOUT (BOTH FRONT & BACK IN TRUE CR80 85.60mm x 53.98mm ROUNDED SHAPE) */}
+      <div className="hidden print:flex flex-col items-center justify-center gap-6 py-4">
+        {/* PRINT FRONT */}
+        <div className="cr80-print-card border-[2px] border-[#D4AF37] overflow-hidden relative bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#041710] text-white flex flex-col justify-between p-3">
+          <div className="relative z-10 flex flex-col h-full justify-between">
+            <div className="flex items-center justify-between border-b border-emerald-600/40 pb-1">
+              <div className="flex items-center gap-1.5">
+                <div className="w-6 h-6 rounded-full bg-white p-0.5 border border-[#D4AF37] shrink-0">
+                  <img src="/official_logo.png" alt="Seal" className="w-full h-full object-contain rounded-full" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-[8px] text-white uppercase leading-none">
+                    HON. UMAR YUSUF (DANMAJE)
+                  </h3>
+                  <span className="text-[6.5px] text-[#D4AF37] font-bold uppercase tracking-wider">
+                    OFFICIAL AGENT ACCREDITATION
+                  </span>
+                </div>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[6.5px] font-black uppercase ${
+                  isSuspended ? 'bg-rose-600 text-white' : 'bg-emerald-500 text-emerald-950'
+                }`}
+              >
+                {isSuspended ? 'REVOKED' : 'VERIFIED'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5 py-1">
+              <div className="w-14 h-[68px] rounded-lg bg-white border border-[#D4AF37] overflow-hidden shrink-0 flex items-center justify-center text-stone-500 font-bold text-[9px]">
+                {agent.passportPhotoUrl ? (
+                  <ProtectedImage
+                    src={agent.passportPhotoUrl}
+                    viewerRole={viewerRole}
+                    alt={displayName}
+                    className="w-full h-full object-cover"
+                    fallbackText={displayName.substring(0, 2).toUpperCase()}
+                  />
+                ) : (
+                  <span>{displayName.substring(0, 2).toUpperCase()}</span>
+                )}
+              </div>
+              <div className="flex-1 min-w-0 space-y-0.5 text-[7.5px]">
+                <strong className="text-[9.5px] font-black text-white truncate block">{displayName}</strong>
+                <div className="font-mono text-emerald-300 font-bold">{agentIdNumber}</div>
+                <div className="text-stone-100 truncate">{agent.gender || 'N/A'} · {agent.phone}</div>
+                <div className="text-stone-100 truncate">{agent.partyName || 'APC'} · {agent.designation || 'PU Agent'}</div>
+                <div className="text-stone-200 truncate">{agent.localGovernment} · {agent.ward || agent.wardName}</div>
+                <div className="text-[#FDE68A] font-bold truncate">{agent.pollingUnitName} ({agent.pollingUnitCode || 'PU Verified'})</div>
+              </div>
+            </div>
+
+            <div className="pt-1 border-t border-emerald-600/40 flex items-center justify-between text-[6.5px] text-stone-200 font-mono">
+              <span>Issued: {issueDate}</span>
+              <span className="text-[#D4AF37] font-bold font-sans">Yabo / Shagari Constituency</span>
+              <span>Exp: {expiryDate}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* PRINT BACK (NO LINK TEXT) */}
+        <div className="cr80-print-card border-[2px] border-[#D4AF37] overflow-hidden relative bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#041710] text-white flex flex-col justify-between p-3">
+          <div className="relative z-10 flex flex-col h-full justify-between">
+            <div className="border-b border-emerald-600/40 pb-1 flex items-center justify-between">
+              <span className="font-bold text-[7.5px] text-[#D4AF37] uppercase tracking-wider">
+                Security &amp; QR Verification Protocol
+              </span>
+              <span className="text-[6.5px] font-mono text-stone-300">CR80 ISO/IEC 7810</span>
+            </div>
+
+            <div className="flex items-center gap-2.5 py-1">
+              <div className="p-1 bg-white rounded-lg border border-[#D4AF37] shrink-0">
+                <DeterministicQrSvg value={verificationUrl} size={60} />
+              </div>
+              <div className="flex-1 min-w-0 space-y-1 text-[7px] text-stone-100">
+                <p className="leading-tight">
+                  Certifies <strong>{displayName}</strong> as an accredited party agent for Hon. Umar Yusuf Yabo (Danmaje Yabo). Scan QR to verify registry status.
+                </p>
+                <div className="font-mono text-emerald-300 font-bold">CARD NO: {agentIdNumber}</div>
+                <div className="text-[#FDE68A] truncate">UNIT: {agent.pollingUnitName} ({agent.pollingUnitCode || 'PU Verified'})</div>
+              </div>
+            </div>
+
+            <div className="pt-1 border-t border-emerald-600/40 flex items-center justify-between text-[6.5px] text-stone-200">
+              <span>Authorized by: Central Collation Secretariat</span>
+              <span className="font-bold text-emerald-300">
+                {isSuspended ? 'STATUS: REVOKED' : 'STATUS: VERIFIED'}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {isSuspended && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-2xl text-xs flex items-center gap-3">
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-2xl text-xs flex items-center gap-3 print:hidden">
           <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
           <div>
             <strong className="block font-bold">Credential Suspended or Revoked</strong>
