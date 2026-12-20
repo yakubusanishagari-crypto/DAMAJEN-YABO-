@@ -66,12 +66,14 @@ export const YouTubeVideoTheater: React.FC<Props> = ({
         setActionError(err instanceof Error ? err.message : 'Unable to load video metrics from backend.');
       });
 
-    if (video.videoUrl) {
+    if (video.videoUrl && extractYouTubeId(video.videoUrl)) {
       fetchYouTubeMetadata(video.videoUrl).then(meta => {
         if (active && meta && meta.title) {
           setYtTitle(meta.title);
         }
       });
+    } else {
+      setYtTitle('');
     }
 
     return () => {
@@ -180,6 +182,15 @@ export const YouTubeVideoTheater: React.FC<Props> = ({
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen
               ></iframe>
+            ) : !embedUrl && video.videoUrl && isPlaying ? (
+              <video
+                key={video.videoUrl}
+                src={video.videoUrl}
+                controls
+                autoPlay
+                playsInline
+                className="w-full h-full object-contain bg-black"
+              />
             ) : (
               <div 
                 onClick={() => setIsPlaying(true)}

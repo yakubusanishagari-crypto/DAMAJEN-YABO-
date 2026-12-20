@@ -1,19 +1,58 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import type { AllowedUploadMime } from './validation.ts';
-import { sanitizeFileName } from './validation.ts';
+import type { VaultUploadMime } from './validation.ts';
+import { sanitizeFileName, verifyMagicBytes } from './validation.ts';
+
+export type AssetKind = 'image' | 'video' | 'audio' | 'document' | 'archive';
 
 export interface StoredUploadMetadata {
   id: string;
   originalName: string;
-  mimeType: AllowedUploadMime;
+  mimeType: string;
+  assetKind: AssetKind;
   sizeBytes: number;
   sha256: string;
+  blobHash?: string;
   visibility: 'public' | 'private';
   category: string;
+  folder: string;
+  tags?: string[];
+  notes?: string;
+  pinned?: boolean;
+  uploadedBy?: string;
   ownerAgentId?: string;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface StorageVolumeTelemetry {
+  count: number;
+  totalBytes: number;
+  logicalBytes: number;
+  physicalBytes: number;
+  dedupSavedBytes: number;
+  dedupRatioPercent: number;
+  totalDiskBytes: number;
+  freeDiskBytes: number;
+  usedDiskBytes: number;
+  storageEngine: string;
+  byKind: Record<AssetKind, { count: number; bytes: number }>;
+}
+
+interface ChunkedUploadSession {
+  uploadId: string;
+  fileName: string;
+  mimeType: VaultUploadMime;
+  totalBytes: number;
+  receivedBytes: number;
+  visibility: 'public' | 'private';
+  category: string;
+  folder: string;
+  tags: string[];
+  notes: string;
+  uploadedBy: string;
+  createdAt: number;
 }
 
 function resolveWritableUploadsDir(): string {
@@ -37,7 +76,58 @@ function resolveWritableUploadsDir(): string {
 }
 
 const UPLOADS_DIR = resolveWritableUploadsDir();
+const BLOBS_DIR = path.join(UPLOADS_DIR, 'blobs');
+const STAGING_DIR = path.join(UPLOADS_DIR, '.staging');
 const INDEX_PATH = path.join(UPLOADS_DIR, 'index.json');
+
+fs.mkdirSync(BLOBS_DIR, { recursive: true });
+fs.mkdirSync(STAGING_DIR, { recursive: true });
+
+export function inferAssetKind(mimeType: string): AssetKind {
+  const lower = (mimeType || '').toLowerCase();
+  if (lower.startsWith('image/')) return 'image';
+  if (lower.startsWith('video/')) return 'video';
+  if (lower.startsWith('audio/')) return 'audio';
+  if (lower === 'application/zip' || lower.includes('zip')) return 'archive';
+  return 'document';
+}
+
+function inferDefaultFolder(category: string, explicitFolder?: string): string {
+  if (explicitFolder && explicitFolder.trim()) return explicitFolder.trim().slice(0, 64);
+  const c = (category || '').toLowerCase();
+  if (c.includes('project')) return 'Projects';
+  if (c.includes('news')) return 'News & Press';
+  if (c.includes('gallery') || c.includes('video')) return 'Gallery & Videos';
+  if (c.includes('legislat') || c.includes('bill') || c.includes('gazette')) return 'Legislative Docs';
+  if (c.includes('empower') || c.includes('program')) return 'Empowerment';
+  if (c.includes('ec8a') || c.includes('agent') || c.includes('passport')) return 'Election & Agents';
+  if (c.includes('citizen') || c.includes('application')) return 'Citizen Dossiers';
+  return 'General Archive';
+}
+
+function normalizeRecord(item: Partial<StoredUploadMetadata>): StoredUploadMetadata {
+  const mime = item.mimeType || 'application/octet-stream';
+  const cat = (item.category || 'general').slice(0, 64);
+  return {
+    id: String(item.id || ''),
+    originalName: String(item.originalName || 'file'),
+    mimeType: mime,
+    assetKind: item.assetKind || inferAssetKind(mime),
+    sizeBytes: Number(item.sizeBytes || 0),
+    sha256: String(item.sha256 || ''),
+    ...(item.blobHash ? { blobHash: item.blobHash } : {}),
+    visibility: item.visibility === 'public' ? 'public' : 'private',
+    category: cat,
+    folder: item.folder || inferDefaultFolder(cat),
+    ...(Array.isArray(item.tags) && item.tags.length > 0 ? { tags: item.tags } : {}),
+    ...(item.notes ? { notes: item.notes } : {}),
+    ...(item.pinned ? { pinned: true } : {}),
+    ...(item.uploadedBy ? { uploadedBy: item.uploadedBy } : {}),
+    ...(item.ownerAgentId ? { ownerAgentId: item.ownerAgentId } : {}),
+    createdAt: String(item.createdAt || new Date().toISOString()),
+    ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
+  };
+}
 
 function readIndex(): Record<string, StoredUploadMetadata> {
   try {
@@ -60,35 +150,100 @@ function writeIndex(index: Record<string, StoredUploadMetadata>): void {
   fs.renameSync(tempPath, INDEX_PATH);
 }
 
+function safeConfinedPath(baseDir: string, fileName: string): string | null {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(baseDir, fileName);
+  if (!resolvedTarget.startsWith(resolvedBase + path.sep)) {
+    return null;
+  }
+  return resolvedTarget;
+}
+
+export function resolveUploadFilePath(meta: StoredUploadMetadata): string | null {
+  if (meta.blobHash && /^[a-f0-9]{64}$/.test(meta.blobHash)) {
+    const casPath = safeConfinedPath(BLOBS_DIR, `${meta.blobHash}.bin`);
+    if (casPath && fs.existsSync(casPath)) {
+      return casPath;
+    }
+  }
+  if (/^upl_[a-zA-Z0-9_-]{8,64}$/.test(meta.id)) {
+    const legacyPath = safeConfinedPath(UPLOADS_DIR, `${meta.id}.bin`);
+    if (legacyPath && fs.existsSync(legacyPath)) {
+      return legacyPath;
+    }
+  }
+  return null;
+}
+
+export function getFreeDiskBytes(): number {
+  try {
+    const stats = fs.statfsSync(UPLOADS_DIR);
+    return Number(stats.bavail) * Number(stats.bsize);
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
+
 export function saveValidatedUpload(params: {
   buffer: Buffer;
-  mimeType: AllowedUploadMime;
+  mimeType: string;
   originalName: string;
   visibility: 'public' | 'private';
   category: string;
+  folder?: string;
+  tags?: string[];
+  notes?: string;
+  uploadedBy?: string;
   ownerAgentId?: string;
-}): StoredUploadMetadata & { url: string } {
+}): StoredUploadMetadata & { url: string; deduplicated: boolean } {
   const id = `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
   const sha256 = crypto.createHash('sha256').update(params.buffer).digest('hex');
 
-  const meta: StoredUploadMetadata = {
-    id,
-    originalName: sanitizeFileName(params.originalName),
-    mimeType: params.mimeType,
-    sizeBytes: params.buffer.length,
-    sha256,
-    visibility: params.visibility,
-    category: params.category.slice(0, 64),
-    ...(params.ownerAgentId ? { ownerAgentId: params.ownerAgentId.slice(0, 128) } : {}),
-    createdAt: new Date().toISOString(),
-  };
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  fs.mkdirSync(BLOBS_DIR, { recursive: true });
 
+  const blobPath = safeConfinedPath(BLOBS_DIR, `${sha256}.bin`);
+  if (!blobPath) {
+    throw new Error('Invalid storage blob target path.');
+  }
+
+  let deduplicated = false;
   try {
-    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-    fs.writeFileSync(path.join(UPLOADS_DIR, `${id}.bin`), params.buffer, { mode: 0o600 });
+    if (fs.existsSync(blobPath)) {
+      deduplicated = true;
+    } else {
+      const tmpBlob = `${blobPath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpBlob, params.buffer, { mode: 0o600 });
+      fs.renameSync(tmpBlob, blobPath);
+    }
+
+    const meta = normalizeRecord({
+      id,
+      originalName: sanitizeFileName(params.originalName),
+      mimeType: params.mimeType,
+      assetKind: inferAssetKind(params.mimeType),
+      sizeBytes: params.buffer.length,
+      sha256,
+      blobHash: sha256,
+      visibility: params.visibility,
+      category: params.category.slice(0, 64),
+      folder: inferDefaultFolder(params.category, params.folder),
+      tags: params.tags,
+      notes: params.notes,
+      uploadedBy: params.uploadedBy,
+      ownerAgentId: params.ownerAgentId ? params.ownerAgentId.slice(0, 128) : undefined,
+      createdAt: new Date().toISOString(),
+    });
+
     const index = readIndex();
     index[id] = meta;
     writeIndex(index);
+
+    return {
+      ...meta,
+      url: `/api/files/${id}`,
+      deduplicated,
+    };
   } catch (err) {
     throw new Error(
       err instanceof Error && err.message
@@ -96,10 +251,260 @@ export function saveValidatedUpload(params: {
         : 'Unable to persist validated media file to storage.'
     );
   }
+}
+
+// ==================== CHUNKED STREAMING UPLOAD ENGINE (O(1) MEMORY) ====================
+
+function sweepStaleUploadSessions(): void {
+  try {
+    const entries = fs.readdirSync(STAGING_DIR);
+    const cutoff = Date.now() - 6 * 60 * 60 * 1000;
+    for (const file of entries) {
+      const fullPath = path.join(STAGING_DIR, file);
+      try {
+        const stat = fs.statSync(fullPath);
+        if (stat.mtimeMs < cutoff) {
+          fs.unlinkSync(fullPath);
+        }
+      } catch {
+        // Ignore transient cleanup failure
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+function getSessionPaths(uploadId: string): { metaPath: string; partPath: string } | null {
+  if (!/^ses_[a-zA-Z0-9_-]{8,64}$/.test(uploadId)) {
+    return null;
+  }
+  const metaPath = safeConfinedPath(STAGING_DIR, `${uploadId}.json`);
+  const partPath = safeConfinedPath(STAGING_DIR, `${uploadId}.part`);
+  if (!metaPath || !partPath) return null;
+  return { metaPath, partPath };
+}
+
+export function initChunkedUpload(params: {
+  fileName: string;
+  mimeType: VaultUploadMime;
+  totalBytes: number;
+  visibility: 'public' | 'private';
+  category: string;
+  folder?: string;
+  tags?: string[];
+  notes?: string;
+  uploadedBy: string;
+}): { uploadId: string; chunkSizeBytes: number; freeDiskBytes: number } {
+  sweepStaleUploadSessions();
+  fs.mkdirSync(STAGING_DIR, { recursive: true });
+
+  const freeDisk = getFreeDiskBytes();
+  const safetyBuffer = 64 * 1024 * 1024;
+  if (freeDisk !== Number.MAX_SAFE_INTEGER && params.totalBytes + safetyBuffer > freeDisk) {
+    throw new Error('Insufficient free storage disk space for this file.');
+  }
+
+  const uploadId = `ses_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
+  const paths = getSessionPaths(uploadId);
+  if (!paths) {
+    throw new Error('Unable to initialize streaming upload session.');
+  }
+
+  const session: ChunkedUploadSession = {
+    uploadId,
+    fileName: sanitizeFileName(params.fileName),
+    mimeType: params.mimeType,
+    totalBytes: params.totalBytes,
+    receivedBytes: 0,
+    visibility: params.visibility,
+    category: params.category.slice(0, 64),
+    folder: inferDefaultFolder(params.category, params.folder),
+    tags: params.tags || [],
+    notes: params.notes || '',
+    uploadedBy: params.uploadedBy,
+    createdAt: Date.now(),
+  };
+
+  fs.writeFileSync(paths.partPath, Buffer.alloc(0), { mode: 0o600 });
+  fs.writeFileSync(paths.metaPath, JSON.stringify(session), { mode: 0o600 });
+
+  return {
+    uploadId,
+    chunkSizeBytes: 4 * 1024 * 1024, // 4 MB optimal HTTP chunk size
+    freeDiskBytes: freeDisk,
+  };
+}
+
+export function appendUploadChunk(
+  uploadId: string,
+  offset: number,
+  chunkBuffer: Buffer
+): { receivedBytes: number; totalBytes: number } {
+  const paths = getSessionPaths(uploadId);
+  if (!paths || !fs.existsSync(paths.metaPath) || !fs.existsSync(paths.partPath)) {
+    throw new Error('Upload session not found or expired.');
+  }
+
+  const session = JSON.parse(fs.readFileSync(paths.metaPath, 'utf-8')) as ChunkedUploadSession;
+  if (offset !== session.receivedBytes) {
+    throw new Error(`Chunk offset mismatch: expected ${session.receivedBytes}, received ${offset}.`);
+  }
+  if (session.receivedBytes + chunkBuffer.length > session.totalBytes) {
+    throw new Error('Uploaded chunks exceed declared file size.');
+  }
+
+  const fd = fs.openSync(paths.partPath, 'a');
+  try {
+    fs.writeSync(fd, chunkBuffer, 0, chunkBuffer.length, null);
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  session.receivedBytes += chunkBuffer.length;
+  fs.writeFileSync(paths.metaPath, JSON.stringify(session), { mode: 0o600 });
+
+  return {
+    receivedBytes: session.receivedBytes,
+    totalBytes: session.totalBytes,
+  };
+}
+
+function computeFileSha256Streaming(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath, { highWaterMark: 256 * 1024 });
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+    stream.on('error', reject);
+  });
+}
+
+function readHeaderSlice(filePath: string, length = 512): Buffer {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const stat = fs.fstatSync(fd);
+    const toRead = Math.min(length, stat.size);
+    const buf = Buffer.alloc(toRead);
+    if (toRead > 0) {
+      fs.readSync(fd, buf, 0, toRead, 0);
+    }
+    return buf;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+export async function completeChunkedUpload(
+  uploadId: string
+): Promise<StoredUploadMetadata & { url: string; deduplicated: boolean }> {
+  const paths = getSessionPaths(uploadId);
+  if (!paths || !fs.existsSync(paths.metaPath) || !fs.existsSync(paths.partPath)) {
+    throw new Error('Upload session not found or expired.');
+  }
+
+  const session = JSON.parse(fs.readFileSync(paths.metaPath, 'utf-8')) as ChunkedUploadSession;
+  const actualStat = fs.statSync(paths.partPath);
+  if (actualStat.size !== session.totalBytes) {
+    throw new Error(`Incomplete upload: received ${actualStat.size} of ${session.totalBytes} bytes.`);
+  }
+
+  const headerSlice = readHeaderSlice(paths.partPath, 512);
+  if (!verifyMagicBytes(headerSlice, session.mimeType)) {
+    abortChunkedUpload(uploadId);
+    throw new Error('File signature does not match the declared media or document format.');
+  }
+
+  const sha256 = await computeFileSha256Streaming(paths.partPath);
+  fs.mkdirSync(BLOBS_DIR, { recursive: true });
+  const blobPath = safeConfinedPath(BLOBS_DIR, `${sha256}.bin`);
+  if (!blobPath) {
+    abortChunkedUpload(uploadId);
+    throw new Error('Invalid destination blob path.');
+  }
+
+  let deduplicated = false;
+  if (fs.existsSync(blobPath)) {
+    deduplicated = true;
+    try {
+      fs.unlinkSync(paths.partPath);
+    } catch {
+      // Ignore cleanup
+    }
+  } else {
+    fs.renameSync(paths.partPath, blobPath);
+    fs.chmodSync(blobPath, 0o600);
+  }
+
+  try {
+    fs.unlinkSync(paths.metaPath);
+  } catch {
+    // Ignore cleanup
+  }
+
+  const id = `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
+  const meta = normalizeRecord({
+    id,
+    originalName: session.fileName,
+    mimeType: session.mimeType,
+    assetKind: inferAssetKind(session.mimeType),
+    sizeBytes: actualStat.size,
+    sha256,
+    blobHash: sha256,
+    visibility: session.visibility,
+    category: session.category,
+    folder: session.folder,
+    tags: session.tags,
+    notes: session.notes,
+    uploadedBy: session.uploadedBy,
+    createdAt: new Date().toISOString(),
+  });
+
+  const index = readIndex();
+  index[id] = meta;
+  writeIndex(index);
 
   return {
     ...meta,
     url: `/api/files/${id}`,
+    deduplicated,
+  };
+}
+
+export function abortChunkedUpload(uploadId: string): void {
+  const paths = getSessionPaths(uploadId);
+  if (!paths) return;
+  try {
+    if (fs.existsSync(paths.partPath)) fs.unlinkSync(paths.partPath);
+  } catch {
+    // Ignore
+  }
+  try {
+    if (fs.existsSync(paths.metaPath)) fs.unlinkSync(paths.metaPath);
+  } catch {
+    // Ignore
+  }
+}
+
+// ==================== METADATA QUERIES, UPDATES & PERMANENT DELETION ====================
+
+export function loadUploadMetadata(id: string): { meta: StoredUploadMetadata; filePath: string; fileSize: number } | null {
+  if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
+    return null;
+  }
+  const index = readIndex();
+  const rawMeta = index[id];
+  if (!rawMeta) return null;
+
+  const meta = normalizeRecord(rawMeta);
+  const filePath = resolveUploadFilePath(meta);
+  if (!filePath || !fs.existsSync(filePath)) return null;
+
+  const stat = fs.statSync(filePath);
+  return {
+    meta,
+    filePath,
+    fileSize: stat.size,
   };
 }
 
@@ -107,28 +512,72 @@ export function loadStoredUpload(id: string): {
   meta: StoredUploadMetadata;
   buffer: Buffer;
 } | null {
-  if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
-    return null;
-  }
-  const index = readIndex();
-  const meta = index[id];
-  if (!meta) return null;
-
-  const filePath = path.join(UPLOADS_DIR, `${id}.bin`);
-  if (!fs.existsSync(filePath)) return null;
-
+  const found = loadUploadMetadata(id);
+  if (!found) return null;
   return {
-    meta,
-    buffer: fs.readFileSync(filePath),
+    meta: found.meta,
+    buffer: fs.readFileSync(found.filePath),
   };
 }
 
-export function listUploadStats(): { count: number; totalBytes: number } {
+export function listUploadStats(): StorageVolumeTelemetry {
   const index = readIndex();
-  const items = Object.values(index);
+  const items = Object.values(index)
+    .filter((item) => item && item.id)
+    .map((item) => normalizeRecord(item));
+
+  const seenBlobs = new Set<string>();
+  let logicalBytes = 0;
+  let physicalBytes = 0;
+
+  const byKind: Record<AssetKind, { count: number; bytes: number }> = {
+    image: { count: 0, bytes: 0 },
+    video: { count: 0, bytes: 0 },
+    audio: { count: 0, bytes: 0 },
+    document: { count: 0, bytes: 0 },
+    archive: { count: 0, bytes: 0 },
+  };
+
+  for (const item of items) {
+    const size = item.sizeBytes || 0;
+    logicalBytes += size;
+    byKind[item.assetKind].count += 1;
+    byKind[item.assetKind].bytes += size;
+
+    const blobKey = item.blobHash || item.id;
+    if (!seenBlobs.has(blobKey)) {
+      seenBlobs.add(blobKey);
+      physicalBytes += size;
+    }
+  }
+
+  const dedupSavedBytes = Math.max(0, logicalBytes - physicalBytes);
+  const dedupRatioPercent = logicalBytes > 0 ? Math.round((dedupSavedBytes / logicalBytes) * 1000) / 10 : 0;
+
+  let totalDiskBytes = 0;
+  let freeDiskBytes = 0;
+  let usedDiskBytes = 0;
+  try {
+    const fsStats = fs.statfsSync(UPLOADS_DIR);
+    totalDiskBytes = Number(fsStats.blocks) * Number(fsStats.bsize);
+    freeDiskBytes = Number(fsStats.bavail) * Number(fsStats.bsize);
+    usedDiskBytes = Math.max(0, totalDiskBytes - freeDiskBytes);
+  } catch {
+    // Graceful fallback if statfs unsupported
+  }
+
   return {
     count: items.length,
-    totalBytes: items.reduce((sum, item) => sum + (item.sizeBytes || 0), 0),
+    totalBytes: physicalBytes,
+    logicalBytes,
+    physicalBytes,
+    dedupSavedBytes,
+    dedupRatioPercent,
+    totalDiskBytes,
+    freeDiskBytes,
+    usedDiskBytes,
+    storageEngine: 'Streaming CAS-Local Vault (O(1) Memory + Byte-Range)',
+    byKind,
   };
 }
 
@@ -136,32 +585,106 @@ export function listStoredUploads(): Array<StoredUploadMetadata & { url: string 
   const index = readIndex();
   return Object.values(index)
     .filter((item) => item && item.id)
-    .map((item) => ({
-      ...item,
-      url: `/api/files/${item.id}`,
-    }))
-    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    .map((item) => {
+      const normalized = normalizeRecord(item);
+      return {
+        ...normalized,
+        url: `/api/files/${normalized.id}`,
+      };
+    })
+    .sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+        return a.pinned ? -1 : 1;
+      }
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
 }
 
-export function deleteStoredUpload(id: string): { deleted: boolean; meta?: StoredUploadMetadata } {
+export function updateStoredUploadMeta(
+  id: string,
+  patch: {
+    originalName?: string;
+    visibility?: 'public' | 'private';
+    folder?: string;
+    category?: string;
+    tags?: string[];
+    notes?: string;
+    pinned?: boolean;
+  }
+): (StoredUploadMetadata & { url: string }) | null {
+  if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
+    return null;
+  }
+  const index = readIndex();
+  const existing = index[id];
+  if (!existing) return null;
+
+  const updated = normalizeRecord({
+    ...existing,
+    ...(patch.originalName !== undefined ? { originalName: sanitizeFileName(patch.originalName) } : {}),
+    ...(patch.visibility !== undefined ? { visibility: patch.visibility } : {}),
+    ...(patch.folder !== undefined ? { folder: patch.folder.slice(0, 64) } : {}),
+    ...(patch.category !== undefined ? { category: patch.category.slice(0, 64) } : {}),
+    ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
+    ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+    ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+    updatedAt: new Date().toISOString(),
+  });
+
+  index[id] = updated;
+  writeIndex(index);
+
+  return {
+    ...updated,
+    url: `/api/files/${updated.id}`,
+  };
+}
+
+export function deleteStoredUpload(
+  id: string,
+  options: { force?: boolean } = {}
+): { deleted: boolean; blockedByPin?: boolean; meta?: StoredUploadMetadata } {
   if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
     return { deleted: false };
   }
   const index = readIndex();
-  const existing = index[id];
-  if (!existing) {
+  const rawExisting = index[id];
+  if (!rawExisting) {
     return { deleted: false };
   }
-  const filePath = path.join(UPLOADS_DIR, `${id}.bin`);
-  try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
-  } catch {
-    // Continue removing index record if binary already absent
+  const existing = normalizeRecord(rawExisting);
+
+  if (existing.pinned && !options.force) {
+    return { deleted: false, blockedByPin: true, meta: existing };
   }
+
   delete index[id];
   writeIndex(index);
+
+  // If CAS blobHash exists, unlink blob ONLY when zero remaining entries reference it
+  if (existing.blobHash && /^[a-f0-9]{64}$/.test(existing.blobHash)) {
+    const stillReferenced = Object.values(index).some((item) => item?.blobHash === existing.blobHash);
+    if (!stillReferenced) {
+      const casPath = safeConfinedPath(BLOBS_DIR, `${existing.blobHash}.bin`);
+      try {
+        if (casPath && fs.existsSync(casPath)) {
+          fs.unlinkSync(casPath);
+        }
+      } catch {
+        // Ignore cleanup failure
+      }
+    }
+  }
+
+  // Also remove legacy <id>.bin if present
+  const legacyPath = safeConfinedPath(UPLOADS_DIR, `${id}.bin`);
+  try {
+    if (legacyPath && fs.existsSync(legacyPath)) {
+      fs.unlinkSync(legacyPath);
+    }
+  } catch {
+    // Ignore cleanup failure
+  }
+
   return { deleted: true, meta: existing };
 }
-

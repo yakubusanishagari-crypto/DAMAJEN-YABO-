@@ -302,21 +302,34 @@ export const LegislativePage: React.FC<Props> = ({
             </div>
 
             <div className="bg-stone-100 p-4 border-t border-stone-200 flex flex-wrap justify-between items-center gap-3">
-              <button
-                onClick={() => {
-                  const blob = new Blob([JSON.stringify(activeGazette, null, 2)], { type: 'application/json' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `gazette_${activeGazette.id}.json`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-                className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow cursor-pointer uppercase tracking-wider"
-              >
-                <Download className="w-4 h-4" /> 
-                <span>{currentLang === 'ha' ? 'SAUKE TAKARDAR DOKA' : currentLang === 'ar' ? 'تحميل الوثيقة الرسمية' : 'DOWNLOAD OFFICIAL RECORD'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {activeGazette.documentUrl && (
+                  <a
+                    href={activeGazette.documentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="bg-[#103C2E] hover:bg-[#09291F] text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow cursor-pointer uppercase tracking-wider"
+                  >
+                    <ExternalLink className="w-4 h-4 text-[#D4AF37]" />
+                    <span>OPEN GAZETTE DOCUMENT</span>
+                  </a>
+                )}
+                <button
+                  onClick={() => {
+                    const blob = new Blob([JSON.stringify(activeGazette, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `gazette_${activeGazette.id}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow cursor-pointer uppercase tracking-wider"
+                >
+                  <Download className="w-4 h-4" /> 
+                  <span>{currentLang === 'ha' ? 'SAUKE TAKARDAR DOKA' : currentLang === 'ar' ? 'تحميل الوثيقة الرسمية' : 'DOWNLOAD OFFICIAL RECORD'}</span>
+                </button>
+              </div>
 
               <button
                 onClick={() => setActiveGazette(null)}

@@ -3,9 +3,11 @@ import { AlertCircle, Edit, HardDrive, Play, Plus, RefreshCw, Save, Star, Trash2
 import { GalleryItem } from '../../types';
 import { prepareAndUploadImageFile } from '../../utils/apiSync';
 import { AdminMediaStorageVault } from './AdminMediaStorageVault';
+import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 import {
   extractYouTubeId,
   fetchYouTubeMetadata,
+  isDirectVideoUrl,
   resolveMediaThumbnail,
   YOUTUBE_PLACEHOLDER_THUMBNAIL
 } from '../../utils/youtube';
@@ -29,6 +31,7 @@ export const AdminGalleryTab: React.FC<Props> = ({
 }) => {
   const [showAddMedia, setShowAddMedia] = useState(false);
   const [showStorageVault, setShowStorageVault] = useState(false);
+  const [vaultPickerKind, setVaultPickerKind] = useState<'image' | 'video' | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -152,12 +155,16 @@ export const AdminGalleryTab: React.FC<Props> = ({
 
     if (newMedia.type === 'video') {
       const ytId = extractYouTubeId(newMedia.videoUrl);
-      if (!ytId) {
-        setUploadError('Please enter a valid YouTube video URL or 11-character video ID.');
+      if (ytId) {
+        finalImageUrl = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`;
+        finalVideoUrl = `https://www.youtube.com/watch?v=${ytId}`;
+      } else if (isDirectVideoUrl(newMedia.videoUrl)) {
+        finalImageUrl = newMedia.imageUrl || YOUTUBE_PLACEHOLDER_THUMBNAIL;
+        finalVideoUrl = newMedia.videoUrl.trim();
+      } else {
+        setUploadError('Please enter a valid YouTube link/ID or select an MP4/WebM video from the Storage Vault.');
         return;
       }
-      finalImageUrl = `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`;
-      finalVideoUrl = `https://www.youtube.com/watch?v=${ytId}`;
     }
 
     setSaving(true);
@@ -242,9 +249,26 @@ export const AdminGalleryTab: React.FC<Props> = ({
 
       {showStorageVault && (
         <AdminMediaStorageVault
-          onSelectFileUrl={(url) => {
-            setNewMedia(prev => ({ ...prev, type: 'photo', imageUrl: url }));
+          allowedKinds={['image', 'video']}
+          defaultFolder="Gallery & Videos"
+          onSelectAsset={(asset) => {
+            if (asset.assetKind === 'video' || asset.mimeType.startsWith('video/')) {
+              setNewMedia(prev => ({
+                ...prev,
+                type: 'video',
+                videoUrl: asset.url,
+                title: prev.title || asset.originalName.replace(/\.[^.]+$/, '')
+              }));
+            } else {
+              setNewMedia(prev => ({
+                ...prev,
+                type: 'photo',
+                imageUrl: asset.url,
+                title: prev.title || asset.originalName.replace(/\.[^.]+$/, '')
+              }));
+            }
             setShowAddMedia(true);
+            setShowStorageVault(false);
           }}
         />
       )}
@@ -324,7 +348,15 @@ export const AdminGalleryTab: React.FC<Props> = ({
                   <span>{uploadingPhoto ? 'Uploading...' : 'Select Image File'}</span>
                   <input type="file" accept="image/*" disabled={uploadingPhoto} onChange={(e) => void handleFileUpload(e)} className="hidden" />
                 </label>
-                <span className="text-[11px] text-stone-500">Auto-optimized up to 5 MB</span>
+                <button
+                  type="button"
+                  onClick={() => setVaultPickerKind('image')}
+                  className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
+                  <span>Choose Photo from Vault</span>
+                </button>
+                <span className="text-[11px] text-stone-500">Supports permanent Vault storage</span>
               </div>
               <input
                 type="text"
@@ -348,11 +380,23 @@ export const AdminGalleryTab: React.FC<Props> = ({
             </div>
           ) : (
             <div className="space-y-3 bg-stone-50 p-5 rounded-2xl border border-stone-200">
-              <label className="text-xs font-bold text-[#103C2E] block uppercase">YouTube Video Link or ID *</label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#103C2E] block uppercase">
+                  YouTube Link/ID or Storage Vault Video URL *
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setVaultPickerKind('video')}
+                  className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
+                  <span>Pick HD Video from Vault</span>
+                </button>
+              </div>
               <input
                 type="text"
                 required
-                placeholder="e.g. https://www.youtube.com/watch?v=ScMzIvxBSi4 or ScMzIvxBSi4"
+                placeholder="https://www.youtube.com/watch?v=... or /api/files/upl_..."
                 value={newMedia.videoUrl}
                 onChange={(e) => handleVideoUrlChange(e.target.value)}
                 className="w-full px-4 py-2.5 bg-white border border-stone-200 rounded-xl text-xs sm:text-sm"
@@ -370,6 +414,20 @@ export const AdminGalleryTab: React.FC<Props> = ({
                     <span className="font-bold text-emerald-800 block">Authentic YouTube Thumbnail Detected</span>
                     <span className="text-stone-500 text-[11px]">{detectedYtTitle || 'Video Ready'}</span>
                   </div>
+                </div>
+              )}
+              {isDirectVideoUrl(newMedia.videoUrl) && (
+                <div className="space-y-1 pt-1">
+                  <span className="text-[11px] font-bold text-emerald-800 block">
+                    Direct Storage Vault HD Video Linked (Optional Poster Image URL below)
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="Optional cover thumbnail /api/files/..."
+                    value={newMedia.imageUrl}
+                    onChange={(e) => setNewMedia({ ...newMedia, imageUrl: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs font-mono"
+                  />
                 </div>
               )}
             </div>
@@ -505,6 +563,36 @@ export const AdminGalleryTab: React.FC<Props> = ({
           </table>
         </div>
       </div>
+
+      <VaultAssetPickerModal
+        isOpen={vaultPickerKind !== null}
+        title={
+          vaultPickerKind === 'video'
+            ? 'Select or Upload HD Video in Storage Vault'
+            : 'Select or Upload Photograph in Storage Vault'
+        }
+        allowedKinds={vaultPickerKind ? [vaultPickerKind] : ['image', 'video']}
+        defaultFolder="Gallery & Videos"
+        onClose={() => setVaultPickerKind(null)}
+        onSelectAsset={(asset) => {
+          if (asset.assetKind === 'video' || asset.mimeType.startsWith('video/')) {
+            setNewMedia(prev => ({
+              ...prev,
+              type: 'video',
+              videoUrl: asset.url,
+              title: prev.title || asset.originalName.replace(/\.[^.]+$/, '')
+            }));
+          } else {
+            setNewMedia(prev => ({
+              ...prev,
+              type: 'photo',
+              imageUrl: asset.url,
+              title: prev.title || asset.originalName.replace(/\.[^.]+$/, '')
+            }));
+          }
+          setVaultPickerKind(null);
+        }}
+      />
     </div>
   );
 };

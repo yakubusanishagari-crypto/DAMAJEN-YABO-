@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { AlertCircle, Edit, Play, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
+import { AlertCircle, Edit, HardDrive, Play, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
 import { NewsArticle } from '../../types';
 import { prepareAndUploadImageFile } from '../../utils/apiSync';
+import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 
 interface Props {
   news: NewsArticle[];
@@ -27,6 +28,7 @@ export const AdminNewsTab: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [vaultOpenFor, setVaultOpenFor] = useState<'create' | 'edit' | null>(null);
 
   const [newNews, setNewNews] = useState({
     title: '',
@@ -285,13 +287,21 @@ export const AdminNewsTab: React.FC<Props> = ({
               <label className="text-xs font-bold text-[#103C2E] block uppercase">
                 Article Featured Image
               </label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition">
                   <Upload className="w-3.5 h-3.5 text-[#C6A15B]" />
                   <span>{uploadingPhoto ? 'Uploading...' : 'Upload File'}</span>
                   <input type="file" accept="image/*" disabled={uploadingPhoto} onChange={(e) => void handleNewsImageUpload(e, false)} className="hidden" />
                 </label>
-                <span className="text-[11px] text-stone-500">JPG, PNG, WEBP (Auto-optimized)</span>
+                <button
+                  type="button"
+                  onClick={() => setVaultOpenFor('create')}
+                  className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
+                  <span>Choose from Vault</span>
+                </button>
+                <span className="text-[11px] text-stone-500">JPG, PNG, WEBP or Vault Video</span>
               </div>
               {uploadError && (
                 <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2 rounded-xl text-xs flex items-center gap-2">
@@ -426,6 +436,14 @@ export const AdminNewsTab: React.FC<Props> = ({
                 <span>{uploadingPhoto ? 'Uploading...' : 'Upload New Image'}</span>
                 <input type="file" accept="image/*" disabled={uploadingPhoto} onChange={(e) => void handleNewsImageUpload(e, true)} className="hidden" />
               </label>
+              <button
+                type="button"
+                onClick={() => setVaultOpenFor('edit')}
+                className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
+                <span>Choose from Vault</span>
+              </button>
               {editingNews.imageUrl && (
                 <img
                   src={editingNews.imageUrl}
@@ -557,6 +575,32 @@ export const AdminNewsTab: React.FC<Props> = ({
           </table>
         </div>
       </div>
+
+      <VaultAssetPickerModal
+        isOpen={vaultOpenFor !== null}
+        title="Select News Image or Video Broadcast from Storage Vault"
+        allowedKinds={['image', 'video']}
+        defaultFolder="News & Press"
+        onClose={() => setVaultOpenFor(null)}
+        onSelectAsset={(asset) => {
+          const isVid = asset.assetKind === 'video' || asset.mimeType.startsWith('video/');
+          if (vaultOpenFor === 'edit') {
+            setEditingNews(prev => {
+              if (!prev) return null;
+              return isVid
+                ? { ...prev, videoUrl: asset.url }
+                : { ...prev, imageUrl: asset.url };
+            });
+          } else {
+            setNewNews(prev =>
+              isVid
+                ? { ...prev, videoUrl: asset.url }
+                : { ...prev, imageUrl: asset.url }
+            );
+          }
+          setVaultOpenFor(null);
+        }}
+      />
     </div>
   );
 };

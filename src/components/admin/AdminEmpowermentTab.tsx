@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { CheckSquare, Plus, Trash2 } from 'lucide-react';
+import { CheckSquare, HardDrive, Image as ImageIcon, Plus, Trash2 } from 'lucide-react';
 import { EmpowermentProgram } from '../../types';
+import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 
 interface Props {
   programs: EmpowermentProgram[];
@@ -24,6 +25,7 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
   onDeleteProgram
 }) => {
   const [showAddProg, setShowAddProg] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [newProg, setNewProg] = useState({
     title: '',
@@ -38,6 +40,7 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
     startDate: new Date().toISOString().split('T')[0],
     deadline: '2026-12-31',
     isPublished: true,
+    imageUrl: '',
     requirePassportPhoto: true,
     requireNIN: true,
     requireIndigene: true,
@@ -71,6 +74,7 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
       startDate: newProg.startDate,
       deadline: newProg.deadline,
       isPublished: newProg.isPublished,
+      imageUrl: newProg.imageUrl.trim() || undefined,
       grantPackage: newProg.grantPackage,
       requirePassportPhoto: newProg.requirePassportPhoto,
       submissionInstructions: newProg.submissionInstructions,
@@ -94,6 +98,7 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
         startDate: new Date().toISOString().split('T')[0],
         deadline: '2026-12-31',
         isPublished: true,
+        imageUrl: '',
         requirePassportPhoto: true,
         requireNIN: true,
         requireIndigene: true,
@@ -293,6 +298,30 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
             </div>
           </div>
 
+          <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold text-[#103C2E] uppercase flex items-center gap-1.5">
+                <ImageIcon className="w-3.5 h-3.5 text-[#C6A15B]" />
+                <span>Programme Cover Image (Optional)</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setVaultOpen(true)}
+                className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
+                <span>Choose Image from Vault</span>
+              </button>
+            </div>
+            <input
+              type="text"
+              placeholder="/api/files/... or external image URL"
+              value={newProg.imageUrl}
+              onChange={(e) => setNewProg({ ...newProg, imageUrl: e.target.value })}
+              className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs font-mono"
+            />
+          </div>
+
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
@@ -366,6 +395,18 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
           </table>
         </div>
       </div>
+
+      <VaultAssetPickerModal
+        isOpen={vaultOpen}
+        title="Select Programme Banner from Storage Vault"
+        allowedKinds={['image']}
+        defaultFolder="Empowerment"
+        onClose={() => setVaultOpen(false)}
+        onSelectAsset={(asset) => {
+          setNewProg(prev => ({ ...prev, imageUrl: asset.url }));
+          setVaultOpen(false);
+        }}
+      />
     </div>
   );
 };

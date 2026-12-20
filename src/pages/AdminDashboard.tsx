@@ -10,6 +10,7 @@ import {
   FileCheck,
   FileText,
   Film,
+  HardDrive,
   Landmark,
   LogOut,
   Mail,
@@ -96,6 +97,7 @@ import { AdminEmpowermentTab } from '../components/admin/AdminEmpowermentTab';
 import { AdminApplicationsTab } from '../components/admin/AdminApplicationsTab';
 import { AdminPetitionsTab } from '../components/admin/AdminPetitionsTab';
 import { AdminGalleryTab } from '../components/admin/AdminGalleryTab';
+import { AdminMediaStorageVault } from '../components/admin/AdminMediaStorageVault';
 import { AdminEnquiriesTab } from '../components/admin/AdminEnquiriesTab';
 import { AdminTownHallTab } from '../components/admin/AdminTownHallTab';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
@@ -141,6 +143,7 @@ const getAllowedTabsForRole = (role: AdminRole): DashboardTab[] => {
         'applications',
         'petitions',
         'gallery',
+        'storage',
         'enquiries',
         'townhall',
         'election',
@@ -156,14 +159,15 @@ const getAllowedTabsForRole = (role: AdminRole): DashboardTab[] => {
         'legislative',
         'empowerment',
         'gallery',
+        'storage',
         'enquiries',
         'townhall',
         'settings'
       ];
     case 'News Editor':
-      return ['overview', 'analytics', 'news', 'gallery', 'enquiries', 'townhall'];
+      return ['overview', 'analytics', 'news', 'gallery', 'storage', 'enquiries', 'townhall'];
     case 'Projects Manager':
-      return ['overview', 'analytics', 'projects', 'empowerment', 'applications', 'petitions'];
+      return ['overview', 'analytics', 'projects', 'empowerment', 'applications', 'petitions', 'storage'];
     case 'Translation Manager':
       return ['overview', 'settings'];
     case 'Analytics Viewer':
@@ -980,6 +984,7 @@ export const AdminDashboard: React.FC<Props> = ({
     { id: 'applications', label: '7. APPLICATIONS', icon: CheckCircle2, count: applications.length },
     { id: 'petitions', label: '8. PETITIONS & TICKETS', icon: FileCheck, count: petitions.length },
     { id: 'gallery', label: '9. PHOTOS & VIDEOS', icon: Film, count: gallery.length },
+    { id: 'storage', label: '9B. MEDIA STORAGE VAULT', icon: HardDrive },
     { id: 'enquiries', label: '10. ENQUIRIES', icon: Mail, count: contacts.length },
     { id: 'townhall', label: '11. TOWN HALL FORUM', icon: MessageSquare, count: townHallTopics.length },
     { id: 'election', label: '12. ELECTION RESULTS & AGENTS', icon: CheckSquare },
@@ -1248,6 +1253,8 @@ export const AdminDashboard: React.FC<Props> = ({
               onResyncAllThumbnails={handleResyncAllThumbnails}
             />
           )}
+
+          {activeTab === 'storage' && <AdminMediaStorageVault />}
 
           {activeTab === 'enquiries' && (
             <AdminEnquiriesTab

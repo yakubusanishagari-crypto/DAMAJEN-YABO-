@@ -625,27 +625,161 @@ export async function prepareAndUploadImageFile(
   };
 }
 
+export type VaultAssetKind = 'image' | 'video' | 'audio' | 'document' | 'archive';
+
 export interface StoredUploadRecord {
   id: string;
   url: string;
   originalName: string;
   mimeType: string;
+  assetKind?: VaultAssetKind;
   sizeBytes: number;
   sha256: string;
+  blobHash?: string;
   visibility: 'public' | 'private';
   category: string;
+  folder?: string;
+  tags?: string[];
+  notes?: string;
+  pinned?: boolean;
+  uploadedBy?: string;
   ownerAgentId?: string;
   createdAt: string;
+  updatedAt?: string;
+  deduplicated?: boolean;
+}
+
+export interface StorageVolumeTelemetry {
+  count: number;
+  totalBytes: number;
+  logicalBytes?: number;
+  physicalBytes?: number;
+  dedupSavedBytes?: number;
+  dedupRatioPercent?: number;
+  totalDiskBytes?: number;
+  freeDiskBytes?: number;
+  usedDiskBytes?: number;
+  storageEngine?: string;
+  byKind?: Record<VaultAssetKind, { count: number; bytes: number }>;
 }
 
 export interface AdminUploadVaultResponse {
   files: StoredUploadRecord[];
-  stats: { count: number; totalBytes: number };
+  stats: StorageVolumeTelemetry;
 }
 
 export async function fetchAdminStoredUploads(): Promise<AdminUploadVaultResponse> {
   const res = await adminFetch('/api/admin/uploads');
   return parseJsonOrThrow<AdminUploadVaultResponse>(res, 'Failed to fetch stored uploads');
+}
+
+export async function updateAdminStoredUpload(
+  id: string,
+  patch: {
+    originalName?: string;
+    visibility?: 'public' | 'private';
+    folder?: string;
+    category?: string;
+    tags?: string[];
+    notes?: string;
+    pinned?: boolean;
+  }
+): Promise<AdminUploadVaultResponse & { file: StoredUploadRecord }> {
+  const res = await adminFetch(`/api/admin/uploads/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch)
+  });
+  return parseJsonOrThrow<AdminUploadVaultResponse & { file: StoredUploadRecord }>(
+    res,
+    'Failed to update asset metadata'
+  );
+}
+
+export async function uploadLargeFileToVault(
+  file: File,
+  options: {
+    visibility?: 'public' | 'private';
+    folder?: string;
+    category?: string;
+    tags?: string[];
+    notes?: string;
+    signal?: AbortSignal;
+    onProgress?: (progress: { uploadedBytes: number; totalBytes: number; percent: number }) => void;
+  } = {}
+): Promise<AdminUploadVaultResponse & { file: StoredUploadRecord }> {
+  const initRes = await adminFetch('/api/admin/uploads/init', {
+    method: 'POST',
+    signal: options.signal,
+    body: JSON.stringify({
+      fileName: file.name || `upload-${Date.now()}`,
+      mimeType: file.type || '',
+      totalBytes: file.size,
+      visibility: options.visibility || 'public',
+      category: options.category || 'admin-vault',
+      folder: options.folder || 'General Archive',
+      tags: options.tags || [],
+      notes: options.notes || ''
+    })
+  });
+
+  const session = await parseJsonOrThrow<{
+    uploadId: string;
+    chunkSizeBytes: number;
+    freeDiskBytes: number;
+  }>(initRes, 'Unable to initialize large file upload');
+
+  const chunkSize = Math.max(512 * 1024, Math.min(session.chunkSizeBytes || 4 * 1024 * 1024, 6 * 1024 * 1024));
+  let offset = 0;
+
+  try {
+    while (offset < file.size) {
+      if (options.signal?.aborted) {
+        throw new Error('Upload cancelled.');
+      }
+      const nextEnd = Math.min(offset + chunkSize, file.size);
+      const slice = file.slice(offset, nextEnd);
+      const chunkRes = await adminFetch(
+        `/api/admin/uploads/chunk/${encodeURIComponent(session.uploadId)}?offset=${offset}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream'
+          },
+          body: slice,
+          signal: options.signal
+        }
+      );
+      await parseJsonOrThrow<{ receivedBytes: number; totalBytes: number }>(
+        chunkRes,
+        'Failed to transmit file chunk'
+      );
+
+      offset = nextEnd;
+      options.onProgress?.({
+        uploadedBytes: offset,
+        totalBytes: file.size,
+        percent: Math.min(100, Math.round((offset / Math.max(1, file.size)) * 100))
+      });
+    }
+
+    const completeRes = await adminFetch(
+      `/api/admin/uploads/complete/${encodeURIComponent(session.uploadId)}`,
+      {
+        method: 'POST',
+        signal: options.signal
+      }
+    );
+    return parseJsonOrThrow<AdminUploadVaultResponse & { file: StoredUploadRecord }>(
+      completeRes,
+      'Failed to verify and store uploaded file'
+    );
+  } catch (err) {
+    // Clean up abandoned staging file on failure or cancel
+    void adminFetch(`/api/admin/uploads/session/${encodeURIComponent(session.uploadId)}`, {
+      method: 'DELETE'
+    }).catch(() => undefined);
+    throw err;
+  }
 }
 
 export async function deleteAdminStoredUpload(id: string): Promise<AdminUploadVaultResponse> {

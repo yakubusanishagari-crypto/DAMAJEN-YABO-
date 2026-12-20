@@ -195,12 +195,110 @@ export const ALLOWED_UPLOAD_MIME_TYPES = [
 
 export type AllowedUploadMime = (typeof ALLOWED_UPLOAD_MIME_TYPES)[number];
 
-export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB decoded binary limit
+export const VAULT_ALLOWED_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'audio/mpeg',
+  'audio/wav',
+  'audio/ogg',
+  'audio/mp4',
+  'application/pdf',
+  'application/zip',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/msword',
+  'text/csv',
+  'text/plain',
+] as const;
+
+export type VaultUploadMime = (typeof VAULT_ALLOWED_MIME_TYPES)[number];
+
+export const VAULT_FOLDERS = [
+  'General Archive',
+  'Projects',
+  'News & Press',
+  'Gallery & Videos',
+  'Legislative Docs',
+  'Empowerment',
+  'Election & Agents',
+  'Citizen Dossiers',
+] as const;
+
+export type VaultFolder = (typeof VAULT_FOLDERS)[number];
+
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB base64 JSON limit (public & citizen forms)
+export const MAX_VAULT_FILE_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB streaming vault file limit
 
 const normalizedUploadMime = z.preprocess(
   (v) => (typeof v === 'string' && v.trim().toLowerCase() === 'image/jpg' ? 'image/jpeg' : typeof v === 'string' ? v.trim().toLowerCase() : v),
   z.enum(ALLOWED_UPLOAD_MIME_TYPES)
 );
+
+const MIME_ALIAS_MAP: Record<string, VaultUploadMime> = {
+  'image/jpg': 'image/jpeg',
+  'image/pjpeg': 'image/jpeg',
+  'application/x-zip-compressed': 'application/zip',
+  'application/x-zip': 'application/zip',
+  'audio/mp3': 'audio/mpeg',
+  'audio/x-wav': 'audio/wav',
+  'audio/wave': 'audio/wav',
+  'audio/x-m4a': 'audio/mp4',
+  'audio/aac': 'audio/mp4',
+  'video/x-m4v': 'video/mp4',
+  'application/csv': 'text/csv',
+};
+
+const EXT_TO_VAULT_MIME: Record<string, VaultUploadMime> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  m4a: 'audio/mp4',
+  pdf: 'application/pdf',
+  zip: 'application/zip',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  doc: 'application/msword',
+  csv: 'text/csv',
+  txt: 'text/plain',
+};
+
+const BLOCKED_EXECUTABLE_EXT = new Set([
+  'exe', 'msi', 'bat', 'cmd', 'sh', 'bash', 'zsh', 'ps1', 'vbs', 'js', 'mjs', 'cjs', 'php', 'py', 'rb', 'pl', 'cgi', 'html', 'htm', 'svg', 'dll', 'so', 'dylib', 'app', 'apk', 'jar',
+]);
+
+export function resolveVaultMimeType(rawMime: string | undefined, fileName: string): VaultUploadMime | null {
+  const cleanName = String(fileName || '').trim();
+  const ext = cleanName.includes('.') ? cleanName.split('.').pop()!.toLowerCase() : '';
+  if (ext && BLOCKED_EXECUTABLE_EXT.has(ext)) {
+    return null;
+  }
+
+  const lower = String(rawMime || '').trim().toLowerCase().split(';')[0];
+  const canonical = MIME_ALIAS_MAP[lower] || lower;
+  if ((VAULT_ALLOWED_MIME_TYPES as readonly string[]).includes(canonical)) {
+    return canonical as VaultUploadMime;
+  }
+  if (ext && EXT_TO_VAULT_MIME[ext]) {
+    return EXT_TO_VAULT_MIME[ext];
+  }
+  return null;
+}
 
 export const uploadRequestSchema = z.object({
   fileName: z.string().trim().min(1).max(160),
@@ -210,11 +308,32 @@ export const uploadRequestSchema = z.object({
   category: z.string().trim().max(64).optional().default('general'),
 });
 
-export function verifyMagicBytes(buffer: Buffer, mimeType: AllowedUploadMime): boolean {
-  if (!buffer || buffer.length < 4) return false;
+export const vaultInitUploadSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  mimeType: z.string().trim().max(160).optional().default(''),
+  totalBytes: z.coerce.number().int().min(1).max(MAX_VAULT_FILE_BYTES),
+  visibility: z.enum(['public', 'private']).optional().default('public'),
+  category: z.string().trim().max(64).optional().default('admin-vault'),
+  folder: z.string().trim().max(64).optional().default('General Archive'),
+  tags: z.array(z.string().trim().max(40)).max(12).optional().default([]),
+  notes: z.string().trim().max(500).optional().default(''),
+});
+
+export const vaultUpdateMetadataSchema = z.object({
+  originalName: z.string().trim().min(1).max(160).optional(),
+  visibility: z.enum(['public', 'private']).optional(),
+  folder: z.string().trim().min(1).max(64).optional(),
+  category: z.string().trim().min(1).max(64).optional(),
+  tags: z.array(z.string().trim().max(40)).max(12).optional(),
+  notes: z.string().trim().max(500).optional(),
+  pinned: z.boolean().optional(),
+});
+
+export function verifyMagicBytes(buffer: Buffer, mimeType: string): boolean {
+  if (!buffer || buffer.length < 2) return false;
   switch (mimeType) {
     case 'image/jpeg':
-      return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+      return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
     case 'image/png':
       return (
         buffer.length >= 8 &&
@@ -233,9 +352,66 @@ export function verifyMagicBytes(buffer: Buffer, mimeType: AllowedUploadMime): b
         buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
         buffer.subarray(8, 12).toString('ascii') === 'WEBP'
       );
+    case 'image/gif': {
+      const hdr = buffer.subarray(0, Math.min(6, buffer.length)).toString('ascii');
+      return hdr === 'GIF87a' || hdr === 'GIF89a';
+    }
     case 'application/pdf': {
-      const head = buffer.subarray(0, Math.min(16, buffer.length)).toString('ascii');
+      const head = buffer.subarray(0, Math.min(32, buffer.length)).toString('ascii');
       return head.includes('%PDF-');
+    }
+    case 'application/zip':
+    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+    case 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':
+    case 'application/vnd.openxmlformats-officedocument.presentationml.presentation':
+      return (
+        buffer.length >= 4 &&
+        buffer[0] === 0x50 &&
+        buffer[1] === 0x4b &&
+        (buffer[2] === 0x03 || buffer[2] === 0x05 || buffer[2] === 0x07)
+      );
+    case 'application/msword':
+      return (
+        buffer.length >= 4 &&
+        buffer[0] === 0xd0 &&
+        buffer[1] === 0xcf &&
+        buffer[2] === 0x11 &&
+        buffer[3] === 0xe0
+      );
+    case 'video/mp4':
+    case 'video/quicktime':
+    case 'audio/mp4': {
+      if (buffer.length < 12) return false;
+      return buffer.subarray(4, 8).toString('ascii') === 'ftyp';
+    }
+    case 'video/webm':
+      return (
+        buffer.length >= 4 &&
+        buffer[0] === 0x1a &&
+        buffer[1] === 0x45 &&
+        buffer[2] === 0xdf &&
+        buffer[3] === 0xa3
+      );
+    case 'audio/mpeg':
+      return (
+        (buffer.length >= 3 && buffer.subarray(0, 3).toString('ascii') === 'ID3') ||
+        (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)
+      );
+    case 'audio/wav':
+      return (
+        buffer.length >= 12 &&
+        buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buffer.subarray(8, 12).toString('ascii') === 'WAVE'
+      );
+    case 'audio/ogg':
+      return buffer.length >= 4 && buffer.subarray(0, 4).toString('ascii') === 'OggS';
+    case 'text/csv':
+    case 'text/plain': {
+      // Block NUL bytes / binary executables masquerading as plain text
+      for (let i = 0; i < Math.min(buffer.length, 512); i++) {
+        if (buffer[i] === 0x00) return false;
+      }
+      return true;
     }
     default:
       return false;

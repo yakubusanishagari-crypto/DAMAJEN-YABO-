@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { NewsArticle } from '../types';
 import { Calendar, User, Search, ArrowRight, X, Tag, Play } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
-import { resolveMediaThumbnail, getYouTubeEmbedUrl } from '../utils/youtube';
+import { resolveMediaThumbnail, getYouTubeEmbedUrl, extractYouTubeId } from '../utils/youtube';
 
 interface Props {
   news: NewsArticle[];
@@ -211,13 +211,22 @@ export const NewsPage: React.FC<Props> = ({
 
               <div className="aspect-[16/9] rounded-2xl overflow-hidden shadow-md bg-black relative">
                 {activeArticle.videoUrl ? (
-                  <iframe
-                    src={getYouTubeEmbedUrl(activeArticle.videoUrl, false)}
-                    title={activeArticle.title}
-                    className="w-full h-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  ></iframe>
+                  extractYouTubeId(activeArticle.videoUrl) ? (
+                    <iframe
+                      src={getYouTubeEmbedUrl(activeArticle.videoUrl, false)}
+                      title={activeArticle.title}
+                      className="w-full h-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    ></iframe>
+                  ) : (
+                    <video
+                      src={activeArticle.videoUrl}
+                      controls
+                      playsInline
+                      className="w-full h-full object-contain bg-black"
+                    />
+                  )
                 ) : (
                   <img 
                     src={resolveMediaThumbnail(activeArticle)} 

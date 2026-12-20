@@ -27,6 +27,7 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
   let initialElectionStoreExisted = false;
   let initialElectionStoreContent = '';
   let initialUploadKeys = new Set<string>();
+  let initialBlobFiles = new Set<string>();
   let initialUploadIndexExisted = false;
   let initialUploadIndexContent = '';
 
@@ -48,6 +49,11 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
     initialElectionStoreExisted = fs.existsSync(ELECTION_STORE_FILE);
     if (initialElectionStoreExisted) {
       initialElectionStoreContent = fs.readFileSync(ELECTION_STORE_FILE, 'utf-8');
+    }
+
+    const blobsDir = path.join(UPLOADS_DIR, 'blobs');
+    if (fs.existsSync(blobsDir)) {
+      initialBlobFiles = new Set(fs.readdirSync(blobsDir));
     }
 
     initialUploadIndexExisted = fs.existsSync(UPLOAD_INDEX_FILE);
@@ -89,7 +95,7 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
       fs.unlinkSync(ELECTION_STORE_FILE);
     }
 
-    // Remove any upload blobs created solely by this test suite
+    // Remove any upload blobs or staging files created solely by this test suite
     if (fs.existsSync(UPLOAD_INDEX_FILE)) {
       try {
         const idx = JSON.parse(fs.readFileSync(UPLOAD_INDEX_FILE, 'utf-8')) as Record<string, { mimeType?: string }>;
@@ -110,6 +116,32 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
       }
       if (initialUploadIndexExisted) {
         fs.writeFileSync(UPLOAD_INDEX_FILE, initialUploadIndexContent, 'utf-8');
+      } else {
+        fs.writeFileSync(UPLOAD_INDEX_FILE, '{}', 'utf-8');
+      }
+    }
+
+    const blobsDir = path.join(UPLOADS_DIR, 'blobs');
+    if (fs.existsSync(blobsDir)) {
+      for (const blobFile of fs.readdirSync(blobsDir)) {
+        if (!initialBlobFiles.has(blobFile)) {
+          try {
+            fs.unlinkSync(path.join(blobsDir, blobFile));
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
+    const stagingDir = path.join(UPLOADS_DIR, '.staging');
+    if (fs.existsSync(stagingDir)) {
+      for (const stageFile of fs.readdirSync(stagingDir)) {
+        try {
+          fs.unlinkSync(path.join(stagingDir, stageFile));
+        } catch {
+          // ignore
+        }
       }
     }
   });
@@ -1055,6 +1087,209 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
     });
     const vaultAfter = await vaultAfterRes.json() as { files: Array<{ id: string }> };
     assert.strictEqual(vaultAfter.files.some((f) => f.id === uploadedPublicId), false);
+  });
+
+  test('Enterprise Storage Vault handles chunked binary uploads, SHA-256 deduplication, pin protection, and HTTP 206 Byte-Range streaming', async () => {
+    // Construct a synthetic valid MP4 binary payload (ftypisom header + repeatable payload bytes)
+    const mp4Header = Buffer.from([
+      0x00, 0x00, 0x00, 0x18,
+      0x66, 0x74, 0x79, 0x70, // 'ftyp'
+      0x69, 0x73, 0x6f, 0x6d, // 'isom'
+      0x00, 0x00, 0x02, 0x00,
+      0x69, 0x73, 0x6f, 0x6d,
+      0x69, 0x73, 0x6f, 0x32,
+    ]);
+    const mp4Body = Buffer.from('CONSTITUENCY_TOWN_HALL_HD_STREAM_BYTES_'.repeat(64), 'utf-8');
+    const mp4Payload = Buffer.concat([mp4Header, mp4Body]);
+    const splitPoint = Math.floor(mp4Payload.length / 2);
+
+    // 1. Blocked executable/HTML uploads must be rejected at init
+    const blockedExeRes = await fetch(`${baseUrl}/api/admin/uploads/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        fileName: 'payload.exe',
+        mimeType: 'application/octet-stream',
+        totalBytes: 1024,
+        visibility: 'public',
+        folder: 'General Archive',
+      }),
+    });
+    assert.strictEqual(blockedExeRes.status, 400);
+
+    // 2. Chunked streaming upload #1 (2 binary slices)
+    const initRes1 = await fetch(`${baseUrl}/api/admin/uploads/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        fileName: 'townhall-speech.mp4',
+        mimeType: 'video/mp4',
+        totalBytes: mp4Payload.length,
+        visibility: 'public',
+        folder: 'Gallery & Videos',
+        tags: ['townhall', 'video'],
+        pinned: true,
+      }),
+    });
+    assert.strictEqual(initRes1.status, 201);
+    const session1 = await initRes1.json() as { uploadId: string; chunkSize: number };
+    assert.ok(session1.uploadId);
+
+    const chunk1A = await fetch(`${baseUrl}/api/admin/uploads/chunk/${encodeURIComponent(session1.uploadId)}?offset=0`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${adminToken}` },
+      body: mp4Payload.subarray(0, splitPoint),
+    });
+    assert.strictEqual(chunk1A.status, 200);
+    const progA = await chunk1A.json() as { receivedBytes: number };
+    assert.strictEqual(progA.receivedBytes, splitPoint);
+
+    // Offset mismatch check must reject cleanly with 409
+    const badOffsetRes = await fetch(`${baseUrl}/api/admin/uploads/chunk/${encodeURIComponent(session1.uploadId)}?offset=0`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${adminToken}` },
+      body: mp4Payload.subarray(splitPoint),
+    });
+    assert.strictEqual(badOffsetRes.status, 409);
+
+    const chunk1B = await fetch(`${baseUrl}/api/admin/uploads/chunk/${encodeURIComponent(session1.uploadId)}?offset=${splitPoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${adminToken}` },
+      body: mp4Payload.subarray(splitPoint),
+    });
+    assert.strictEqual(chunk1B.status, 200);
+
+    const complete1 = await fetch(`${baseUrl}/api/admin/uploads/complete/${encodeURIComponent(session1.uploadId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({}),
+    });
+    assert.strictEqual(complete1.status, 201);
+    const complete1Json = await complete1.json() as {
+      file: {
+        id: string;
+        url: string;
+        assetKind: string;
+        folder: string;
+        pinned?: boolean;
+        blobHash: string;
+        deduplicated?: boolean;
+        sizeBytes: number;
+      };
+    };
+    const asset1 = complete1Json.file;
+    assert.strictEqual(asset1.assetKind, 'video');
+    assert.strictEqual(asset1.folder, 'Gallery & Videos');
+    assert.strictEqual(asset1.sizeBytes, mp4Payload.length);
+    assert.ok(asset1.blobHash.length === 64);
+
+    // Pin asset1 via PATCH
+    const pinRes = await fetch(`${baseUrl}/api/admin/uploads/${encodeURIComponent(asset1.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ pinned: true }),
+    });
+    assert.strictEqual(pinRes.status, 200);
+    const pinJson = await pinRes.json() as { file: { pinned: boolean } };
+    assert.strictEqual(pinJson.file.pinned, true);
+
+    // 3. Upload identical MP4 bytes a second time -> SHA-256 deduplication kicks in
+    const initRes2 = await fetch(`${baseUrl}/api/admin/uploads/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        fileName: 'townhall-speech-copy.mp4',
+        mimeType: 'video/mp4',
+        totalBytes: mp4Payload.length,
+        visibility: 'public',
+        folder: 'News & Press',
+      }),
+    });
+    assert.strictEqual(initRes2.status, 201);
+    const session2 = await initRes2.json() as { uploadId: string };
+
+    const chunk2 = await fetch(`${baseUrl}/api/admin/uploads/chunk/${encodeURIComponent(session2.uploadId)}?offset=0`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${adminToken}` },
+      body: mp4Payload,
+    });
+    assert.strictEqual(chunk2.status, 200);
+
+    const complete2 = await fetch(`${baseUrl}/api/admin/uploads/complete/${encodeURIComponent(session2.uploadId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({}),
+    });
+    assert.strictEqual(complete2.status, 201);
+    const complete2Json = await complete2.json() as {
+      file: { id: string; url: string; blobHash: string; deduplicated?: boolean };
+    };
+    const asset2 = complete2Json.file;
+    assert.strictEqual(asset2.blobHash, asset1.blobHash);
+    assert.strictEqual(asset2.deduplicated, true);
+
+    // Telemetry reports dedup savings & disk capacity
+    const telemetryRes = await fetch(`${baseUrl}/api/admin/uploads`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(telemetryRes.status, 200);
+    const telemetry = await telemetryRes.json() as {
+      stats: { dedupSavedBytes: number; freeDiskBytes: number; totalDiskBytes: number };
+    };
+    assert.ok(telemetry.stats.dedupSavedBytes >= mp4Payload.length);
+    assert.ok(telemetry.stats.freeDiskBytes > 0 && telemetry.stats.totalDiskBytes > 0);
+
+    // 4. HTTP 206 Partial Content Byte-Range streaming + ETag / 304 Not Modified
+    const rangeRes = await fetch(`${baseUrl}${asset1.url}`, {
+      headers: { Range: 'bytes=0-15' },
+    });
+    assert.strictEqual(rangeRes.status, 206);
+    assert.strictEqual(rangeRes.headers.get('accept-ranges'), 'bytes');
+    assert.strictEqual(rangeRes.headers.get('content-range'), `bytes 0-15/${mp4Payload.length}`);
+    const rangeBytes = Buffer.from(await rangeRes.arrayBuffer());
+    assert.strictEqual(rangeBytes.length, 16);
+    assert.ok(rangeBytes.equals(mp4Payload.subarray(0, 16)));
+    const etag = rangeRes.headers.get('etag');
+    assert.ok(etag);
+
+    const notModifiedRes = await fetch(`${baseUrl}${asset1.url}`, {
+      headers: { 'If-None-Match': etag! },
+    });
+    assert.strictEqual(notModifiedRes.status, 304);
+
+    // 5. Pin protection blocks delete with 409; unpinning via PATCH allows clean deletion while preserving deduped copy
+    const blockedDeleteRes = await fetch(`${baseUrl}/api/admin/uploads/${encodeURIComponent(asset1.id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(blockedDeleteRes.status, 409);
+
+    const patchRes = await fetch(`${baseUrl}/api/admin/uploads/${encodeURIComponent(asset1.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ pinned: false, originalName: 'townhall-keynote-final.mp4' }),
+    });
+    assert.strictEqual(patchRes.status, 200);
+    const patchedJson = await patchRes.json() as { file: { pinned?: boolean; originalName: string } };
+    assert.strictEqual(Boolean(patchedJson.file.pinned), false);
+    assert.strictEqual(patchedJson.file.originalName, 'townhall-keynote-final.mp4');
+
+    // Deleting asset1 leaves shared CAS blob readable for asset2
+    const delAsset1Res = await fetch(`${baseUrl}/api/admin/uploads/${encodeURIComponent(asset1.id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(delAsset1Res.status, 200);
+
+    const asset2StillReadableRes = await fetch(`${baseUrl}${asset2.url}`);
+    assert.strictEqual(asset2StillReadableRes.status, 200);
+
+    // Cleanup asset2 also unlinks the shared CAS blob cleanly
+    const delAsset2Res = await fetch(`${baseUrl}/api/admin/uploads/${encodeURIComponent(asset2.id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(delAsset2Res.status, 200);
   });
 });
 

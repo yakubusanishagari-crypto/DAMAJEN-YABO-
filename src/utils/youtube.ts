@@ -113,12 +113,12 @@ export function resolveMediaThumbnail(item?: { imageUrl?: string; videoUrl?: str
       }
     }
 
-    // If imageUrl itself is already a YouTube img URL, ensure it is returned
-    if (item.imageUrl && (item.imageUrl.includes('youtube.com') || item.imageUrl.includes('ytimg.com'))) {
-      return item.imageUrl;
+    // If imageUrl itself is a YouTube thumbnail or custom Vault poster image, keep it
+    if (item.imageUrl && item.imageUrl.trim()) {
+      return item.imageUrl.trim();
     }
 
-    // Video without valid YouTube ID fallback - NEVER an unrelated photo
+    // Video without valid YouTube ID or poster fallback - NEVER an unrelated photo
     return YOUTUBE_PLACEHOLDER_THUMBNAIL;
   }
 
@@ -210,16 +210,32 @@ export async function fetchYouTubeMetadata(urlOrId: string): Promise<YouTubeMeta
  * has its imageUrl properly mapped to its real YouTube thumbnail and type is 'video'.
  * Strips away stale local photograph paths from video items.
  */
+export function isDirectVideoUrl(url?: string | null): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || extractYouTubeId(trimmed)) return false;
+  return (
+    trimmed.startsWith('/api/files/') ||
+    /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(trimmed)
+  );
+}
+
 export function sanitizeGalleryItem(item: GalleryItem): GalleryItem {
   if (item.type === 'video' || !!item.videoUrl) {
     const ytId = extractYouTubeId(item.videoUrl);
-    const ytThumb = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : YOUTUBE_PLACEHOLDER_THUMBNAIL;
-    
+    if (ytId) {
+      return {
+        ...item,
+        type: 'video',
+        imageUrl: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`,
+        videoUrl: item.videoUrl || `https://www.youtube.com/watch?v=${ytId}`
+      };
+    }
     return {
       ...item,
       type: 'video',
-      imageUrl: ytThumb,
-      videoUrl: item.videoUrl || (ytId ? `https://www.youtube.com/watch?v=${ytId}` : undefined)
+      imageUrl: item.imageUrl?.trim() || YOUTUBE_PLACEHOLDER_THUMBNAIL,
+      videoUrl: item.videoUrl
     };
   }
   return item;

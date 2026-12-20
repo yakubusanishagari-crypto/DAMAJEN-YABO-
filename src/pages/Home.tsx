@@ -733,13 +733,23 @@ export const Home: React.FC<Props> = ({
           <div className="lg:col-span-6 relative z-10 space-y-3">
             <div className="aspect-[16/9] w-full rounded-2xl overflow-hidden shadow-2xl border-2 border-[#C6A15B]/50 bg-black relative group">
               {isPlayingInline && featuredVideo.videoUrl ? (
-                <iframe
-                  src={getYouTubeEmbedUrl(featuredVideo.videoUrl, true)}
-                  title={featuredVideo.youtubeTitle || featuredVideo.title}
-                  className="w-full h-full border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                ></iframe>
+                extractYouTubeId(featuredVideo.videoUrl) ? (
+                  <iframe
+                    src={getYouTubeEmbedUrl(featuredVideo.videoUrl, true)}
+                    title={featuredVideo.youtubeTitle || featuredVideo.title}
+                    className="w-full h-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  ></iframe>
+                ) : (
+                  <video
+                    src={featuredVideo.videoUrl}
+                    controls
+                    autoPlay
+                    playsInline
+                    className="w-full h-full object-contain bg-black"
+                  />
+                )
               ) : (
                 <div
                   onClick={() => setIsPlayingInline(true)}

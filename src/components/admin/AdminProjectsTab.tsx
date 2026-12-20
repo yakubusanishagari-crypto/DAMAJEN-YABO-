@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { AlertCircle, Camera, Edit, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlertCircle, Camera, Edit, HardDrive, Plus, Search, Trash2, X } from 'lucide-react';
 import { Project, ProjectStatus } from '../../types';
 import { prepareAndUploadImageFile } from '../../utils/apiSync';
+import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 
 interface Props {
   projects: Project[];
@@ -25,6 +26,7 @@ export const AdminProjectsTab: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [vaultOpenFor, setVaultOpenFor] = useState<'create' | 'edit' | null>(null);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [newProj, setNewProj] = useState({
     title: '',
@@ -214,7 +216,15 @@ export const AdminProjectsTab: React.FC<Props> = ({
                 <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo File'}</span>
                 <input type="file" accept="image/*" disabled={uploadingPhoto} onChange={(e) => void handleProjectImageUpload(e, false)} className="hidden" />
               </label>
-              <span className="text-[11px] text-stone-500 font-medium">Supports JPG, PNG, WEBP (Direct Camera or Gallery)</span>
+              <button
+                type="button"
+                onClick={() => setVaultOpenFor('create')}
+                className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition"
+              >
+                <HardDrive className="w-4 h-4 text-[#C6A15B]" />
+                <span>Choose from Vault</span>
+              </button>
+              <span className="text-[11px] text-stone-500 font-medium">Supports JPG, PNG, WEBP or Vault Archive</span>
             </div>
             {uploadError && (
               <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2.5 rounded-xl text-xs flex items-center gap-2">
@@ -382,6 +392,14 @@ export const AdminProjectsTab: React.FC<Props> = ({
                   className="hidden"
                 />
               </label>
+              <button
+                type="button"
+                onClick={() => setVaultOpenFor('edit')}
+                className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition"
+              >
+                <HardDrive className="w-4 h-4 text-[#C6A15B]" />
+                <span>Choose from Vault</span>
+              </button>
             </div>
             {uploadError && (
               <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2.5 rounded-xl text-xs flex items-center gap-2">
@@ -498,6 +516,22 @@ export const AdminProjectsTab: React.FC<Props> = ({
           </table>
         </div>
       </div>
+
+      <VaultAssetPickerModal
+        isOpen={vaultOpenFor !== null}
+        title="Select Project Site Photograph from Storage Vault"
+        allowedKinds={['image']}
+        defaultFolder="Projects"
+        onClose={() => setVaultOpenFor(null)}
+        onSelectAsset={(asset) => {
+          if (vaultOpenFor === 'edit') {
+            setEditingProject(prev => (prev ? { ...prev, images: [asset.url] } : null));
+          } else {
+            setNewProj(prev => ({ ...prev, images: [asset.url] }));
+          }
+          setVaultOpenFor(null);
+        }}
+      />
     </div>
   );
 };

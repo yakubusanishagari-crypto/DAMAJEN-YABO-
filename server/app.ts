@@ -54,19 +54,27 @@ import {
   programUpdateSchema,
   projectSchema,
   projectUpdateSchema,
+  resolveVaultMimeType,
   statsUpdateSchema,
   townHallCommentSchema,
   townHallStatusSchema,
   townHallTopicCreateSchema,
   uploadRequestSchema,
+  vaultInitUploadSchema,
+  vaultUpdateMetadataSchema,
   verifyMagicBytes
 } from './validation.ts';
 import {
+  abortChunkedUpload,
+  appendUploadChunk,
+  completeChunkedUpload,
   deleteStoredUpload,
+  initChunkedUpload,
   listStoredUploads,
   listUploadStats,
-  loadStoredUpload,
-  saveValidatedUpload
+  loadUploadMetadata,
+  saveValidatedUpload,
+  updateStoredUploadMeta
 } from './uploads.ts';
 import {
   createBackupSnapshot,
@@ -1770,20 +1778,22 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   });
 
   app.get('/api/files/:id', (req, res) => {
-    const fileRecord = loadStoredUpload(req.params.id);
-    if (!fileRecord) {
+    const found = loadUploadMetadata(req.params.id);
+    if (!found) {
       return res.status(404).json({ error: 'File not found.' });
     }
 
-    if (fileRecord.meta.visibility !== 'public') {
+    const { meta, filePath, fileSize } = found;
+
+    if (meta.visibility !== 'public') {
       const { token } = extractAuthFromRequest(req);
       const resolved = token ? authEngine.resolveSessionFromToken(token) : { session: null };
       const isAdminCaller = Boolean(resolved.session && resolved.session.scope === 'FULL_ACCESS');
       const agentResolved = electionStore.resolveAgentSession(req);
       const isOwningAgent = Boolean(
         agentResolved.agent &&
-          fileRecord.meta.ownerAgentId &&
-          fileRecord.meta.ownerAgentId === agentResolved.agent.id
+          meta.ownerAgentId &&
+          meta.ownerAgentId === agentResolved.agent.id
       );
 
       if (!isAdminCaller && !isOwningAgent) {
@@ -1794,10 +1804,47 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       res.setHeader('Cache-Control', 'public, max-age=86400');
     }
 
-    res.setHeader('Content-Type', fileRecord.meta.mimeType);
+    const etag = `"${meta.sha256}"`;
+    if (req.headers['if-none-match'] === etag) {
+      return res.status(304).end();
+    }
+
+    const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+    res.setHeader('ETag', etag);
+    res.setHeader('Content-Type', meta.mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', `inline; filename="${fileRecord.meta.originalName}"`);
-    return res.send(fileRecord.buffer);
+    res.setHeader('Content-Disposition', `${disposition}; filename="${meta.originalName}"`);
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader && fileSize > 0) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
+      if (!match) {
+        res.setHeader('Content-Range', `bytes */${fileSize}`);
+        return res.status(416).end();
+      }
+      const start = match[1] ? Number.parseInt(match[1], 10) : 0;
+      const end = match[2] ? Math.min(Number.parseInt(match[2], 10), fileSize - 1) : fileSize - 1;
+      if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= fileSize) {
+        res.setHeader('Content-Range', `bytes */${fileSize}`);
+        return res.status(416).end();
+      }
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+      res.setHeader('Content-Length', String(end - start + 1));
+      const stream = fs.createReadStream(filePath, { start, end, highWaterMark: 64 * 1024 });
+      stream.on('error', () => {
+        if (!res.headersSent) res.status(500).end();
+      });
+      return stream.pipe(res);
+    }
+
+    res.setHeader('Content-Length', String(fileSize));
+    const stream = fs.createReadStream(filePath, { highWaterMark: 64 * 1024 });
+    stream.on('error', () => {
+      if (!res.headersSent) res.status(500).end();
+    });
+    return stream.pipe(res);
   });
 
   app.get(
@@ -1811,11 +1858,137 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }
   );
 
+  app.post(
+    '/api/admin/uploads/init',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
+    (req: AuthenticatedRequest, res) => {
+      const parsed = vaultInitUploadSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      const resolvedMime = resolveVaultMimeType(parsed.data.mimeType, parsed.data.fileName);
+      if (!resolvedMime) {
+        return res.status(400).json({
+          error: 'Unsupported or restricted file format. Allowed: Images, MP4/WebM/MOV Videos, MP3/WAV/OGG Audio, PDF, Word/Excel/PowerPoint, CSV/TXT, and ZIP.'
+        });
+      }
+      try {
+        const session = initChunkedUpload({
+          fileName: parsed.data.fileName,
+          mimeType: resolvedMime,
+          totalBytes: parsed.data.totalBytes,
+          visibility: parsed.data.visibility,
+          category: parsed.data.category,
+          folder: parsed.data.folder,
+          tags: parsed.data.tags,
+          notes: parsed.data.notes,
+          uploadedBy: req.adminSession!.email,
+        });
+        return res.status(201).json({ ...session, mimeType: resolvedMime });
+      } catch (err: any) {
+        return res.status(400).json({ error: err?.message || 'Unable to start chunked upload.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/uploads/chunk/:uploadId',
+    express.raw({ type: 'application/octet-stream', limit: '8mb' }),
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
+    (req, res) => {
+      const offsetRaw = Number(req.query.offset ?? 0);
+      if (!Number.isInteger(offsetRaw) || offsetRaw < 0) {
+        return res.status(400).json({ error: 'Invalid chunk byte offset.' });
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ error: 'Empty binary chunk received.' });
+      }
+      try {
+        const progress = appendUploadChunk(req.params.uploadId, offsetRaw, req.body);
+        return res.json(progress);
+      } catch (err: any) {
+        const msg = err?.message || 'Chunk append failed.';
+        const statusCode = msg.toLowerCase().includes('mismatch') ? 409 : 400;
+        return res.status(statusCode).json({ error: msg });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/uploads/complete/:uploadId',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const saved = await completeChunkedUpload(req.params.uploadId);
+        const ip = authEngine.getClientIp(req);
+        authEngine.logEvent(
+          req.adminSession!.email,
+          req.adminSession!.role,
+          'Vault Asset Committed',
+          'SUCCESS',
+          ip,
+          `Stored ${saved.originalName} (${saved.sizeBytes} bytes, ${saved.folder})${saved.deduplicated ? ' [deduplicated]' : ''}.`
+        );
+        return res.status(201).json({
+          file: saved,
+          files: listStoredUploads(),
+          stats: listUploadStats(),
+        });
+      } catch (err: any) {
+        return res.status(400).json({ error: err?.message || 'Unable to finalize uploaded file.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/uploads/session/:uploadId',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
+    (req, res) => {
+      abortChunkedUpload(req.params.uploadId);
+      return res.json({ aborted: true });
+    }
+  );
+
+  app.patch(
+    '/api/admin/uploads/:id',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
+    (req: AuthenticatedRequest, res) => {
+      const parsed = vaultUpdateMetadataSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      const updated = updateStoredUploadMeta(req.params.id, parsed.data);
+      if (!updated) {
+        return res.status(404).json({ error: 'Stored file not found.' });
+      }
+      const ip = authEngine.getClientIp(req);
+      authEngine.logEvent(
+        req.adminSession!.email,
+        req.adminSession!.role,
+        'Vault Asset Metadata Updated',
+        'SUCCESS',
+        ip,
+        `Updated metadata for ${updated.originalName} (folder: ${updated.folder}, visibility: ${updated.visibility}, pinned: ${Boolean(updated.pinned)}).`
+      );
+      return res.json({
+        file: updated,
+        files: listStoredUploads(),
+        stats: listUploadStats(),
+      });
+    }
+  );
+
   app.delete(
     '/api/admin/uploads/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
     (req: AuthenticatedRequest, res) => {
-      const result = deleteStoredUpload(req.params.id);
+      const force = req.query.force === '1' && req.adminSession!.role === 'Chief Administrator';
+      const result = deleteStoredUpload(req.params.id, { force });
+      if (result.blockedByPin) {
+        return res.status(409).json({
+          error: 'This asset is pinned to prevent accidental deletion. Unpin it first before deleting.'
+        });
+      }
       if (!result.deleted) {
         return res.status(404).json({ error: 'Stored file not found.' });
       }
