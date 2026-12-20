@@ -463,6 +463,114 @@
       "notes": "Initial committee logging complete."
     }
   ],
+  "townHallTopics": [
+    {
+      "id": "th-1",
+      "title": "Expansion of Solar Powered Water Boreholes in Yabo Rural Wards",
+      "category": "Water & Infrastructure",
+      "description": "Proposal to prioritize solar borehole installations across Birnin Tudu, Gandi, and Yabo rural farming settlements for dry-season irrigation and clean domestic water supply.",
+      "author": "Alhaji Bello Yabo",
+      "date": "2026-10-18",
+      "votes": 342,
+      "commentsCount": 2,
+      "status": "Scheduled for Debate",
+      "comments": [
+        {
+          "id": "c-1",
+          "author": "Mallam Shehu Shagari",
+          "text": "This will greatly assist dry season farmers in our ward. Full support!",
+          "date": "2026-10-19",
+          "isVerifiedConstituent": true
+        },
+        {
+          "id": "c-2",
+          "author": "Dr. Zaynab Aliyu",
+          "text": "Clean water access reduces waterborne diseases significantly. Excellent priority.",
+          "date": "2026-10-19",
+          "isVerifiedConstituent": true
+        }
+      ]
+    },
+    {
+      "id": "th-2",
+      "title": "Establishment of ICT & Digital Skills Hub for Youth in Shagari",
+      "category": "Youth Empowerment",
+      "description": "Creation of a dedicated computer training and computer-based test (CBT) center to prepare secondary school graduates for JAMB and remote tech careers.",
+      "author": "Ibrahim Dan-Shagari",
+      "date": "2026-10-19",
+      "votes": 289,
+      "commentsCount": 1,
+      "status": "Open",
+      "comments": [
+        {
+          "id": "c-3",
+          "author": "Mustapha Yabo",
+          "text": "Youth empowerment in technology is urgently needed in our constituency.",
+          "date": "2026-10-20",
+          "isVerifiedConstituent": true
+        }
+      ]
+    }
+  ],
+  "mediaEngagement": {
+    "gal-vid-1": {
+      "mediaId": "gal-vid-1",
+      "views": 14820,
+      "likes": 486,
+      "updatedAt": "2026-12-20T19:54:57.568Z",
+      "comments": [
+        {
+          "id": "c1",
+          "author": "Malam Ibrahim Bello",
+          "ward": "Yabo Central Ward",
+          "text": "Masha Allah! This speech at the Green Chamber regarding the Federal College of Agricultural Technology Bill will completely transform youth employment in Sokoto State.",
+          "date": "1 day ago",
+          "likes": 42
+        },
+        {
+          "id": "c2",
+          "author": "Amina Shagari",
+          "ward": "Shagari LGA",
+          "text": "Proud of our representative Hon. Umar Yusuf Danmaje. Highly articulate delivery and passionate advocacy for our farmers.",
+          "date": "3 days ago",
+          "likes": 29
+        },
+        {
+          "id": "c3",
+          "author": "Dr. Usman Danladi",
+          "ward": "Sokoto Metropolis / Academic Observer",
+          "text": "A well-researched parliamentary bill. Middle-level agricultural manpower is precisely what the North-West zone needs.",
+          "date": "5 days ago",
+          "likes": 18
+        }
+      ]
+    },
+    "gal-vid-2": {
+      "mediaId": "gal-vid-2",
+      "views": 9650,
+      "likes": 312,
+      "updatedAt": "2026-12-20T19:54:57.568Z",
+      "comments": [
+        {
+          "id": "c4",
+          "author": "Alhaji Sanusi Kuchi",
+          "ward": "Kuchi Ward, Yabo",
+          "text": "The solar motorized water borehole commissioned in our community has ended decades of water scarcity. May Almighty Allah reward Danmaje Yabo abundantly.",
+          "date": "2 days ago",
+          "likes": 38
+        },
+        {
+          "id": "c5",
+          "author": "Fatima Abubakar",
+          "ward": "Dandin Mahe Ward",
+          "text": "Our women and children no longer trek miles to fetch river water. Clean potable water is now at our doorsteps.",
+          "date": "4 days ago",
+          "likes": 21
+        }
+      ]
+    }
+  },
+  "applicationDrafts": {},
   "translations": {
     "home": {
       "en": "Home",
@@ -1648,26 +1756,27 @@
   },
   "analytics": {
     "baselineDate": "2026-12-16T22:24:59.027Z",
-    "totalPageViews": 4,
+    "totalPageViews": 5,
     "totalVisits": 1,
     "uniqueVisitors": [
-      "vis_gs72gkbh"
+      "vis_gs72gkbh",
+      "vis_1ghsszf6"
     ],
     "topPages": {
       "/": {
         "path": "/",
         "title": "Official Home Portal",
-        "views": 4,
-        "lastVisited": "2026-12-19 18:26:45"
+        "views": 5,
+        "lastVisited": "2026-12-20 19:56:25"
       }
     },
     "deviceCategories": {
       "desktop": 0,
-      "mobile": 4,
+      "mobile": 5,
       "tablet": 0
     },
     "trafficSources": {
-      "Google Search": 4
+      "Google Search": 5
     },
     "dailyVisits": {
       "2026-12-17": {
@@ -1679,9 +1788,23 @@
         "views": 3,
         "visits": 0,
         "date": "2026-12-19"
+      },
+      "2026-12-20": {
+        "views": 1,
+        "visits": 0,
+        "date": "2026-12-20"
       }
     },
     "recentActivity": [
+      {
+        "id": "evt_mxw9o3dt_qyd0",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-20 19:56:25",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_1ghsszf6"
+      },
       {
         "id": "evt_mxur0xgj_r9pz",
         "path": "/",

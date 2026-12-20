@@ -378,6 +378,42 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           : store.analytics
       };
     } else {
+      // Check if any verified backup snapshot exists to restore from on serverless redeploy
+      let restored = false;
+      try {
+        const backups = listBackups();
+        if (backups.length > 0) {
+          const latestId = backups[0].id;
+          const verification = getVerifiedBackupById(latestId);
+          if (verification.ok && verification.snapshot && verification.snapshot.data) {
+            const parsed = verification.snapshot.data;
+            store = {
+              ...store,
+              ...parsed,
+              gallery: parsed.gallery ? sanitizeGalleryList(parsed.gallery as any) : store.gallery,
+              applications: Array.isArray(parsed.applications) ? (parsed.applications as any) : store.applications,
+              petitions: Array.isArray(parsed.petitions) ? (parsed.petitions as any) : store.petitions,
+              townHallTopics: Array.isArray(parsed.townHallTopics) ? (parsed.townHallTopics as any) : store.townHallTopics,
+              mediaEngagement: parsed.mediaEngagement && typeof parsed.mediaEngagement === 'object'
+                ? { ...createInitialMediaEngagement(), ...(parsed.mediaEngagement as any) }
+                : store.mediaEngagement,
+              applicationDrafts: parsed.applicationDrafts && typeof parsed.applicationDrafts === 'object'
+                ? (parsed.applicationDrafts as any)
+                : store.applicationDrafts,
+              translations: parsed.translations
+                ? { ...DEFAULT_TRANSLATIONS, ...(parsed.translations as any) }
+                : store.translations,
+              analytics: parsed.analytics && typeof (parsed.analytics as any).totalPageViews === 'number'
+                ? { ...createEmptyAnalytics(), ...(parsed.analytics as any) }
+                : store.analytics
+            };
+            restored = true;
+          }
+        }
+      } catch {
+        // Fallback to default initial store
+      }
+
       fs.mkdirSync(path.dirname(APP_STORE_PATH), { recursive: true });
       fs.writeFileSync(APP_STORE_PATH, JSON.stringify(store, null, 2));
     }
