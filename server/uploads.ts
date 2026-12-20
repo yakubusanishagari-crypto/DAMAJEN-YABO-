@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import type { VaultUploadMime } from './validation.ts';
 import { sanitizeFileName, verifyMagicBytes } from './validation.ts';
+import { electionStore } from './election.ts';
 
 export type AssetKind = 'image' | 'video' | 'audio' | 'document' | 'archive';
 
@@ -131,17 +132,33 @@ function normalizeRecord(item: Partial<StoredUploadMetadata>): StoredUploadMetad
 }
 
 function readIndex(): Record<string, StoredUploadMetadata> {
+  let index: Record<string, StoredUploadMetadata> = {};
   try {
     if (fs.existsSync(INDEX_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(INDEX_PATH, 'utf-8'));
       if (parsed && typeof parsed === 'object') {
-        return parsed as Record<string, StoredUploadMetadata>;
+        index = parsed as Record<string, StoredUploadMetadata>;
       }
     }
   } catch {
     // Fallback to empty index
   }
-  return {};
+
+  // Recover/sync from electionStore state if local file was wiped by serverless /tmp reset
+  try {
+    const storeUploads = electionStore?.state?.storedUploads;
+    if (storeUploads && typeof storeUploads === 'object') {
+      for (const [id, meta] of Object.entries(storeUploads)) {
+        if (meta && typeof meta === 'object' && !index[id]) {
+          index[id] = meta as StoredUploadMetadata;
+        }
+      }
+    }
+  } catch {
+    // Ignore
+  }
+
+  return index;
 }
 
 function writeIndex(index: Record<string, StoredUploadMetadata>): void {
@@ -149,6 +166,16 @@ function writeIndex(index: Record<string, StoredUploadMetadata>): void {
   const tempPath = `${INDEX_PATH}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tempPath, JSON.stringify(index, null, 2), { mode: 0o600 });
   fs.renameSync(tempPath, INDEX_PATH);
+
+  // Sync to electionStore state to survive Vercel serverless /tmp resets and backup snapshots
+  try {
+    if (electionStore && electionStore.state) {
+      electionStore.state.storedUploads = index;
+      electionStore.saveState();
+    }
+  } catch {
+    // Ignore
+  }
 }
 
 function safeConfinedPath(baseDir: string, fileName: string): string | null {

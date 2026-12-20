@@ -247,6 +247,7 @@ export interface ElectionDatabaseState {
   verificationRecords: VerificationRecordEntry[];
   auditLogs: ElectionAuditEntry[];
   agentSessions: AgentSessionRecord[];
+  storedUploads: Record<string, any>;
 }
 
 // ==================== INITIAL MASTER SEED DATA ====================
@@ -543,6 +544,7 @@ function createInitialSeedState(): ElectionDatabaseState {
       },
     ],
     agentSessions: [],
+    storedUploads: {},
   };
 }
 
@@ -624,6 +626,7 @@ export class ElectionBackendStore {
           verificationRecords: Array.isArray(parsed.verificationRecords) ? parsed.verificationRecords : [],
           auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : seed.auditLogs,
           agentSessions: Array.isArray(parsed.agentSessions) ? parsed.agentSessions : [],
+          storedUploads: parsed.storedUploads && typeof parsed.storedUploads === 'object' ? parsed.storedUploads : {},
         };
       }
     } catch {
