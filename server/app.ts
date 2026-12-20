@@ -61,6 +61,7 @@ import {
   townHallTopicCreateSchema,
   uploadRequestSchema,
   vaultInitUploadSchema,
+  vaultSingleUploadSchema,
   vaultUpdateMetadataSchema,
   verifyMagicBytes
 } from './validation.ts';
@@ -302,7 +303,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }
     next();
   });
-  app.use(express.json({ limit: '16mb' }));
+  app.use(express.json({ limit: '32mb' }));
 
   const createEmptyAnalytics = (baselineDate = new Date().toISOString()) => ({
     baselineDate,
@@ -1782,7 +1783,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.status(400).json({ error: 'Uploaded file is empty.' });
     }
     if (buffer.length > MAX_UPLOAD_BYTES) {
-      return res.status(413).json({ error: 'Uploaded file exceeds the 5 MB security size limit.' });
+      return res.status(413).json({ error: 'Uploaded file is too large. Exceeds the 5 MB security size limit.' });
     }
 
     if (!verifyMagicBytes(buffer, mimeType)) {
@@ -1972,6 +1973,58 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         });
       } catch (err: any) {
         return res.status(400).json({ error: err?.message || 'Unable to finalize uploaded file.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/uploads/single',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
+    (req: AuthenticatedRequest, res) => {
+      const parsed = vaultSingleUploadSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      const { fileName, mimeType, dataBase64, visibility, category, folder, tags, notes } = parsed.data;
+      const rawBase64 = (dataBase64.includes(',') ? dataBase64.split(',').pop() || '' : dataBase64).replace(/\s+/g, '');
+      let buffer: Buffer;
+      try {
+        buffer = Buffer.from(rawBase64, 'base64');
+      } catch {
+        return res.status(400).json({ error: 'Invalid base64 upload encoding.' });
+      }
+      if (!buffer || buffer.length === 0) {
+        return res.status(400).json({ error: 'Uploaded file is empty.' });
+      }
+      if (buffer.length > 25 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Uploaded file exceeds 25 MB single upload limit.' });
+      }
+      const resolvedMime = resolveVaultMimeType(mimeType, fileName);
+      if (!resolvedMime) {
+        return res.status(400).json({ error: 'Unsupported or restricted file format.' });
+      }
+      if (!verifyMagicBytes(buffer, resolvedMime)) {
+        return res.status(400).json({ error: 'File signature does not match declared format.' });
+      }
+      try {
+        const saved = saveValidatedUpload({
+          buffer,
+          mimeType: resolvedMime,
+          originalName: fileName,
+          visibility: visibility || 'public',
+          category: category || 'admin-vault',
+          folder: folder || 'General Archive',
+          tags: tags || [],
+          notes: notes || '',
+          uploadedBy: req.adminSession!.email,
+        });
+        return res.status(201).json({
+          file: saved,
+          files: listStoredUploads(),
+          stats: listUploadStats(),
+        });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to store uploaded file.' });
       }
     }
   );

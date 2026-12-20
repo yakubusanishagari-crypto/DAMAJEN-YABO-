@@ -1222,8 +1222,8 @@ export function mountElectionRoutes(app: express.Application) {
         : parsed.data.dataBase64
     ).replace(/\s+/g, '');
     const buffer = Buffer.from(rawBase64, 'base64');
-    if (!buffer.length || buffer.length > MAX_UPLOAD_BYTES) {
-      return res.status(413).json({ error: 'Passport photograph must be under 5 MB.' });
+    if (!buffer.length || buffer.length > 25 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Passport photograph must be under 25 MB.' });
     }
     if (!verifyMagicBytes(buffer, parsed.data.mimeType)) {
       return res.status(400).json({ error: 'Uploaded passport file does not match valid JPEG/PNG/WEBP image bytes.' });
@@ -1600,8 +1600,8 @@ export function mountElectionRoutes(app: express.Application) {
         : parsed.data.dataBase64
     ).replace(/\s+/g, '');
     const buffer = Buffer.from(rawBase64, 'base64');
-    if (!buffer.length || buffer.length > MAX_UPLOAD_BYTES) {
-      return res.status(413).json({ error: 'Form EC8A photograph must be under 5 MB.' });
+    if (!buffer.length || buffer.length > 25 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Form EC8A photograph must be under 25 MB.' });
     }
     if (!verifyMagicBytes(buffer, parsed.data.mimeType)) {
       electionStore.logAudit({

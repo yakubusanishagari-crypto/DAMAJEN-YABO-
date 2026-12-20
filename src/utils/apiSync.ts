@@ -707,6 +707,38 @@ export async function uploadLargeFileToVault(
     onProgress?: (progress: { uploadedBytes: number; totalBytes: number; percent: number }) => void;
   } = {}
 ): Promise<AdminUploadVaultResponse & { file: StoredUploadRecord }> {
+  // For files <= 25MB, use robust single-request base64 upload on serverless environments
+  if (file.size <= 25 * 1024 * 1024) {
+    options.onProgress?.({ uploadedBytes: 0, totalBytes: file.size, percent: 10 });
+    const dataBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    options.onProgress?.({ uploadedBytes: Math.round(file.size * 0.5), totalBytes: file.size, percent: 50 });
+
+    const res = await adminFetch('/api/admin/uploads/single', {
+      method: 'POST',
+      signal: options.signal,
+      body: JSON.stringify({
+        fileName: file.name || `upload-${Date.now()}`,
+        mimeType: file.type || 'application/octet-stream',
+        dataBase64,
+        visibility: options.visibility || 'public',
+        category: options.category || 'admin-vault',
+        folder: options.folder || 'General Archive',
+        tags: options.tags || [],
+        notes: options.notes || '',
+      }),
+    });
+    options.onProgress?.({ uploadedBytes: file.size, totalBytes: file.size, percent: 100 });
+    return parseJsonOrThrow<AdminUploadVaultResponse & { file: StoredUploadRecord }>(
+      res,
+      'Failed to store uploaded file'
+    );
+  }
+
   const initRes = await adminFetch('/api/admin/uploads/init', {
     method: 'POST',
     signal: options.signal,

@@ -303,7 +303,7 @@ export function resolveVaultMimeType(rawMime: string | undefined, fileName: stri
 export const uploadRequestSchema = z.object({
   fileName: z.string().trim().min(1).max(160),
   mimeType: normalizedUploadMime,
-  dataBase64: z.string().min(8).max(7_500_000),
+  dataBase64: z.string().min(8).max(35_000_000),
   visibility: z.enum(['public', 'private']).optional().default('private'),
   category: z.string().trim().max(64).optional().default('general'),
 });
@@ -312,6 +312,17 @@ export const vaultInitUploadSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   mimeType: z.string().trim().max(160).optional().default(''),
   totalBytes: z.coerce.number().int().min(1).max(MAX_VAULT_FILE_BYTES),
+  visibility: z.enum(['public', 'private']).optional().default('public'),
+  category: z.string().trim().max(64).optional().default('admin-vault'),
+  folder: z.string().trim().max(64).optional().default('General Archive'),
+  tags: z.array(z.string().trim().max(40)).max(12).optional().default([]),
+  notes: z.string().trim().max(500).optional().default(''),
+});
+
+export const vaultSingleUploadSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  mimeType: z.string().trim().max(160).optional().default(''),
+  dataBase64: z.string().min(8).max(35_000_000),
   visibility: z.enum(['public', 'private']).optional().default('public'),
   category: z.string().trim().max(64).optional().default('admin-vault'),
   folder: z.string().trim().max(64).optional().default('General Archive'),
