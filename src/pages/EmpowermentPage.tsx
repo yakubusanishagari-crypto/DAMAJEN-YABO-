@@ -75,7 +75,29 @@ export const EmpowermentPage: React.FC<Props> = ({
     attestationAgreed: false
   };
 
-  const [formData, setFormData] = useState(initialForm);
+  const [formData, setFormData] = useState(() => {
+    try {
+      const cached = window.localStorage.getItem('danmaje_empowerment_form_v1');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object') {
+          return { ...initialForm, ...(parsed as Partial<typeof initialForm>) };
+        }
+      }
+    } catch {
+      // Ignore
+    }
+    return initialForm;
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('danmaje_empowerment_form_v1', JSON.stringify(formData));
+    } catch {
+      // Ignore
+    }
+  }, [formData]);
+
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [uploadError, setUploadError] = useState('');
@@ -422,6 +444,9 @@ export const EmpowermentPage: React.FC<Props> = ({
           : savedRecord
       );
       setShowSlipModal(true);
+      try {
+        window.localStorage.removeItem('danmaje_empowerment_form_v1');
+      } catch {}
       setFormData(initialForm);
       setPassportPreviewUrl('');
       setCurrentStep(1);
