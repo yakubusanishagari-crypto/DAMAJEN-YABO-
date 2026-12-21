@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { storageBackend } from './storageBackend.ts';
 
 export interface BackupMetadata {
   id: string;
@@ -26,10 +27,9 @@ export interface StoredBackupSnapshot extends BackupMetadata {
   data: Record<string, unknown>;
 }
 
-const BACKUPS_DIR =
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
-    ? path.join('/tmp', 'danmaje-backups')
-    : path.join(process.cwd(), 'data', 'backups');
+function getBackupsDir(): string {
+  return storageBackend.getBackupsDir();
+}
 
 const MAX_BACKUPS_RETAINED = 14;
 
@@ -77,8 +77,11 @@ export function createBackupSnapshot(
   full.sizeBytes = Buffer.byteLength(serialized, 'utf-8');
   const finalSerialized = JSON.stringify(full, null, 2);
 
-  fs.mkdirSync(BACKUPS_DIR, { recursive: true });
-  fs.writeFileSync(path.join(BACKUPS_DIR, `${id}.json`), finalSerialized, { mode: 0o600 });
+  const dir = getBackupsDir();
+  storageBackend.writeLocalAtomic(path.join(dir, `${id}.json`), finalSerialized, 0o600);
+  if (storageBackend.isRemoteEnabled()) {
+    void storageBackend.enqueueRemotePut(`backups/${id}.json`, finalSerialized, 'application/json');
+  }
 
   pruneOldBackups();
 
@@ -88,16 +91,17 @@ export function createBackupSnapshot(
 
 function pruneOldBackups(): void {
   try {
-    if (!fs.existsSync(BACKUPS_DIR)) return;
+    const dir = getBackupsDir();
+    if (!fs.existsSync(dir)) return;
     const files = fs
-      .readdirSync(BACKUPS_DIR)
+      .readdirSync(dir)
       .filter((f) => /^bkp_[a-zA-Z0-9_-]+\.json$/.test(f));
 
     if (files.length <= MAX_BACKUPS_RETAINED) return;
 
     const withStats = files
       .map((f) => {
-        const p = path.join(BACKUPS_DIR, f);
+        const p = path.join(dir, f);
         return { file: f, path: p, mtime: fs.statSync(p).mtimeMs };
       })
       .sort((a, b) => b.mtime - a.mtime);
@@ -112,15 +116,16 @@ function pruneOldBackups(): void {
 
 export function listBackups(): BackupMetadata[] {
   try {
-    if (!fs.existsSync(BACKUPS_DIR)) return [];
+    const dir = getBackupsDir();
+    if (!fs.existsSync(dir)) return [];
     const files = fs
-      .readdirSync(BACKUPS_DIR)
+      .readdirSync(dir)
       .filter((f) => /^bkp_[a-zA-Z0-9_-]+\.json$/.test(f));
 
     const results: BackupMetadata[] = [];
     for (const f of files) {
       try {
-        const raw = fs.readFileSync(path.join(BACKUPS_DIR, f), 'utf-8');
+        const raw = fs.readFileSync(path.join(dir, f), 'utf-8');
         const parsed = JSON.parse(raw) as StoredBackupSnapshot;
         if (parsed && parsed.id && parsed.sha256) {
           const { data: _omitted, ...meta } = parsed;
@@ -144,7 +149,7 @@ export function getVerifiedBackupById(id: string): {
   if (!/^bkp_[a-zA-Z0-9_-]{6,64}$/.test(id)) {
     return { ok: false, error: 'Invalid backup identifier format.' };
   }
-  const filePath = path.join(BACKUPS_DIR, `${id}.json`);
+  const filePath = path.join(getBackupsDir(), `${id}.json`);
   if (!fs.existsSync(filePath)) {
     return { ok: false, error: 'Backup snapshot not found.' };
   }
@@ -166,9 +171,12 @@ export function getVerifiedBackupById(id: string): {
 
 export function deleteBackupById(id: string): boolean {
   if (!/^bkp_[a-zA-Z0-9_-]{6,64}$/.test(id)) return false;
-  const filePath = path.join(BACKUPS_DIR, `${id}.json`);
+  const filePath = path.join(getBackupsDir(), `${id}.json`);
   if (!fs.existsSync(filePath)) return false;
   fs.unlinkSync(filePath);
+  if (storageBackend.isRemoteEnabled()) {
+    void storageBackend.deleteObjectRemote(`backups/${id}.json`);
+  }
   return true;
 }
 

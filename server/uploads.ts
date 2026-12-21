@@ -4,6 +4,7 @@ import path from 'path';
 import type { VaultUploadMime } from './validation.ts';
 import { sanitizeFileName, verifyMagicBytes } from './validation.ts';
 import { electionStore } from './election.ts';
+import { storageBackend, type StorageBackendHealth } from './storageBackend.ts';
 
 export type AssetKind = 'image' | 'video' | 'audio' | 'document' | 'archive';
 
@@ -35,10 +36,14 @@ export interface StorageVolumeTelemetry {
   physicalBytes: number;
   dedupSavedBytes: number;
   dedupRatioPercent: number;
-  totalDiskBytes: number;
-  freeDiskBytes: number;
+  totalDiskBytes: number | null;
+  freeDiskBytes: number | null;
   usedDiskBytes: number;
   storageEngine: string;
+  storageMode: StorageBackendHealth['mode'];
+  isDurable: boolean;
+  deploymentTarget: StorageBackendHealth['deploymentTarget'];
+  persistenceWarning: string | null;
   byKind: Record<AssetKind, { count: number; bytes: number }>;
 }
 
@@ -48,6 +53,7 @@ interface ChunkedUploadSession {
   mimeType: VaultUploadMime;
   totalBytes: number;
   receivedBytes: number;
+  parts: number[];
   visibility: 'public' | 'private';
   category: string;
   folder: string;
@@ -57,33 +63,25 @@ interface ChunkedUploadSession {
   createdAt: number;
 }
 
-function resolveWritableUploadsDir(): string {
-  const candidates =
-    process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
-      ? [path.join('/tmp', 'danmaje-uploads')]
-      : [path.join(process.cwd(), 'data', 'uploads'), path.join('/tmp', 'danmaje-uploads')];
-
-  for (const dir of candidates) {
-    try {
-      fs.mkdirSync(dir, { recursive: true });
-      const probe = path.join(dir, `.probe_${process.pid}_${Date.now()}`);
-      fs.writeFileSync(probe, 'ok');
-      fs.unlinkSync(probe);
-      return dir;
-    } catch {
-      // Try next candidate directory
-    }
-  }
-  return candidates[candidates.length - 1];
+function getUploadsDir(): string {
+  return storageBackend.getUploadsDir();
 }
 
-const UPLOADS_DIR = resolveWritableUploadsDir();
-const BLOBS_DIR = path.join(UPLOADS_DIR, 'blobs');
-const STAGING_DIR = path.join(UPLOADS_DIR, '.staging');
-const INDEX_PATH = path.join(UPLOADS_DIR, 'index.json');
+function getBlobsDir(): string {
+  return storageBackend.getBlobsDir();
+}
 
-fs.mkdirSync(BLOBS_DIR, { recursive: true });
-fs.mkdirSync(STAGING_DIR, { recursive: true });
+function getStagingDir(): string {
+  return storageBackend.getStagingDir();
+}
+
+function getIndexPath(): string {
+  return path.join(getUploadsDir(), 'index.json');
+}
+
+function getSeedMarkerPath(): string {
+  return path.join(getUploadsDir(), '.vault_seed_v1.done');
+}
 
 export function inferAssetKind(mimeType: string): AssetKind {
   const lower = (mimeType || '').toLowerCase();
@@ -98,7 +96,7 @@ function inferDefaultFolder(category: string, explicitFolder?: string): string {
   if (explicitFolder && explicitFolder.trim()) return explicitFolder.trim().slice(0, 64);
   const c = (category || '').toLowerCase();
   if (c.includes('project')) return 'Projects';
-  if (c.includes('news')) return 'News & Press';
+  if (c.includes('news') || c.includes('national')) return 'News & Press';
   if (c.includes('gallery') || c.includes('video')) return 'Gallery & Videos';
   if (c.includes('legislat') || c.includes('bill') || c.includes('gazette')) return 'Legislative Docs';
   if (c.includes('empower') || c.includes('program')) return 'Empowerment';
@@ -128,23 +126,39 @@ function normalizeRecord(item: Partial<StoredUploadMetadata>): StoredUploadMetad
     ...(item.ownerAgentId ? { ownerAgentId: item.ownerAgentId } : {}),
     createdAt: String(item.createdAt || new Date().toISOString()),
     ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
+    ...(typeof item.dataBase64 === 'string' && item.dataBase64.includes(';base64,')
+      ? { dataBase64: item.dataBase64 }
+      : {}),
   };
 }
 
+function stripInlinePayload(meta: StoredUploadMetadata): StoredUploadMetadata {
+  const { dataBase64: _omit, ...clean } = meta;
+  return clean;
+}
+
 function readIndex(): Record<string, StoredUploadMetadata> {
+  const indexPath = getIndexPath();
   let index: Record<string, StoredUploadMetadata> = {};
   try {
-    if (fs.existsSync(INDEX_PATH)) {
-      const parsed = JSON.parse(fs.readFileSync(INDEX_PATH, 'utf-8'));
+    if (fs.existsSync(indexPath)) {
+      const parsed = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
       if (parsed && typeof parsed === 'object') {
         index = parsed as Record<string, StoredUploadMetadata>;
+      }
+    } else {
+      const bundledIndex = path.join(process.cwd(), 'data', 'uploads', 'index.json');
+      if (bundledIndex !== indexPath && fs.existsSync(bundledIndex)) {
+        const parsed = JSON.parse(fs.readFileSync(bundledIndex, 'utf-8'));
+        if (parsed && typeof parsed === 'object') {
+          index = parsed as Record<string, StoredUploadMetadata>;
+        }
       }
     }
   } catch {
     // Fallback to empty index
   }
 
-  // Recover/sync from electionStore state if local file was wiped by serverless /tmp reset
   try {
     const storeUploads = electionStore?.state?.storedUploads;
     if (storeUploads && typeof storeUploads === 'object') {
@@ -161,13 +175,11 @@ function readIndex(): Record<string, StoredUploadMetadata> {
   return index;
 }
 
-function writeIndex(index: Record<string, StoredUploadMetadata>): void {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  const tempPath = `${INDEX_PATH}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(index, null, 2), { mode: 0o600 });
-  fs.renameSync(tempPath, INDEX_PATH);
+function writeIndexSync(index: Record<string, StoredUploadMetadata>): string {
+  const indexPath = getIndexPath();
+  const serialized = JSON.stringify(index, null, 2);
+  storageBackend.writeStateFile(indexPath, 'uploads-index.json', serialized);
 
-  // Sync to electionStore state to survive Vercel serverless /tmp resets and backup snapshots
   try {
     if (electionStore && electionStore.state) {
       electionStore.state.storedUploads = index;
@@ -176,6 +188,15 @@ function writeIndex(index: Record<string, StoredUploadMetadata>): void {
   } catch {
     // Ignore
   }
+  return serialized;
+}
+
+async function writeIndexAndSync(index: Record<string, StoredUploadMetadata>): Promise<void> {
+  const serialized = writeIndexSync(index);
+  if (storageBackend.isRemoteEnabled()) {
+    await storageBackend.putObjectStrict('state/uploads-index.json', Buffer.from(serialized, 'utf-8'), 'application/json');
+  }
+  await storageBackend.flushPendingWrites();
 }
 
 function safeConfinedPath(baseDir: string, fileName: string): string | null {
@@ -188,8 +209,11 @@ function safeConfinedPath(baseDir: string, fileName: string): string | null {
 }
 
 export function resolveUploadFilePath(meta: StoredUploadMetadata): string | null {
+  const blobsDir = getBlobsDir();
+  const uploadsDir = getUploadsDir();
+
   if (meta.blobHash && /^[a-f0-9]{64}$/.test(meta.blobHash)) {
-    const casPath = safeConfinedPath(BLOBS_DIR, `${meta.blobHash}.bin`);
+    const casPath = safeConfinedPath(blobsDir, `${meta.blobHash}.bin`);
     if (casPath) {
       if (fs.existsSync(casPath)) {
         return casPath;
@@ -199,39 +223,47 @@ export function resolveUploadFilePath(meta: StoredUploadMetadata): string | null
           const parts = meta.dataBase64.split(';base64,');
           if (parts.length === 2) {
             const buf = Buffer.from(parts[1], 'base64');
-            fs.mkdirSync(BLOBS_DIR, { recursive: true });
-            fs.writeFileSync(casPath, buf, { mode: 0o600 });
+            storageBackend.writeLocalAtomic(casPath, buf, 0o600);
             return casPath;
           }
         } catch {
-          // ignore auto-rehydration failure
+          // Ignore auto-rehydration failure
         }
       }
     }
   }
+
   if (/^upl_[a-zA-Z0-9_-]{8,64}$/.test(meta.id)) {
-    const legacyPath = safeConfinedPath(UPLOADS_DIR, `${meta.id}.bin`);
+    const legacyPath = safeConfinedPath(uploadsDir, `${meta.id}.bin`);
     if (legacyPath && fs.existsSync(legacyPath)) {
       return legacyPath;
+    }
+    const bundledBlob = meta.blobHash
+      ? safeConfinedPath(path.join(process.cwd(), 'data', 'uploads', 'blobs'), `${meta.blobHash}.bin`)
+      : null;
+    if (bundledBlob && fs.existsSync(bundledBlob)) {
+      return bundledBlob;
     }
   }
   return null;
 }
 
 export function getFreeDiskBytes(): number {
+  if (storageBackend.isRemoteEnabled()) {
+    return Number.MAX_SAFE_INTEGER;
+  }
   try {
-    const stats = fs.statfsSync(UPLOADS_DIR);
-    const free = Number(stats.bavail) * Number(stats.bsize);
-    if (free < 10 * 1024 * 1024 * 1024) {
-      return 500 * 1024 * 1024 * 1024; // 500 GB virtual enterprise storage pool
-    }
-    return free;
+    const uploadsDir = getUploadsDir();
+    fs.mkdirSync(uploadsDir, { recursive: true });
+    const stats = fs.statfsSync(uploadsDir);
+    return Number(stats.bavail) * Number(stats.bsize);
   } catch {
-    return 500 * 1024 * 1024 * 1024;
+    return 10 * 1024 * 1024 * 1024;
   }
 }
 
-export function saveValidatedUpload(params: {
+export async function saveValidatedUpload(params: {
+  id?: string;
   buffer: Buffer;
   mimeType: string;
   originalName: string;
@@ -240,33 +272,44 @@ export function saveValidatedUpload(params: {
   folder?: string;
   tags?: string[];
   notes?: string;
+  pinned?: boolean;
   uploadedBy?: string;
   ownerAgentId?: string;
-}): StoredUploadMetadata & { url: string; deduplicated: boolean } {
-  const id = `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
+}): Promise<StoredUploadMetadata & { url: string; deduplicated: boolean }> {
+  const id = params.id || `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
   const sha256 = crypto.createHash('sha256').update(params.buffer).digest('hex');
 
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  fs.mkdirSync(BLOBS_DIR, { recursive: true });
+  const blobsDir = getBlobsDir();
+  fs.mkdirSync(getUploadsDir(), { recursive: true });
+  fs.mkdirSync(blobsDir, { recursive: true });
 
-  const blobPath = safeConfinedPath(BLOBS_DIR, `${sha256}.bin`);
+  const blobPath = safeConfinedPath(blobsDir, `${sha256}.bin`);
   if (!blobPath) {
     throw new Error('Invalid storage blob target path.');
   }
 
-  let deduplicated = false;
+  let deduplicated = fs.existsSync(blobPath);
+  const remoteKey = `blobs/${sha256}.bin`;
+
   try {
-    if (fs.existsSync(blobPath)) {
-      deduplicated = true;
-    } else {
-      const tmpBlob = `${blobPath}.${process.pid}.${Date.now()}.tmp`;
-      fs.writeFileSync(tmpBlob, params.buffer, { mode: 0o600 });
-      fs.renameSync(tmpBlob, blobPath);
+    if (!deduplicated) {
+      storageBackend.writeLocalAtomic(blobPath, params.buffer, 0o600);
     }
 
-    const dataUri = params.buffer.length <= 4.5 * 1024 * 1024
-      ? `data:${params.mimeType};base64,${params.buffer.toString('base64')}`
-      : undefined;
+    if (storageBackend.isRemoteEnabled()) {
+      const existsRemotely = await storageBackend.hasObjectRemote(remoteKey);
+      if (existsRemotely) {
+        deduplicated = true;
+      } else {
+        await storageBackend.putObjectStrict(remoteKey, params.buffer, params.mimeType);
+      }
+    }
+
+    const health = storageBackend.getHealth();
+    const inlineFallback =
+      !health.isDurable && params.buffer.length <= 1.5 * 1024 * 1024
+        ? `data:${params.mimeType};base64,${params.buffer.toString('base64')}`
+        : undefined;
 
     const meta = normalizeRecord({
       id,
@@ -281,18 +324,19 @@ export function saveValidatedUpload(params: {
       folder: inferDefaultFolder(params.category, params.folder),
       tags: params.tags,
       notes: params.notes,
+      pinned: params.pinned,
       uploadedBy: params.uploadedBy,
       ownerAgentId: params.ownerAgentId ? params.ownerAgentId.slice(0, 128) : undefined,
       createdAt: new Date().toISOString(),
-      ...(dataUri ? { dataBase64: dataUri } : {}),
+      ...(inlineFallback ? { dataBase64: inlineFallback } : {}),
     });
 
     const index = readIndex();
     index[id] = meta;
-    writeIndex(index);
+    await writeIndexAndSync(index);
 
     return {
-      ...meta,
+      ...stripInlinePayload(meta),
       url: `/api/files/${id}`,
       deduplicated,
     };
@@ -305,14 +349,16 @@ export function saveValidatedUpload(params: {
   }
 }
 
-// ==================== CHUNKED STREAMING UPLOAD ENGINE (O(1) MEMORY) ====================
+// ==================== CHUNKED STREAMING UPLOAD ENGINE (VPS + MULTI-CONTAINER CLOUD) ====================
 
 function sweepStaleUploadSessions(): void {
   try {
-    const entries = fs.readdirSync(STAGING_DIR);
+    const stagingDir = getStagingDir();
+    if (!fs.existsSync(stagingDir)) return;
+    const entries = fs.readdirSync(stagingDir);
     const cutoff = Date.now() - 6 * 60 * 60 * 1000;
     for (const file of entries) {
-      const fullPath = path.join(STAGING_DIR, file);
+      const fullPath = path.join(stagingDir, file);
       try {
         const stat = fs.statSync(fullPath);
         if (stat.mtimeMs < cutoff) {
@@ -331,13 +377,45 @@ function getSessionPaths(uploadId: string): { metaPath: string; partPath: string
   if (!/^ses_[a-zA-Z0-9_-]{8,64}$/.test(uploadId)) {
     return null;
   }
-  const metaPath = safeConfinedPath(STAGING_DIR, `${uploadId}.json`);
-  const partPath = safeConfinedPath(STAGING_DIR, `${uploadId}.part`);
+  const stagingDir = getStagingDir();
+  const metaPath = safeConfinedPath(stagingDir, `${uploadId}.json`);
+  const partPath = safeConfinedPath(stagingDir, `${uploadId}.part`);
   if (!metaPath || !partPath) return null;
   return { metaPath, partPath };
 }
 
-export function initChunkedUpload(params: {
+async function loadChunkedSession(uploadId: string): Promise<{ session: ChunkedUploadSession; paths: { metaPath: string; partPath: string } } | null> {
+  const paths = getSessionPaths(uploadId);
+  if (!paths) return null;
+
+  if (fs.existsSync(paths.metaPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(paths.metaPath, 'utf-8')) as ChunkedUploadSession;
+      if (parsed && parsed.uploadId === uploadId) {
+        return { session: parsed, paths };
+      }
+    } catch {
+      // Check remote below
+    }
+  }
+
+  if (storageBackend.isRemoteEnabled()) {
+    try {
+      const remoteBuf = await storageBackend.getObjectBufferRemote(`staging/${uploadId}/meta.json`);
+      if (remoteBuf) {
+        const parsed = JSON.parse(remoteBuf.toString('utf-8')) as ChunkedUploadSession;
+        storageBackend.writeLocalAtomic(paths.metaPath, remoteBuf, 0o600);
+        return { session: parsed, paths };
+      }
+    } catch {
+      // Session missing
+    }
+  }
+
+  return null;
+}
+
+export async function initChunkedUpload(params: {
   fileName: string;
   mimeType: VaultUploadMime;
   totalBytes: number;
@@ -347,13 +425,13 @@ export function initChunkedUpload(params: {
   tags?: string[];
   notes?: string;
   uploadedBy: string;
-}): { uploadId: string; chunkSizeBytes: number; freeDiskBytes: number } {
+}): Promise<{ uploadId: string; chunkSizeBytes: number; freeDiskBytes: number }> {
   sweepStaleUploadSessions();
-  fs.mkdirSync(STAGING_DIR, { recursive: true });
+  fs.mkdirSync(getStagingDir(), { recursive: true });
 
   const freeDisk = getFreeDiskBytes();
-  const safetyBuffer = 64 * 1024 * 1024;
-  if (freeDisk !== Number.MAX_SAFE_INTEGER && params.totalBytes + safetyBuffer > freeDisk) {
+  const safetyBuffer = 32 * 1024 * 1024;
+  if (!storageBackend.isRemoteEnabled() && freeDisk > 0 && params.totalBytes + safetyBuffer > freeDisk) {
     throw new Error('Insufficient free storage disk space for this file.');
   }
 
@@ -369,6 +447,7 @@ export function initChunkedUpload(params: {
     mimeType: params.mimeType,
     totalBytes: params.totalBytes,
     receivedBytes: 0,
+    parts: [],
     visibility: params.visibility,
     category: params.category.slice(0, 64),
     folder: inferDefaultFolder(params.category, params.folder),
@@ -378,32 +457,64 @@ export function initChunkedUpload(params: {
     createdAt: Date.now(),
   };
 
-  fs.writeFileSync(paths.partPath, Buffer.alloc(0), { mode: 0o600 });
-  fs.writeFileSync(paths.metaPath, JSON.stringify(session), { mode: 0o600 });
+  const sessionJson = JSON.stringify(session);
+  if (storageBackend.isRemoteEnabled()) {
+    await storageBackend.putObjectStrict(
+      `staging/${uploadId}/meta.json`,
+      Buffer.from(sessionJson, 'utf-8'),
+      'application/json'
+    );
+  }
+  storageBackend.writeLocalAtomic(paths.metaPath, sessionJson, 0o600);
+  if (!storageBackend.isRemoteEnabled()) {
+    fs.writeFileSync(paths.partPath, Buffer.alloc(0), { mode: 0o600 });
+  }
 
   return {
     uploadId,
-    chunkSizeBytes: 4 * 1024 * 1024, // 4 MB optimal HTTP chunk size
+    chunkSizeBytes: 2 * 1024 * 1024, // 2 MB safe chunk size (works within Vercel 4.5 MB limit & Hostinger VPS)
     freeDiskBytes: freeDisk,
   };
 }
 
-export function appendUploadChunk(
+export async function appendUploadChunk(
   uploadId: string,
   offset: number,
   chunkBuffer: Buffer
-): { receivedBytes: number; totalBytes: number } {
-  const paths = getSessionPaths(uploadId);
-  if (!paths || !fs.existsSync(paths.metaPath) || !fs.existsSync(paths.partPath)) {
+): Promise<{ receivedBytes: number; totalBytes: number }> {
+  const loaded = await loadChunkedSession(uploadId);
+  if (!loaded) {
     throw new Error('Upload session not found or expired.');
   }
 
-  const session = JSON.parse(fs.readFileSync(paths.metaPath, 'utf-8')) as ChunkedUploadSession;
+  const { session, paths } = loaded;
   if (offset !== session.receivedBytes) {
     throw new Error(`Chunk offset mismatch: expected ${session.receivedBytes}, received ${offset}.`);
   }
   if (session.receivedBytes + chunkBuffer.length > session.totalBytes) {
     throw new Error('Uploaded chunks exceed declared file size.');
+  }
+
+  if (storageBackend.isRemoteEnabled()) {
+    const partKey = `staging/${uploadId}/part_${String(offset).padStart(16, '0')}.bin`;
+    await storageBackend.putObjectStrict(partKey, chunkBuffer, 'application/octet-stream');
+    session.parts = Array.isArray(session.parts) ? [...session.parts, offset] : [offset];
+    session.receivedBytes += chunkBuffer.length;
+    const sessionJson = JSON.stringify(session);
+    await storageBackend.putObjectStrict(
+      `staging/${uploadId}/meta.json`,
+      Buffer.from(sessionJson, 'utf-8'),
+      'application/json'
+    );
+    storageBackend.writeLocalAtomic(paths.metaPath, sessionJson, 0o600);
+    return {
+      receivedBytes: session.receivedBytes,
+      totalBytes: session.totalBytes,
+    };
+  }
+
+  if (!fs.existsSync(paths.partPath)) {
+    throw new Error('Upload staging file not found.');
   }
 
   const fd = fs.openSync(paths.partPath, 'a');
@@ -414,7 +525,7 @@ export function appendUploadChunk(
   }
 
   session.receivedBytes += chunkBuffer.length;
-  fs.writeFileSync(paths.metaPath, JSON.stringify(session), { mode: 0o600 });
+  storageBackend.writeLocalAtomic(paths.metaPath, JSON.stringify(session), 0o600);
 
   return {
     receivedBytes: session.receivedBytes,
@@ -447,15 +558,77 @@ function readHeaderSlice(filePath: string, length = 512): Buffer {
   }
 }
 
+async function cleanupRemoteStaging(uploadId: string, parts: number[]): Promise<void> {
+  if (!storageBackend.isRemoteEnabled()) return;
+  await Promise.allSettled([
+    storageBackend.deleteObjectRemote(`staging/${uploadId}/meta.json`),
+    ...parts.map((offset) =>
+      storageBackend.deleteObjectRemote(`staging/${uploadId}/part_${String(offset).padStart(16, '0')}.bin`)
+    ),
+  ]);
+}
+
 export async function completeChunkedUpload(
   uploadId: string
 ): Promise<StoredUploadMetadata & { url: string; deduplicated: boolean }> {
-  const paths = getSessionPaths(uploadId);
-  if (!paths || !fs.existsSync(paths.metaPath) || !fs.existsSync(paths.partPath)) {
+  const loaded = await loadChunkedSession(uploadId);
+  if (!loaded) {
     throw new Error('Upload session not found or expired.');
   }
 
-  const session = JSON.parse(fs.readFileSync(paths.metaPath, 'utf-8')) as ChunkedUploadSession;
+  const { session, paths } = loaded;
+  if (session.receivedBytes !== session.totalBytes) {
+    throw new Error(`Incomplete upload: received ${session.receivedBytes} of ${session.totalBytes} bytes.`);
+  }
+
+  if (storageBackend.isRemoteEnabled()) {
+    const sortedOffsets = [...(session.parts || [])].sort((a, b) => a - b);
+    const chunkBuffers: Buffer[] = [];
+    for (const offset of sortedOffsets) {
+      const partKey = `staging/${uploadId}/part_${String(offset).padStart(16, '0')}.bin`;
+      const buf = await storageBackend.getObjectBufferRemote(partKey);
+      if (!buf) {
+        await abortChunkedUpload(uploadId);
+        throw new Error(`Missing uploaded chunk at offset ${offset}. Please retry upload.`);
+      }
+      chunkBuffers.push(buf);
+    }
+
+    const fullBuffer = Buffer.concat(chunkBuffers);
+    if (fullBuffer.length !== session.totalBytes) {
+      await abortChunkedUpload(uploadId);
+      throw new Error(`Incomplete assembled upload: expected ${session.totalBytes} bytes, got ${fullBuffer.length}.`);
+    }
+    if (!verifyMagicBytes(fullBuffer, session.mimeType)) {
+      await abortChunkedUpload(uploadId);
+      throw new Error('File signature does not match the declared media or document format.');
+    }
+
+    const saved = await saveValidatedUpload({
+      buffer: fullBuffer,
+      mimeType: session.mimeType,
+      originalName: session.fileName,
+      visibility: session.visibility,
+      category: session.category,
+      folder: session.folder,
+      tags: session.tags,
+      notes: session.notes,
+      uploadedBy: session.uploadedBy,
+    });
+
+    await cleanupRemoteStaging(uploadId, sortedOffsets);
+    try {
+      if (fs.existsSync(paths.metaPath)) fs.unlinkSync(paths.metaPath);
+    } catch {
+      // Ignore
+    }
+    return saved;
+  }
+
+  if (!fs.existsSync(paths.partPath)) {
+    throw new Error('Upload staging file not found or expired.');
+  }
+
   const actualStat = fs.statSync(paths.partPath);
   if (actualStat.size !== session.totalBytes) {
     throw new Error(`Incomplete upload: received ${actualStat.size} of ${session.totalBytes} bytes.`);
@@ -463,15 +636,16 @@ export async function completeChunkedUpload(
 
   const headerSlice = readHeaderSlice(paths.partPath, 512);
   if (!verifyMagicBytes(headerSlice, session.mimeType)) {
-    abortChunkedUpload(uploadId);
+    await abortChunkedUpload(uploadId);
     throw new Error('File signature does not match the declared media or document format.');
   }
 
   const sha256 = await computeFileSha256Streaming(paths.partPath);
-  fs.mkdirSync(BLOBS_DIR, { recursive: true });
-  const blobPath = safeConfinedPath(BLOBS_DIR, `${sha256}.bin`);
+  const blobsDir = getBlobsDir();
+  fs.mkdirSync(blobsDir, { recursive: true });
+  const blobPath = safeConfinedPath(blobsDir, `${sha256}.bin`);
   if (!blobPath) {
-    abortChunkedUpload(uploadId);
+    await abortChunkedUpload(uploadId);
     throw new Error('Invalid destination blob path.');
   }
 
@@ -495,9 +669,11 @@ export async function completeChunkedUpload(
   }
 
   const id = `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
-  const dataUri = actualStat.size <= 4.5 * 1024 * 1024
-    ? `data:${session.mimeType};base64,${fs.readFileSync(blobPath).toString('base64')}`
-    : undefined;
+  const health = storageBackend.getHealth();
+  const inlineFallback =
+    !health.isDurable && actualStat.size <= 1.5 * 1024 * 1024
+      ? `data:${session.mimeType};base64,${fs.readFileSync(blobPath).toString('base64')}`
+      : undefined;
 
   const meta = normalizeRecord({
     id,
@@ -514,21 +690,27 @@ export async function completeChunkedUpload(
     notes: session.notes,
     uploadedBy: session.uploadedBy,
     createdAt: new Date().toISOString(),
-    ...(dataUri ? { dataBase64: dataUri } : {}),
+    ...(inlineFallback ? { dataBase64: inlineFallback } : {}),
   });
 
   const index = readIndex();
   index[id] = meta;
-  writeIndex(index);
+  await writeIndexAndSync(index);
 
   return {
-    ...meta,
+    ...stripInlinePayload(meta),
     url: `/api/files/${id}`,
     deduplicated,
   };
 }
 
-export function abortChunkedUpload(uploadId: string): void {
+export async function abortChunkedUpload(uploadId: string): Promise<void> {
+  const loaded = await loadChunkedSession(uploadId).catch(() => null);
+  if (loaded?.session?.parts) {
+    await cleanupRemoteStaging(uploadId, loaded.session.parts);
+  } else if (storageBackend.isRemoteEnabled()) {
+    await cleanupRemoteStaging(uploadId, []);
+  }
   const paths = getSessionPaths(uploadId);
   if (!paths) return;
   try {
@@ -543,7 +725,7 @@ export function abortChunkedUpload(uploadId: string): void {
   }
 }
 
-// ==================== METADATA QUERIES, UPDATES & PERMANENT DELETION ====================
+// ==================== METADATA QUERIES, DELIVERY, UPDATES & DELETION ====================
 
 export function loadUploadMetadata(id: string): { meta: StoredUploadMetadata; filePath: string; fileSize: number } | null {
   if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
@@ -559,21 +741,67 @@ export function loadUploadMetadata(id: string): { meta: StoredUploadMetadata; fi
 
   const stat = fs.statSync(filePath);
   return {
-    meta,
+    meta: stripInlinePayload(meta),
     filePath,
     fileSize: stat.size,
   };
 }
 
-export function loadStoredUpload(id: string): {
+export async function resolveUploadDelivery(
+  id: string
+): Promise<
+  | { source: 'local'; meta: StoredUploadMetadata; filePath: string; fileSize: number }
+  | { source: 'remote'; meta: StoredUploadMetadata; remoteKey: string; fileSize: number }
+  | null
+> {
+  if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
+    return null;
+  }
+  const index = readIndex();
+  const rawMeta = index[id];
+  if (!rawMeta) return null;
+
+  const meta = normalizeRecord(rawMeta);
+  const localPath = resolveUploadFilePath(meta);
+  if (localPath && fs.existsSync(localPath)) {
+    const stat = fs.statSync(localPath);
+    return {
+      source: 'local',
+      meta: stripInlinePayload(meta),
+      filePath: localPath,
+      fileSize: stat.size,
+    };
+  }
+
+  if (storageBackend.isRemoteEnabled() && meta.blobHash && /^[a-f0-9]{64}$/.test(meta.blobHash)) {
+    return {
+      source: 'remote',
+      meta: stripInlinePayload(meta),
+      remoteKey: `blobs/${meta.blobHash}.bin`,
+      fileSize: meta.sizeBytes,
+    };
+  }
+
+  return null;
+}
+
+export async function loadStoredUpload(id: string): Promise<{
   meta: StoredUploadMetadata;
   buffer: Buffer;
-} | null {
-  const found = loadUploadMetadata(id);
-  if (!found) return null;
+} | null> {
+  const delivery = await resolveUploadDelivery(id);
+  if (!delivery) return null;
+  if (delivery.source === 'local') {
+    return {
+      meta: delivery.meta,
+      buffer: fs.readFileSync(delivery.filePath),
+    };
+  }
+  const remoteBuf = await storageBackend.getObjectBufferRemote(delivery.remoteKey);
+  if (!remoteBuf) return null;
   return {
-    meta: found.meta,
-    buffer: fs.readFileSync(found.filePath),
+    meta: delivery.meta,
+    buffer: remoteBuf,
   };
 }
 
@@ -610,27 +838,28 @@ export function listUploadStats(): StorageVolumeTelemetry {
 
   const dedupSavedBytes = Math.max(0, logicalBytes - physicalBytes);
   const dedupRatioPercent = logicalBytes > 0 ? Math.round((dedupSavedBytes / logicalBytes) * 1000) / 10 : 0;
+  const health = storageBackend.getHealth();
 
-  const enterprisePoolBytes = 500 * 1024 * 1024 * 1024; // 500 GB virtual enterprise storage pool
-  let totalDiskBytes = enterprisePoolBytes;
-  let freeDiskBytes = Math.max(0, enterprisePoolBytes - physicalBytes);
+  let totalDiskBytes: number | null = null;
+  let freeDiskBytes: number | null = null;
   let usedDiskBytes = physicalBytes;
-  try {
-    const fsStats = fs.statfsSync(UPLOADS_DIR);
-    const realTotal = Number(fsStats.blocks) * Number(fsStats.bsize);
-    const realFree = Number(fsStats.bavail) * Number(fsStats.bsize);
-    if (realTotal >= 10 * 1024 * 1024 * 1024) {
-      totalDiskBytes = realTotal;
-      freeDiskBytes = realFree;
-      usedDiskBytes = Math.max(0, totalDiskBytes - freeDiskBytes);
-    } else {
-      usedDiskBytes = physicalBytes;
-      freeDiskBytes = Math.max(0, enterprisePoolBytes - physicalBytes);
+
+  if (!storageBackend.isRemoteEnabled()) {
+    try {
+      const uploadsDir = getUploadsDir();
+      fs.mkdirSync(uploadsDir, { recursive: true });
+      const fsStats = fs.statfsSync(uploadsDir);
+      const realTotal = Number(fsStats.blocks) * Number(fsStats.bsize);
+      const realFree = Number(fsStats.bavail) * Number(fsStats.bsize);
+      if (realTotal > 0) {
+        totalDiskBytes = realTotal;
+        freeDiskBytes = realFree;
+        usedDiskBytes = Math.max(0, realTotal - realFree);
+      }
+    } catch {
+      totalDiskBytes = null;
+      freeDiskBytes = null;
     }
-  } catch {
-    totalDiskBytes = enterprisePoolBytes;
-    freeDiskBytes = Math.max(0, enterprisePoolBytes - physicalBytes);
-    usedDiskBytes = physicalBytes;
   }
 
   return {
@@ -643,20 +872,28 @@ export function listUploadStats(): StorageVolumeTelemetry {
     totalDiskBytes,
     freeDiskBytes,
     usedDiskBytes,
-    storageEngine: 'Streaming CAS-Local Vault (O(1) Memory + Byte-Range)',
+    storageEngine: health.engineLabel,
+    storageMode: health.mode,
+    isDurable: health.isDurable,
+    deploymentTarget: health.deploymentTarget,
+    persistenceWarning: health.warning,
     byKind,
   };
 }
 
-export function listStoredUploads(): Array<StoredUploadMetadata & { url: string }> {
+export function listStoredUploads(): Array<StoredUploadMetadata & { url: string; blobAvailable: boolean }> {
   const index = readIndex();
+  const remoteEnabled = storageBackend.isRemoteEnabled();
   return Object.values(index)
     .filter((item) => item && item.id)
     .map((item) => {
       const normalized = normalizeRecord(item);
+      const hasLocal = Boolean(resolveUploadFilePath(normalized));
+      const clean = stripInlinePayload(normalized);
       return {
-        ...normalized,
-        url: `/api/files/${normalized.id}`,
+        ...clean,
+        url: `/api/files/${clean.id}`,
+        blobAvailable: hasLocal || (remoteEnabled && Boolean(clean.blobHash)),
       };
     })
     .sort((a, b) => {
@@ -667,7 +904,7 @@ export function listStoredUploads(): Array<StoredUploadMetadata & { url: string 
     });
 }
 
-export function updateStoredUploadMeta(
+export async function updateStoredUploadMeta(
   id: string,
   patch: {
     originalName?: string;
@@ -678,7 +915,7 @@ export function updateStoredUploadMeta(
     notes?: string;
     pinned?: boolean;
   }
-): (StoredUploadMetadata & { url: string }) | null {
+): Promise<(StoredUploadMetadata & { url: string }) | null> {
   if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
     return null;
   }
@@ -699,18 +936,18 @@ export function updateStoredUploadMeta(
   });
 
   index[id] = updated;
-  writeIndex(index);
+  await writeIndexAndSync(index);
 
   return {
-    ...updated,
+    ...stripInlinePayload(updated),
     url: `/api/files/${updated.id}`,
   };
 }
 
-export function deleteStoredUpload(
+export async function deleteStoredUpload(
   id: string,
   options: { force?: boolean } = {}
-): { deleted: boolean; blockedByPin?: boolean; meta?: StoredUploadMetadata } {
+): Promise<{ deleted: boolean; blockedByPin?: boolean; meta?: StoredUploadMetadata }> {
   if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
     return { deleted: false };
   }
@@ -722,17 +959,16 @@ export function deleteStoredUpload(
   const existing = normalizeRecord(rawExisting);
 
   if (existing.pinned && !options.force) {
-    return { deleted: false, blockedByPin: true, meta: existing };
+    return { deleted: false, blockedByPin: true, meta: stripInlinePayload(existing) };
   }
 
   delete index[id];
-  writeIndex(index);
+  await writeIndexAndSync(index);
 
-  // If CAS blobHash exists, unlink blob ONLY when zero remaining entries reference it
   if (existing.blobHash && /^[a-f0-9]{64}$/.test(existing.blobHash)) {
     const stillReferenced = Object.values(index).some((item) => item?.blobHash === existing.blobHash);
     if (!stillReferenced) {
-      const casPath = safeConfinedPath(BLOBS_DIR, `${existing.blobHash}.bin`);
+      const casPath = safeConfinedPath(getBlobsDir(), `${existing.blobHash}.bin`);
       try {
         if (casPath && fs.existsSync(casPath)) {
           fs.unlinkSync(casPath);
@@ -740,11 +976,13 @@ export function deleteStoredUpload(
       } catch {
         // Ignore cleanup failure
       }
+      if (storageBackend.isRemoteEnabled()) {
+        await storageBackend.deleteObjectRemote(`blobs/${existing.blobHash}.bin`);
+      }
     }
   }
 
-  // Also remove legacy <id>.bin if present
-  const legacyPath = safeConfinedPath(UPLOADS_DIR, `${id}.bin`);
+  const legacyPath = safeConfinedPath(getUploadsDir(), `${id}.bin`);
   try {
     if (legacyPath && fs.existsSync(legacyPath)) {
       fs.unlinkSync(legacyPath);
@@ -753,5 +991,243 @@ export function deleteStoredUpload(
     // Ignore cleanup failure
   }
 
-  return { deleted: true, meta: existing };
+  return { deleted: true, meta: stripInlinePayload(existing) };
+}
+
+// ==================== STORAGE INTEGRITY REPAIR & REAL MEDIA SEEDER ====================
+
+interface SeedAssetSpec {
+  id: string;
+  publicFile: string;
+  originalName: string;
+  mimeType: string;
+  folder: string;
+  category: string;
+  tags: string[];
+  notes: string;
+}
+
+const CONSTITUENCY_SEED_ASSETS: SeedAssetSpec[] = [
+  {
+    id: 'upl_seed_nass_chamber',
+    publicFile: 'national_assembly_chamber_1792063300782.jpg',
+    originalName: 'National_Assembly_Green_Chamber_Plenary.jpg',
+    mimeType: 'image/jpeg',
+    folder: 'News & Press',
+    category: 'news',
+    tags: ['national-assembly', 'green-chamber', 'plenary', 'official'],
+    notes: 'Official House of Representatives Green Chamber legislative session photograph.',
+  },
+  {
+    id: 'upl_seed_solar_water',
+    publicFile: 'solar_water_project_1792063316637.jpg',
+    originalName: 'Yabo_Shagari_Solar_Water_Borehole_Project.jpg',
+    mimeType: 'image/jpeg',
+    folder: 'Projects',
+    category: 'projects',
+    tags: ['projects', 'water', 'solar', 'yabo', 'shagari'],
+    notes: 'Motorized solar water borehole infrastructure serving constituency communities.',
+  },
+  {
+    id: 'upl_seed_science_lab',
+    publicFile: 'science_lab_renovation_1792063333276.jpg',
+    originalName: 'Constituency_Secondary_Science_Lab_Renovation.jpg',
+    mimeType: 'image/jpeg',
+    folder: 'Projects',
+    category: 'projects',
+    tags: ['education', 'science-lab', 'renovation', 'projects'],
+    notes: 'Rehabilitated and equipped secondary school science laboratory facility.',
+  },
+  {
+    id: 'upl_seed_rep_portrait',
+    publicFile: 'official_representative.jpg',
+    originalName: 'Hon_Umar_Yusuf_Danmaje_Official_Portrait.jpg',
+    mimeType: 'image/jpeg',
+    folder: 'News & Press',
+    category: 'news',
+    tags: ['portrait', 'danmaje-yabo', 'representative'],
+    notes: 'Official constituency portrait of Hon. Umar Yusuf (Danmaje Yabo).',
+  },
+  {
+    id: 'upl_seed_official_crest',
+    publicFile: 'official_logo.png',
+    originalName: 'Danmaje_Constituency_Official_Crest.png',
+    mimeType: 'image/png',
+    folder: 'General Archive',
+    category: 'general',
+    tags: ['crest', 'logo', 'official-seal'],
+    notes: 'Official Yabo / Shagari Federal Constituency Office crest.',
+  },
+];
+
+let vaultInitialized = false;
+
+export async function initializeAndRepairMediaVault(): Promise<void> {
+  const uploadsDir = getUploadsDir();
+  const blobsDir = getBlobsDir();
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  fs.mkdirSync(blobsDir, { recursive: true });
+
+  const index = readIndex();
+  let indexModified = false;
+
+  // 1. Clean orphaned missing-blob entries only when no backing blob exists anywhere on disk or remote
+  const remoteEnabled = storageBackend.isRemoteEnabled();
+  for (const [id, rawMeta] of Object.entries(index)) {
+    if (!rawMeta || !rawMeta.id) {
+      delete index[id];
+      indexModified = true;
+      continue;
+    }
+    const norm = normalizeRecord(rawMeta);
+    const localResolved = resolveUploadFilePath(norm);
+    if (!localResolved && !remoteEnabled) {
+      // Unrecoverable orphaned stub (blob missing on local disk)
+      delete index[id];
+      indexModified = true;
+    }
+  }
+
+  // 2. Seed genuine constituency media files from /public/ once if vault is empty / not yet seeded
+  const markerPath = getSeedMarkerPath();
+  const hasSeedMarker = fs.existsSync(markerPath);
+  const liveCount = Object.keys(index).length;
+
+  if (!hasSeedMarker || liveCount === 0) {
+    const publicDir = path.join(process.cwd(), 'public');
+    for (const spec of CONSTITUENCY_SEED_ASSETS) {
+      if (index[spec.id]) continue;
+      const srcPath = path.join(publicDir, spec.publicFile);
+      if (!fs.existsSync(srcPath)) continue;
+
+      try {
+        const buffer = fs.readFileSync(srcPath);
+        if (buffer.length === 0) continue;
+        const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+        const blobPath = safeConfinedPath(blobsDir, `${sha256}.bin`);
+        if (blobPath && !fs.existsSync(blobPath)) {
+          storageBackend.writeLocalAtomic(blobPath, buffer, 0o600);
+        }
+        if (remoteEnabled) {
+          const existsRemote = await storageBackend.hasObjectRemote(`blobs/${sha256}.bin`);
+          if (!existsRemote) {
+            await storageBackend.putObjectStrict(`blobs/${sha256}.bin`, buffer, spec.mimeType);
+          }
+        }
+        index[spec.id] = normalizeRecord({
+          id: spec.id,
+          originalName: spec.originalName,
+          mimeType: spec.mimeType,
+          assetKind: inferAssetKind(spec.mimeType),
+          sizeBytes: buffer.length,
+          sha256,
+          blobHash: sha256,
+          visibility: 'public',
+          category: spec.category,
+          folder: spec.folder,
+          tags: spec.tags,
+          notes: spec.notes,
+          uploadedBy: 'System Constituency Archive',
+          createdAt: new Date().toISOString(),
+        });
+        indexModified = true;
+      } catch {
+        // Non-fatal seed error for individual asset
+      }
+    }
+    try {
+      storageBackend.writeLocalAtomic(markerPath, new Date().toISOString(), 0o600);
+    } catch {
+      // Ignore
+    }
+  }
+
+  if (indexModified) {
+    await writeIndexAndSync(index);
+  }
+  vaultInitialized = true;
+}
+
+export function ensureVaultInitializedSync(): void {
+  if (vaultInitialized) return;
+  const uploadsDir = getUploadsDir();
+  const blobsDir = getBlobsDir();
+  try {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+    fs.mkdirSync(blobsDir, { recursive: true });
+  } catch {
+    return;
+  }
+
+  const index = readIndex();
+  let modified = false;
+  const remoteEnabled = storageBackend.isRemoteEnabled();
+
+  for (const [id, rawMeta] of Object.entries(index)) {
+    if (!rawMeta || !rawMeta.id) {
+      delete index[id];
+      modified = true;
+      continue;
+    }
+    const norm = normalizeRecord(rawMeta);
+    if (!resolveUploadFilePath(norm) && !remoteEnabled) {
+      delete index[id];
+      modified = true;
+    }
+  }
+
+  const markerPath = getSeedMarkerPath();
+  if (!fs.existsSync(markerPath) || Object.keys(index).length === 0) {
+    const publicDir = path.join(process.cwd(), 'public');
+    for (const spec of CONSTITUENCY_SEED_ASSETS) {
+      if (index[spec.id]) continue;
+      const srcPath = path.join(publicDir, spec.publicFile);
+      if (!fs.existsSync(srcPath)) continue;
+      try {
+        const buffer = fs.readFileSync(srcPath);
+        if (buffer.length === 0) continue;
+        const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+        const blobPath = safeConfinedPath(blobsDir, `${sha256}.bin`);
+        if (blobPath && !fs.existsSync(blobPath)) {
+          storageBackend.writeLocalAtomic(blobPath, buffer, 0o600);
+        }
+        if (remoteEnabled) {
+          void storageBackend.enqueueRemotePut(`blobs/${sha256}.bin`, buffer, spec.mimeType);
+        }
+        index[spec.id] = normalizeRecord({
+          id: spec.id,
+          originalName: spec.originalName,
+          mimeType: spec.mimeType,
+          assetKind: inferAssetKind(spec.mimeType),
+          sizeBytes: buffer.length,
+          sha256,
+          blobHash: sha256,
+          visibility: 'public',
+          category: spec.category,
+          folder: spec.folder,
+          tags: spec.tags,
+          notes: spec.notes,
+          uploadedBy: 'System Constituency Archive',
+          createdAt: new Date().toISOString(),
+        });
+        modified = true;
+      } catch {
+        // Skip failed file
+      }
+    }
+    try {
+      storageBackend.writeLocalAtomic(markerPath, new Date().toISOString(), 0o600);
+    } catch {
+      // Ignore
+    }
+  }
+
+  if (modified) {
+    writeIndexSync(index);
+  }
+  vaultInitialized = true;
+}
+
+export function resetVaultInitFlagForTests(): void {
+  vaultInitialized = false;
 }

@@ -1,24 +1,106 @@
 {
-  "upl_mxuqr7qf_abb5fa30b9e6": {
-    "id": "upl_mxuqr7qf_abb5fa30b9e6",
-    "originalName": "passport.png",
-    "mimeType": "image/png",
-    "sizeBytes": 70,
-    "sha256": "6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0",
-    "visibility": "private",
-    "category": "agent-passport",
-    "ownerAgentId": "ag-mxuqr7kx",
-    "createdAt": "2026-12-19T18:19:12.231Z"
+  "upl_seed_nass_chamber": {
+    "id": "upl_seed_nass_chamber",
+    "originalName": "National_Assembly_Green_Chamber_Plenary.jpg",
+    "mimeType": "image/jpeg",
+    "assetKind": "image",
+    "sizeBytes": 1072841,
+    "sha256": "cf71e9af156cdc079f75ffb291900797ae213556538663486003652a4ba8577c",
+    "blobHash": "cf71e9af156cdc079f75ffb291900797ae213556538663486003652a4ba8577c",
+    "visibility": "public",
+    "category": "news",
+    "folder": "News & Press",
+    "tags": [
+      "national-assembly",
+      "green-chamber",
+      "plenary",
+      "official"
+    ],
+    "notes": "Official House of Representatives Green Chamber legislative session photograph.",
+    "uploadedBy": "System Constituency Archive",
+    "createdAt": "2026-12-21T20:39:08.872Z"
   },
-  "upl_mxuqr7so_0b75252a1fe9": {
-    "id": "upl_mxuqr7so_0b75252a1fe9",
-    "originalName": "ec8a_capture.png",
+  "upl_seed_solar_water": {
+    "id": "upl_seed_solar_water",
+    "originalName": "Yabo_Shagari_Solar_Water_Borehole_Project.jpg",
+    "mimeType": "image/jpeg",
+    "assetKind": "image",
+    "sizeBytes": 1058798,
+    "sha256": "a6c7868639e7b9e6abba6e311cf4cd154f6fc8b1ef7227ce12dc91ba7dea007a",
+    "blobHash": "a6c7868639e7b9e6abba6e311cf4cd154f6fc8b1ef7227ce12dc91ba7dea007a",
+    "visibility": "public",
+    "category": "projects",
+    "folder": "Projects",
+    "tags": [
+      "projects",
+      "water",
+      "solar",
+      "yabo",
+      "shagari"
+    ],
+    "notes": "Motorized solar water borehole infrastructure serving constituency communities.",
+    "uploadedBy": "System Constituency Archive",
+    "createdAt": "2026-12-21T20:39:08.877Z"
+  },
+  "upl_seed_science_lab": {
+    "id": "upl_seed_science_lab",
+    "originalName": "Constituency_Secondary_Science_Lab_Renovation.jpg",
+    "mimeType": "image/jpeg",
+    "assetKind": "image",
+    "sizeBytes": 863080,
+    "sha256": "bd0db5fbb94826b200c67f8f95b449c72fe7caee4035e981d2c4917f786cca9d",
+    "blobHash": "bd0db5fbb94826b200c67f8f95b449c72fe7caee4035e981d2c4917f786cca9d",
+    "visibility": "public",
+    "category": "projects",
+    "folder": "Projects",
+    "tags": [
+      "education",
+      "science-lab",
+      "renovation",
+      "projects"
+    ],
+    "notes": "Rehabilitated and equipped secondary school science laboratory facility.",
+    "uploadedBy": "System Constituency Archive",
+    "createdAt": "2026-12-21T20:39:08.880Z"
+  },
+  "upl_seed_rep_portrait": {
+    "id": "upl_seed_rep_portrait",
+    "originalName": "Hon_Umar_Yusuf_Danmaje_Official_Portrait.jpg",
+    "mimeType": "image/jpeg",
+    "assetKind": "image",
+    "sizeBytes": 94449,
+    "sha256": "7f066791fd2c451fe6fb1f211ab717077578f5979f44475364b6bb1a9a0f814a",
+    "blobHash": "7f066791fd2c451fe6fb1f211ab717077578f5979f44475364b6bb1a9a0f814a",
+    "visibility": "public",
+    "category": "news",
+    "folder": "News & Press",
+    "tags": [
+      "portrait",
+      "danmaje-yabo",
+      "representative"
+    ],
+    "notes": "Official constituency portrait of Hon. Umar Yusuf (Danmaje Yabo).",
+    "uploadedBy": "System Constituency Archive",
+    "createdAt": "2026-12-21T20:39:08.881Z"
+  },
+  "upl_seed_official_crest": {
+    "id": "upl_seed_official_crest",
+    "originalName": "Danmaje_Constituency_Official_Crest.png",
     "mimeType": "image/png",
-    "sizeBytes": 70,
-    "sha256": "6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0",
-    "visibility": "private",
-    "category": "ec8a-evidence",
-    "ownerAgentId": "ag-mxuqr7kx",
-    "createdAt": "2026-12-19T18:19:12.312Z"
+    "assetKind": "image",
+    "sizeBytes": 76348,
+    "sha256": "9dcfc382342f8e0cb7205deeade16b64cfacf3485ee6f07f6cbe5c3bc2760fee",
+    "blobHash": "9dcfc382342f8e0cb7205deeade16b64cfacf3485ee6f07f6cbe5c3bc2760fee",
+    "visibility": "public",
+    "category": "general",
+    "folder": "General Archive",
+    "tags": [
+      "crest",
+      "logo",
+      "official-seal"
+    ],
+    "notes": "Official Yabo / Shagari Federal Constituency Office crest.",
+    "uploadedBy": "System Constituency Archive",
+    "createdAt": "2026-12-21T20:39:08.882Z"
   }
 }

@@ -1,11 +1,14 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { createApiApp } from '../server/app.ts';
 import { authEngine } from '../server/auth.ts';
 import { electionStore } from '../server/election.ts';
+import { storageBackend } from '../server/storageBackend.ts';
+import { resetVaultInitFlagForTests } from '../server/uploads.ts';
 
 // Minimal valid 1x1 PNG binary (with PNG magic bytes & IHDR/IDAT/IEND chunks)
 const VALID_1X1_PNG_BASE64 =
@@ -1290,6 +1293,614 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert.strictEqual(delAsset2Res.status, 200);
+  });
+
+  test('Seeded constituency media files load cleanly over HTTP and private document/video stream tokens authorize preview & download', async () => {
+    const listRes = await fetch(`${baseUrl}/api/admin/uploads`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(listRes.status, 200);
+    const listJson = await listRes.json() as {
+      files: Array<{ id: string; url: string; blobAvailable: boolean; sizeBytes: number }>;
+      stats: { storageMode: string; isDurable: boolean };
+    };
+
+    const seedAsset = listJson.files.find((f) => f.id === 'upl_seed_nass_chamber');
+    assert.ok(seedAsset, 'Expected genuine constituency seed image in vault');
+    assert.strictEqual(seedAsset.blobAvailable, true);
+    assert.ok(seedAsset.sizeBytes > 1000);
+
+    const seedFileRes = await fetch(`${baseUrl}${seedAsset.url}`);
+    assert.strictEqual(seedFileRes.status, 200);
+    assert.strictEqual(seedFileRes.headers.get('content-type'), 'image/jpeg');
+    const seedBytes = Buffer.from(await seedFileRes.arrayBuffer());
+    assert.strictEqual(seedBytes.length, seedAsset.sizeBytes);
+
+    // Upload a private PDF document via single-POST endpoint and verify signed stream-token preview & download
+    const pdfPayload = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n', 'utf-8');
+    const singleRes = await fetch(`${baseUrl}/api/admin/uploads/single`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        fileName: 'private-committee-brief.pdf',
+        mimeType: 'application/pdf',
+        dataBase64: `data:application/pdf;base64,${pdfPayload.toString('base64')}`,
+        visibility: 'private',
+        folder: 'Legislative Docs',
+        tags: ['gazette', 'private'],
+        notes: 'Confidential committee draft',
+      }),
+    });
+    assert.strictEqual(singleRes.status, 201);
+    const singleJson = await singleRes.json() as { file: { id: string; url: string; assetKind: string } };
+    assert.strictEqual(singleJson.file.assetKind, 'document');
+
+    // Unauthenticated direct fetch is blocked (401)
+    const unauthRes = await fetch(`${baseUrl}${singleJson.file.url}`);
+    assert.strictEqual(unauthRes.status, 401);
+
+    // Obtain signed short-lived stream & download URLs
+    const tokenRes = await fetch(`${baseUrl}/api/admin/uploads/${encodeURIComponent(singleJson.file.id)}/access-token`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(tokenRes.status, 200);
+    const tokenJson = await tokenRes.json() as { streamUrl: string; downloadUrl: string };
+
+    const streamRes = await fetch(`${baseUrl}${tokenJson.streamUrl}`);
+    assert.strictEqual(streamRes.status, 200);
+    assert.strictEqual(streamRes.headers.get('content-type'), 'application/pdf');
+    assert.ok((streamRes.headers.get('content-disposition') || '').startsWith('inline;'));
+    const downloadedStream = Buffer.from(await streamRes.arrayBuffer());
+    assert.ok(downloadedStream.equals(pdfPayload));
+
+    const dlRes = await fetch(`${baseUrl}${tokenJson.downloadUrl}`);
+    assert.strictEqual(dlRes.status, 200);
+    assert.ok((dlRes.headers.get('content-disposition') || '').startsWith('attachment;'));
+
+    // Cleanup private test file
+    const delRes = await fetch(`${baseUrl}/api/admin/uploads/${encodeURIComponent(singleJson.file.id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(delRes.status, 200);
+  });
+});
+
+describe('Persistent Storage Cross-Restart & Cloud Object Storage (S3/R2 & Vercel Blob) Suite', () => {
+  const savedEnv = { ...process.env };
+  const tempDirs: string[] = [];
+
+  function makeTempDir(prefix: string): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  function restoreEnvAndStorageState() {
+    for (const key of Object.keys(process.env)) {
+      if (!(key in savedEnv)) {
+        delete process.env[key];
+      }
+    }
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    resetVaultInitFlagForTests();
+    storageBackend.resetHydrationStateForTests();
+    authEngine.reloadState();
+    electionStore.reloadState();
+  }
+
+  after(() => {
+    restoreEnvAndStorageState();
+    for (const dir of tempDirs) {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // Ignore cleanup
+      }
+    }
+  });
+
+  test('Hostinger VPS persistent disk survives simulated full server restart across images, videos, and documents', async () => {
+    const persistentDir = makeTempDir('danmaje-vps-');
+    process.env.PERSISTENT_DATA_DIR = persistentDir;
+    delete process.env.VERCEL;
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    delete process.env.S3_BUCKET;
+    delete process.env.R2_BUCKET;
+
+    resetVaultInitFlagForTests();
+    storageBackend.resetHydrationStateForTests();
+    authEngine.reloadState();
+    electionStore.reloadState();
+
+    // Server lifecycle #1
+    const app1 = createApiApp({ disableAutoBackup: true });
+    let srv1: http.Server | null = null;
+    const url1 = await new Promise<string>((resolve) => {
+      srv1 = app1.listen(0, '127.0.0.1', () => {
+        const a = srv1!.address();
+        assert(a && typeof a === 'object');
+        resolve(`http://127.0.0.1:${a.port}`);
+      });
+    });
+
+    const login1 = await fetch(`${url1}/api/admin/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'yakubusanishagari@gmail.com', password: 'Shagari234#' }),
+    });
+    const { token: tok1 } = (await login1.json()) as { token: string };
+
+    // Upload a CSV document via chunked binary endpoint
+    const csvPayload = Buffer.from('Ward,PollingUnit,RegisteredVoters\nYabo Central,Town Hall,1250\n', 'utf-8');
+    const initRes = await fetch(`${url1}/api/admin/uploads/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok1}` },
+      body: JSON.stringify({
+        fileName: 'yabo-voters-summary.csv',
+        mimeType: 'text/csv',
+        totalBytes: csvPayload.length,
+        visibility: 'public',
+        folder: 'General Archive',
+        notes: 'Persists across VPS restart',
+      }),
+    });
+    assert.strictEqual(initRes.status, 201);
+    const { uploadId } = (await initRes.json()) as { uploadId: string };
+
+    const chunkRes = await fetch(`${url1}/api/admin/uploads/chunk/${encodeURIComponent(uploadId)}?offset=0`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${tok1}` },
+      body: csvPayload,
+    });
+    assert.strictEqual(chunkRes.status, 200);
+
+    const compRes = await fetch(`${url1}/api/admin/uploads/complete/${encodeURIComponent(uploadId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok1}` },
+      body: JSON.stringify({}),
+    });
+    assert.strictEqual(compRes.status, 201);
+    const { file: savedAsset } = (await compRes.json()) as { file: { id: string; url: string } };
+
+    // Create a CMS project to verify JSON store survival too
+    const projRes = await fetch(`${url1}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok1}` },
+      body: JSON.stringify({
+        title: 'Solar Borehole Phase II - Persistent Test',
+        location: 'Shagari LGA',
+        category: 'Water & Sanitation',
+        status: 'Completed',
+        year: '2026',
+        description: 'Testing persistent storage across restarts.',
+        imageUrl: savedAsset.url,
+      }),
+    });
+    assert.strictEqual(projRes.status, 201);
+
+    srv1!.closeAllConnections?.();
+    await new Promise<void>((r) => srv1!.close(() => r()));
+
+    // Simulate brand-new server boot reading same PERSISTENT_DATA_DIR
+    resetVaultInitFlagForTests();
+    storageBackend.resetHydrationStateForTests();
+    authEngine.reloadState();
+    electionStore.reloadState();
+
+    const app2 = createApiApp({ disableAutoBackup: true });
+    let srv2: http.Server | null = null;
+    const url2 = await new Promise<string>((resolve) => {
+      srv2 = app2.listen(0, '127.0.0.1', () => {
+        const a = srv2!.address();
+        assert(a && typeof a === 'object');
+        resolve(`http://127.0.0.1:${a.port}`);
+      });
+    });
+
+    try {
+      const readRes = await fetch(`${url2}${savedAsset.url}`);
+      assert.strictEqual(readRes.status, 200);
+      const readBytes = Buffer.from(await readRes.arrayBuffer());
+      assert.ok(readBytes.equals(csvPayload));
+
+      const projs2 = (await (await fetch(`${url2}/api/projects`)).json()) as Array<{ title: string }>;
+      assert.ok(projs2.some((p) => p.title === 'Solar Borehole Phase II - Persistent Test'));
+
+      const health = (await (await fetch(`${url2}/api/health`)).json()) as {
+        storage: { mode: string; isDurable: boolean };
+      };
+      assert.strictEqual(health.storage.mode, 'persistent-disk');
+      assert.strictEqual(health.storage.isDurable, true);
+    } finally {
+      srv2!.closeAllConnections?.();
+      await new Promise<void>((r) => srv2!.close(() => r()));
+      restoreEnvAndStorageState();
+    }
+  });
+
+  test('Vercel serverless + S3-compatible remote storage survives full local cache wipe (cold redeploy recovery)', async () => {
+    const s3Objects = new Map<string, { body: Buffer; contentType: string }>();
+
+    // Minimal HTTP S3 path-style server supporting PUT / GET (with Range) / HEAD / DELETE
+    const mockS3 = http.createServer((req, res) => {
+      const urlPath = (req.url || '/').split('?')[0];
+      const key = decodeURIComponent(urlPath.replace(/^\/+/, ''));
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks);
+        if (req.method === 'PUT') {
+          assert.ok(String(req.headers.authorization || '').startsWith('AWS4-HMAC-SHA256 '), 'Expected AWS SigV4 Auth');
+          s3Objects.set(key, {
+            body,
+            contentType: String(req.headers['content-type'] || 'application/octet-stream'),
+          });
+          res.writeHead(200, { ETag: '"mock"' });
+          return res.end();
+        }
+        if (req.method === 'HEAD') {
+          const obj = s3Objects.get(key);
+          if (!obj) {
+            res.writeHead(404);
+            return res.end();
+          }
+          res.writeHead(200, { 'Content-Length': String(obj.body.length), 'Content-Type': obj.contentType });
+          return res.end();
+        }
+        if (req.method === 'GET') {
+          const obj = s3Objects.get(key);
+          if (!obj) {
+            res.writeHead(404);
+            return res.end();
+          }
+          const range = req.headers.range;
+          if (range) {
+            const m = /^bytes=(\d*)-(\d*)$/.exec(String(range));
+            if (m) {
+              const start = m[1] ? Number.parseInt(m[1], 10) : 0;
+              const end = m[2] ? Math.min(Number.parseInt(m[2], 10), obj.body.length - 1) : obj.body.length - 1;
+              const slice = obj.body.subarray(start, end + 1);
+              res.writeHead(206, {
+                'Content-Range': `bytes ${start}-${end}/${obj.body.length}`,
+                'Content-Length': String(slice.length),
+                'Content-Type': obj.contentType,
+              });
+              return res.end(slice);
+            }
+          }
+          res.writeHead(200, { 'Content-Length': String(obj.body.length), 'Content-Type': obj.contentType });
+          return res.end(obj.body);
+        }
+        if (req.method === 'DELETE') {
+          s3Objects.delete(key);
+          res.writeHead(204);
+          return res.end();
+        }
+        res.writeHead(405);
+        return res.end();
+      });
+    });
+
+    const s3Url = await new Promise<string>((resolve) => {
+      mockS3.listen(0, '127.0.0.1', () => {
+        const a = mockS3.address();
+        assert(a && typeof a === 'object');
+        resolve(`http://127.0.0.1:${a.port}`);
+      });
+    });
+
+    const cacheDir1 = makeTempDir('danmaje-vercel-s3-1-');
+    const cacheDir2 = makeTempDir('danmaje-vercel-s3-2-');
+
+    try {
+      process.env.VERCEL = '1';
+      process.env.PERSISTENT_DATA_DIR = cacheDir1;
+      process.env.S3_BUCKET = 'danmaje-media';
+      process.env.S3_ENDPOINT = s3Url;
+      process.env.S3_REGION = 'auto';
+      process.env.S3_ACCESS_KEY_ID = 'test-access-key';
+      process.env.S3_SECRET_ACCESS_KEY = 'test-secret-key';
+      process.env.S3_PREFIX = 'vault-prod';
+      process.env.S3_FORCE_PATH_STYLE = 'true';
+      delete process.env.BLOB_READ_WRITE_TOKEN;
+
+      resetVaultInitFlagForTests();
+      storageBackend.resetHydrationStateForTests();
+      authEngine.reloadState();
+      electionStore.reloadState();
+
+      const app1 = createApiApp({ disableAutoBackup: true });
+      let srv1: http.Server | null = null;
+      const url1 = await new Promise<string>((resolve) => {
+        srv1 = app1.listen(0, '127.0.0.1', () => {
+          const a = srv1!.address();
+          assert(a && typeof a === 'object');
+          resolve(`http://127.0.0.1:${a.port}`);
+        });
+      });
+
+      const { token } = (await (
+        await fetch(`${url1}/api/admin/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'yakubusanishagari@gmail.com', password: 'Shagari234#' }),
+        })
+      ).json()) as { token: string };
+
+      const mp4Hdr = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x32]);
+      const vidPayload = Buffer.concat([mp4Hdr, Buffer.from('S3_DURABLE_VIDEO_BYTES_'.repeat(32), 'utf-8')]);
+
+      const initRes = await fetch(`${url1}/api/admin/uploads/init`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          fileName: 'plenary-s3.mp4',
+          mimeType: 'video/mp4',
+          totalBytes: vidPayload.length,
+          visibility: 'public',
+          folder: 'Gallery & Videos',
+        }),
+      });
+      assert.strictEqual(initRes.status, 201);
+      const { uploadId } = (await initRes.json()) as { uploadId: string };
+
+      const half = Math.floor(vidPayload.length / 2);
+      assert.strictEqual(
+        (
+          await fetch(`${url1}/api/admin/uploads/chunk/${uploadId}?offset=0`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${token}` },
+            body: vidPayload.subarray(0, half),
+          })
+        ).status,
+        200
+      );
+      assert.strictEqual(
+        (
+          await fetch(`${url1}/api/admin/uploads/chunk/${uploadId}?offset=${half}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${token}` },
+            body: vidPayload.subarray(half),
+          })
+        ).status,
+        200
+      );
+
+      const compRes = await fetch(`${url1}/api/admin/uploads/complete/${uploadId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(compRes.status, 201);
+      const { file: savedS3 } = (await compRes.json()) as { file: { id: string; url: string; blobHash: string } };
+      assert.ok(s3Objects.has(`danmaje-media/vault-prod/blobs/${savedS3.blobHash}.bin`));
+
+      srv1!.closeAllConnections?.();
+      await new Promise<void>((r) => srv1!.close(() => r()));
+
+      // Simulate cold Vercel redeploy onto brand-new empty local disk (cacheDir2)
+      process.env.PERSISTENT_DATA_DIR = cacheDir2;
+      resetVaultInitFlagForTests();
+      storageBackend.resetHydrationStateForTests();
+      authEngine.reloadState();
+      electionStore.reloadState();
+
+      const app2 = createApiApp({ disableAutoBackup: true });
+      let srv2: http.Server | null = null;
+      const url2 = await new Promise<string>((resolve) => {
+        srv2 = app2.listen(0, '127.0.0.1', () => {
+          const a = srv2!.address();
+          assert(a && typeof a === 'object');
+          resolve(`http://127.0.0.1:${a.port}`);
+        });
+      });
+
+      try {
+        // Delete local blob from cacheDir2 if anything somehow existed, ensuring pure remote S3 streaming
+        const localBlob2 = path.join(cacheDir2, 'uploads', 'blobs', `${savedS3.blobHash}.bin`);
+        assert.strictEqual(fs.existsSync(localBlob2), false);
+
+        const health = (await (await fetch(`${url2}/api/health`)).json()) as {
+          storage: { mode: string; isDurable: boolean };
+        };
+        assert.strictEqual(health.storage.mode, 's3-object-storage');
+        assert.strictEqual(health.storage.isDurable, true);
+
+        const rangeRes = await fetch(`${url2}${savedS3.url}`, { headers: { Range: 'bytes=0-15' } });
+        assert.strictEqual(rangeRes.status, 206);
+        const partial = Buffer.from(await rangeRes.arrayBuffer());
+        assert.ok(partial.equals(vidPayload.subarray(0, 16)));
+
+        const fullRes = await fetch(`${url2}${savedS3.url}`);
+        assert.strictEqual(fullRes.status, 200);
+        assert.ok(Buffer.from(await fullRes.arrayBuffer()).equals(vidPayload));
+      } finally {
+        srv2!.closeAllConnections?.();
+        await new Promise<void>((r) => srv2!.close(() => r()));
+      }
+    } finally {
+      mockS3.closeAllConnections?.();
+      await new Promise<void>((r) => mockS3.close(() => r()));
+      restoreEnvAndStorageState();
+    }
+  });
+
+  test('Vercel Blob remote backend stores, hydrates after cold container wipe, and deletes cleanly', async () => {
+    const blobStore = new Map<string, { body: Buffer; contentType: string }>();
+    let blobBaseUrl = '';
+
+    const mockBlob = http.createServer((req, res) => {
+      const urlObj = new URL(req.url || '/', blobBaseUrl || 'http://127.0.0.1');
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks);
+        if (req.method === 'PUT') {
+          const pathname = decodeURIComponent(urlObj.pathname.replace(/^\/+/, ''));
+          blobStore.set(pathname, {
+            body,
+            contentType: String(req.headers['x-content-type'] || req.headers['content-type'] || 'application/octet-stream'),
+          });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(
+            JSON.stringify({
+              url: `${blobBaseUrl}/files/${pathname}`,
+              downloadUrl: `${blobBaseUrl}/files/${pathname}`,
+              pathname,
+            })
+          );
+        }
+        if (req.method === 'GET' && urlObj.pathname === '/') {
+          const prefix = urlObj.searchParams.get('prefix') || '';
+          const blobs = Array.from(blobStore.entries())
+            .filter(([p]) => p.startsWith(prefix))
+            .map(([p, v]) => ({
+              url: `${blobBaseUrl}/files/${p}`,
+              pathname: p,
+              size: v.body.length,
+            }));
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ blobs }));
+        }
+        if (req.method === 'GET' && urlObj.pathname.startsWith('/files/')) {
+          const pathname = decodeURIComponent(urlObj.pathname.slice('/files/'.length));
+          const obj = blobStore.get(pathname);
+          if (!obj) {
+            res.writeHead(404);
+            return res.end();
+          }
+          res.writeHead(200, { 'Content-Length': String(obj.body.length), 'Content-Type': obj.contentType });
+          return res.end(obj.body);
+        }
+        if (req.method === 'HEAD' && urlObj.pathname.startsWith('/files/')) {
+          const pathname = decodeURIComponent(urlObj.pathname.slice('/files/'.length));
+          const obj = blobStore.get(pathname);
+          res.writeHead(obj ? 200 : 404, obj ? { 'Content-Length': String(obj.body.length) } : {});
+          return res.end();
+        }
+        if (req.method === 'POST' && urlObj.pathname === '/delete') {
+          const parsed = JSON.parse(body.toString('utf-8')) as { urls: string[] };
+          for (const u of parsed.urls || []) {
+            const targetPath = decodeURIComponent(new URL(u).pathname.replace(/^\/files\//, ''));
+            blobStore.delete(targetPath);
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ deleted: true }));
+        }
+        res.writeHead(404);
+        return res.end();
+      });
+    });
+
+    blobBaseUrl = await new Promise<string>((resolve) => {
+      mockBlob.listen(0, '127.0.0.1', () => {
+        const a = mockBlob.address();
+        assert(a && typeof a === 'object');
+        resolve(`http://127.0.0.1:${a.port}`);
+      });
+    });
+
+    const cache1 = makeTempDir('danmaje-vblob-1-');
+    const cache2 = makeTempDir('danmaje-vblob-2-');
+
+    try {
+      process.env.VERCEL = '1';
+      process.env.PERSISTENT_DATA_DIR = cache1;
+      process.env.BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_mock_token_12345';
+      process.env.VERCEL_BLOB_API_URL = blobBaseUrl;
+      delete process.env.S3_BUCKET;
+      delete process.env.R2_BUCKET;
+
+      resetVaultInitFlagForTests();
+      storageBackend.resetHydrationStateForTests();
+      authEngine.reloadState();
+      electionStore.reloadState();
+
+      const app1 = createApiApp({ disableAutoBackup: true });
+      let srv1: http.Server | null = null;
+      const url1 = await new Promise<string>((resolve) => {
+        srv1 = app1.listen(0, '127.0.0.1', () => {
+          const a = srv1!.address();
+          assert(a && typeof a === 'object');
+          resolve(`http://127.0.0.1:${a.port}`);
+        });
+      });
+
+      const { token } = (await (
+        await fetch(`${url1}/api/admin/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'yakubusanishagari@gmail.com', password: 'Shagari234#' }),
+        })
+      ).json()) as { token: string };
+
+      const docxBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, ...Buffer.from('BILL_DRAFT_DOCUMENT_CONTENT')]);
+      const upRes = await fetch(`${url1}/api/admin/uploads/single`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          fileName: 'yabo-education-bill.docx',
+          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          dataBase64: docxBytes.toString('base64'),
+          visibility: 'public',
+          folder: 'Legislative Docs',
+        }),
+      });
+      assert.strictEqual(upRes.status, 201);
+      const { file: blobAsset } = (await upRes.json()) as { file: { id: string; url: string } };
+      srv1!.closeAllConnections?.();
+      await new Promise<void>((r) => srv1!.close(() => r()));
+
+      // Wipe container storage and simulate cold start on cache2
+      process.env.PERSISTENT_DATA_DIR = cache2;
+      resetVaultInitFlagForTests();
+      storageBackend.resetHydrationStateForTests();
+      authEngine.reloadState();
+      electionStore.reloadState();
+
+      const app2 = createApiApp({ disableAutoBackup: true });
+      let srv2: http.Server | null = null;
+      const url2 = await new Promise<string>((resolve) => {
+        srv2 = app2.listen(0, '127.0.0.1', () => {
+          const a = srv2!.address();
+          assert(a && typeof a === 'object');
+          resolve(`http://127.0.0.1:${a.port}`);
+        });
+      });
+
+      try {
+        const health = (await (await fetch(`${url2}/api/health`)).json()) as {
+          storage: { mode: string; isDurable: boolean };
+        };
+        assert.strictEqual(health.storage.mode, 'vercel-blob');
+        assert.strictEqual(health.storage.isDurable, true);
+
+        const dlRes = await fetch(`${url2}${blobAsset.url}`);
+        assert.strictEqual(dlRes.status, 200);
+        assert.ok(Buffer.from(await dlRes.arrayBuffer()).equals(docxBytes));
+
+        // Deleting asset also removes remote blob cleanly
+        const delRes = await fetch(`${url2}/api/admin/uploads/${encodeURIComponent(blobAsset.id)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        assert.strictEqual(delRes.status, 200);
+
+        const afterDelRes = await fetch(`${url2}${blobAsset.url}`);
+        assert.strictEqual(afterDelRes.status, 404);
+      } finally {
+        srv2!.closeAllConnections?.();
+        await new Promise<void>((r) => srv2!.close(() => r()));
+      }
+    } finally {
+      mockBlob.closeAllConnections?.();
+      await new Promise<void>((r) => mockBlob.close(() => r()));
+      restoreEnvAndStorageState();
+    }
   });
 });
 

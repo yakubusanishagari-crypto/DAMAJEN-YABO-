@@ -647,6 +647,7 @@ export interface StoredUploadRecord {
   createdAt: string;
   updatedAt?: string;
   deduplicated?: boolean;
+  blobAvailable?: boolean;
 }
 
 export interface StorageVolumeTelemetry {
@@ -656,10 +657,14 @@ export interface StorageVolumeTelemetry {
   physicalBytes?: number;
   dedupSavedBytes?: number;
   dedupRatioPercent?: number;
-  totalDiskBytes?: number;
-  freeDiskBytes?: number;
+  totalDiskBytes?: number | null;
+  freeDiskBytes?: number | null;
   usedDiskBytes?: number;
   storageEngine?: string;
+  storageMode?: 'persistent-disk' | 's3-object-storage' | 'vercel-blob' | 'ephemeral-tmp';
+  isDurable?: boolean;
+  deploymentTarget?: 'node-vps' | 'vercel-serverless';
+  persistenceWarning?: string | null;
   byKind?: Record<VaultAssetKind, { count: number; bytes: number }>;
 }
 
@@ -671,6 +676,42 @@ export interface AdminUploadVaultResponse {
 export async function fetchAdminStoredUploads(): Promise<AdminUploadVaultResponse> {
   const res = await adminFetch('/api/admin/uploads');
   return parseJsonOrThrow<AdminUploadVaultResponse>(res, 'Failed to fetch stored uploads');
+}
+
+export async function fetchAdminUploadAccessToken(id: string): Promise<{
+  token: string;
+  expiresInSeconds: number;
+  streamUrl: string;
+  downloadUrl: string;
+}> {
+  const res = await adminFetch(`/api/admin/uploads/${encodeURIComponent(id)}/access-token`);
+  return parseJsonOrThrow(res, 'Failed to authorize protected media preview');
+}
+
+export async function downloadAdminVaultFile(
+  item: Pick<StoredUploadRecord, 'id' | 'url' | 'originalName' | 'visibility'>
+): Promise<void> {
+  let targetUrl = `${item.url}?download=1`;
+  if (item.visibility !== 'public') {
+    const access = await fetchAdminUploadAccessToken(item.id);
+    targetUrl = access.downloadUrl;
+  }
+  const res = item.visibility === 'public' ? await fetch(targetUrl) : await adminFetch(targetUrl);
+  if (!res.ok) {
+    throw new Error(`Unable to download "${item.originalName}" (HTTP ${res.status}).`);
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = item.originalName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+  }
 }
 
 export async function updateAdminStoredUpload(
@@ -707,8 +748,8 @@ export async function uploadLargeFileToVault(
     onProgress?: (progress: { uploadedBytes: number; totalBytes: number; percent: number }) => void;
   } = {}
 ): Promise<AdminUploadVaultResponse & { file: StoredUploadRecord }> {
-  // For files <= 25MB, use robust single-request base64 upload on serverless environments
-  if (file.size <= 25 * 1024 * 1024) {
+  // Files <= 2.5 MB encode under Vercel's 4.5 MB JSON body cap; larger files stream in 2 MB binary chunks
+  if (file.size <= 2.5 * 1024 * 1024) {
     options.onProgress?.({ uploadedBytes: 0, totalBytes: file.size, percent: 10 });
     const dataBase64 = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -760,7 +801,7 @@ export async function uploadLargeFileToVault(
     freeDiskBytes: number;
   }>(initRes, 'Unable to initialize large file upload');
 
-  const chunkSize = Math.max(512 * 1024, Math.min(session.chunkSizeBytes || 4 * 1024 * 1024, 6 * 1024 * 1024));
+  const chunkSize = Math.max(512 * 1024, Math.min(session.chunkSizeBytes || 2 * 1024 * 1024, 2 * 1024 * 1024));
   let offset = 0;
 
   try {

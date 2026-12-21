@@ -193,8 +193,8 @@ export const EmpowermentPage: React.FC<Props> = ({
       let sizeLabel = `${(file.size / 1024).toFixed(1)} KB`;
 
       if (detectedMime === 'application/pdf') {
-        if (file.size > 5 * 1024 * 1024) {
-          setUploadError('Uploaded PDF exceeds the 5 MB maximum limit.');
+        if (file.size > 3 * 1024 * 1024) {
+          setUploadError('Uploaded PDF exceeds the 3 MB safe upload limit. Please compress or upload a PDF under 3 MB.');
           return;
         }
         const dataUrl = await new Promise<string>((resolve, reject) => {

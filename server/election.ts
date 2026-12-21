@@ -20,6 +20,7 @@ import {
   type AuthenticatedRequest,
 } from './auth.ts';
 import { buildAgentIdCardPdf, buildElectionAnalyticsPdf } from './pdfGenerator.ts';
+import { storageBackend } from './storageBackend.ts';
 import { loadStoredUpload, saveValidatedUpload } from './uploads.ts';
 import {
   adminCreateAgentSchema,
@@ -37,10 +38,9 @@ import {
 
 export const AGENT_COOKIE_NAME = 'danmaje_agent_ses';
 
-const ELECTION_STORE_PATH =
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
-    ? path.join('/tmp', 'danmaje-election-store.json')
-    : path.join(process.cwd(), 'data', 'election-store.json');
+function getElectionStorePath(): string {
+  return storageBackend.getStoreFilePath('election-store.json');
+}
 
 // ==================== DATABASE COLLECTION TYPES ====================
 
@@ -594,6 +594,7 @@ export class ElectionBackendStore {
 
   constructor() {
     this.state = this.loadState();
+    storageBackend.registerHydrationListener(() => this.reloadState());
   }
 
   public reloadState(): void {
@@ -602,11 +603,18 @@ export class ElectionBackendStore {
 
   private loadState(): ElectionDatabaseState {
     const seed = createInitialSeedState();
+    const storePath = getElectionStorePath();
+    const bundledSeedPath = path.join(process.cwd(), 'data', 'election-store.json');
+    const sourcePath = fs.existsSync(storePath)
+      ? storePath
+      : fs.existsSync(bundledSeedPath)
+        ? bundledSeedPath
+        : null;
     try {
-      if (fs.existsSync(ELECTION_STORE_PATH)) {
-        const raw = fs.readFileSync(ELECTION_STORE_PATH, 'utf-8');
+      if (sourcePath) {
+        const raw = fs.readFileSync(sourcePath, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<ElectionDatabaseState>;
-        return {
+        const hydrated = {
           ...seed,
           ...parsed,
           elections: Array.isArray(parsed.elections) && parsed.elections.length > 0 ? parsed.elections : seed.elections,
@@ -628,6 +636,10 @@ export class ElectionBackendStore {
           agentSessions: Array.isArray(parsed.agentSessions) ? parsed.agentSessions : [],
           storedUploads: parsed.storedUploads && typeof parsed.storedUploads === 'object' ? parsed.storedUploads : {},
         };
+        if (sourcePath !== storePath) {
+          storageBackend.writeLocalAtomic(storePath, JSON.stringify(hydrated, null, 2), 0o600);
+        }
+        return hydrated;
       }
     } catch {
       // Fallback to seed state
@@ -637,14 +649,7 @@ export class ElectionBackendStore {
   }
 
   public saveState(targetState = this.state): void {
-    try {
-      fs.mkdirSync(path.dirname(ELECTION_STORE_PATH), { recursive: true });
-      const tmpPath = `${ELECTION_STORE_PATH}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(targetState, null, 2), { mode: 0o600 });
-      fs.renameSync(tmpPath, ELECTION_STORE_PATH);
-    } catch {
-      // Ignore on read-only serverless fs fallback
-    }
+    storageBackend.writeStateFile(getElectionStorePath(), 'election-store.json', JSON.stringify(targetState, null, 2));
   }
 
   public sanitizeAgentForClient(agent: StoredAgentRecord): PollingUnitAgentLink {
@@ -1206,7 +1211,7 @@ export function mountElectionRoutes(app: express.Application) {
   });
 
   // 6. Agent Passport Photo Validated Upload
-  app.post('/api/agents/upload-passport', requireAgentAuth, (req, res) => {
+  app.post('/api/agents/upload-passport', requireAgentAuth, async (req, res) => {
     const agent = (req as AgentReq).agentRecord!;
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'agent-upload', 15, 10 * 60 * 1000);
@@ -1233,7 +1238,7 @@ export function mountElectionRoutes(app: express.Application) {
     }
 
     try {
-      const saved = saveValidatedUpload({
+      const saved = await saveValidatedUpload({
         buffer,
         mimeType: parsed.data.mimeType,
         originalName: parsed.data.fileName,
@@ -1241,6 +1246,7 @@ export function mountElectionRoutes(app: express.Application) {
         category: 'agent-passport',
         ownerAgentId: agent.id,
       });
+      await storageBackend.flushPendingWrites();
 
       return res.status(201).json(saved);
     } catch {
@@ -1354,7 +1360,7 @@ export function mountElectionRoutes(app: express.Application) {
   });
 
   // 8. Official CR80 Agent ID Card PDF Download (Authenticated Agent OR Admin)
-  app.get('/api/agents/id-card/pdf', (req, res) => {
+  app.get('/api/agents/id-card/pdf', async (req, res) => {
     const adminCheck = authEngine.resolveSessionFromToken(
       typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')
         ? req.headers.authorization.slice(7).trim()
@@ -1389,7 +1395,7 @@ export function mountElectionRoutes(app: express.Application) {
     const rawPhotoUrl = String(targetAgent.passportPhotoUrl || '').trim();
     if (rawPhotoUrl.startsWith('/api/files/')) {
       const uploadId = rawPhotoUrl.slice('/api/files/'.length).split('?')[0].trim();
-      const loaded = loadStoredUpload(uploadId);
+      const loaded = await loadStoredUpload(uploadId);
       if (loaded?.buffer?.length) {
         passportPhotoBuffer = loaded.buffer;
       }
@@ -1584,7 +1590,7 @@ export function mountElectionRoutes(app: express.Application) {
   });
 
   // 10. Direct INEC Form EC8A Camera Upload & Binding
-  app.post('/api/agents/ec8a/upload', requireAgentAuth, (req, res) => {
+  app.post('/api/agents/ec8a/upload', requireAgentAuth, async (req, res) => {
     const agent = (req as AgentReq).agentRecord!;
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'ec8a-upload', 15, 10 * 60 * 1000);
@@ -1620,9 +1626,9 @@ export function mountElectionRoutes(app: express.Application) {
       return res.status(400).json({ error: 'Uploaded EC8A image failed binary signature validation.' });
     }
 
-    let saved: ReturnType<typeof saveValidatedUpload>;
+    let saved: Awaited<ReturnType<typeof saveValidatedUpload>>;
     try {
-      saved = saveValidatedUpload({
+      saved = await saveValidatedUpload({
         buffer,
         mimeType: parsed.data.mimeType,
         originalName: parsed.data.fileName,
@@ -1630,6 +1636,7 @@ export function mountElectionRoutes(app: express.Application) {
         category: 'ec8a-evidence',
         ownerAgentId: agent.id,
       });
+      await storageBackend.flushPendingWrites();
     } catch {
       return res.status(500).json({ error: 'Unable to store Form EC8A photograph on server.' });
     }

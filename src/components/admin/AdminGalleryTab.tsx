@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, Edit, HardDrive, Play, Plus, RefreshCw, Save, Star, Trash2, Upload } from 'lucide-react';
 import { GalleryItem } from '../../types';
-import { prepareAndUploadImageFile } from '../../utils/apiSync';
+import { prepareAndUploadImageFile, uploadLargeFileToVault } from '../../utils/apiSync';
 import { AdminMediaStorageVault } from './AdminMediaStorageVault';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 import {
@@ -34,6 +34,8 @@ export const AdminGalleryTab: React.FC<Props> = ({
   const [vaultPickerKind, setVaultPickerKind] = useState<'image' | 'video' | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [videoUploadPercent, setVideoUploadPercent] = useState(0);
   const [uploadError, setUploadError] = useState('');
   const [isFetchingYtMeta, setIsFetchingYtMeta] = useState(false);
   const [detectedYtThumb, setDetectedYtThumb] = useState('');
@@ -103,6 +105,33 @@ export const AdminGalleryTab: React.FC<Props> = ({
       setUploadError(err instanceof Error ? err.message : 'Unable to upload photograph.');
     } finally {
       setUploadingPhoto(false);
+    }
+  };
+
+  const handleVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploadError('');
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingVideo(true);
+    setVideoUploadPercent(0);
+    try {
+      const res = await uploadLargeFileToVault(file, {
+        visibility: 'public',
+        folder: 'Gallery & Videos',
+        category: 'admin-gallery-video',
+        onProgress: (p) => setVideoUploadPercent(p.percent),
+      });
+      setNewMedia(prev => ({
+        ...prev,
+        type: 'video',
+        videoUrl: res.file.url,
+        title: prev.title.trim() ? prev.title : (res.file.originalName.replace(/\.[^.]+$/, '')),
+      }));
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to upload video file to vault.');
+    } finally {
+      setUploadingVideo(false);
     }
   };
 
@@ -382,16 +411,29 @@ export const AdminGalleryTab: React.FC<Props> = ({
             <div className="space-y-3 bg-stone-50 p-5 rounded-2xl border border-stone-200">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold text-[#103C2E] block uppercase">
-                  YouTube Link/ID or Storage Vault Video URL *
+                  YouTube Link/ID or Upload / Pick Video *
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setVaultPickerKind('video')}
-                  className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
-                >
-                  <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
-                  <span>Pick HD Video from Vault</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition">
+                    <Upload className="w-3.5 h-3.5 text-[#C6A15B]" />
+                    <span>{uploadingVideo ? `Uploading ${videoUploadPercent}%...` : 'Upload Video (MP4/WebM/MOV)'}</span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+                      disabled={uploadingVideo}
+                      onChange={(e) => void handleVideoFileUpload(e)}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setVaultPickerKind('video')}
+                    className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                  >
+                    <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
+                    <span>Pick Video from Vault</span>
+                  </button>
+                </div>
               </div>
               <input
                 type="text"

@@ -1763,28 +1763,36 @@
   },
   "analytics": {
     "baselineDate": "2026-12-16T22:24:59.027Z",
-    "totalPageViews": 6,
-    "totalVisits": 1,
+    "totalPageViews": 14,
+    "totalVisits": 3,
     "uniqueVisitors": [
       "vis_gs72gkbh",
       "vis_1ghsszf6",
-      "vis_zmoy4k8e"
+      "vis_zmoy4k8e",
+      "vis_he8aovyu",
+      "vis_i1gymnss"
     ],
     "topPages": {
       "/": {
         "path": "/",
         "title": "Official Home Portal",
-        "views": 6,
-        "lastVisited": "2026-12-20 20:41:45"
+        "views": 13,
+        "lastVisited": "2026-12-21 20:43:56"
+      },
+      "/biography": {
+        "path": "/biography",
+        "title": "Hon. Umar Yusuf Biography & Profile",
+        "views": 1,
+        "lastVisited": "2026-12-21 20:41:48"
       }
     },
     "deviceCategories": {
       "desktop": 0,
-      "mobile": 6,
-      "tablet": 0
+      "mobile": 10,
+      "tablet": 4
     },
     "trafficSources": {
-      "Google Search": 6
+      "Google Search": 14
     },
     "dailyVisits": {
       "2026-12-17": {
@@ -1801,9 +1809,86 @@
         "views": 2,
         "visits": 0,
         "date": "2026-12-20"
+      },
+      "2026-12-21": {
+        "views": 8,
+        "visits": 2,
+        "date": "2026-12-21"
       }
     },
     "recentActivity": [
+      {
+        "id": "evt_mxxqt1rc_38kf",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-21 20:43:56",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_i1gymnss"
+      },
+      {
+        "id": "evt_mxxqswzk_ywaj",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-21 20:43:50",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_i1gymnss"
+      },
+      {
+        "id": "evt_mxxqqb1q_9dk0",
+        "path": "/biography",
+        "title": "Hon. Umar Yusuf Biography & Profile",
+        "timestamp": "2026-12-21 20:41:48",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_i1gymnss"
+      },
+      {
+        "id": "evt_mxxqossc_2yxx",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-21 20:40:38",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_i1gymnss"
+      },
+      {
+        "id": "evt_mxxqome6_nidi",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-21 20:40:29",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_i1gymnss"
+      },
+      {
+        "id": "evt_mxxqlbve_p3vi",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-21 20:37:56",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_i1gymnss"
+      },
+      {
+        "id": "evt_mxxqkji6_lr4z",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-21 20:37:19",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_i1gymnss"
+      },
+      {
+        "id": "evt_mxxqh9z7_h9wi",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-21 20:34:47",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_he8aovyu"
+      },
       {
         "id": "evt_mxwbadsv_pgd4",
         "path": "/",

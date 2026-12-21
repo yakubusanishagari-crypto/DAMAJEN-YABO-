@@ -28,6 +28,8 @@ import {
   extractAuthFromRequest,
   setSessionCookie,
   clearSessionCookie,
+  signMediaStreamToken,
+  verifyMediaStreamToken,
   type AuthenticatedRequest,
   type AdminRole
 } from './auth.ts';
@@ -65,15 +67,18 @@ import {
   vaultUpdateMetadataSchema,
   verifyMagicBytes
 } from './validation.ts';
+import { storageBackend } from './storageBackend.ts';
 import {
   abortChunkedUpload,
   appendUploadChunk,
   completeChunkedUpload,
   deleteStoredUpload,
+  ensureVaultInitializedSync,
   initChunkedUpload,
+  initializeAndRepairMediaVault,
   listStoredUploads,
   listUploadStats,
-  loadUploadMetadata,
+  resolveUploadDelivery,
   saveValidatedUpload,
   updateStoredUploadMeta
 } from './uploads.ts';
@@ -87,10 +92,9 @@ import {
 import { electionStore, mountElectionRoutes } from './election.ts';
 import { verifyFirebaseIdToken } from './firebaseToken.ts';
 
-const APP_STORE_PATH =
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
-    ? path.join('/tmp', 'danmaje-app-store.json')
-    : path.join(process.cwd(), 'data', 'app-store.json');
+function getAppStorePath(): string {
+  return storageBackend.getStoreFilePath('app-store.json');
+}
 
 const INITIAL_APPLICATIONS: ProgramApplication[] = [
   {
@@ -291,7 +295,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
   });
-  app.use('/api', (req, res, next) => {
+  app.use('/api', async (req, res, next) => {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Cache-Control', 'no-store');
     const clientIp = authEngine.getClientIp(req);
@@ -300,6 +304,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         error: 'Access denied by portal firewall.',
         code: 'IP_BLOCKED'
       });
+    }
+    try {
+      await storageBackend.ensureRemoteHydrated();
+      if (storageBackend.isRemoteEnabled()) {
+        await initializeAndRepairMediaVault();
+      }
+    } catch {
+      // Non-fatal hydration guard
     }
     next();
   });
@@ -325,102 +337,125 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }>
   });
 
-  // Load or initialize persistent data store without overwriting existing records
-  let store = {
-    projects: [...INITIAL_PROJECTS],
-    legislative: [...INITIAL_LEGISLATIVE],
-    programs: [...INITIAL_PROGRAMS],
-    news: [...INITIAL_NEWS],
-    gallery: sanitizeGalleryList([...INITIAL_GALLERY]),
-    contacts: [...INITIAL_CONTACTS],
-    applications: [...INITIAL_APPLICATIONS],
-    petitions: [...INITIAL_PETITIONS],
-    townHallTopics: [...INITIAL_TOWNHALL_TOPICS],
-    mediaEngagement: createInitialMediaEngagement(),
-    applicationDrafts: {} as Record<string, { draftKey: string; programId: string; step: number; data: Record<string, unknown>; savedAt: string }>,
-    translations: { ...DEFAULT_TRANSLATIONS } as Translations,
-    stats: {
-      projectsCount: '24+',
-      billsCount: '12+',
-      citizensCount: '4,500+',
-      wardsCount: '22'
-    },
-    analytics: createEmptyAnalytics()
-  };
+  function createSeedAppStore() {
+    return {
+      projects: [...INITIAL_PROJECTS],
+      legislative: [...INITIAL_LEGISLATIVE],
+      programs: [...INITIAL_PROGRAMS],
+      news: [...INITIAL_NEWS],
+      gallery: sanitizeGalleryList([...INITIAL_GALLERY]),
+      contacts: [...INITIAL_CONTACTS],
+      applications: [...INITIAL_APPLICATIONS],
+      petitions: [...INITIAL_PETITIONS],
+      townHallTopics: [...INITIAL_TOWNHALL_TOPICS],
+      mediaEngagement: createInitialMediaEngagement(),
+      applicationDrafts: {} as Record<string, { draftKey: string; programId: string; step: number; data: Record<string, unknown>; savedAt: string }>,
+      translations: { ...DEFAULT_TRANSLATIONS } as Translations,
+      stats: {
+        projectsCount: '24+',
+        billsCount: '12+',
+        citizensCount: '4,500+',
+        wardsCount: '22'
+      },
+      analytics: createEmptyAnalytics()
+    };
+  }
 
-  try {
-    if (fs.existsSync(APP_STORE_PATH)) {
-      const raw = fs.readFileSync(APP_STORE_PATH, 'utf-8');
-      const parsed = JSON.parse(raw);
-      store = {
-        ...store,
-        ...parsed,
-        gallery: parsed.gallery ? sanitizeGalleryList(parsed.gallery) : store.gallery,
-        applications: Array.isArray(parsed.applications)
-          ? parsed.applications
-          : store.applications,
-        petitions: Array.isArray(parsed.petitions)
-          ? parsed.petitions
-          : store.petitions,
-        townHallTopics: Array.isArray(parsed.townHallTopics)
-          ? parsed.townHallTopics
-          : store.townHallTopics,
-        mediaEngagement: parsed.mediaEngagement && typeof parsed.mediaEngagement === 'object'
-          ? { ...createInitialMediaEngagement(), ...parsed.mediaEngagement }
-          : store.mediaEngagement,
-        applicationDrafts: parsed.applicationDrafts && typeof parsed.applicationDrafts === 'object'
-          ? parsed.applicationDrafts
-          : store.applicationDrafts,
-        translations: parsed.translations
-          ? { ...DEFAULT_TRANSLATIONS, ...parsed.translations }
-          : store.translations,
-        analytics: parsed.analytics && typeof parsed.analytics.totalPageViews === 'number'
-          ? { ...createEmptyAnalytics(), ...parsed.analytics }
-          : store.analytics
-      };
-    } else {
-      // Check if any verified backup snapshot exists to restore from on serverless redeploy
-      let restored = false;
+  type AppStoreState = ReturnType<typeof createSeedAppStore>;
+
+  function loadAppStoreFromDisk(): AppStoreState {
+    const base = createSeedAppStore();
+    const storePath = getAppStorePath();
+    const bundledPath = path.join(process.cwd(), 'data', 'app-store.json');
+    const sourcePath = fs.existsSync(storePath)
+      ? storePath
+      : fs.existsSync(bundledPath)
+        ? bundledPath
+        : null;
+
+    try {
+      if (sourcePath) {
+        const raw = fs.readFileSync(sourcePath, 'utf-8');
+        const parsed = JSON.parse(raw) as Partial<AppStoreState>;
+        const loaded: AppStoreState = {
+          ...base,
+          ...parsed,
+          gallery: parsed.gallery ? sanitizeGalleryList(parsed.gallery) : base.gallery,
+          applications: Array.isArray(parsed.applications) ? parsed.applications : base.applications,
+          petitions: Array.isArray(parsed.petitions) ? parsed.petitions : base.petitions,
+          townHallTopics: Array.isArray(parsed.townHallTopics) ? parsed.townHallTopics : base.townHallTopics,
+          mediaEngagement:
+            parsed.mediaEngagement && typeof parsed.mediaEngagement === 'object'
+              ? { ...createInitialMediaEngagement(), ...parsed.mediaEngagement }
+              : base.mediaEngagement,
+          applicationDrafts:
+            parsed.applicationDrafts && typeof parsed.applicationDrafts === 'object'
+              ? parsed.applicationDrafts
+              : base.applicationDrafts,
+          translations: parsed.translations ? { ...DEFAULT_TRANSLATIONS, ...parsed.translations } : base.translations,
+          analytics:
+            parsed.analytics && typeof parsed.analytics.totalPageViews === 'number'
+              ? { ...createEmptyAnalytics(), ...parsed.analytics }
+              : base.analytics
+        };
+        if (sourcePath !== storePath) {
+          storageBackend.writeLocalAtomic(storePath, JSON.stringify(loaded, null, 2), 0o600);
+        }
+        return loaded;
+      }
+
+      // Check if any verified backup snapshot exists to restore from
       try {
         const backups = listBackups();
         if (backups.length > 0) {
           const latestId = backups[0].id;
           const verification = getVerifiedBackupById(latestId);
           if (verification.ok && verification.snapshot && verification.snapshot.data) {
-            const parsed = verification.snapshot.data;
-            store = {
-              ...store,
+            const parsed = verification.snapshot.data as Partial<AppStoreState>;
+            const restored: AppStoreState = {
+              ...base,
               ...parsed,
-              gallery: parsed.gallery ? sanitizeGalleryList(parsed.gallery as any) : store.gallery,
-              applications: Array.isArray(parsed.applications) ? (parsed.applications as any) : store.applications,
-              petitions: Array.isArray(parsed.petitions) ? (parsed.petitions as any) : store.petitions,
-              townHallTopics: Array.isArray(parsed.townHallTopics) ? (parsed.townHallTopics as any) : store.townHallTopics,
-              mediaEngagement: parsed.mediaEngagement && typeof parsed.mediaEngagement === 'object'
-                ? { ...createInitialMediaEngagement(), ...(parsed.mediaEngagement as any) }
-                : store.mediaEngagement,
-              applicationDrafts: parsed.applicationDrafts && typeof parsed.applicationDrafts === 'object'
-                ? (parsed.applicationDrafts as any)
-                : store.applicationDrafts,
+              gallery: parsed.gallery ? sanitizeGalleryList(parsed.gallery) : base.gallery,
+              applications: Array.isArray(parsed.applications) ? parsed.applications : base.applications,
+              petitions: Array.isArray(parsed.petitions) ? parsed.petitions : base.petitions,
+              townHallTopics: Array.isArray(parsed.townHallTopics) ? parsed.townHallTopics : base.townHallTopics,
+              mediaEngagement:
+                parsed.mediaEngagement && typeof parsed.mediaEngagement === 'object'
+                  ? { ...createInitialMediaEngagement(), ...parsed.mediaEngagement }
+                  : base.mediaEngagement,
+              applicationDrafts:
+                parsed.applicationDrafts && typeof parsed.applicationDrafts === 'object'
+                  ? parsed.applicationDrafts
+                  : base.applicationDrafts,
               translations: parsed.translations
-                ? { ...DEFAULT_TRANSLATIONS, ...(parsed.translations as any) }
-                : store.translations,
-              analytics: parsed.analytics && typeof (parsed.analytics as any).totalPageViews === 'number'
-                ? { ...createEmptyAnalytics(), ...(parsed.analytics as any) }
-                : store.analytics
+                ? { ...DEFAULT_TRANSLATIONS, ...parsed.translations }
+                : base.translations,
+              analytics:
+                parsed.analytics && typeof parsed.analytics.totalPageViews === 'number'
+                  ? { ...createEmptyAnalytics(), ...parsed.analytics }
+                  : base.analytics
             };
-            restored = true;
+            storageBackend.writeLocalAtomic(storePath, JSON.stringify(restored, null, 2), 0o600);
+            return restored;
           }
         }
       } catch {
         // Fallback to default initial store
       }
 
-      fs.mkdirSync(path.dirname(APP_STORE_PATH), { recursive: true });
-      fs.writeFileSync(APP_STORE_PATH, JSON.stringify(store, null, 2));
+      storageBackend.writeLocalAtomic(storePath, JSON.stringify(base, null, 2), 0o600);
+    } catch {
+      // Continue with initial in-memory store
     }
-  } catch {
-    // Continue with initial in-memory store
+    return base;
   }
+
+  // Load or initialize persistent data store without overwriting existing records
+  let store: AppStoreState = loadAppStoreFromDisk();
+  storageBackend.registerHydrationListener(() => {
+    store = loadAppStoreFromDisk();
+  });
+  ensureVaultInitializedSync();
 
   function requirePublicWritesOpen(req: express.Request, res: express.Response, next: express.NextFunction) {
     if (authEngine.isEmergencyLockdownActive()) {
@@ -442,12 +477,12 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   }
 
   function persistAppStore() {
-    try {
-      fs.mkdirSync(path.dirname(APP_STORE_PATH), { recursive: true });
-      fs.writeFileSync(APP_STORE_PATH, JSON.stringify(store, null, 2));
-    } catch {
-      // Safe non-fatal notice on read-only serverless runtime
-    }
+    storageBackend.writeStateFile(getAppStorePath(), 'app-store.json', JSON.stringify(store, null, 2));
+  }
+
+  async function persistAppStoreAsync() {
+    persistAppStore();
+    await storageBackend.flushPendingWrites();
   }
 
   if (!options?.disableAutoBackup) {
@@ -462,7 +497,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // ==================== HEALTH CHECK ====================
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      service: 'danmaje-yabo-internal-backend',
+      timestamp: new Date().toISOString(),
+      electionReports: electionStore.state.electionReports.length,
+      registeredAgents: electionStore.state.agents.length,
+      storage: storageBackend.getHealth(),
+    });
   });
 
   // ==================== ADMIN AUTHENTICATION & SECURITY ROUTES ====================
@@ -473,7 +515,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   });
 
   // 2. First-Run One-Time Admin Setup / Claim (locks permanently once initialized or if env secret is set)
-  app.post('/api/admin/auth/bootstrap', (req, res) => {
+  app.post('/api/admin/auth/bootstrap', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'bootstrap');
     if (!rate.allowed) {
@@ -489,6 +531,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.status(result.status).json({ error: result.error });
     }
 
+    await storageBackend.flushPendingWrites();
     return res.status(201).json({
       success: true,
       message: 'Initial administrator credentials provisioned. Please sign in to complete your mandatory password update.',
@@ -528,7 +571,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   });
 
   // 4. Primary Login Endpoint (with rate limiting & temporary account lockout)
-  app.post('/api/admin/auth/login', (req, res) => {
+  app.post('/api/admin/auth/login', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'login');
     if (!rate.allowed) {
@@ -550,6 +593,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     const result = authEngine.authenticateLogin(email, password, Boolean(rememberMe), ip);
 
     if (!result.ok || !result.token || !result.session) {
+      await storageBackend.flushPendingWrites();
       return res.status(result.status).json({
         error: result.error,
         lockoutRemainingSeconds: result.lockoutRemainingSeconds,
@@ -564,6 +608,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       clearSessionCookie(res, req);
     }
 
+    await storageBackend.flushPendingWrites();
     return res.json({
       token: result.token,
       user: result.user,
@@ -580,7 +625,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/admin/auth/complete-first-login',
     requireAdminAuth({ allowPreChange: true }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       const { newPassword, confirmPassword, newEmail } = req.body || {};
       const result = authEngine.completeFirstLoginUpdate(
@@ -599,6 +644,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         setSessionCookie(res, req, result.token);
       }
 
+      await storageBackend.flushPendingWrites();
       return res.json({
         success: true,
         token: result.token,
@@ -618,7 +664,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/admin/auth/change-password',
     requireAdminAuth(),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       const { currentPassword, newPassword, confirmPassword } = req.body || {};
       const result = authEngine.changePasswordAuthenticated(
@@ -637,6 +683,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         setSessionCookie(res, req, result.token);
       }
 
+      await storageBackend.flushPendingWrites();
       return res.json({
         success: true,
         token: result.token,
@@ -646,7 +693,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   );
 
   // 7. Password Reset Using Single-Use Backup Recovery Code
-  app.post('/api/admin/auth/reset', (req, res) => {
+  app.post('/api/admin/auth/reset', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'reset');
     if (!rate.allowed) {
@@ -673,6 +720,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }
 
     clearSessionCookie(res, req);
+    await storageBackend.flushPendingWrites();
     return res.json({
       success: true,
       message: 'Password reset verified. You may now sign in with your new password.'
@@ -683,12 +731,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/admin/auth/recovery-codes/regenerate',
     requireAdminAuth(),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       const codes = authEngine.regenerateRecoveryCodes(req.adminSession!, ip);
       if (!codes) {
         return res.status(404).json({ error: 'Administrator account not found.' });
       }
+      await storageBackend.flushPendingWrites();
       return res.json({
         success: true,
         recoveryCodes: codes,
@@ -698,11 +747,12 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   );
 
   // 9. Secure Logout (revokes session token & clears cookie)
-  app.post('/api/admin/auth/logout', (req, res) => {
+  app.post('/api/admin/auth/logout', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const { token } = extractAuthFromRequest(req);
     authEngine.revokeSession(token, ip);
     clearSessionCookie(res, req);
+    await storageBackend.flushPendingWrites();
     return res.json({ success: true, message: 'Logged out securely.' });
   });
 
@@ -728,7 +778,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/admin/users',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       const { email, role, initialPassword, name } = req.body || {};
       const result = authEngine.createAdminUser(
@@ -742,6 +792,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!result.ok) {
         return res.status(result.status).json({ error: result.error });
       }
+      await storageBackend.flushPendingWrites();
       return res.status(201).json(result.user);
     }
   );
@@ -749,7 +800,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.patch(
     '/api/admin/users/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       const { status, role, unlock } = req.body || {};
       const result = authEngine.updateAdminUserStatusOrRole(
@@ -761,6 +812,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!result.ok) {
         return res.status(result.status).json({ error: result.error });
       }
+      await storageBackend.flushPendingWrites();
       return res.json(result.user);
     }
   );
@@ -768,12 +820,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/admin/users/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       const result = authEngine.deleteAdminUser(req.adminSession!, req.params.id, ip);
       if (!result.ok) {
         return res.status(result.status).json({ error: result.error });
       }
+      await storageBackend.flushPendingWrites();
       return res.json({ success: true });
     }
   );
@@ -968,13 +1021,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.put(
     '/api/stats',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const parsed = statsUpdateSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       store.stats = parsed.data;
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json(store.stats);
     }
   );
@@ -986,21 +1039,21 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/projects',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const parsed = projectSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       const newProj: Project = { ...parsed.data, id: `proj-${Date.now()}` };
       store.projects.unshift(newProj);
-      persistAppStore();
+      await persistAppStoreAsync();
       res.status(201).json(newProj);
     }
   );
   app.put(
     '/api/projects/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const { id } = req.params;
       const index = store.projects.findIndex(p => p.id === id);
       if (index === -1) return res.status(404).json({ error: 'Project not found' });
@@ -1009,17 +1062,17 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       store.projects[index] = { ...store.projects[index], ...parsed.data, id };
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json(store.projects[index]);
     }
   );
   app.delete(
     '/api/projects/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const { id } = req.params;
       store.projects = store.projects.filter(p => p.id !== id);
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json({ success: true });
     }
   );
@@ -1031,21 +1084,21 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/legislative',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const parsed = legislativeSchema.safeParse(req.body || {});
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       const item: LegislativeRecord = { ...parsed.data, id: `leg-${Date.now()}` };
       store.legislative.unshift(item);
-      persistAppStore();
+      await persistAppStoreAsync();
       res.status(201).json(item);
     }
   );
   app.put(
     '/api/legislative/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const { id } = req.params;
       const index = store.legislative.findIndex(l => l.id === id);
       if (index === -1) return res.status(404).json({ error: 'Record not found' });
@@ -1054,16 +1107,16 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       store.legislative[index] = { ...store.legislative[index], ...parsed.data, id };
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json(store.legislative[index]);
     }
   );
   app.delete(
     '/api/legislative/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       store.legislative = store.legislative.filter(l => l.id !== req.params.id);
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json({ success: true });
     }
   );
@@ -1075,21 +1128,21 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/programs',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const parsed = programSchema.safeParse(req.body || {});
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       const item: EmpowermentProgram = { ...parsed.data, id: `prog-${Date.now()}` };
       store.programs.unshift(item);
-      persistAppStore();
+      await persistAppStoreAsync();
       res.status(201).json(item);
     }
   );
   app.put(
     '/api/programs/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const { id } = req.params;
       const index = store.programs.findIndex(p => p.id === id);
       if (index === -1) return res.status(404).json({ error: 'Program not found' });
@@ -1098,16 +1151,16 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       store.programs[index] = { ...store.programs[index], ...parsed.data, id };
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json(store.programs[index]);
     }
   );
   app.delete(
     '/api/programs/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       store.programs = store.programs.filter(p => p.id !== req.params.id);
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json({ success: true });
     }
   );
@@ -1119,21 +1172,21 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/news',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    (req, res) => {
+    async (req, res) => {
       const parsed = newsSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       const item: NewsArticle = { ...parsed.data, id: `news-${Date.now()}` };
       store.news.unshift(item);
-      persistAppStore();
+      await persistAppStoreAsync();
       res.status(201).json(item);
     }
   );
   app.put(
     '/api/news/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    (req, res) => {
+    async (req, res) => {
       const { id } = req.params;
       const index = store.news.findIndex(n => n.id === id);
       if (index === -1) return res.status(404).json({ error: 'Article not found' });
@@ -1142,16 +1195,16 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       store.news[index] = { ...store.news[index], ...parsed.data, id };
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json(store.news[index]);
     }
   );
   app.delete(
     '/api/news/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    (req, res) => {
+    async (req, res) => {
       store.news = store.news.filter(n => n.id !== req.params.id);
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json({ success: true });
     }
   );
@@ -1163,21 +1216,21 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/gallery',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    (req, res) => {
+    async (req, res) => {
       const parsed = gallerySchema.safeParse(req.body || {});
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       const item: GalleryItem = { ...parsed.data, id: `gal-${Date.now()}` };
       store.gallery = sanitizeGalleryList([item, ...store.gallery]);
-      persistAppStore();
+      await persistAppStoreAsync();
       res.status(201).json(store.gallery[0]);
     }
   );
   app.put(
     '/api/gallery/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    (req, res) => {
+    async (req, res) => {
       const { id } = req.params;
       const index = store.gallery.findIndex(g => g.id === id);
       if (index === -1) return res.status(404).json({ error: 'Gallery item not found' });
@@ -1187,7 +1240,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       }
       store.gallery[index] = { ...store.gallery[index], ...parsed.data, id };
       store.gallery = sanitizeGalleryList(store.gallery);
-      persistAppStore();
+      await persistAppStoreAsync();
       const updatedItem = store.gallery.find(g => g.id === id) || store.gallery[index];
       res.json(updatedItem);
     }
@@ -1195,9 +1248,9 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/gallery/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    (req, res) => {
+    async (req, res) => {
       store.gallery = store.gallery.filter(g => g.id !== req.params.id);
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json({ success: true });
     }
   );
@@ -1210,7 +1263,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       res.json(store.contacts);
     }
   );
-  app.post('/api/contacts', requirePublicWritesOpen, (req, res) => {
+  app.post('/api/contacts', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);
     if (hasTriggeredHoneypot(req.body)) {
       authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Enquiry)', 'WARNING', ip, 'Blocked automated bot contact submission.');
@@ -1235,13 +1288,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       status: 'Unread'
     };
     store.contacts.unshift(item);
-    persistAppStore();
+    await persistAppStoreAsync();
     res.status(201).json(item);
   });
   app.put(
     '/api/contacts/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    (req, res) => {
+    async (req, res) => {
       const { id } = req.params;
       const index = store.contacts.findIndex(c => c.id === id);
       if (index === -1) return res.status(404).json({ error: 'Contact not found' });
@@ -1250,7 +1303,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       store.contacts[index] = { ...store.contacts[index], ...parsed.data, id };
-      persistAppStore();
+      await persistAppStoreAsync();
       res.json(store.contacts[index]);
     }
   );
@@ -1258,13 +1311,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/contacts/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    (req, res) => {
+    async (req, res) => {
       const before = store.contacts.length;
       store.contacts = store.contacts.filter(c => c.id !== req.params.id);
       if (store.contacts.length === before) {
         return res.status(404).json({ error: 'Contact not found' });
       }
-      persistAppStore();
+      await persistAppStoreAsync();
       return res.json({ success: true });
     }
   );
@@ -1276,13 +1329,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.put(
     '/api/translations',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Translation Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const body = req.body;
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         return res.status(400).json({ error: 'Invalid translations payload.' });
       }
       store.translations = { ...store.translations, ...body };
-      persistAppStore();
+      await persistAppStoreAsync();
       return res.json(store.translations);
     }
   );
@@ -1322,7 +1375,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       res.json(store.applications);
     }
   );
-  app.post('/api/applications', requirePublicWritesOpen, (req, res) => {
+  app.post('/api/applications', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);
     if (hasTriggeredHoneypot(req.body)) {
       authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Application)', 'WARNING', ip, 'Blocked automated bot application submission.');
@@ -1350,11 +1403,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       status: (cleanApp.status as ProgramApplication['status']) || 'SUBMITTED'
     };
     store.applications.unshift(appItem);
-    persistAppStore();
+    await persistAppStoreAsync();
     res.status(201).json(appItem);
   });
   // Application Draft Persistence (replaces browser localStorage drafts)
-  app.post('/api/applications/drafts', requirePublicWritesOpen, (req, res) => {
+  app.post('/api/applications/drafts', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'application-draft', 30, 10 * 60 * 1000);
     if (!rate.allowed) {
@@ -1386,7 +1439,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         .slice(0, keys.length - 200);
       for (const o of oldest) delete store.applicationDrafts[o.k];
     }
-    persistAppStore();
+    await persistAppStoreAsync();
     return res.status(201).json(store.applicationDrafts[draftKey]);
   });
 
@@ -1405,7 +1458,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.put(
     '/api/applications/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const { id } = req.params;
       const index = store.applications.findIndex(a => a.id === id);
       if (index === -1) return res.status(404).json({ error: 'Application not found' });
@@ -1414,20 +1467,20 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       store.applications[index] = { ...store.applications[index], ...parsed.data, id };
-      persistAppStore();
+      await persistAppStoreAsync();
       return res.json(store.applications[index]);
     }
   );
   app.delete(
     '/api/applications/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const before = store.applications.length;
       store.applications = store.applications.filter(a => a.id !== req.params.id);
       if (store.applications.length === before) {
         return res.status(404).json({ error: 'Application not found' });
       }
-      persistAppStore();
+      await persistAppStoreAsync();
       return res.json({ success: true });
     }
   );
@@ -1456,7 +1509,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       res.json(store.petitions);
     }
   );
-  app.post('/api/petitions', requirePublicWritesOpen, (req, res) => {
+  app.post('/api/petitions', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);
     if (hasTriggeredHoneypot(req.body)) {
       authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Petition)', 'WARNING', ip, 'Blocked automated bot petition submission.');
@@ -1494,13 +1547,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       timeline: cleanPetition.timeline
     };
     store.petitions.unshift(item);
-    persistAppStore();
+    await persistAppStoreAsync();
     res.status(201).json(item);
   });
   app.put(
     '/api/petitions/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const { id } = req.params;
       const index = store.petitions.findIndex(p => p.id === id);
       if (index === -1) return res.status(404).json({ error: 'Petition not found' });
@@ -1509,20 +1562,20 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       store.petitions[index] = { ...store.petitions[index], ...parsed.data, id };
-      persistAppStore();
+      await persistAppStoreAsync();
       return res.json(store.petitions[index]);
     }
   );
   app.delete(
     '/api/petitions/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const before = store.petitions.length;
       store.petitions = store.petitions.filter(p => p.id !== req.params.id);
       if (store.petitions.length === before) {
         return res.status(404).json({ error: 'Petition not found' });
       }
-      persistAppStore();
+      await persistAppStoreAsync();
       return res.json({ success: true });
     }
   );
@@ -1533,7 +1586,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     res.json(store.townHallTopics);
   });
 
-  app.post('/api/townhall', requirePublicWritesOpen, (req, res) => {
+  app.post('/api/townhall', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);
     if (hasTriggeredHoneypot(req.body)) {
       authEngine.logEvent('Public Portal', 'Spam Filter', 'Honeypot Triggered (Town Hall)', 'WARNING', ip, 'Blocked automated town hall proposal.');
@@ -1564,11 +1617,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       comments: []
     };
     store.townHallTopics.unshift(topic);
-    persistAppStore();
+    await persistAppStoreAsync();
     return res.status(201).json(topic);
   });
 
-  app.post('/api/townhall/:id/vote', requirePublicWritesOpen, (req, res) => {
+  app.post('/api/townhall/:id/vote', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'townhall-vote', 30, 5 * 60 * 1000);
     if (!rate.allowed) {
@@ -1582,11 +1635,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       ...store.townHallTopics[index],
       votes: (store.townHallTopics[index].votes || 0) + 1
     };
-    persistAppStore();
+    await persistAppStoreAsync();
     return res.json(store.townHallTopics[index]);
   });
 
-  app.post('/api/townhall/:id/comments', requirePublicWritesOpen, (req, res) => {
+  app.post('/api/townhall/:id/comments', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);
     if (hasTriggeredHoneypot(req.body)) {
       return res.status(400).json({ error: 'Invalid comment submission.' });
@@ -1617,14 +1670,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       comments: updatedComments,
       commentsCount: (current.commentsCount || 0) + 1
     };
-    persistAppStore();
+    await persistAppStoreAsync();
     return res.status(201).json(store.townHallTopics[index]);
   });
 
   app.put(
     '/api/townhall/:id/status',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    (req, res) => {
+    async (req, res) => {
       const index = store.townHallTopics.findIndex(t => t.id === req.params.id);
       if (index === -1) return res.status(404).json({ error: 'Town hall proposal not found.' });
       const parsed = townHallStatusSchema.safeParse(req.body || {});
@@ -1635,7 +1688,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         ...store.townHallTopics[index],
         status: parsed.data.status
       };
-      persistAppStore();
+      await persistAppStoreAsync();
       return res.json(store.townHallTopics[index]);
     }
   );
@@ -1643,13 +1696,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/townhall/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    (req, res) => {
+    async (req, res) => {
       const before = store.townHallTopics.length;
       store.townHallTopics = store.townHallTopics.filter(t => t.id !== req.params.id);
       if (store.townHallTopics.length === before) {
         return res.status(404).json({ error: 'Town hall proposal not found.' });
       }
-      persistAppStore();
+      await persistAppStoreAsync();
       return res.json({ success: true });
     }
   );
@@ -1679,7 +1732,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     res.json(item);
   });
 
-  app.post('/api/media/:id/view', (req, res) => {
+  app.post('/api/media/:id/view', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'media-view', 60, 5 * 60 * 1000);
     if (!rate.allowed) {
@@ -1688,11 +1741,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     const item = getOrCreateMediaRecord(req.params.id);
     item.views += 1;
     item.updatedAt = new Date().toISOString();
-    persistAppStore();
+    await persistAppStoreAsync();
     return res.json(item);
   });
 
-  app.post('/api/media/:id/like', requirePublicWritesOpen, (req, res) => {
+  app.post('/api/media/:id/like', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'media-like', 40, 5 * 60 * 1000);
     if (!rate.allowed) {
@@ -1709,11 +1762,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       item.likes += 1;
     }
     item.updatedAt = new Date().toISOString();
-    persistAppStore();
+    await persistAppStoreAsync();
     return res.json(item);
   });
 
-  app.post('/api/media/:id/comments', requirePublicWritesOpen, (req, res) => {
+  app.post('/api/media/:id/comments', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);
     if (hasTriggeredHoneypot(req.body)) {
       return res.status(400).json({ error: 'Invalid comment submission.' });
@@ -1737,13 +1790,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     };
     item.comments = [newComment, ...(item.comments || [])].slice(0, 200);
     item.updatedAt = new Date().toISOString();
-    persistAppStore();
+    await persistAppStoreAsync();
     return res.status(201).json(item);
   });
 
   // ==================== HARDENED MEDIA & DOCUMENT UPLOAD ROUTES ====================
 
-  app.post('/api/uploads', requirePublicWritesOpen, (req, res) => {
+  app.post('/api/uploads', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const { token } = extractAuthFromRequest(req);
     const resolved = token ? authEngine.resolveSessionFromToken(token) : { session: null };
@@ -1801,26 +1854,27 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }
 
     try {
-      const saved = saveValidatedUpload({
+      const saved = await saveValidatedUpload({
         buffer,
         mimeType,
         originalName: fileName,
         visibility: isAdminCaller ? visibility : 'private',
         category
       });
+      await storageBackend.flushPendingWrites();
       return res.status(201).json(saved);
     } catch {
       return res.status(500).json({ error: 'Failed to store validated upload.' });
     }
   });
 
-  app.get('/api/files/:id', (req, res) => {
-    const found = loadUploadMetadata(req.params.id);
-    if (!found) {
+  app.get('/api/files/:id', async (req, res) => {
+    const delivery = await resolveUploadDelivery(req.params.id);
+    if (!delivery) {
       return res.status(404).json({ error: 'File not found.' });
     }
 
-    const { meta, filePath, fileSize } = found;
+    const { meta, fileSize } = delivery;
 
     if (meta.visibility !== 'public') {
       const { token } = extractAuthFromRequest(req);
@@ -1832,8 +1886,10 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           meta.ownerAgentId &&
           meta.ownerAgentId === agentResolved.agent.id
       );
+      const streamToken = String(req.query.st || '').trim();
+      const hasValidStreamToken = Boolean(streamToken && verifyMediaStreamToken(streamToken, req.params.id));
 
-      if (!isAdminCaller && !isOwningAgent) {
+      if (!isAdminCaller && !isOwningAgent && !hasValidStreamToken) {
         return res.status(401).json({ error: 'Administrator or owning agent authentication required to access private documents.' });
       }
       res.setHeader('Cache-Control', 'private, no-store');
@@ -1854,6 +1910,41 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     res.setHeader('Content-Disposition', `${disposition}; filename="${meta.originalName}"`);
 
     const rangeHeader = req.headers.range;
+
+    if (delivery.source === 'remote') {
+      try {
+        const remoteRes = await storageBackend.getObjectStreamRemote(
+          delivery.remoteKey,
+          typeof rangeHeader === 'string' ? rangeHeader : undefined
+        );
+        if (!remoteRes) {
+          return res.status(404).json({ error: 'Remote storage object is unavailable.' });
+        }
+        const remoteStatus =
+          typeof remoteRes.statusCode === 'number' && remoteRes.statusCode >= 100 && remoteRes.statusCode < 600
+            ? remoteRes.statusCode
+            : 200;
+        res.status(remoteStatus);
+        if (remoteRes.contentRange) {
+          res.setHeader('Content-Range', remoteRes.contentRange);
+        }
+        if (remoteRes.contentLength !== undefined) {
+          res.setHeader('Content-Length', String(remoteRes.contentLength));
+        }
+        remoteRes.stream.on('error', () => {
+          if (!res.headersSent) res.status(500).end();
+          else res.end();
+        });
+        return remoteRes.stream.pipe(res);
+      } catch {
+        if (!res.headersSent) {
+          return res.status(500).json({ error: 'Failed to stream remote media file.' });
+        }
+        return;
+      }
+    }
+
+    const { filePath } = delivery;
     if (rangeHeader && fileSize > 0) {
       const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
       if (!match) {
@@ -1895,10 +1986,29 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }
   );
 
+  app.get(
+    '/api/admin/uploads/:id/access-token',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
+    async (req, res) => {
+      const delivery = await resolveUploadDelivery(req.params.id);
+      if (!delivery) {
+        return res.status(404).json({ error: 'Stored file not found.' });
+      }
+      const token = signMediaStreamToken(req.params.id, 900);
+      const basePath = `/api/files/${encodeURIComponent(req.params.id)}`;
+      return res.json({
+        token,
+        expiresInSeconds: 900,
+        streamUrl: `${basePath}?st=${encodeURIComponent(token)}`,
+        downloadUrl: `${basePath}?download=1&st=${encodeURIComponent(token)}`,
+      });
+    }
+  );
+
   app.post(
     '/api/admin/uploads/init',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const parsed = vaultInitUploadSchema.safeParse(req.body || {});
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
@@ -1910,7 +2020,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         });
       }
       try {
-        const session = initChunkedUpload({
+        const session = await initChunkedUpload({
           fileName: parsed.data.fileName,
           mimeType: resolvedMime,
           totalBytes: parsed.data.totalBytes,
@@ -1921,6 +2031,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           notes: parsed.data.notes,
           uploadedBy: req.adminSession!.email,
         });
+        await storageBackend.flushPendingWrites();
         return res.status(201).json({ ...session, mimeType: resolvedMime });
       } catch (err: any) {
         return res.status(400).json({ error: err?.message || 'Unable to start chunked upload.' });
@@ -1932,7 +2043,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/admin/uploads/chunk/:uploadId',
     express.raw({ type: 'application/octet-stream', limit: '8mb' }),
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
-    (req, res) => {
+    async (req, res) => {
       const offsetRaw = Number(req.query.offset ?? 0);
       if (!Number.isInteger(offsetRaw) || offsetRaw < 0) {
         return res.status(400).json({ error: 'Invalid chunk byte offset.' });
@@ -1941,7 +2052,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: 'Empty binary chunk received.' });
       }
       try {
-        const progress = appendUploadChunk(req.params.uploadId, offsetRaw, req.body);
+        const progress = await appendUploadChunk(req.params.uploadId, offsetRaw, req.body);
         return res.json(progress);
       } catch (err: any) {
         const msg = err?.message || 'Chunk append failed.';
@@ -1966,6 +2077,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           ip,
           `Stored ${saved.originalName} (${saved.sizeBytes} bytes, ${saved.folder})${saved.deduplicated ? ' [deduplicated]' : ''}.`
         );
+        await storageBackend.flushPendingWrites();
         return res.status(201).json({
           file: saved,
           files: listStoredUploads(),
@@ -1980,7 +2092,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/admin/uploads/single',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const parsed = vaultSingleUploadSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
@@ -2007,7 +2119,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: 'File signature does not match declared format.' });
       }
       try {
-        const saved = saveValidatedUpload({
+        const saved = await saveValidatedUpload({
           buffer,
           mimeType: resolvedMime,
           originalName: fileName,
@@ -2018,6 +2130,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           notes: notes || '',
           uploadedBy: req.adminSession!.email,
         });
+        await storageBackend.flushPendingWrites();
         return res.status(201).json({
           file: saved,
           files: listStoredUploads(),
@@ -2032,8 +2145,8 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/admin/uploads/session/:uploadId',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
-    (req, res) => {
-      abortChunkedUpload(req.params.uploadId);
+    async (req, res) => {
+      await abortChunkedUpload(req.params.uploadId);
       return res.json({ aborted: true });
     }
   );
@@ -2041,12 +2154,12 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.patch(
     '/api/admin/uploads/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const parsed = vaultUpdateMetadataSchema.safeParse(req.body || {});
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      const updated = updateStoredUploadMeta(req.params.id, parsed.data);
+      const updated = await updateStoredUploadMeta(req.params.id, parsed.data);
       if (!updated) {
         return res.status(404).json({ error: 'Stored file not found.' });
       }
@@ -2059,6 +2172,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         ip,
         `Updated metadata for ${updated.originalName} (folder: ${updated.folder}, visibility: ${updated.visibility}, pinned: ${Boolean(updated.pinned)}).`
       );
+      await storageBackend.flushPendingWrites();
       return res.json({
         file: updated,
         files: listStoredUploads(),
@@ -2070,9 +2184,9 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/admin/uploads/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const force = req.query.force === '1' && req.adminSession!.role === 'Chief Administrator';
-      const result = deleteStoredUpload(req.params.id, { force });
+      const result = await deleteStoredUpload(req.params.id, { force });
       if (result.blockedByPin) {
         return res.status(409).json({
           error: 'This asset is pinned to prevent accidental deletion. Unpin it first before deleting.'
@@ -2090,6 +2204,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         ip,
         `Permanently deleted stored file ${req.params.id} (${result.meta?.originalName || 'unknown'}).`
       );
+      await storageBackend.flushPendingWrites();
       return res.json({
         success: true,
         files: listStoredUploads(),
@@ -2115,13 +2230,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/admin/backups',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       const meta = createBackupSnapshot(
         store as unknown as Record<string, unknown>,
         'manual',
         req.adminSession!.email
       );
+      await storageBackend.flushPendingWrites();
       authEngine.logEvent(
         req.adminSession!.email,
         req.adminSession!.role,
@@ -2151,7 +2267,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/admin/backups/:id/restore',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       const verified = getVerifiedBackupById(req.params.id);
       if (!verified.ok || !verified.snapshot) {
@@ -2185,7 +2301,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (d.stats) store.stats = { ...store.stats, ...d.stats };
       if (d.analytics) store.analytics = { ...createEmptyAnalytics(), ...d.analytics };
 
-      persistAppStore();
+      await persistAppStoreAsync();
 
       authEngine.logEvent(
         req.adminSession!.email,
@@ -2208,11 +2324,12 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/admin/backups/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ok = deleteBackupById(req.params.id);
       if (!ok) {
         return res.status(404).json({ error: 'Backup snapshot not found.' });
       }
+      await storageBackend.flushPendingWrites();
       const ip = authEngine.getClientIp(req);
       authEngine.logEvent(
         req.adminSession!.email,
@@ -2226,16 +2343,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }
   );
 
-  // Cloud Run / Uptime health probe & zero-IAM Firebase Auth ID token verifier
-  app.get('/api/health', (_req, res) => {
-    return res.json({
-      status: 'ok',
-      service: 'danmaje-yabo-internal-backend',
-      timestamp: new Date().toISOString(),
-      electionReports: electionStore.state.electionReports.length,
-      registeredAgents: electionStore.state.agents.length,
-    });
-  });
+  // Zero-IAM Firebase Auth ID token verifier
 
   app.post('/api/auth/firebase-verify', async (req, res) => {
     const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';

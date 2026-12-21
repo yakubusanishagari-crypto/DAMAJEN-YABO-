@@ -31,7 +31,9 @@ import {
   StoredUploadRecord,
   VaultAssetKind,
   deleteAdminStoredUpload,
+  downloadAdminVaultFile,
   fetchAdminStoredUploads,
+  fetchAdminUploadAccessToken,
   updateAdminStoredUpload,
   uploadLargeFileToVault
 } from '../../utils/apiSync';
@@ -124,6 +126,7 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
   const [folderFilter, setFolderFilter] = useState<string>('ALL');
   const [kindFilter, setKindFilter] = useState<'ALL' | VaultAssetKind>('ALL');
   const [visibilityFilter, setVisibilityFilter] = useState<'ALL' | 'public' | 'private'>('ALL');
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'largest' | 'smallest' | 'name'>('newest');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   const [uploadFolder, setUploadFolder] = useState<string>(defaultFolder);
@@ -131,12 +134,15 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
   const [uploadTagsInput, setUploadTagsInput] = useState('');
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
   const [inspectItem, setInspectItem] = useState<StoredUploadRecord | null>(null);
+  const [inspectStreamUrl, setInspectStreamUrl] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editFolder, setEditFolder] = useState('General Archive');
   const [editVisibility, setEditVisibility] = useState<'public' | 'private'>('public');
@@ -165,11 +171,17 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
 
   const openInspector = (item: StoredUploadRecord) => {
     setInspectItem(item);
+    setInspectStreamUrl(item.visibility === 'public' ? item.url : null);
     setEditName(item.originalName);
     setEditFolder(item.folder || 'General Archive');
     setEditVisibility(item.visibility);
     setEditTags((item.tags || []).join(', '));
     setEditNotes(item.notes || '');
+    if (item.visibility !== 'public') {
+      void fetchAdminUploadAccessToken(item.id)
+        .then((res) => setInspectStreamUrl(res.streamUrl))
+        .catch(() => setInspectStreamUrl(null));
+    }
   };
 
   const enqueueAndUploadFiles = async (selectedList: File[]) => {
@@ -276,6 +288,11 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
       setErrorMsg(`"${item.originalName}" is pinned. Unpin it first to allow permanent deletion.`);
       return;
     }
+    if (confirmDeleteId !== item.id) {
+      setConfirmDeleteId(item.id);
+      return;
+    }
+    setConfirmDeleteId(null);
     setDeletingId(item.id);
     setErrorMsg('');
     setSuccessMsg('');
@@ -291,6 +308,18 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Unable to delete stored file.');
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleDownload = async (item: StoredUploadRecord) => {
+    setDownloadingId(item.id);
+    setErrorMsg('');
+    try {
+      await downloadAdminVaultFile(item);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to download stored file.');
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -368,7 +397,7 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
 
   const filteredFiles = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return files.filter((f) => {
+    const list = files.filter((f) => {
       const kind = resolveKind(f);
       if (allowedKinds && allowedKinds.length > 0 && !allowedKinds.includes(kind)) {
         return false;
@@ -381,11 +410,23 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
         f.originalName.toLowerCase().includes(q) ||
         f.id.toLowerCase().includes(q) ||
         (f.folder || '').toLowerCase().includes(q) ||
+        (f.category || '').toLowerCase().includes(q) ||
+        (f.mimeType || '').toLowerCase().includes(q) ||
+        (f.notes || '').toLowerCase().includes(q) ||
         f.sha256.toLowerCase().includes(q) ||
         (f.tags || []).some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [files, allowedKinds, kindFilter, visibilityFilter, folderFilter, searchTerm]);
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'largest') return (b.sizeBytes || 0) - (a.sizeBytes || 0);
+      if (sortBy === 'smallest') return (a.sizeBytes || 0) - (b.sizeBytes || 0);
+      if (sortBy === 'name') return a.originalName.localeCompare(b.originalName);
+      if (sortBy === 'oldest') return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+  }, [files, allowedKinds, kindFilter, visibilityFilter, folderFilter, searchTerm, sortBy]);
 
   const freeDiskBytes = stats.freeDiskBytes || 0;
   const totalDiskBytes = stats.totalDiskBytes || 0;
@@ -412,7 +453,7 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
               Enterprise Media &amp; Document Storage Vault
             </h4>
             <p className="text-xs text-stone-600 mt-0.5">
-              Permanent streaming local storage with content deduplication across images, HD videos, audio, PDFs, Office documents, and ZIP archives.
+              Permanent streaming storage with SHA-256 content deduplication across images, HD videos, audio, PDFs, Office documents, and ZIP archives.
             </p>
           </div>
         </div>
@@ -472,6 +513,17 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Persistence Warning when serverless runtime lacks S3/R2/Vercel Blob */}
+      {stats.persistenceWarning && (
+        <div className="bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-xl text-xs flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <div>
+            <strong className="block font-bold">Serverless Persistent Object Storage Not Configured</strong>
+            <span>{stats.persistenceWarning}</span>
+          </div>
+        </div>
+      )}
+
       {/* Real Storage Volume Metrics Strip (Single Clean Divider Grid) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 border-b border-stone-200 pb-5">
         <div className="space-y-1">
@@ -480,18 +532,22 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
             {stats.count} files
           </strong>
           <span className="text-[11px] text-stone-500 font-mono tabular-nums block">
-            {formatStorageBytes(physicalBytes)} on disk
+            {formatStorageBytes(physicalBytes)} stored
           </span>
         </div>
 
         <div className="space-y-1">
-          <span className="text-xs text-stone-500 block">Available Disk Capacity</span>
-          <strong className="text-xl font-bold text-emerald-700 font-mono tabular-nums block">
-            {freeDiskBytes > 0 ? formatStorageBytes(freeDiskBytes) : 'Uncapped'}
+          <span className="text-xs text-stone-500 block">Storage Backend &amp; Capacity</span>
+          <strong className={`text-lg font-bold font-mono tabular-nums block ${stats.isDurable === false ? 'text-amber-700' : 'text-emerald-700'}`}>
+            {stats.storageMode === 's3-object-storage' || stats.storageMode === 'vercel-blob'
+              ? 'Uncapped Cloud'
+              : freeDiskBytes > 0
+                ? formatStorageBytes(freeDiskBytes)
+                : 'Active Volume'}
           </strong>
           <div className="space-y-1">
-            <span className="text-[11px] text-stone-500 font-mono tabular-nums block">
-              {totalDiskBytes > 0 ? `${formatStorageBytes(totalDiskBytes)} volume · ${diskPercentUsed}% used` : 'Up to 2 GB / file streaming'}
+            <span className="text-[11px] text-stone-500 font-mono tabular-nums block truncate" title={stats.storageEngine}>
+              {stats.storageEngine || (totalDiskBytes > 0 ? `${formatStorageBytes(totalDiskBytes)} (${diskPercentUsed}% used)` : 'CAS Streaming Storage')}
             </span>
             {totalDiskBytes > 0 && (
               <div className="h-1.5 w-full bg-stone-100 rounded-full overflow-hidden">
@@ -709,11 +765,11 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-          <div className="sm:col-span-6 relative">
+          <div className="sm:col-span-5 relative">
             <Search className="w-4 h-4 text-stone-400 absolute left-3 top-2.5" />
             <input
               type="text"
-              placeholder="Search by filename, tag, folder, or SHA-256 checksum..."
+              placeholder="Search filename, notes, folder, MIME, tag, SHA-256..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-4 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-[#103C2E] focus:outline-none focus:border-[#103C2E]"
@@ -733,15 +789,29 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
               <option value="archive">ZIP Archives</option>
             </select>
           </div>
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-2">
             <select
               value={visibilityFilter}
               onChange={(e) => setVisibilityFilter(e.target.value as 'ALL' | 'public' | 'private')}
               className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-semibold text-[#103C2E]"
             >
-              <option value="ALL">All Access Scopes</option>
-              <option value="public">Public Portal Access</option>
-              <option value="private">Private Admin Only</option>
+              <option value="ALL">All Access</option>
+              <option value="public">Public</option>
+              <option value="private">Private</option>
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-semibold text-[#103C2E]"
+              aria-label="Sort vault files"
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="largest">Largest Size</option>
+              <option value="smallest">Smallest Size</option>
+              <option value="name">Name (A-Z)</option>
             </select>
           </div>
         </div>
@@ -864,6 +934,16 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
 
                     <button
                       type="button"
+                      disabled={downloadingId === item.id}
+                      onClick={() => void handleDownload(item)}
+                      className="p-1.5 bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-200 rounded-lg cursor-pointer disabled:opacity-40"
+                      title="Download File"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handleCopy(item)}
                       className="p-1.5 bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-200 rounded-lg cursor-pointer"
                       title={copiedId === item.id ? 'Copied' : 'Copy Link'}
@@ -871,15 +951,26 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                       <Copy className="w-3.5 h-3.5" />
                     </button>
 
-                    <button
-                      type="button"
-                      disabled={deletingId === item.id || Boolean(item.pinned)}
-                      onClick={() => void handleDelete(item)}
-                      className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                      title={item.pinned ? 'Unpin first to delete' : 'Permanently Delete File'}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {confirmDeleteId === item.id ? (
+                      <button
+                        type="button"
+                        disabled={deletingId === item.id}
+                        onClick={() => void handleDelete(item)}
+                        className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                      >
+                        Confirm
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={deletingId === item.id || Boolean(item.pinned)}
+                        onClick={() => void handleDelete(item)}
+                        className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        title={item.pinned ? 'Unpin first to delete' : 'Permanently Delete File'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -949,6 +1040,14 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                       </button>
                       <button
                         type="button"
+                        disabled={downloadingId === item.id}
+                        onClick={() => void handleDownload(item)}
+                        className="px-2 py-1 bg-white border border-stone-200 hover:bg-stone-100 text-[#103C2E] rounded-md font-semibold cursor-pointer"
+                      >
+                        Download
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleCopy(item)}
                         className="px-2 py-1 bg-white border border-stone-200 hover:bg-stone-100 text-[#103C2E] rounded-md font-semibold cursor-pointer"
                       >
@@ -960,7 +1059,7 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                         onClick={() => void handleDelete(item)}
                         className="px-2 py-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded-md font-semibold cursor-pointer disabled:opacity-40"
                       >
-                        Delete
+                        {confirmDeleteId === item.id ? 'Confirm' : 'Delete'}
                       </button>
                     </td>
                   </tr>
@@ -985,16 +1084,15 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {inspectItem.visibility === 'public' && (
-                  <a
-                    href={`${inspectItem.url}?download=1`}
-                    download={inspectItem.originalName}
-                    className="px-3 py-1.5 bg-white border border-stone-300 hover:bg-stone-100 text-[#103C2E] rounded-lg text-xs font-semibold flex items-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download</span>
-                  </a>
-                )}
+                <button
+                  type="button"
+                  disabled={downloadingId === inspectItem.id}
+                  onClick={() => void handleDownload(inspectItem)}
+                  className="px-3 py-1.5 bg-white border border-stone-300 hover:bg-stone-100 text-[#103C2E] rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{downloadingId === inspectItem.id ? 'Downloading...' : 'Download'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setInspectItem(null)}
@@ -1024,22 +1122,22 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                       fallbackText="Private Image"
                     />
                   )
-                ) : resolveKind(inspectItem) === 'video' && inspectItem.visibility === 'public' ? (
+                ) : resolveKind(inspectItem) === 'video' && (inspectItem.visibility === 'public' || inspectStreamUrl) ? (
                   <video
                     controls
                     playsInline
                     preload="metadata"
-                    src={inspectItem.url}
+                    src={inspectStreamUrl || inspectItem.url}
                     className="w-full max-h-[420px] bg-black"
                   />
-                ) : resolveKind(inspectItem) === 'audio' && inspectItem.visibility === 'public' ? (
+                ) : resolveKind(inspectItem) === 'audio' && (inspectItem.visibility === 'public' || inspectStreamUrl) ? (
                   <div className="p-6 w-full space-y-3 text-center">
                     <Music className="w-10 h-10 text-[#103C2E] mx-auto" />
-                    <audio controls src={inspectItem.url} className="w-full" />
+                    <audio controls src={inspectStreamUrl || inspectItem.url} className="w-full" />
                   </div>
-                ) : inspectItem.mimeType === 'application/pdf' && inspectItem.visibility === 'public' ? (
+                ) : inspectItem.mimeType === 'application/pdf' && (inspectItem.visibility === 'public' || inspectStreamUrl) ? (
                   <iframe
-                    src={inspectItem.url}
+                    src={inspectStreamUrl || inspectItem.url}
                     title={inspectItem.originalName}
                     className="w-full h-[400px] border-0 bg-white"
                   />
@@ -1048,9 +1146,9 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                     <AssetTypeIcon item={inspectItem} className="w-12 h-12 mx-auto" />
                     <p className="text-xs font-semibold text-[#103C2E]">{inspectItem.originalName}</p>
                     <p className="text-[11px] text-stone-500">
-                      {inspectItem.visibility === 'private'
-                        ? 'Switch visibility to Public to embed or stream directly in browser previews.'
-                        : 'Ready for download and attachment across legislative, project, and news records.'}
+                      {inspectItem.mimeType === 'application/pdf' || resolveKind(inspectItem) === 'video' || resolveKind(inspectItem) === 'audio'
+                        ? 'Authorizing protected preview stream...'
+                        : 'Binary/Office/Archive file ready for instant download and attachment.'}
                     </p>
                   </div>
                 )}

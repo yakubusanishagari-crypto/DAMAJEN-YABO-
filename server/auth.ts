@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { Request, Response, NextFunction } from 'express';
+import { storageBackend } from './storageBackend.ts';
 
 export const DEFAULT_ADMIN_EMAIL = 'yakubusanishagari@gmail.com';
 export const LEGACY_ADMIN_EMAIL = 'admin@danmayeyabo.gov.ng';
@@ -141,10 +142,9 @@ const RATE_LIMIT_MAX_ATTEMPTS = 15;
 
 export const ADMIN_COOKIE_NAME = 'danmaje_admin_ses';
 
-const AUTH_STORE_PATH =
-  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
-    ? path.join('/tmp', 'danmaje-auth-store.json')
-    : path.join(process.cwd(), 'data', 'auth-store.json');
+function getAuthStorePath(): string {
+  return storageBackend.getStoreFilePath('auth-store.json');
+}
 
 // ==================== CRYPTOGRAPHIC HELPERS ====================
 
@@ -187,6 +187,38 @@ export function verifySignedToken(token: string): string | null {
     return crypto.timingSafeEqual(a, b) ? sessionId : null;
   } catch {
     return null;
+  }
+}
+
+export function signMediaStreamToken(fileId: string, ttlSeconds = 900): string {
+  const exp = Math.floor(Date.now() / 1000) + Math.max(60, Math.min(ttlSeconds, 3600));
+  const payload = `${fileId}.${exp}`;
+  const sig = crypto
+    .createHmac('sha256', activeSessionSecret)
+    .update(`media:${payload}`)
+    .digest('hex');
+  return `${exp}.${sig}`;
+}
+
+export function verifyMediaStreamToken(token: string | undefined | null, fileId: string): boolean {
+  if (!token || typeof token !== 'string' || !fileId) return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const exp = Number.parseInt(parts[0], 10);
+  const sig = parts[1];
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000) || !/^[a-f0-9]{64}$/i.test(sig)) {
+    return false;
+  }
+  const expected = crypto
+    .createHmac('sha256', activeSessionSecret)
+    .update(`media:${fileId}.${exp}`)
+    .digest('hex');
+  try {
+    const a = Buffer.from(sig, 'hex');
+    const b = Buffer.from(expected, 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
   }
 }
 
@@ -384,6 +416,13 @@ class AuthEngine {
 
   constructor() {
     this.state = this.loadState();
+    storageBackend.registerHydrationListener(() => {
+      this.reloadState();
+    });
+  }
+
+  public reloadState(): void {
+    this.state = this.loadState();
   }
 
   private pruneExpiredSessions(now = Date.now()): void {
@@ -395,9 +434,10 @@ class AuthEngine {
   }
 
   private loadState(): PersistedAuthState {
+    const authStorePath = getAuthStorePath();
     const bundledSeedPath = path.join(process.cwd(), 'data', 'auth-store.json');
-    const sourcePath = fs.existsSync(AUTH_STORE_PATH)
-      ? AUTH_STORE_PATH
+    const sourcePath = fs.existsSync(authStorePath)
+      ? authStorePath
       : fs.existsSync(bundledSeedPath)
       ? bundledSeedPath
       : null;
@@ -429,7 +469,7 @@ class AuthEngine {
           blockedIps: Array.isArray(parsed.blockedIps) ? parsed.blockedIps : [],
           emergencyLockdown: Boolean(parsed.emergencyLockdown)
         };
-        if (sourcePath !== AUTH_STORE_PATH || (!ENV_SESSION_SECRET && !parsed.sessionSecret)) {
+        if (sourcePath !== authStorePath || (!ENV_SESSION_SECRET && !parsed.sessionSecret)) {
           this.saveState(loaded);
         }
         return loaded;
@@ -460,12 +500,7 @@ class AuthEngine {
       blockedIps: this.state?.blockedIps || targetState?.blockedIps || [],
       emergencyLockdown: Boolean(targetState ? targetState.emergencyLockdown : this.state?.emergencyLockdown)
     };
-    try {
-      fs.mkdirSync(path.dirname(AUTH_STORE_PATH), { recursive: true });
-      fs.writeFileSync(AUTH_STORE_PATH, JSON.stringify(s, null, 2), { mode: 0o600 });
-    } catch {
-      // Safe fallback in read-only environments
-    }
+    storageBackend.writeStateFile(getAuthStorePath(), 'auth-store.json', JSON.stringify(s, null, 2));
   }
 
   public getPrimaryAdmin(): StoredAdminUser {

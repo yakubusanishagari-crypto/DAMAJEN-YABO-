@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { FileText, HardDrive, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, FileText, HardDrive, Plus, Trash2, Upload } from 'lucide-react';
 import { LegislativeRecord } from '../../types';
+import { uploadLargeFileToVault } from '../../utils/apiSync';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 
 interface Props {
@@ -17,6 +18,9 @@ export const AdminLegislativeTab: React.FC<Props> = ({
   const [showAddLeg, setShowAddLeg] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(0);
+  const [uploadError, setUploadError] = useState('');
   const [newLeg, setNewLeg] = useState({
     title: '',
     category: 'Bill' as LegislativeRecord['category'],
@@ -26,6 +30,28 @@ export const AdminLegislativeTab: React.FC<Props> = ({
     documentUrl: '',
     coSponsors: ['Hon. Umar Yusuf Danmaje']
   });
+
+  const handleDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploadError('');
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingDoc(true);
+    setUploadPercent(0);
+    try {
+      const res = await uploadLargeFileToVault(file, {
+        visibility: 'public',
+        folder: 'Legislative Docs',
+        category: 'legislative-docs',
+        onProgress: (p) => setUploadPercent(p.percent),
+      });
+      setNewLeg(prev => ({ ...prev, documentUrl: res.file.url }));
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to upload document to storage vault.');
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,17 +143,36 @@ export const AdminLegislativeTab: React.FC<Props> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-bold text-[#103C2E] uppercase flex items-center gap-1.5">
                 <FileText className="w-3.5 h-3.5 text-[#C6A15B]" />
-                <span>Attach Official Gazette / Bill Document (Optional PDF/DOCX)</span>
+                <span>Attach Official Gazette / Bill Document (PDF/DOCX/XLSX)</span>
               </label>
-              <button
-                type="button"
-                onClick={() => setVaultOpen(true)}
-                className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
-              >
-                <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
-                <span>Choose Document from Vault</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition">
+                  <Upload className="w-3.5 h-3.5 text-[#C6A15B]" />
+                  <span>{uploadingDoc ? `Uploading ${uploadPercent}%...` : 'Upload Document'}</span>
+                  <input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,application/pdf"
+                    disabled={uploadingDoc}
+                    onChange={(e) => void handleDocUpload(e)}
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setVaultOpen(true)}
+                  className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
+                  <span>Choose from Vault</span>
+                </button>
+              </div>
             </div>
+            {uploadError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2 rounded-xl text-xs flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{uploadError}</span>
+              </div>
+            )}
             <input
               type="text"
               placeholder="/api/files/... or external gazette PDF link"
