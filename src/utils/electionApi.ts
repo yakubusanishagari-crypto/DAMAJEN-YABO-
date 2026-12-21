@@ -1,5 +1,6 @@
 import { AgentIncidentReport, ElectionReport, PollingUnitAgentLink } from '../types';
 import { adminFetch } from './adminAuth';
+import { dataUrlToBlob, persistentStorage } from './persistentStorage';
 
 export interface ElectionMasterCatalog {
   elections: Array<{
@@ -262,7 +263,35 @@ export async function uploadAgentPassportApi(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
-  return parseJsonOrThrow<{ id: string; url: string; sha256: string }>(res);
+  const result = await parseJsonOrThrow<{ id: string; url: string; sha256: string }>(res);
+  try {
+    const blob = dataUrlToBlob(payload.dataBase64, payload.mimeType);
+    if (blob && result.id) {
+      await persistentStorage.saveVaultAsset(
+        {
+          id: result.id,
+          url: result.url || `/api/files/${result.id}`,
+          originalName: payload.fileName || 'agent_passport.jpg',
+          mimeType: payload.mimeType,
+          assetKind: 'image',
+          sizeBytes: blob.size,
+          sha256: result.sha256,
+          blobHash: result.sha256,
+          visibility: 'private',
+          category: 'agent-passport',
+          folder: 'Election & Agents',
+          syncedToServer: true,
+          blobAvailable: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+        blob
+      );
+    }
+  } catch {
+    // Non-fatal client mirror error
+  }
+  return result;
 }
 
 export async function enrollAgentIdCardApi(payload: {
@@ -345,7 +374,38 @@ export async function uploadEc8aEvidenceApi(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
-  return parseJsonOrThrow<{ document: Record<string, any>; report: ElectionReport; upload: Record<string, any> }>(res);
+  const result = await parseJsonOrThrow<{ document: Record<string, any>; report: ElectionReport; upload: Record<string, any> }>(res);
+  try {
+    const blob = dataUrlToBlob(payload.dataBase64, payload.mimeType);
+    const uplId = String(result.upload?.id || '');
+    if (blob && uplId) {
+      await persistentStorage.saveVaultAsset(
+        {
+          id: uplId,
+          url: String(result.upload?.url || `/api/files/${uplId}`),
+          originalName: payload.fileName || 'ec8a_sheet.jpg',
+          mimeType: payload.mimeType,
+          assetKind: 'image',
+          sizeBytes: blob.size,
+          sha256: String(result.upload?.sha256 || ''),
+          blobHash: String(result.upload?.sha256 || ''),
+          visibility: 'private',
+          category: 'ec8a-evidence',
+          folder: 'Election & Agents',
+          ...(payload.cloudDownloadUrl ? { cloudUrl: payload.cloudDownloadUrl } : {}),
+          ...(payload.storagePath ? { cloudPath: payload.storagePath } : {}),
+          syncedToServer: true,
+          blobAvailable: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+        blob
+      );
+    }
+  } catch {
+    // Non-fatal client mirror error
+  }
+  return result;
 }
 
 export async function submitAgentIncidentApi(payload: {

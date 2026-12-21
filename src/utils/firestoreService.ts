@@ -1,15 +1,20 @@
-import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   query,
   serverTimestamp,
+  setDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db, googleProvider } from '../firebase';
+import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
+import { auth, db, googleProvider, storage } from '../firebase';
 import {
   EmpowermentProgram,
   GalleryItem,
@@ -36,6 +41,48 @@ export interface CloudPortalBundle {
   translations?: Translations;
 }
 
+export interface CloudVaultAssetInput {
+  id: string;
+  url: string;
+  cloudUrl?: string;
+  cloudPath?: string;
+  originalName: string;
+  mimeType: string;
+  assetKind?: 'image' | 'video' | 'audio' | 'document' | 'archive';
+  sizeBytes: number;
+  sha256: string;
+  blobHash?: string;
+  visibility: 'public' | 'private';
+  category: string;
+  folder?: string;
+  tags?: string[];
+  notes?: string;
+  pinned?: boolean;
+  uploadedBy?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+let connectionTested = false;
+
+export async function testConnection(): Promise<boolean> {
+  if (connectionTested) return true;
+  connectionTested = true;
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    return true;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration or network connection.');
+    }
+    return false;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  void testConnection();
+}
+
 export async function signInCloudAdmin(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
@@ -45,9 +92,157 @@ export async function signOutCloudAdmin(): Promise<void> {
   await signOut(auth);
 }
 
+export function getCloudAdminUser(): User | null {
+  return auth.currentUser;
+}
+
+export function subscribeCloudAdminAuth(callback: (user: User | null) => void): () => void {
+  return onAuthStateChanged(auth, callback);
+}
+
 function sanitizeId(raw: string, fallback: string): string {
   const clean = (raw || fallback).replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
   return clean || fallback;
+}
+
+function sanitizeCloudMediaUrl(rawUrl: string | undefined, fallback: string): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return fallback;
+  if (rawUrl.startsWith('data:')) return fallback;
+  return rawUrl.slice(0, 500);
+}
+
+function serializeTimestampToIso(val: unknown): string {
+  if (val && typeof val === 'object' && 'toDate' in val && typeof (val as { toDate: () => Date }).toDate === 'function') {
+    return (val as { toDate: () => Date }).toDate().toISOString();
+  }
+  if (typeof val === 'string' && val.trim()) return val;
+  return new Date().toISOString();
+}
+
+export async function uploadBlobToCloudStorage(params: {
+  blob: Blob;
+  assetId: string;
+  fileName: string;
+  visibility?: 'public' | 'private';
+}): Promise<{ cloudUrl: string; cloudPath: string } | null> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    return null;
+  }
+  const safeAssetId = sanitizeId(params.assetId, `upl_${Date.now()}`);
+  const safeName = (params.fileName || 'file.bin').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 160) || 'file.bin';
+  const rootFolder = params.visibility === 'private' ? 'media-vault-private' : 'media-vault';
+  const cloudPath = `${rootFolder}/${user.uid}/${safeAssetId}/${safeName}`;
+  const fileRef = storageRef(storage, cloudPath);
+  await uploadBytes(fileRef, params.blob, {
+    contentType: params.blob.type || 'application/octet-stream',
+  });
+  const cloudUrl = await getDownloadURL(fileRef);
+  return { cloudUrl, cloudPath };
+}
+
+export async function deleteBlobFromCloudStorage(cloudPath?: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || !cloudPath) return;
+  try {
+    await deleteObject(storageRef(storage, cloudPath));
+  } catch {
+    // Ignore if already removed or missing
+  }
+}
+
+export async function syncVaultAssetToFirestore(asset: CloudVaultAssetInput): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+
+  const id = sanitizeId(asset.id, `upl_${Date.now()}`);
+  const ref = doc(db, 'portal_media_vault', id);
+  try {
+    const existingSnap = await getDoc(ref);
+    const createdAtValue = existingSnap.exists()
+      ? existingSnap.data().createdAt || serverTimestamp()
+      : serverTimestamp();
+
+    const payload: Record<string, unknown> = {
+      id,
+      url: String(asset.url || `/api/files/${id}`).slice(0, 500),
+      originalName: String(asset.originalName || 'file').slice(0, 200),
+      mimeType: String(asset.mimeType || 'application/octet-stream').slice(0, 160),
+      assetKind:
+        asset.assetKind && ['image', 'video', 'audio', 'document', 'archive'].includes(asset.assetKind)
+          ? asset.assetKind
+          : 'document',
+      sizeBytes: Math.max(0, Math.floor(Number(asset.sizeBytes) || 0)),
+      sha256: String(asset.sha256 || '').slice(0, 128),
+      visibility: asset.visibility === 'private' ? 'private' : 'public',
+      category: String(asset.category || 'general').slice(0, 64),
+      folder: String(asset.folder || 'General Archive').slice(0, 64),
+      createdAt: createdAtValue,
+      updatedAt: serverTimestamp(),
+    };
+
+    if (asset.cloudUrl) payload.cloudUrl = String(asset.cloudUrl).slice(0, 1200);
+    if (asset.cloudPath) payload.cloudPath = String(asset.cloudPath).slice(0, 300);
+    if (asset.blobHash) payload.blobHash = String(asset.blobHash).slice(0, 128);
+    if (Array.isArray(asset.tags) && asset.tags.length > 0) {
+      payload.tags = asset.tags.slice(0, 12).map((t) => String(t).slice(0, 120));
+    }
+    if (asset.notes) payload.notes = String(asset.notes).slice(0, 500);
+    if (asset.pinned !== undefined) payload.pinned = Boolean(asset.pinned);
+    if (asset.uploadedBy) payload.uploadedBy = String(asset.uploadedBy).slice(0, 120);
+
+    await setDoc(ref, payload);
+  } catch (error) {
+    console.warn('Firestore vault asset sync skipped:', error);
+  }
+}
+
+export async function fetchVaultAssetsFromFirestore(): Promise<CloudVaultAssetInput[]> {
+  try {
+    const user = auth.currentUser;
+    const isVerifiedCloudUser = Boolean(user && user.emailVerified);
+    const vaultQuery = isVerifiedCloudUser
+      ? query(collection(db, 'portal_media_vault'), limit(250))
+      : query(collection(db, 'portal_media_vault'), where('visibility', '==', 'public'), limit(250));
+
+    const snap = await getDocs(vaultQuery);
+    return snap.docs.map((d) => {
+      const data = d.data() as Record<string, unknown>;
+      return {
+        id: String(data.id || d.id),
+        url: String(data.url || `/api/files/${d.id}`),
+        ...(data.cloudUrl ? { cloudUrl: String(data.cloudUrl) } : {}),
+        ...(data.cloudPath ? { cloudPath: String(data.cloudPath) } : {}),
+        originalName: String(data.originalName || 'file'),
+        mimeType: String(data.mimeType || 'application/octet-stream'),
+        assetKind: (data.assetKind as CloudVaultAssetInput['assetKind']) || 'document',
+        sizeBytes: Number(data.sizeBytes || 0),
+        sha256: String(data.sha256 || ''),
+        ...(data.blobHash ? { blobHash: String(data.blobHash) } : {}),
+        visibility: data.visibility === 'private' ? 'private' : 'public',
+        category: String(data.category || 'general'),
+        folder: String(data.folder || 'General Archive'),
+        ...(Array.isArray(data.tags) ? { tags: data.tags.map(String) } : {}),
+        ...(data.notes ? { notes: String(data.notes) } : {}),
+        ...(typeof data.pinned === 'boolean' ? { pinned: data.pinned } : {}),
+        ...(data.uploadedBy ? { uploadedBy: String(data.uploadedBy) } : {}),
+        createdAt: serializeTimestampToIso(data.createdAt),
+        updatedAt: serializeTimestampToIso(data.updatedAt),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteVaultAssetFromFirestore(id: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  try {
+    await deleteDoc(doc(db, 'portal_media_vault', sanitizeId(id, id)));
+  } catch {
+    // Non-fatal
+  }
 }
 
 export async function fetchPublicPortalFromFirestore(): Promise<CloudPortalBundle> {
@@ -99,6 +294,20 @@ export async function fetchPublicPortalFromFirestore(): Promise<CloudPortalBundl
   return bundle;
 }
 
+async function loadExistingCreatedAtMap(colName: string): Promise<Map<string, unknown>> {
+  const map = new Map<string, unknown>();
+  try {
+    const snap = await getDocs(query(collection(db, colName), limit(150)));
+    for (const d of snap.docs) {
+      const ts = d.data()?.createdAt;
+      if (ts) map.set(d.id, ts);
+    }
+  } catch {
+    // Non-fatal
+  }
+  return map;
+}
+
 export async function syncPortalBundleToFirestore(input: {
   projects: Project[];
   legislative: LegislativeRecord[];
@@ -119,6 +328,26 @@ export async function syncPortalBundleToFirestore(input: {
     throw new Error('Please connect your verified administrator Google account before syncing to Cloud Firestore.');
   }
 
+  const [
+    projCreated,
+    legCreated,
+    progCreated,
+    newsCreated,
+    galCreated,
+    thCreated,
+    statsSnap,
+    transSnap,
+  ] = await Promise.all([
+    loadExistingCreatedAtMap('portal_projects'),
+    loadExistingCreatedAtMap('portal_legislative'),
+    loadExistingCreatedAtMap('portal_programs'),
+    loadExistingCreatedAtMap('portal_news'),
+    loadExistingCreatedAtMap('portal_gallery'),
+    loadExistingCreatedAtMap('portal_townhall'),
+    getDoc(doc(db, 'portal_config', 'stats')).catch(() => null),
+    getDoc(doc(db, 'portal_config', 'translations')).catch(() => null),
+  ]);
+
   const updatedBy = (user.email || user.uid).slice(0, 120);
   const batch = writeBatch(db);
   let syncedRecords = 0;
@@ -136,10 +365,15 @@ export async function syncPortalBundleToFirestore(input: {
         : 'Ongoing',
       description: String(p.description || 'Constituency project').slice(0, 5000),
       date: String(p.date || new Date().toISOString().slice(0, 10)).slice(0, 40),
-      images: Array.isArray(p.images) ? p.images.slice(0, 20).map((s) => String(s).slice(0, 500)) : [],
+      images: Array.isArray(p.images)
+        ? p.images
+            .slice(0, 20)
+            .map((s) => sanitizeCloudMediaUrl(String(s), ''))
+            .filter(Boolean)
+        : [],
       isFeatured: Boolean(p.isFeatured),
       updatedBy,
-      createdAt: serverTimestamp(),
+      createdAt: projCreated.get(id) || serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
     syncedRecords += 1;
@@ -155,7 +389,7 @@ export async function syncPortalBundleToFirestore(input: {
       date: String(l.date || new Date().toISOString().slice(0, 10)).slice(0, 40),
       description: String(l.description || 'Legislative item').slice(0, 5000),
       updatedBy,
-      createdAt: serverTimestamp(),
+      createdAt: legCreated.get(id) || serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
     syncedRecords += 1;
@@ -175,7 +409,7 @@ export async function syncPortalBundleToFirestore(input: {
         : [],
       isPublished: pr.isPublished !== false,
       updatedBy,
-      createdAt: serverTimestamp(),
+      createdAt: progCreated.get(id) || serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
     syncedRecords += 1;
@@ -183,6 +417,7 @@ export async function syncPortalBundleToFirestore(input: {
 
   for (const n of input.news.slice(0, 60)) {
     const id = sanitizeId(n.id, `news-${syncedRecords}`);
+    const safeVideo = n.videoUrl ? sanitizeCloudMediaUrl(n.videoUrl, '') : '';
     batch.set(doc(db, 'portal_news', id), {
       id,
       title: String(n.title || 'Official Update').slice(0, 240),
@@ -190,14 +425,14 @@ export async function syncPortalBundleToFirestore(input: {
       content: String(n.content || n.excerpt || 'Details forthcoming.').slice(0, 15000),
       category: String(n.category || 'Press Release').slice(0, 64),
       date: String(n.date || new Date().toISOString().slice(0, 10)).slice(0, 40),
-      imageUrl: String(n.imageUrl || '/official_logo.png').slice(0, 500),
-      ...(n.videoUrl ? { videoUrl: String(n.videoUrl).slice(0, 500) } : {}),
+      imageUrl: sanitizeCloudMediaUrl(n.imageUrl, '/official_logo.png'),
+      ...(safeVideo ? { videoUrl: safeVideo } : {}),
       author: String(n.author || 'Media Office').slice(0, 120),
       tags: Array.isArray(n.tags) ? n.tags.slice(0, 20).map((t) => String(t).slice(0, 500)) : [],
       isFeatured: Boolean(n.isFeatured),
       showOnHomepage: n.showOnHomepage !== false,
       updatedBy,
-      createdAt: serverTimestamp(),
+      createdAt: newsCreated.get(id) || serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
     syncedRecords += 1;
@@ -205,18 +440,19 @@ export async function syncPortalBundleToFirestore(input: {
 
   for (const g of input.gallery.slice(0, 60)) {
     const id = sanitizeId(g.id, `gal-${syncedRecords}`);
+    const safeVideo = g.videoUrl ? sanitizeCloudMediaUrl(g.videoUrl, '') : '';
     batch.set(doc(db, 'portal_gallery', id), {
       id,
       title: String(g.title || 'Gallery Media').slice(0, 200),
       type: g.type === 'video' ? 'video' : 'photo',
       category: String(g.category || 'Projects').slice(0, 64),
-      imageUrl: String(g.imageUrl || '/official_logo.png').slice(0, 500),
-      ...(g.videoUrl ? { videoUrl: String(g.videoUrl).slice(0, 500) } : {}),
+      imageUrl: sanitizeCloudMediaUrl(g.imageUrl, '/official_logo.png'),
+      ...(safeVideo ? { videoUrl: safeVideo } : {}),
       showOnHomepage: g.showOnHomepage !== false,
       date: String(g.date || new Date().toISOString().slice(0, 10)).slice(0, 40),
       description: String(g.description || '').slice(0, 2000),
       updatedBy,
-      createdAt: serverTimestamp(),
+      createdAt: galCreated.get(id) || serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
     syncedRecords += 1;
@@ -235,7 +471,7 @@ export async function syncPortalBundleToFirestore(input: {
       commentsCount: Math.max(0, Math.floor(Number(th.commentsCount) || 0)),
       status: ['Open', 'Under Review', 'Scheduled for Debate'].includes(th.status) ? th.status : 'Open',
       updatedBy,
-      createdAt: serverTimestamp(),
+      createdAt: thCreated.get(id) || serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
     syncedRecords += 1;
@@ -245,14 +481,14 @@ export async function syncPortalBundleToFirestore(input: {
     kind: 'stats',
     payload: input.stats,
     updatedBy,
-    createdAt: serverTimestamp(),
+    createdAt: statsSnap?.exists() ? statsSnap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
   batch.set(doc(db, 'portal_config', 'translations'), {
     kind: 'translations',
     payload: input.translations,
     updatedBy,
-    createdAt: serverTimestamp(),
+    createdAt: transSnap?.exists() ? transSnap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 

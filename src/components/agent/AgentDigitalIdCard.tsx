@@ -25,6 +25,7 @@ import {
   uploadAgentPassportApi
 } from '../../utils/electionApi';
 import { ProtectedImage } from '../ProtectedImage';
+import { persistentStorage } from '../../utils/persistentStorage';
 
 interface Props {
   agent: PollingUnitAgentLink;
@@ -303,12 +304,22 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
         let tempObjectUrl: string | null = null;
         if (rawSrc.startsWith('/api/files/')) {
           try {
-            const fetcher = viewerRole === 'admin' ? adminFetch : agentFetch;
-            const resp = await fetcher(rawSrc);
-            if (resp.ok) {
-              const blob = await resp.blob();
-              tempObjectUrl = URL.createObjectURL(blob);
+            const localBlob = await persistentStorage.getVaultBlob(rawSrc);
+            if (localBlob) {
+              tempObjectUrl = URL.createObjectURL(localBlob);
               resolvedSrc = tempObjectUrl;
+            } else {
+              const fetcher = viewerRole === 'admin' ? adminFetch : agentFetch;
+              const resp = await fetcher(rawSrc);
+              if (resp.ok) {
+                const blob = await resp.blob();
+                tempObjectUrl = URL.createObjectURL(blob);
+                resolvedSrc = tempObjectUrl;
+              } else {
+                const fallbackUrl = await persistentStorage.resolvePersistentMediaUrl(rawSrc, { fetcher });
+                if (!fallbackUrl) return null;
+                resolvedSrc = fallbackUrl;
+              }
             }
           } catch {
             return null;

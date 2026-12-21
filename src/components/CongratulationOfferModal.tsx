@@ -5,6 +5,7 @@ import {
   MapPin, Calendar, FileText, Building2, User 
 } from 'lucide-react';
 import { getInMemoryAuthToken } from '../utils/adminAuth';
+import { persistentStorage } from '../utils/persistentStorage';
 
 interface Props {
   application: ProgramApplication;
@@ -32,23 +33,49 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
     }
 
     const token = getInMemoryAuthToken();
-    const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
+    const fetcher = (url: string) => {
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      return fetch(url, { headers, credentials: 'same-origin' });
+    };
 
-    fetch(raw, { headers, credentials: 'same-origin' })
-      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error('Protected file'))))
-      .then((blob) => {
+    const blobToDataUrl = (blob: Blob) =>
+      new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onloadend = () => {
-          if (active && typeof reader.result === 'string') {
-            setResolvedPassportPhoto(reader.result);
-          }
+          if (typeof reader.result === 'string') resolve(reader.result);
+          else reject(new Error('Invalid blob read'));
         };
+        reader.onerror = () => reject(new Error('Blob read failed'));
         reader.readAsDataURL(blob);
-      })
-      .catch(() => {
-        if (active) setResolvedPassportPhoto('');
       });
+
+    (async () => {
+      try {
+        const localBlob = await persistentStorage.getVaultBlob(raw);
+        if (localBlob) {
+          const dataUrl = await blobToDataUrl(localBlob);
+          if (active) setResolvedPassportPhoto(dataUrl);
+          return;
+        }
+        const resolvedUrl = await persistentStorage.resolvePersistentMediaUrl(raw, { fetcher });
+        if (!resolvedUrl) {
+          if (active) setResolvedPassportPhoto('');
+          return;
+        }
+        if (resolvedUrl.startsWith('data:')) {
+          if (active) setResolvedPassportPhoto(resolvedUrl);
+          return;
+        }
+        const res = await fetch(resolvedUrl);
+        if (!res.ok) throw new Error('Resolved file unreadable');
+        const blob = await res.blob();
+        const dataUrl = await blobToDataUrl(blob);
+        if (active) setResolvedPassportPhoto(dataUrl);
+      } catch {
+        if (active) setResolvedPassportPhoto('');
+      }
+    })();
 
     return () => {
       active = false;

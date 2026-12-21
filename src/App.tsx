@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { Home } from './pages/Home';
@@ -23,6 +23,8 @@ import { Language, Translations, DEFAULT_TRANSLATIONS } from './utils/i18n';
 import { sanitizeGalleryList } from './utils/youtube';
 import { recordPageView } from './utils/analytics';
 import { fetchPublicPortalBootstrap } from './utils/apiSync';
+import { persistentStorage } from './utils/persistentStorage';
+import { fetchPublicPortalFromFirestore } from './utils/firestoreService';
 import { AgentElectionPortal } from './components/AgentElectionPortal';
 import { ConstituencyGISMap } from './components/ConstituencyGISMap';
 import { TownHallWidget } from './components/TownHallWidget';
@@ -50,6 +52,7 @@ interface CachedPortalSnapshot {
   news?: NewsArticle[];
   gallery?: GalleryItem[];
   savedAt?: string;
+  lastLocalMutationAt?: string;
 }
 
 function readCachedPortalSnapshot(): CachedPortalSnapshot | null {
@@ -63,6 +66,19 @@ function readCachedPortalSnapshot(): CachedPortalSnapshot | null {
   }
 }
 
+function mergeById<T extends { id: string }>(primary?: T[], secondary?: T[], tertiary?: T[]): T[] | undefined {
+  const map = new Map<string, T>();
+  for (const list of [tertiary, secondary, primary]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (item && item.id) {
+        map.set(item.id, item);
+      }
+    }
+  }
+  return map.size > 0 ? Array.from(map.values()) : undefined;
+}
+
 function writeCachedPortalSnapshot(snapshot: CachedPortalSnapshot): void {
   try {
     window.localStorage.setItem(
@@ -72,6 +88,18 @@ function writeCachedPortalSnapshot(snapshot: CachedPortalSnapshot): void {
   } catch {
     // Ignore browser quota or private-mode storage restrictions
   }
+  void persistentStorage
+    .savePortalSnapshot({
+      stats: snapshot.stats,
+      translations: snapshot.translations as unknown as Record<string, unknown>,
+      projects: snapshot.projects,
+      legislative: snapshot.legislative,
+      programs: snapshot.programs,
+      news: snapshot.news,
+      gallery: snapshot.gallery,
+      lastLocalMutationAt: snapshot.lastLocalMutationAt,
+    })
+    .catch(() => undefined);
 }
 
 export default function App() {
@@ -152,31 +180,99 @@ export default function App() {
   const [contacts, setContacts] = useState<ContactSubmission[]>([]);
   const [agents, setAgents] = useState<PollingUnitAgentLink[]>([]);
   const [electionReports, setElectionReports] = useState<ElectionReport[]>([]);
+  const lastLocalMutationAtRef = useRef<string | undefined>(initialCache?.lastLocalMutationAt);
+
+  useEffect(() => {
+    void persistentStorage
+      .loadPortalSnapshot()
+      .then((snap) => {
+        if (!snap) return;
+        if (snap.lastLocalMutationAt) {
+          lastLocalMutationAtRef.current = snap.lastLocalMutationAt;
+        }
+        if (snap.stats) setStats(snap.stats);
+        if (snap.translations) setTranslations({ ...DEFAULT_TRANSLATIONS, ...(snap.translations as Translations) });
+        if (Array.isArray(snap.projects) && snap.projects.length > 0) setProjects(snap.projects as Project[]);
+        if (Array.isArray(snap.legislative) && snap.legislative.length > 0) setLegislative(snap.legislative as LegislativeRecord[]);
+        if (Array.isArray(snap.programs) && snap.programs.length > 0) setPrograms(snap.programs as EmpowermentProgram[]);
+        if (Array.isArray(snap.news) && snap.news.length > 0) setNews(snap.news as NewsArticle[]);
+        if (Array.isArray(snap.gallery) && snap.gallery.length > 0) setGallery(sanitizeGalleryList(snap.gallery as GalleryItem[]));
+      })
+      .catch(() => undefined);
+  }, []);
 
   const hydratePublicBootstrap = useCallback(async () => {
     try {
-      const data = await fetchPublicPortalBootstrap();
-      const nextTranslations = data.translations
-        ? { ...DEFAULT_TRANSLATIONS, ...data.translations }
-        : undefined;
-      const nextGallery = Array.isArray(data.gallery) ? sanitizeGalleryList(data.gallery) : undefined;
+      const [serverRes, firestoreRes, idbSnap] = await Promise.all([
+        fetchPublicPortalBootstrap().catch(() => undefined),
+        fetchPublicPortalFromFirestore().catch(() => undefined),
+        persistentStorage.loadPortalSnapshot().catch(() => null),
+      ]);
 
-      if (data.stats) setStats(data.stats);
+      const localMutationAt = idbSnap?.lastLocalMutationAt || lastLocalMutationAtRef.current;
+      if (localMutationAt) {
+        lastLocalMutationAtRef.current = localMutationAt;
+      }
+
+      const rawTranslations =
+        serverRes?.translations ||
+        firestoreRes?.translations ||
+        (idbSnap?.translations as Translations | undefined);
+      const nextTranslations = rawTranslations ? { ...DEFAULT_TRANSLATIONS, ...rawTranslations } : undefined;
+      const nextStats = serverRes?.stats || firestoreRes?.stats || idbSnap?.stats;
+
+      const localProjects = idbSnap?.projects as Project[] | undefined;
+      const localLeg = idbSnap?.legislative as LegislativeRecord[] | undefined;
+      const localProg = idbSnap?.programs as EmpowermentProgram[] | undefined;
+      const localNews = idbSnap?.news as NewsArticle[] | undefined;
+      const localGallery = idbSnap?.gallery as GalleryItem[] | undefined;
+
+      // Merge Firestore cloud records & local snapshot with live server response so cold serverless restarts never erase added records
+      const preferLocalOverSeed = Boolean(localMutationAt);
+      const mergedProjects = mergeById(
+        preferLocalOverSeed ? localProjects : serverRes?.projects,
+        firestoreRes?.projects,
+        preferLocalOverSeed ? serverRes?.projects : undefined
+      );
+      const mergedLeg = mergeById(
+        preferLocalOverSeed ? localLeg : serverRes?.legislative,
+        firestoreRes?.legislative,
+        preferLocalOverSeed ? serverRes?.legislative : undefined
+      );
+      const mergedProg = mergeById(
+        preferLocalOverSeed ? localProg : serverRes?.programs,
+        firestoreRes?.programs,
+        preferLocalOverSeed ? serverRes?.programs : undefined
+      );
+      const mergedNews = mergeById(
+        preferLocalOverSeed ? localNews : serverRes?.news,
+        firestoreRes?.news,
+        preferLocalOverSeed ? serverRes?.news : undefined
+      );
+      const rawGallery = mergeById(
+        preferLocalOverSeed ? localGallery : serverRes?.gallery,
+        firestoreRes?.gallery,
+        preferLocalOverSeed ? serverRes?.gallery : undefined
+      );
+      const nextGallery = Array.isArray(rawGallery) ? sanitizeGalleryList(rawGallery) : undefined;
+
+      if (nextStats) setStats(nextStats);
       if (nextTranslations) setTranslations(nextTranslations);
-      if (Array.isArray(data.projects)) setProjects(data.projects);
-      if (Array.isArray(data.legislative)) setLegislative(data.legislative);
-      if (Array.isArray(data.programs)) setPrograms(data.programs);
-      if (Array.isArray(data.news)) setNews(data.news);
+      if (Array.isArray(mergedProjects)) setProjects(mergedProjects);
+      if (Array.isArray(mergedLeg)) setLegislative(mergedLeg);
+      if (Array.isArray(mergedProg)) setPrograms(mergedProg);
+      if (Array.isArray(mergedNews)) setNews(mergedNews);
       if (nextGallery) setGallery(nextGallery);
 
       writeCachedPortalSnapshot({
-        stats: data.stats,
+        stats: nextStats,
         translations: nextTranslations,
-        projects: Array.isArray(data.projects) ? data.projects : undefined,
-        legislative: Array.isArray(data.legislative) ? data.legislative : undefined,
-        programs: Array.isArray(data.programs) ? data.programs : undefined,
-        news: Array.isArray(data.news) ? data.news : undefined,
-        gallery: nextGallery
+        projects: mergedProjects,
+        legislative: mergedLeg,
+        programs: mergedProg,
+        news: mergedNews,
+        gallery: nextGallery,
+        lastLocalMutationAt: localMutationAt,
       });
     } catch {
       // Transient backend error: retain rendered/cached state without crashing

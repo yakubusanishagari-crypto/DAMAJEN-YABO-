@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { extractYouTubeId, getYouTubeEmbedUrl, resolveMediaThumbnail, fetchYouTubeMetadata } from '../utils/youtube';
 import { addMediaComment, recordMediaView, toggleMediaLike } from '../utils/apiSync';
+import { PersistentImg, PersistentVideo } from './PersistentMedia';
 
 interface Props {
   video: GalleryItem;
@@ -183,9 +184,11 @@ export const YouTubeVideoTheater: React.FC<Props> = ({
                 allowFullScreen
               ></iframe>
             ) : !embedUrl && video.videoUrl && isPlaying ? (
-              <video
+              <PersistentVideo
                 key={video.videoUrl}
                 src={video.videoUrl}
+                poster={currentDisplayThumbnail}
+                authRole="public"
                 controls
                 autoPlay
                 playsInline
@@ -196,9 +199,9 @@ export const YouTubeVideoTheater: React.FC<Props> = ({
                 onClick={() => setIsPlaying(true)}
                 className="relative w-full h-full group cursor-pointer overflow-hidden bg-black flex items-center justify-center"
               >
-                <img 
-                  src={currentDisplayThumbnail} 
-                  alt={video.title} 
+                <PersistentImg
+                  src={currentDisplayThumbnail}
+                  alt={video.title}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                 />
                 <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-colors flex items-center justify-center">
@@ -393,13 +396,11 @@ export const YouTubeVideoTheater: React.FC<Props> = ({
                       }`}
                     >
                       <div className="relative w-28 h-16 rounded-lg overflow-hidden shrink-0 bg-stone-900 border border-white/10">
-                        <img 
-                          src={itemThumb} 
-                          alt={item.title} 
-                          className="w-full h-full object-cover" 
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = 'https://img.youtube.com/vi/ScMzIvxBSi4/hqdefault.jpg';
-                          }}
+                        <PersistentImg
+                          src={itemThumb}
+                          alt={item.title}
+                          fallbackSrc="https://img.youtube.com/vi/ScMzIvxBSi4/hqdefault.jpg"
+                          className="w-full h-full object-cover"
                         />
                         <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
                           <Play className="w-4 h-4 text-[#D4AF37] fill-current" />

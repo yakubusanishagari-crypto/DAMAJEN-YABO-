@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Award, CheckCircle, Download, Eye, FileText, Printer, Shield, User, X } from 'lucide-react';
 import { ApplicationStatus, AttachedDocument, ProgramApplication } from '../../types';
 import { ProtectedImage } from '../ProtectedImage';
-import { adminFetch } from '../../utils/adminAuth';
+import { openPersistentDocument } from '../PersistentMedia';
 
 interface Props {
   record: ProgramApplication;
@@ -433,28 +433,10 @@ export const DossierReviewModal: React.FC<Props> = ({
               {previewDocModal.dataUrl && (
                 <button
                   type="button"
-                  onClick={async () => {
+                  onClick={() => {
                     const src = previewDocModal.dataUrl || '';
-                    if (src.startsWith('/api/files/')) {
-                      const res = await adminFetch(src);
-                      if (!res.ok) return;
-                      const blob = await res.blob();
-                      const objUrl = URL.createObjectURL(blob);
-                      const link = document.createElement('a');
-                      link.href = objUrl;
-                      link.download = previewDocModal.name || 'document';
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                      setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
-                    } else {
-                      const link = document.createElement('a');
-                      link.href = src;
-                      link.download = previewDocModal.name || 'document';
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                    }
+                    if (!src) return;
+                    void openPersistentDocument(src, previewDocModal.name || 'document', 'admin');
                   }}
                   className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold uppercase transition flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >

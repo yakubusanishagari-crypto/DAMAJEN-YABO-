@@ -3,6 +3,7 @@ import { AlertCircle, FileText, HardDrive, Plus, Trash2, Upload } from 'lucide-r
 import { LegislativeRecord } from '../../types';
 import { uploadLargeFileToVault } from '../../utils/apiSync';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
+import { openPersistentDocument } from '../PersistentMedia';
 
 interface Props {
   legislative: LegislativeRecord[];
@@ -219,15 +220,14 @@ export const AdminLegislativeTab: React.FC<Props> = ({
                   <td className="p-4 font-bold text-[#103C2E]">
                     <div>{l.title}</div>
                     {l.documentUrl && (
-                      <a
-                        href={l.documentUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline mt-0.5"
+                      <button
+                        type="button"
+                        onClick={() => void openPersistentDocument(l.documentUrl!, `${l.title}.pdf`, 'admin')}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline mt-0.5 cursor-pointer"
                       >
                         <FileText className="w-3 h-3" />
                         <span>Gazette Document Attached</span>
-                      </a>
+                      </button>
                     )}
                   </td>
                   <td className="p-4 text-stone-600">{l.category}</td>

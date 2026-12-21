@@ -3,6 +3,7 @@ import { NewsArticle } from '../types';
 import { Calendar, User, Search, ArrowRight, X, Tag, Play } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
 import { resolveMediaThumbnail, getYouTubeEmbedUrl, extractYouTubeId } from '../utils/youtube';
+import { PersistentImg, PersistentVideo } from '../components/PersistentMedia';
 
 interface Props {
   news: NewsArticle[];
@@ -103,7 +104,12 @@ export const NewsPage: React.FC<Props> = ({
       {featured && selectedCategory === 'All' && !searchTerm && (
         <div className="bg-white rounded-3xl overflow-hidden shadow-xl border border-stone-200 grid grid-cols-1 lg:grid-cols-12 hover:border-[#C6A15B]/50 transition-all">
           <div className="lg:col-span-7 relative aspect-[16/10] lg:aspect-auto bg-stone-100 overflow-hidden">
-            <img src={resolveMediaThumbnail(featured)} alt={featured.title} className="w-full h-full object-cover hover:scale-105 transition duration-700" />
+            <PersistentImg
+              src={resolveMediaThumbnail(featured)}
+              alt={featured.title}
+              fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
+              className="w-full h-full object-cover hover:scale-105 transition duration-700"
+            />
             <div className={`absolute top-4 ${isRtl ? 'right-4' : 'left-4'}`}>
               <span className="bg-[#C6A15B] text-[#09291F] font-bold text-xs px-3.5 py-1.5 rounded-full shadow">
                 {t('featuredNewsLabel', currentLang, translations)}
@@ -150,7 +156,12 @@ export const NewsPage: React.FC<Props> = ({
         {filteredNews.map((article) => (
           <div key={article.id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-stone-200 flex flex-col group hover:shadow-xl hover:border-[#C6A15B]/50 transition-all duration-300 hover:-translate-y-1">
             <div className="relative aspect-[16/10] overflow-hidden bg-stone-100">
-              <img src={resolveMediaThumbnail(article)} alt={article.title} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+              <PersistentImg
+                src={resolveMediaThumbnail(article)}
+                alt={article.title}
+                fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
+                className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+              />
               <div className={`absolute top-3 ${isRtl ? 'right-3' : 'left-3'}`}>
                 <span className="bg-[#103C2E] text-white px-3 py-1 rounded-md text-xs font-semibold shadow">
                   {getCategoryLabel(article.category)}
@@ -220,18 +231,20 @@ export const NewsPage: React.FC<Props> = ({
                       allowFullScreen
                     ></iframe>
                   ) : (
-                    <video
+                    <PersistentVideo
                       src={activeArticle.videoUrl}
+                      poster={resolveMediaThumbnail(activeArticle)}
                       controls
                       playsInline
                       className="w-full h-full object-contain bg-black"
                     />
                   )
                 ) : (
-                  <img 
-                    src={resolveMediaThumbnail(activeArticle)} 
-                    alt={activeArticle.title} 
-                    className="w-full h-full object-cover" 
+                  <PersistentImg
+                    src={resolveMediaThumbnail(activeArticle)}
+                    alt={activeArticle.title}
+                    fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
+                    className="w-full h-full object-cover"
                   />
                 )}
               </div>

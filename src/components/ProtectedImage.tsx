@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { adminFetch } from '../utils/adminAuth';
 import { agentFetch } from '../utils/electionApi';
+import { persistentStorage } from '../utils/persistentStorage';
 
 interface ProtectedImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   src?: string;
@@ -9,9 +10,9 @@ interface ProtectedImageProps extends React.ImgHTMLAttributes<HTMLImageElement> 
 }
 
 /**
- * Renders images stored behind authenticated `/api/files/:id` endpoints by fetching
- * them with the active Bearer token (agent or admin) and binding an ObjectURL.
- * Public URLs, static paths (`/official_logo.png`), and `data:`/`blob:` URIs render directly.
+ * Renders images stored behind authenticated `/api/files/:id` endpoints by resolving
+ * cached IndexedDB blobs first, then fetching with the active Bearer token (and caching locally),
+ * and finally falling back to any persisted cloud URL.
  */
 export const ProtectedImage: React.FC<ProtectedImageProps> = ({
   src,
@@ -26,7 +27,6 @@ export const ProtectedImage: React.FC<ProtectedImageProps> = ({
 
   useEffect(() => {
     let active = true;
-    let objectUrl: string | null = null;
     setFailed(false);
 
     if (!src) {
@@ -34,21 +34,22 @@ export const ProtectedImage: React.FC<ProtectedImageProps> = ({
       return;
     }
 
-    if (!src.startsWith('/api/files/')) {
+    if (!src.includes('/api/files/')) {
       setResolvedSrc(src);
       return;
     }
 
     const fetcher = viewerRole === 'admin' ? adminFetch : agentFetch;
-    fetcher(src)
-      .then(async (res) => {
-        if (!res.ok) throw new Error('Unable to load protected file');
-        return res.blob();
-      })
-      .then((blob) => {
+    persistentStorage
+      .resolvePersistentMediaUrl(src, { fetcher })
+      .then((resolved) => {
         if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
-        setResolvedSrc(objectUrl);
+        if (!resolved) {
+          setFailed(true);
+          setResolvedSrc('');
+        } else {
+          setResolvedSrc(resolved);
+        }
       })
       .catch(() => {
         if (!active) return;
@@ -58,9 +59,6 @@ export const ProtectedImage: React.FC<ProtectedImageProps> = ({
 
     return () => {
       active = false;
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
     };
   }, [src, viewerRole]);
 

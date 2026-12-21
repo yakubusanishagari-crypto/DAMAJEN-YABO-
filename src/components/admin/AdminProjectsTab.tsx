@@ -3,6 +3,7 @@ import { AlertCircle, Camera, Edit, HardDrive, Plus, Search, Trash2, X } from 'l
 import { Project, ProjectStatus } from '../../types';
 import { prepareAndUploadImageFile } from '../../utils/apiSync';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
+import { PersistentImg } from '../PersistentMedia';
 
 interface Props {
   projects: Project[];
@@ -247,13 +248,11 @@ export const AdminProjectsTab: React.FC<Props> = ({
             {newProj.images[0] && (
               <div className="flex items-center gap-3 pt-1">
                 <div className="w-20 h-14 rounded-xl overflow-hidden border border-stone-300 bg-stone-100 shadow-sm shrink-0">
-                  <img
+                  <PersistentImg
                     src={newProj.images[0]}
                     alt="Project Preview"
+                    fallbackSrc={DEFAULT_PROJECT_IMAGE}
                     className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = DEFAULT_PROJECT_IMAGE;
-                    }}
                   />
                 </div>
                 <div className="text-xs">

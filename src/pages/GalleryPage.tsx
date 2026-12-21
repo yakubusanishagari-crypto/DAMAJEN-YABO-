@@ -7,6 +7,7 @@ import {
 import { YouTubeVideoTheater } from '../components/YouTubeVideoTheater';
 import { Language, t, Translations } from '../utils/i18n';
 import { resolveMediaThumbnail } from '../utils/youtube';
+import { PersistentImg } from '../components/PersistentMedia';
 
 interface Props {
   gallery: GalleryItem[];
@@ -168,15 +169,15 @@ export const GalleryPage: React.FC<Props> = ({
               >
                 {/* Media Preview Container */}
                 <div className="relative aspect-[16/10] overflow-hidden bg-stone-900">
-                  <img
+                  <PersistentImg
                     src={resolveMediaThumbnail(item)}
                     alt={item.title}
+                    fallbackSrc={
+                      isVideo
+                        ? 'https://img.youtube.com/vi/ScMzIvxBSi4/hqdefault.jpg'
+                        : 'https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&q=80&w=1000'
+                    }
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-700"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = isVideo 
-                        ? 'https://img.youtube.com/vi/ScMzIvxBSi4/hqdefault.jpg' 
-                        : 'https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&q=80&w=1000';
-                    }}
                   />
 
                   {/* Video Play Badge / Photo Zoom Overlay */}
@@ -267,7 +268,7 @@ export const GalleryPage: React.FC<Props> = ({
 
             <div className="p-4 sm:p-6 overflow-y-auto flex-1 flex flex-col items-center space-y-4">
               <div className="max-h-[60vh] rounded-xl overflow-hidden shadow-lg bg-black/5">
-                <img
+                <PersistentImg
                   src={activePhoto.imageUrl}
                   alt={activePhoto.title}
                   className="max-h-[60vh] w-auto object-contain mx-auto"

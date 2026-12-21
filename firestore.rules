@@ -171,6 +171,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPortalVaultAsset(data) {
+      return data.keys().hasAll(['id', 'url', 'originalName', 'mimeType', 'assetKind', 'sizeBytes', 'sha256', 'visibility', 'category', 'folder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'url', 'cloudUrl', 'cloudPath', 'originalName', 'mimeType', 'assetKind', 'sizeBytes', 'sha256', 'blobHash', 'visibility', 'category', 'folder', 'tags', 'notes', 'pinned', 'uploadedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.url, 1, 500)
+        && (!('cloudUrl' in data) || isValidString(data.cloudUrl, 0, 1200))
+        && (!('cloudPath' in data) || isValidString(data.cloudPath, 0, 300))
+        && isValidString(data.originalName, 1, 200)
+        && isValidString(data.mimeType, 3, 160)
+        && data.assetKind in ['image', 'video', 'audio', 'document', 'archive']
+        && data.sizeBytes is int && data.sizeBytes >= 0
+        && isValidString(data.sha256, 0, 128)
+        && (!('blobHash' in data) || isValidString(data.blobHash, 0, 128))
+        && data.visibility in ['public', 'private']
+        && isValidString(data.category, 1, 64)
+        && isValidString(data.folder, 1, 64)
+        && (!('tags' in data) || isValidStringList(data.tags, 12))
+        && (!('notes' in data) || isValidString(data.notes, 0, 500))
+        && (!('pinned' in data) || data.pinned is bool)
+        && (!('uploadedBy' in data) || isValidString(data.uploadedBy, 1, 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidCitizenSubmission(data) {
       return data.keys().hasAll(['id', 'ownerUid', 'name', 'email', 'phone', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'ownerUid', 'name', 'email', 'phone', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
@@ -691,6 +715,25 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['views', 'likes', 'commentsCount', 'updatedBy', 'updatedAt']);
       allow delete: if isValidId(mediaId) && isAdmin();
+    }
+
+    match /portal_media_vault/{assetId} {
+      allow get: if isValidId(assetId) && (isAdmin() || existing().visibility == 'public');
+      allow list: if isAdmin() || resource.data.visibility == 'public';
+      allow create: if isValidId(assetId)
+        && isAdmin()
+        && isValidPortalVaultAsset(incoming())
+        && incoming().id == assetId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(assetId)
+        && isAdmin()
+        && isValidPortalVaultAsset(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['url', 'cloudUrl', 'cloudPath', 'originalName', 'mimeType', 'assetKind', 'sizeBytes', 'sha256', 'blobHash', 'visibility', 'category', 'folder', 'tags', 'notes', 'pinned', 'uploadedBy', 'updatedAt']);
+      allow delete: if isValidId(assetId) && isAdmin();
     }
 
     // ==================== PII-ISOLATED CITIZEN COLLECTIONS ====================

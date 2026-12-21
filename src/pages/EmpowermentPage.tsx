@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { EmpowermentProgram, ProgramApplication, AttachedDocument } from '../types';
 import { 
   Award, Calendar, Users, CheckCircle, X, Shield, ArrowRight, Download, 
@@ -10,6 +10,8 @@ import { Language, t, Translations } from '../utils/i18n';
 import { ApplicationSlipModal } from '../components/ApplicationSlipModal';
 import { ApplicationTracker } from '../components/ApplicationTracker';
 import { submitCitizenApplication, uploadValidatedMedia, prepareAndUploadImageFile, inferUploadMimeType, saveApplicationDraft, loadApplicationDraft } from '../utils/apiSync';
+import { persistentStorage } from '../utils/persistentStorage';
+import { PersistentImg, openPersistentDocument } from '../components/PersistentMedia';
 
 interface Props {
   programs: EmpowermentProgram[];
@@ -75,6 +77,8 @@ export const EmpowermentPage: React.FC<Props> = ({
     attestationAgreed: false
   };
 
+  const draftHydratedRef = useRef(false);
+
   const [formData, setFormData] = useState(() => {
     try {
       const cached = window.localStorage.getItem('danmaje_empowerment_form_v1');
@@ -91,12 +95,43 @@ export const EmpowermentPage: React.FC<Props> = ({
   });
 
   useEffect(() => {
+    let active = true;
+    void persistentStorage
+      .loadFormDraft('empowerment_form_v1')
+      .then((draft) => {
+        if (!active) return;
+        if (draft?.data && typeof draft.data === 'object') {
+          setFormData((prev) => ({
+            ...initialForm,
+            ...prev,
+            ...(draft.data as Partial<typeof initialForm>),
+          }));
+          if (draft.step && draft.step >= 1 && draft.step <= 5) {
+            setCurrentStep(draft.step);
+          }
+        }
+      })
+      .finally(() => {
+        draftHydratedRef.current = true;
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!draftHydratedRef.current) return;
+    void persistentStorage.saveFormDraft(
+      'empowerment_form_v1',
+      formData as unknown as Record<string, unknown>,
+      currentStep
+    );
     try {
       window.localStorage.setItem('danmaje_empowerment_form_v1', JSON.stringify(formData));
     } catch {
-      // Ignore
+      // IndexedDB holds full draft even when localStorage quota fills
     }
-  }, [formData]);
+  }, [formData, currentStep]);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -444,6 +479,7 @@ export const EmpowermentPage: React.FC<Props> = ({
           : savedRecord
       );
       setShowSlipModal(true);
+      void persistentStorage.removeFormDraft('empowerment_form_v1');
       try {
         window.localStorage.removeItem('danmaje_empowerment_form_v1');
       } catch {}
@@ -741,8 +777,9 @@ export const EmpowermentPage: React.FC<Props> = ({
                       {/* Photo Frame */}
                       <div className="w-28 h-36 rounded-xl overflow-hidden border-2 border-[#103C2E] bg-white shrink-0 shadow-sm flex flex-col items-center justify-center relative">
                         {(passportPreviewUrl || formData.passportPhoto) ? (
-                          <img
+                          <PersistentImg
                             src={passportPreviewUrl || formData.passportPhoto}
+                            authRole="public"
                             alt="Passport Photo Preview"
                             className="w-full h-full object-cover"
                           />
@@ -1160,8 +1197,9 @@ export const EmpowermentPage: React.FC<Props> = ({
                     {(passportPreviewUrl || formData.passportPhoto) ? (
                       <div className="flex items-center justify-between p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs">
                         <div className="flex items-center gap-3">
-                          <img
+                          <PersistentImg
                             src={passportPreviewUrl || formData.passportPhoto}
+                            authRole="public"
                             alt="Passport Preview"
                             className="w-10 h-12 object-cover rounded-md border border-[#103C2E]"
                           />
@@ -1223,22 +1261,35 @@ export const EmpowermentPage: React.FC<Props> = ({
 
                     {formData.documents.find(d => d.type === 'National ID') ? (
                       <div className="flex items-center justify-between p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs">
-                        <div className="flex items-center gap-2">
-                          <FileText className="w-4 h-4 text-[#103C2E]" />
-                          <span className="font-bold text-[#103C2E]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="w-4 h-4 text-[#103C2E] shrink-0" />
+                          <span className="font-bold text-[#103C2E] truncate">
                             {formData.documents.find(d => d.type === 'National ID')?.name}
                           </span>
-                          <span className="text-stone-400">
+                          <span className="text-stone-400 shrink-0">
                             ({formData.documents.find(d => d.type === 'National ID')?.size})
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveDoc('National ID')}
-                          className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const docItem = formData.documents.find(d => d.type === 'National ID');
+                              if (docItem?.dataUrl) void openPersistentDocument(docItem.dataUrl, docItem.name, 'public');
+                            }}
+                            className="text-[#103C2E] hover:underline font-bold px-2 py-1 cursor-pointer flex items-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDoc('National ID')}
+                            className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-3">
@@ -1281,22 +1332,35 @@ export const EmpowermentPage: React.FC<Props> = ({
 
                     {formData.documents.find(d => d.type === 'Indigene Certificate') ? (
                       <div className="flex items-center justify-between p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs">
-                        <div className="flex items-center gap-2">
-                          <FileText className="w-4 h-4 text-[#103C2E]" />
-                          <span className="font-bold text-[#103C2E]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="w-4 h-4 text-[#103C2E] shrink-0" />
+                          <span className="font-bold text-[#103C2E] truncate">
                             {formData.documents.find(d => d.type === 'Indigene Certificate')?.name}
                           </span>
-                          <span className="text-stone-400">
+                          <span className="text-stone-400 shrink-0">
                             ({formData.documents.find(d => d.type === 'Indigene Certificate')?.size})
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveDoc('Indigene Certificate')}
-                          className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const docItem = formData.documents.find(d => d.type === 'Indigene Certificate');
+                              if (docItem?.dataUrl) void openPersistentDocument(docItem.dataUrl, docItem.name, 'public');
+                            }}
+                            className="text-[#103C2E] hover:underline font-bold px-2 py-1 cursor-pointer flex items-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDoc('Indigene Certificate')}
+                            className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-3">
@@ -1339,22 +1403,35 @@ export const EmpowermentPage: React.FC<Props> = ({
 
                     {formData.documents.find(d => d.type === 'Educational Credential') ? (
                       <div className="flex items-center justify-between p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs">
-                        <div className="flex items-center gap-2">
-                          <FileText className="w-4 h-4 text-[#103C2E]" />
-                          <span className="font-bold text-[#103C2E]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="w-4 h-4 text-[#103C2E] shrink-0" />
+                          <span className="font-bold text-[#103C2E] truncate">
                             {formData.documents.find(d => d.type === 'Educational Credential')?.name}
                           </span>
-                          <span className="text-stone-400">
+                          <span className="text-stone-400 shrink-0">
                             ({formData.documents.find(d => d.type === 'Educational Credential')?.size})
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveDoc('Educational Credential')}
-                          className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const docItem = formData.documents.find(d => d.type === 'Educational Credential');
+                              if (docItem?.dataUrl) void openPersistentDocument(docItem.dataUrl, docItem.name, 'public');
+                            }}
+                            className="text-[#103C2E] hover:underline font-bold px-2 py-1 cursor-pointer flex items-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDoc('Educational Credential')}
+                            className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-3">

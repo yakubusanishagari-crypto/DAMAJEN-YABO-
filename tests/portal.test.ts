@@ -8,7 +8,7 @@ import { createApiApp } from '../server/app.ts';
 import { authEngine } from '../server/auth.ts';
 import { electionStore } from '../server/election.ts';
 import { storageBackend } from '../server/storageBackend.ts';
-import { resetVaultInitFlagForTests } from '../server/uploads.ts';
+import { initializeAndRepairMediaVault, resetVaultInitFlagForTests } from '../server/uploads.ts';
 
 // Minimal valid 1x1 PNG binary (with PNG magic bytes & IHDR/IDAT/IEND chunks)
 const VALID_1X1_PNG_BASE64 =
@@ -1899,6 +1899,147 @@ describe('Persistent Storage Cross-Restart & Cloud Object Storage (S3/R2 & Verce
     } finally {
       mockBlob.closeAllConnections?.();
       await new Promise<void>((r) => mockBlob.close(() => r()));
+      restoreEnvAndStorageState();
+    }
+  });
+
+  test('Canonical upload IDs, register-cloud registration, 302 redirect fallback, and repair preservation work reliably', async () => {
+    const persistentDir = makeTempDir('danmaje-cloud-reg-');
+    process.env.PERSISTENT_DATA_DIR = persistentDir;
+    delete process.env.VERCEL;
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    delete process.env.S3_BUCKET;
+    delete process.env.R2_BUCKET;
+
+    resetVaultInitFlagForTests();
+    storageBackend.resetHydrationStateForTests();
+    authEngine.reloadState();
+    electionStore.reloadState();
+
+    const app1 = createApiApp({ disableAutoBackup: true });
+    let srv1: http.Server | null = null;
+    const url1 = await new Promise<string>((resolve) => {
+      srv1 = app1.listen(0, '127.0.0.1', () => {
+        const a = srv1!.address();
+        assert(a && typeof a === 'object');
+        resolve(`http://127.0.0.1:${a.port}`);
+      });
+    });
+
+    try {
+      const loginRes = await fetch(`${url1}/api/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'yakubusanishagari@gmail.com', password: 'Shagari234#' }),
+      });
+      const { token } = (await loginRes.json()) as { token: string };
+
+      // 1. Canonical ID preserved on single upload
+      const singleCanonicalId = 'upl_canonical_single_987654';
+      const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'utf-8');
+      const singleRes = await fetch(`${url1}/api/admin/uploads/single`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          id: singleCanonicalId,
+          fileName: 'canonical-single.pdf',
+          mimeType: 'application/pdf',
+          dataBase64: pdfBytes.toString('base64'),
+          visibility: 'public',
+          folder: 'Legislative Docs',
+        }),
+      });
+      assert.strictEqual(singleRes.status, 201);
+      const singleJson = (await singleRes.json()) as { file: { id: string; url: string } };
+      assert.strictEqual(singleJson.file.id, singleCanonicalId);
+      assert.strictEqual(singleJson.file.url, `/api/files/${singleCanonicalId}`);
+
+      // 2. Canonical ID preserved on chunked upload
+      const chunkCanonicalId = 'upl_canonical_chunk_123456';
+      const csvBytes = Buffer.from('Ward,Unit,Count\nShagari,01,420\n', 'utf-8');
+      const initRes = await fetch(`${url1}/api/admin/uploads/init`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          id: chunkCanonicalId,
+          fileName: 'canonical-chunk.csv',
+          mimeType: 'text/csv',
+          totalBytes: csvBytes.length,
+          visibility: 'public',
+          folder: 'General Archive',
+        }),
+      });
+      assert.strictEqual(initRes.status, 201);
+      const { uploadId } = (await initRes.json()) as { uploadId: string };
+
+      const chunkRes = await fetch(`${url1}/api/admin/uploads/chunk/${encodeURIComponent(uploadId)}?offset=0`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${token}` },
+        body: csvBytes,
+      });
+      assert.strictEqual(chunkRes.status, 200);
+
+      const completeRes = await fetch(`${url1}/api/admin/uploads/complete/${encodeURIComponent(uploadId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(completeRes.status, 201);
+      const completeJson = (await completeRes.json()) as { file: { id: string; url: string } };
+      assert.strictEqual(completeJson.file.id, chunkCanonicalId);
+      assert.strictEqual(completeJson.file.url, `/api/files/${chunkCanonicalId}`);
+
+      // 3. Register Firebase cloud-backed asset without needing local blob binary
+      const cloudAssetId = 'upl_firebase_cloud_000111';
+      const cloudMediaUrl = 'https://firebasestorage.googleapis.com/v0/b/peppy-command-tsjh2.firebasestorage.app/o/vault%2Fupl_firebase_cloud_000111?alt=media';
+      const regRes = await fetch(`${url1}/api/admin/uploads/register-cloud`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          id: cloudAssetId,
+          fileName: 'constitutency-gazette-2026.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 4096,
+          sha256: 'a'.repeat(64),
+          visibility: 'public',
+          category: 'legislative-docs',
+          folder: 'Legislative Docs',
+          cloudUrl: cloudMediaUrl,
+          cloudPath: 'vault/upl_firebase_cloud_000111',
+          pinned: true,
+        }),
+      });
+      assert.strictEqual(regRes.status, 201);
+      const regJson = (await regRes.json()) as { file: { id: string; url: string; cloudUrl?: string } };
+      assert.strictEqual(regJson.file.id, cloudAssetId);
+      assert.strictEqual(regJson.file.cloudUrl, cloudMediaUrl);
+
+      // 4. Clear local blobs directory and run initializeAndRepairMediaVault():
+      // cloudUrl-backed record MUST survive repair and GET /api/files/:id MUST 302 redirect to cloudUrl
+      const blobsDir = path.join(persistentDir, 'uploads', '_blobs');
+      if (fs.existsSync(blobsDir)) {
+        fs.rmSync(blobsDir, { recursive: true, force: true });
+      }
+      resetVaultInitFlagForTests();
+      await initializeAndRepairMediaVault();
+
+      const listRes = await fetch(`${url1}/api/admin/uploads`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.strictEqual(listRes.status, 200);
+      const listJson = (await listRes.json()) as { files: Array<{ id: string; cloudUrl?: string }> };
+      const surviving = listJson.files.find((f) => f.id === cloudAssetId);
+      assert.ok(surviving, 'Cloud-backed asset record must survive initializeAndRepairMediaVault after local blobs cleared');
+      assert.strictEqual(surviving.cloudUrl, cloudMediaUrl);
+
+      const redirectRes = await fetch(`${url1}/api/files/${encodeURIComponent(cloudAssetId)}`, {
+        redirect: 'manual',
+      });
+      assert.strictEqual(redirectRes.status, 302);
+      assert.strictEqual(redirectRes.headers.get('location'), cloudMediaUrl);
+    } finally {
+      srv1!.closeAllConnections?.();
+      await new Promise<void>((r) => srv1!.close(() => r()));
       restoreEnvAndStorageState();
     }
   });

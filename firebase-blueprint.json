@@ -576,6 +576,33 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "actorEmail", "actorRole", "action", "entityType", "entityId", "status", "details", "createdAt"]
+    },
+    "PortalVaultAsset": {
+      "title": "PortalVaultAsset",
+      "description": "Persistent Media Vault asset metadata backed by cloud object storage and SHA-256 checksums.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "url": { "type": "string", "maxLength": 500 },
+        "cloudUrl": { "type": "string", "maxLength": 1200 },
+        "cloudPath": { "type": "string", "maxLength": 300 },
+        "originalName": { "type": "string", "maxLength": 200 },
+        "mimeType": { "type": "string", "maxLength": 160 },
+        "assetKind": { "type": "string", "enum": ["image", "video", "audio", "document", "archive"], "maxLength": 24 },
+        "sizeBytes": { "type": "number" },
+        "sha256": { "type": "string", "maxLength": 128 },
+        "blobHash": { "type": "string", "maxLength": 128 },
+        "visibility": { "type": "string", "enum": ["public", "private"], "maxLength": 16 },
+        "category": { "type": "string", "maxLength": 64 },
+        "folder": { "type": "string", "maxLength": 64 },
+        "tags": { "type": "array", "items": { "type": "string", "maxLength": 500 } },
+        "notes": { "type": "string", "maxLength": 500 },
+        "pinned": { "type": "boolean" },
+        "uploadedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "url", "originalName", "mimeType", "assetKind", "sizeBytes", "sha256", "visibility", "category", "folder", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -610,6 +637,10 @@
     "/portal_media_engagement/{mediaId}": {
       "schema": { "$ref": "#/entities/MediaEngagement" },
       "description": "Broadcast video views and engagement counters."
+    },
+    "/portal_media_vault/{assetId}": {
+      "schema": { "$ref": "#/entities/PortalVaultAsset" },
+      "description": "Persistent Media Vault asset catalog synced across deployments."
     },
     "/citizen_submissions/{contactId}": {
       "schema": { "$ref": "#/entities/CitizenSubmission" },

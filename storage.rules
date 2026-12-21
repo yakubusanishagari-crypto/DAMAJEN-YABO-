@@ -32,5 +32,30 @@ service firebase.storage {
         && fileName.size() <= 160
         && isValidImageOrPdf();
     }
+
+    function isValidVaultMedia() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 100 * 1024 * 1024
+        && request.resource.contentType.matches('^(image/(jpeg|png|webp|gif)|video/(mp4|webm|quicktime)|audio/(mpeg|mp3|wav|ogg|mp4)|application/(pdf|zip|msword|vnd\\.openxmlformats-officedocument\\.(wordprocessingml\\.document|spreadsheetml\\.sheet|presentationml\\.presentation))|text/(csv|plain))$');
+    }
+
+    match /media-vault/{ownerUid}/{assetId}/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn()
+        && request.auth.uid == ownerUid
+        && assetId.size() <= 128
+        && fileName.size() <= 200
+        && isValidVaultMedia();
+    }
+
+    match /media-vault-private/{ownerUid}/{assetId}/{fileName} {
+      allow read: if isSignedIn() && request.auth.uid == ownerUid;
+      allow write: if isSignedIn()
+        && request.auth.uid == ownerUid
+        && assetId.size() <= 128
+        && fileName.size() <= 200
+        && isValidVaultMedia();
+    }
   }
 }

@@ -308,7 +308,38 @@ export const uploadRequestSchema = z.object({
   category: z.string().trim().max(64).optional().default('general'),
 });
 
+const canonicalUploadIdSchema = z
+  .string()
+  .trim()
+  .regex(/^upl_[a-zA-Z0-9_-]{8,64}$/, 'Invalid canonical upload ID format.');
+
+export function isTrustedCloudMediaUrl(rawUrl: string | undefined | null): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 1200) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'firebasestorage.googleapis.com' ||
+      host === 'storage.googleapis.com' ||
+      host.endsWith('.public.blob.vercel-storage.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+const optionalTrustedCloudUrlSchema = z
+  .string()
+  .trim()
+  .max(1200)
+  .refine((val) => val === '' || isTrustedCloudMediaUrl(val), 'Untrusted cloud storage URL domain.')
+  .optional();
+
 export const vaultInitUploadSchema = z.object({
+  id: canonicalUploadIdSchema.optional(),
   fileName: z.string().trim().min(1).max(200),
   mimeType: z.string().trim().max(160).optional().default(''),
   totalBytes: z.coerce.number().int().min(1).max(MAX_VAULT_FILE_BYTES),
@@ -317,9 +348,12 @@ export const vaultInitUploadSchema = z.object({
   folder: z.string().trim().max(64).optional().default('General Archive'),
   tags: z.array(z.string().trim().max(40)).max(12).optional().default([]),
   notes: z.string().trim().max(500).optional().default(''),
+  cloudUrl: optionalTrustedCloudUrlSchema,
+  cloudPath: cleanText(300).optional(),
 });
 
 export const vaultSingleUploadSchema = z.object({
+  id: canonicalUploadIdSchema.optional(),
   fileName: z.string().trim().min(1).max(200),
   mimeType: z.string().trim().max(160).optional().default(''),
   dataBase64: z.string().min(8).max(35_000_000),
@@ -328,6 +362,29 @@ export const vaultSingleUploadSchema = z.object({
   folder: z.string().trim().max(64).optional().default('General Archive'),
   tags: z.array(z.string().trim().max(40)).max(12).optional().default([]),
   notes: z.string().trim().max(500).optional().default(''),
+  cloudUrl: optionalTrustedCloudUrlSchema,
+  cloudPath: cleanText(300).optional(),
+});
+
+export const vaultRegisterCloudSchema = z.object({
+  id: canonicalUploadIdSchema.optional(),
+  fileName: z.string().trim().min(1).max(200),
+  mimeType: z.string().trim().max(160).optional().default(''),
+  sizeBytes: z.coerce.number().int().min(1).max(MAX_VAULT_FILE_BYTES),
+  sha256: z.string().trim().regex(/^[a-f0-9]{64}$/i, 'Valid 64-character SHA-256 digest required.'),
+  visibility: z.enum(['public', 'private']).optional().default('public'),
+  category: z.string().trim().max(64).optional().default('admin-vault'),
+  folder: z.string().trim().max(64).optional().default('General Archive'),
+  tags: z.array(z.string().trim().max(40)).max(12).optional().default([]),
+  notes: z.string().trim().max(500).optional().default(''),
+  pinned: z.boolean().optional().default(false),
+  cloudUrl: z
+    .string()
+    .trim()
+    .min(10)
+    .max(1200)
+    .refine((val) => isTrustedCloudMediaUrl(val), 'Cloud storage URL must point to a trusted storage bucket.'),
+  cloudPath: cleanText(300).optional(),
 });
 
 export const vaultUpdateMetadataSchema = z.object({
@@ -338,6 +395,8 @@ export const vaultUpdateMetadataSchema = z.object({
   tags: z.array(z.string().trim().max(40)).max(12).optional(),
   notes: z.string().trim().max(500).optional(),
   pinned: z.boolean().optional(),
+  cloudUrl: optionalTrustedCloudUrlSchema,
+  cloudPath: cleanText(300).optional(),
 });
 
 export function verifyMagicBytes(buffer: Buffer, mimeType: string): boolean {

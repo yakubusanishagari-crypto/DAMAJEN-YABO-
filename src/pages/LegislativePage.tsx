@@ -5,6 +5,7 @@ import {
   Landmark, Download, Share2, ChevronRight, X, UserCheck, Shield 
 } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
+import { openPersistentDocument } from '../components/PersistentMedia';
 
 interface Props {
   legislative: LegislativeRecord[];
@@ -304,15 +305,14 @@ export const LegislativePage: React.FC<Props> = ({
             <div className="bg-stone-100 p-4 border-t border-stone-200 flex flex-wrap justify-between items-center gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 {activeGazette.documentUrl && (
-                  <a
-                    href={activeGazette.documentUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => void openPersistentDocument(activeGazette.documentUrl!, `${activeGazette.title}.pdf`, 'public')}
                     className="bg-[#103C2E] hover:bg-[#09291F] text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow cursor-pointer uppercase tracking-wider"
                   >
                     <ExternalLink className="w-4 h-4 text-[#D4AF37]" />
                     <span>OPEN GAZETTE DOCUMENT</span>
-                  </a>
+                  </button>
                 )}
                 <button
                   onClick={() => {

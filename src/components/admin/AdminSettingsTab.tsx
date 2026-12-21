@@ -16,6 +16,15 @@ import {
 import { Translations } from '../../utils/i18n';
 import { AdminMediaStorageVault } from './AdminMediaStorageVault';
 import { DashboardTab } from './types';
+import {
+  getCloudAdminUser,
+  signInCloudAdmin,
+  signOutCloudAdmin,
+  subscribeCloudAdminAuth,
+  syncPortalBundleToFirestore
+} from '../../utils/firestoreService';
+import { rehydrateAllPendingAssets } from '../../utils/apiSync';
+import { EmpowermentProgram, GalleryItem, LegislativeRecord, NewsArticle, Project, TownHallTopic } from '../../types';
 
 interface Props {
   authenticatedUser: AuthenticatedAdminUser;
@@ -34,6 +43,16 @@ interface Props {
   serverAuditLogs: AuthAuditLogItem[];
   onRefreshSecurityData: () => Promise<void>;
   onLogLocalActivity: (action: string) => void;
+  portalBundle?: {
+    projects: Project[];
+    legislative: LegislativeRecord[];
+    programs: EmpowermentProgram[];
+    news: NewsArticle[];
+    gallery: GalleryItem[];
+    townHallTopics?: TownHallTopic[];
+    stats: ConstituencyStats;
+    translations: Translations;
+  };
 }
 
 export const AdminSettingsTab: React.FC<Props> = ({
@@ -52,9 +71,68 @@ export const AdminSettingsTab: React.FC<Props> = ({
   usersLoading,
   serverAuditLogs,
   onRefreshSecurityData,
-  onLogLocalActivity
+  onLogLocalActivity,
+  portalBundle
 }) => {
   const email = authenticatedUser.email;
+  const [cloudUser, setCloudUser] = useState(() => getCloudAdminUser());
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudSyncMsg, setCloudSyncMsg] = useState('');
+  const [cloudSyncErr, setCloudSyncErr] = useState('');
+
+  useEffect(() => {
+    const unsub = subscribeCloudAdminAuth((u) => setCloudUser(u));
+    return () => unsub();
+  }, []);
+
+  const handleConnectCloudAdmin = async () => {
+    setCloudSyncErr('');
+    setCloudSyncMsg('');
+    try {
+      const user = await signInCloudAdmin();
+      setCloudUser(user);
+      setCloudSyncMsg(`Connected Google Cloud Admin: ${user.email || 'Verified'}`);
+      onLogLocalActivity('Connected Google Cloud Admin for Firestore & Storage backup');
+    } catch (err) {
+      setCloudSyncErr(err instanceof Error ? err.message : 'Unable to connect Google Cloud Admin account.');
+    }
+  };
+
+  const handleDisconnectCloudAdmin = async () => {
+    setCloudSyncErr('');
+    setCloudSyncMsg('');
+    try {
+      await signOutCloudAdmin();
+      setCloudUser(null);
+      setCloudSyncMsg('Disconnected Google Cloud Admin session.');
+    } catch (err) {
+      setCloudSyncErr(err instanceof Error ? err.message : 'Unable to disconnect Google Cloud session.');
+    }
+  };
+
+  const handleSyncPortalAndVaultNow = async () => {
+    setCloudSyncing(true);
+    setCloudSyncErr('');
+    setCloudSyncMsg('');
+    try {
+      const vaultRes = await rehydrateAllPendingAssets();
+      let cmsSynced = 0;
+      if (portalBundle && getCloudAdminUser()?.emailVerified) {
+        const cmsRes = await syncPortalBundleToFirestore(portalBundle);
+        cmsSynced = cmsRes.syncedRecords;
+      }
+      setCloudSyncMsg(
+        `Sync complete: ${vaultRes.synced} vault asset(s) synchronized${
+          cmsSynced > 0 ? ` · ${cmsSynced} CMS record(s) backed up to Firestore` : ''
+        }.`
+      );
+      onLogLocalActivity('Executed manual Portal & Media Vault synchronization');
+    } catch (err) {
+      setCloudSyncErr(err instanceof Error ? err.message : 'Cloud synchronization failed.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
 
   // Stats local editor state
   const [editableStats, setEditableStats] = useState<ConstituencyStats>(stats);
@@ -736,6 +814,78 @@ export const AdminSettingsTab: React.FC<Props> = ({
                   {regeneratingCodes ? 'Generating...' : 'Regenerate 6 Recovery Codes'}
                 </button>
               </div>
+            </div>
+
+            {/* Cloud Firestore & Vault Persistence Sync Control */}
+            <div className="p-4 sm:p-5 bg-stone-50 rounded-2xl border border-stone-200 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-stone-500 block">
+                    Cross-Deploy Cloud Backup &amp; Sync
+                  </span>
+                  <h5 className="font-bold text-sm text-[#103C2E]">
+                    {cloudUser?.emailVerified
+                      ? `Connected: ${cloudUser.email || cloudUser.uid}`
+                      : 'Connect Google Admin for Permanent Cloud Sync'}
+                  </h5>
+                  <p className="text-xs text-stone-600 mt-0.5">
+                    Backs up uploaded media binaries, vault metadata, and CMS records across serverless redeploys.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {cloudUser?.emailVerified ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={cloudSyncing}
+                        onClick={() => void handleSyncPortalAndVaultNow()}
+                        className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 text-[#C6A15B] ${cloudSyncing ? 'animate-spin' : ''}`} />
+                        <span>{cloudSyncing ? 'Syncing...' : 'Sync Portal & Vault Now'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDisconnectCloudAdmin()}
+                        className="bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                      >
+                        Sign Out Cloud
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleConnectCloudAdmin()}
+                        className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                      >
+                        Connect Google Admin
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cloudSyncing}
+                        onClick={() => void handleSyncPortalAndVaultNow()}
+                        className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                        <span>Sync Local Vault</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              {cloudSyncMsg && (
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>{cloudSyncMsg}</span>
+                </div>
+              )}
+              {cloudSyncErr && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{cloudSyncErr}</span>
+                </div>
+              )}
             </div>
 
             {pwdUpdateMsg && (

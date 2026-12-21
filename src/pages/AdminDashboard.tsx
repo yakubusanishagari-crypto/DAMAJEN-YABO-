@@ -102,6 +102,8 @@ import { AdminEnquiriesTab } from '../components/admin/AdminEnquiriesTab';
 import { AdminTownHallTab } from '../components/admin/AdminTownHallTab';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import { DossierReviewModal } from '../components/admin/DossierReviewModal';
+import { persistentStorage } from '../utils/persistentStorage';
+import { getCloudAdminUser, syncPortalBundleToFirestore } from '../utils/firestoreService';
 
 export type { DashboardTab };
 
@@ -244,6 +246,51 @@ export const AdminDashboard: React.FC<Props> = ({
       ]);
     },
     [email, adminRole]
+  );
+
+  const persistCmsSnapshot = useCallback(
+    (patch: {
+      projects?: Project[];
+      legislative?: LegislativeRecord[];
+      programs?: EmpowermentProgram[];
+      news?: NewsArticle[];
+      gallery?: GalleryItem[];
+      stats?: ConstituencyStats;
+      translations?: Translations;
+    }) => {
+      const nextProjects = patch.projects ?? projects;
+      const nextLegislative = patch.legislative ?? legislative;
+      const nextPrograms = patch.programs ?? programs;
+      const nextNews = patch.news ?? news;
+      const nextGallery = patch.gallery ?? gallery;
+      const nextStats = patch.stats ?? stats;
+      const nextTranslations = patch.translations ?? translations;
+
+      void persistentStorage.savePortalSnapshot({
+        projects: nextProjects,
+        legislative: nextLegislative,
+        programs: nextPrograms,
+        news: nextNews,
+        gallery: nextGallery,
+        stats: nextStats,
+        translations: nextTranslations as unknown as Record<string, unknown>,
+        lastLocalMutationAt: new Date().toISOString(),
+      });
+
+      if (getCloudAdminUser()?.emailVerified) {
+        void syncPortalBundleToFirestore({
+          projects: nextProjects,
+          legislative: nextLegislative,
+          programs: nextPrograms,
+          news: nextNews,
+          gallery: nextGallery,
+          townHallTopics,
+          stats: nextStats,
+          translations: nextTranslations,
+        }).catch(() => undefined);
+      }
+    },
+    [projects, legislative, programs, news, gallery, townHallTopics, stats, translations]
   );
 
   // Server-Synced Analytics State
@@ -537,6 +584,7 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = [newRecord, ...projects];
       setProjects(updated);
+      persistCmsSnapshot({ projects: updated });
       recordLocalActivity(`Created new project: ${newRecord.title}`);
       return true;
     } catch (err: any) {
@@ -551,6 +599,7 @@ export const AdminDashboard: React.FC<Props> = ({
       const updatedRecord = await updateAdminProject(project.id, project);
       const updated = projects.map(p => (p.id === updatedRecord.id ? updatedRecord : p));
       setProjects(updated);
+      persistCmsSnapshot({ projects: updated });
       recordLocalActivity(`Updated project: ${updatedRecord.title}`);
       return true;
     } catch (err: any) {
@@ -565,6 +614,7 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminProject(id);
       const updated = projects.filter(p => p.id !== id);
       setProjects(updated);
+      persistCmsSnapshot({ projects: updated });
       recordLocalActivity(`Deleted project #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete project.');
@@ -581,6 +631,7 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = [created, ...news];
       setNews(updated);
+      persistCmsSnapshot({ news: updated });
       recordLocalActivity(`Published news article: ${created.title}`);
       return true;
     } catch (err: any) {
@@ -595,6 +646,7 @@ export const AdminDashboard: React.FC<Props> = ({
       const updatedRecord = await updateAdminNews(article.id, article);
       const updated = news.map(n => (n.id === updatedRecord.id ? updatedRecord : n));
       setNews(updated);
+      persistCmsSnapshot({ news: updated });
       recordLocalActivity(`Updated news article: ${updatedRecord.title}`);
       return true;
     } catch (err: any) {
@@ -609,6 +661,7 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminNews(id);
       const updated = news.filter(n => n.id !== id);
       setNews(updated);
+      persistCmsSnapshot({ news: updated });
       recordLocalActivity(`Deleted news article #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete news article.');
@@ -625,6 +678,7 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = [created, ...legislative];
       setLegislative(updated);
+      persistCmsSnapshot({ legislative: updated });
       recordLocalActivity(`Added legislative record: ${created.title}`);
       return true;
     } catch (err: any) {
@@ -639,6 +693,7 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminLegislative(id);
       const updated = legislative.filter(l => l.id !== id);
       setLegislative(updated);
+      persistCmsSnapshot({ legislative: updated });
       recordLocalActivity(`Deleted legislative record #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete legislative record.');
@@ -655,6 +710,7 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = [created, ...programs];
       setPrograms(updated);
+      persistCmsSnapshot({ programs: updated });
       recordLocalActivity(`Created empowerment programme: ${created.title}`);
       return true;
     } catch (err: any) {
@@ -672,6 +728,7 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = programs.map(p => (p.id === updatedRecord.id ? updatedRecord : p));
       setPrograms(updated);
+      persistCmsSnapshot({ programs: updated });
       recordLocalActivity(
         `${updatedRecord.isPublished === false ? 'Unpublished' : 'Published'} programme: ${updatedRecord.title}`
       );
@@ -690,6 +747,7 @@ export const AdminDashboard: React.FC<Props> = ({
       });
       const updated = programs.map(p => (p.id === updatedRecord.id ? updatedRecord : p));
       setPrograms(updated);
+      persistCmsSnapshot({ programs: updated });
       recordLocalActivity(`Changed status for ${updatedRecord.title} to ${nextStatus}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to toggle programme status.');
@@ -702,6 +760,7 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminProgram(id);
       const updated = programs.filter(p => p.id !== id);
       setPrograms(updated);
+      persistCmsSnapshot({ programs: updated });
       recordLocalActivity(`Deleted empowerment programme #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete empowerment programme.');
@@ -812,6 +871,7 @@ export const AdminDashboard: React.FC<Props> = ({
         );
       }
       setGallery(updated);
+      persistCmsSnapshot({ gallery: updated });
       recordLocalActivity(
         `Uploaded ${created.type === 'video' ? 'video' : 'photograph'}: ${created.title}`
       );
@@ -837,6 +897,7 @@ export const AdminDashboard: React.FC<Props> = ({
         );
       }
       setGallery(updated);
+      persistCmsSnapshot({ gallery: updated });
       recordLocalActivity(`Updated media item: ${saved.title}`);
       return true;
     } catch (err: any) {
@@ -851,6 +912,7 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminGallery(id);
       const updated = gallery.filter(g => g.id !== id);
       setGallery(updated);
+      persistCmsSnapshot({ gallery: updated });
       recordLocalActivity(`Deleted media item #${id}`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete media item.');
@@ -873,6 +935,7 @@ export const AdminDashboard: React.FC<Props> = ({
         showOnHomepage: item.id === id
       }));
       setGallery(updated);
+      persistCmsSnapshot({ gallery: updated });
       recordLocalActivity(`Selected video #${id} as the featured homepage broadcast`);
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to update homepage featured video.');
@@ -886,6 +949,7 @@ export const AdminDashboard: React.FC<Props> = ({
       const changed = sanitized.filter((item, idx) => item.imageUrl !== gallery[idx]?.imageUrl);
       await Promise.all(changed.map(item => updateAdminGallery(item.id, item)));
       setGallery(sanitized);
+      persistCmsSnapshot({ gallery: sanitized });
       recordLocalActivity('Sanitized and resynced all video thumbnails with authentic YouTube images');
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to resync video thumbnails.');
@@ -952,6 +1016,7 @@ export const AdminDashboard: React.FC<Props> = ({
     try {
       const saved = await saveAdminStats(nextStats);
       setStats(saved);
+      persistCmsSnapshot({ stats: saved });
       recordLocalActivity('Updated public constituency headline statistics');
       return true;
     } catch (err: any) {
@@ -965,6 +1030,7 @@ export const AdminDashboard: React.FC<Props> = ({
     try {
       const saved = await saveAdminTranslations(nextTranslations);
       setTranslations(saved);
+      persistCmsSnapshot({ translations: saved });
       recordLocalActivity('Saved multilingual translations dictionary');
       return true;
     } catch (err: any) {
@@ -1308,6 +1374,16 @@ export const AdminDashboard: React.FC<Props> = ({
               serverAuditLogs={serverAuditLogs}
               onRefreshSecurityData={fetchServerSecurityData}
               onLogLocalActivity={recordLocalActivity}
+              portalBundle={{
+                projects,
+                legislative,
+                programs,
+                news,
+                gallery,
+                townHallTopics,
+                stats,
+                translations,
+              }}
             />
           )}
 

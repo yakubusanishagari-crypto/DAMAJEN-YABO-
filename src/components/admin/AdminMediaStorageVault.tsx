@@ -34,10 +34,12 @@ import {
   downloadAdminVaultFile,
   fetchAdminStoredUploads,
   fetchAdminUploadAccessToken,
+  rehydrateAllPendingAssets,
   updateAdminStoredUpload,
   uploadLargeFileToVault
 } from '../../utils/apiSync';
-import { ProtectedImage } from '../ProtectedImage';
+import { persistentStorage, type StorageEstimateResult } from '../../utils/persistentStorage';
+import { PersistentImg, PersistentVideo, useResolvedMediaUrl } from '../PersistentMedia';
 
 export const VAULT_FOLDER_OPTIONS = [
   'General Archive',
@@ -102,6 +104,27 @@ function AssetTypeIcon({ item, className = 'w-8 h-8' }: { item: StoredUploadReco
   return <FileText className={`${className} text-rose-700`} />;
 }
 
+const ResolvedInspectAudio: React.FC<{ src: string; authRole: 'public' | 'admin' }> = ({ src, authRole }) => {
+  const resolvedSrc = useResolvedMediaUrl(src, authRole);
+  return <audio controls src={resolvedSrc || src} className="w-full" />;
+};
+
+const ResolvedInspectPdf: React.FC<{ src: string; title: string; authRole: 'public' | 'admin' }> = ({
+  src,
+  title,
+  authRole
+}) => {
+  const resolvedSrc = useResolvedMediaUrl(src, authRole);
+  if (!resolvedSrc) {
+    return (
+      <div className="p-8 text-center text-xs text-stone-500">
+        Loading persistent PDF preview...
+      </div>
+    );
+  }
+  return <iframe src={resolvedSrc} title={title} className="w-full h-[400px] border-0 bg-white" />;
+};
+
 export const AdminMediaStorageVault: React.FC<Props> = ({
   onSelectFileUrl,
   onSelectAsset,
@@ -148,8 +171,14 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
   const [editVisibility, setEditVisibility] = useState<'public' | 'private'>('public');
   const [editTags, setEditTags] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [browserEstimate, setBrowserEstimate] = useState<StorageEstimateResult | null>(null);
+  const [rehydrating, setRehydrating] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const refreshBrowserEstimate = useCallback(() => {
+    void persistentStorage.getStorageEstimate().then(setBrowserEstimate).catch(() => undefined);
+  }, []);
 
   const loadFiles = useCallback(async () => {
     setLoading(true);
@@ -158,16 +187,46 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
       const data = await fetchAdminStoredUploads();
       setFiles(data.files || []);
       setStats(data.stats || { count: 0, totalBytes: 0 });
+      refreshBrowserEstimate();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to load storage vault.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshBrowserEstimate]);
 
   useEffect(() => {
     void loadFiles();
   }, [loadFiles]);
+
+  const handleLockBrowserPersistence = async () => {
+    const granted = await persistentStorage.requestPersistentGrant();
+    refreshBrowserEstimate();
+    if (granted) {
+      setSuccessMsg('Browser Persistent Storage lock enabled — IndexedDB binaries are protected against eviction.');
+    } else {
+      setSuccessMsg('Browser storage persistence requested. Keep assets synced to Server/Cloud for full durability.');
+    }
+  };
+
+  const handleManualResync = async () => {
+    setRehydrating(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await rehydrateAllPendingAssets();
+      await loadFiles();
+      setSuccessMsg(
+        `Vault resync complete: ${res.synced} local asset${res.synced === 1 ? '' : 's'} synchronized${
+          res.failed > 0 ? ` (${res.failed} pending connectivity)` : ''
+        }.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to re-sync vault assets.');
+    } finally {
+      setRehydrating(false);
+    }
+  };
 
   const openInspector = (item: StoredUploadRecord) => {
     setInspectItem(item);
@@ -486,6 +545,16 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
 
           <button
             type="button"
+            onClick={() => void handleManualResync()}
+            disabled={rehydrating || loading}
+            className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-[#103C2E] border border-emerald-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+          >
+            <UploadCloud className={`w-3.5 h-3.5 ${rehydrating ? 'animate-pulse' : ''}`} />
+            <span>{rehydrating ? 'Syncing...' : 'Re-sync Vault'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => void loadFiles()}
             disabled={loading}
             className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-[#103C2E] rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
@@ -549,6 +618,24 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
             <span className="text-[11px] text-stone-500 font-mono tabular-nums block truncate" title={stats.storageEngine}>
               {stats.storageEngine || (totalDiskBytes > 0 ? `${formatStorageBytes(totalDiskBytes)} (${diskPercentUsed}% used)` : 'CAS Streaming Storage')}
             </span>
+            {browserEstimate && (
+              <div className="flex items-center justify-between gap-2 text-[10px] text-stone-500 font-mono tabular-nums">
+                <span>
+                  Local Vault: {formatStorageBytes(browserEstimate.usage)} / {formatStorageBytes(browserEstimate.quota)}
+                </span>
+                {!browserEstimate.persisted ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleLockBrowserPersistence()}
+                    className="text-[#103C2E] font-bold underline cursor-pointer"
+                  >
+                    Lock
+                  </button>
+                ) : (
+                  <span className="text-emerald-700 font-bold">Locked</span>
+                )}
+              </div>
+            )}
             {totalDiskBytes > 0 && (
               <div className="h-1.5 w-full bg-stone-100 rounded-full overflow-hidden">
                 <div
@@ -852,22 +939,12 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                   className="h-36 w-full bg-stone-100 relative overflow-hidden flex items-center justify-center cursor-pointer text-left"
                 >
                   {kind === 'image' ? (
-                    item.visibility === 'public' ? (
-                      <img
-                        src={item.url}
-                        alt={item.originalName}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <ProtectedImage
-                        src={item.url}
-                        viewerRole="admin"
-                        alt={item.originalName}
-                        className="w-full h-full object-cover"
-                        fallbackText="Private Image"
-                      />
-                    )
+                    <PersistentImg
+                      src={item.url}
+                      authRole={item.visibility === 'private' ? 'admin' : 'public'}
+                      alt={item.originalName}
+                      className="w-full h-full object-cover"
+                    />
                   ) : kind === 'video' && item.visibility === 'public' ? (
                     <div className="w-full h-full bg-stone-900 flex flex-col items-center justify-center text-white gap-1.5">
                       <Film className="w-8 h-8 text-[#D4AF37]" />
@@ -1107,48 +1184,41 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
               {/* Preview Surface */}
               <div className="lg:col-span-7 bg-stone-100 rounded-xl border border-stone-200 overflow-hidden flex items-center justify-center min-h-[280px]">
                 {resolveKind(inspectItem) === 'image' ? (
-                  inspectItem.visibility === 'public' ? (
-                    <img
-                      src={inspectItem.url}
-                      alt={inspectItem.originalName}
-                      className="max-h-[420px] w-auto object-contain"
-                    />
-                  ) : (
-                    <ProtectedImage
-                      src={inspectItem.url}
-                      viewerRole="admin"
-                      alt={inspectItem.originalName}
-                      className="max-h-[420px] w-auto object-contain"
-                      fallbackText="Private Image"
-                    />
-                  )
-                ) : resolveKind(inspectItem) === 'video' && (inspectItem.visibility === 'public' || inspectStreamUrl) ? (
-                  <video
+                  <PersistentImg
+                    src={inspectItem.url}
+                    authRole={inspectItem.visibility === 'private' ? 'admin' : 'public'}
+                    alt={inspectItem.originalName}
+                    className="max-h-[420px] w-auto object-contain"
+                  />
+                ) : resolveKind(inspectItem) === 'video' ? (
+                  <PersistentVideo
+                    src={inspectStreamUrl || inspectItem.url}
+                    authRole={inspectItem.visibility === 'private' ? 'admin' : 'public'}
                     controls
                     playsInline
                     preload="metadata"
-                    src={inspectStreamUrl || inspectItem.url}
                     className="w-full max-h-[420px] bg-black"
                   />
-                ) : resolveKind(inspectItem) === 'audio' && (inspectItem.visibility === 'public' || inspectStreamUrl) ? (
+                ) : resolveKind(inspectItem) === 'audio' ? (
                   <div className="p-6 w-full space-y-3 text-center">
                     <Music className="w-10 h-10 text-[#103C2E] mx-auto" />
-                    <audio controls src={inspectStreamUrl || inspectItem.url} className="w-full" />
+                    <ResolvedInspectAudio
+                      src={inspectStreamUrl || inspectItem.url}
+                      authRole={inspectItem.visibility === 'private' ? 'admin' : 'public'}
+                    />
                   </div>
-                ) : inspectItem.mimeType === 'application/pdf' && (inspectItem.visibility === 'public' || inspectStreamUrl) ? (
-                  <iframe
+                ) : inspectItem.mimeType === 'application/pdf' ? (
+                  <ResolvedInspectPdf
                     src={inspectStreamUrl || inspectItem.url}
                     title={inspectItem.originalName}
-                    className="w-full h-[400px] border-0 bg-white"
+                    authRole={inspectItem.visibility === 'private' ? 'admin' : 'public'}
                   />
                 ) : (
                   <div className="p-8 text-center space-y-2">
                     <AssetTypeIcon item={inspectItem} className="w-12 h-12 mx-auto" />
                     <p className="text-xs font-semibold text-[#103C2E]">{inspectItem.originalName}</p>
                     <p className="text-[11px] text-stone-500">
-                      {inspectItem.mimeType === 'application/pdf' || resolveKind(inspectItem) === 'video' || resolveKind(inspectItem) === 'audio'
-                        ? 'Authorizing protected preview stream...'
-                        : 'Binary/Office/Archive file ready for instant download and attachment.'}
+                      Binary/Office/Archive file ready for instant download and attachment.
                     </p>
                   </div>
                 )}

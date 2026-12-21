@@ -12,6 +12,7 @@ import {
 import { Language, t, Translations } from '../utils/i18n';
 import { resolveMediaThumbnail, getYouTubeEmbedUrl, extractYouTubeId } from '../utils/youtube';
 import { fetchMediaEngagement, submitCitizenApplication, toggleMediaLike } from '../utils/apiSync';
+import { PersistentImg, PersistentVideo } from '../components/PersistentMedia';
 
 interface Props {
   setCurrentTab: (tab: string) => void;
@@ -581,13 +582,11 @@ export const Home: React.FC<Props> = ({
               >
                 <div>
                   <div className="relative aspect-[16/10] overflow-hidden bg-stone-200">
-                    <img
+                    <PersistentImg
                       src={project.images[0]}
                       alt={project.title}
+                      fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
                       className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000';
-                      }}
                     />
                     <div className="absolute top-3 right-3">
                       <span className={`px-2.5 py-1 rounded-md text-xs font-bold shadow ${
@@ -742,8 +741,9 @@ export const Home: React.FC<Props> = ({
                     allowFullScreen
                   ></iframe>
                 ) : (
-                  <video
+                  <PersistentVideo
                     src={featuredVideo.videoUrl}
+                    poster={resolveMediaThumbnail(featuredVideo)}
                     controls
                     autoPlay
                     playsInline
@@ -756,13 +756,11 @@ export const Home: React.FC<Props> = ({
                   className="relative w-full h-full cursor-pointer overflow-hidden group select-none"
                   title="Click to play video"
                 >
-                  <img
+                  <PersistentImg
                     src={resolveMediaThumbnail(featuredVideo)}
                     alt={featuredVideo.title}
+                    fallbackSrc="https://img.youtube.com/vi/ScMzIvxBSi4/hqdefault.jpg"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://img.youtube.com/vi/ScMzIvxBSi4/hqdefault.jpg';
-                    }}
                   />
 
                   {/* High Visibility Play Overlay */}
@@ -942,13 +940,11 @@ export const Home: React.FC<Props> = ({
             >
               <div>
                 <div className="relative aspect-[16/10] overflow-hidden bg-stone-200">
-                  <img
+                  <PersistentImg
                     src={resolveMediaThumbnail(article)}
                     alt={article.title}
+                    fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000';
-                    }}
                   />
                   <div className="absolute top-3 left-3">
                     <span className="bg-[#103C2E] text-white px-2.5 py-1 rounded text-xs font-bold shadow">
@@ -1029,9 +1025,10 @@ export const Home: React.FC<Props> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
           <div className="bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-stone-200 max-h-[90vh] flex flex-col">
             <div className="relative aspect-[16/9] bg-stone-100 shrink-0">
-              <img
+              <PersistentImg
                 src={activeProject.images[0]}
                 alt={activeProject.title}
+                fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
                 className="w-full h-full object-cover"
               />
               <button
@@ -1132,9 +1129,10 @@ export const Home: React.FC<Props> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
           <div className="bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-stone-200 max-h-[90vh] flex flex-col">
             <div className="relative aspect-[16/9] bg-stone-100 shrink-0">
-              <img
+              <PersistentImg
                 src={activeNews.imageUrl}
                 alt={activeNews.title}
+                fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
                 className="w-full h-full object-cover"
               />
               <button

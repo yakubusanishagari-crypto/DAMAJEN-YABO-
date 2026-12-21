@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Project, ProjectStatus } from '../types';
 import { Search, MapPin, Calendar, CheckCircle, Clock, X, ChevronRight, Filter, Building2, Shield, ArrowRight } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
+import { PersistentImg } from '../components/PersistentMedia';
 
 interface Props {
   projects: Project[];
@@ -135,13 +136,11 @@ export const ProjectsPage: React.FC<Props> = ({
             >
               <div>
                 <div className="relative aspect-[16/10] overflow-hidden bg-stone-200">
-                  <img
+                  <PersistentImg
                     src={project.images[0] || '/solar_water_project_1792063316637.jpg'}
                     alt={project.title}
+                    fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000';
-                    }}
                   />
                   <div className={`absolute top-3 ${isRtl ? 'left-3' : 'right-3'}`}>
                     <span className={`px-2.5 py-1 rounded-md text-xs font-bold shadow ${
@@ -211,13 +210,11 @@ export const ProjectsPage: React.FC<Props> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {activeProject.images.map((img, i) => (
                   <div key={i} className="aspect-[16/10] rounded-xl overflow-hidden shadow-sm bg-stone-200">
-                    <img 
-                      src={img} 
-                      alt={`Project site ${i+1}`} 
-                      className="w-full h-full object-cover" 
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000';
-                      }}
+                    <PersistentImg
+                      src={img}
+                      alt={`Project site ${i + 1}`}
+                      fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
+                      className="w-full h-full object-cover"
                     />
                   </div>
                 ))}

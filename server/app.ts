@@ -43,6 +43,7 @@ import {
   gallerySchema,
   galleryUpdateSchema,
   hasTriggeredHoneypot,
+  isTrustedCloudMediaUrl,
   legislativeSchema,
   legislativeUpdateSchema,
   MAX_UPLOAD_BYTES,
@@ -63,6 +64,7 @@ import {
   townHallTopicCreateSchema,
   uploadRequestSchema,
   vaultInitUploadSchema,
+  vaultRegisterCloudSchema,
   vaultSingleUploadSchema,
   vaultUpdateMetadataSchema,
   verifyMagicBytes
@@ -78,6 +80,7 @@ import {
   initializeAndRepairMediaVault,
   listStoredUploads,
   listUploadStats,
+  registerCloudBackedUpload,
   resolveUploadDelivery,
   saveValidatedUpload,
   updateStoredUploadMeta
@@ -1902,6 +1905,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.status(304).end();
     }
 
+    if (delivery.source === 'cloudUrl') {
+      if (!isTrustedCloudMediaUrl(delivery.cloudUrl)) {
+        return res.status(404).json({ error: 'Stored cloud file reference is invalid.' });
+      }
+      return res.redirect(302, delivery.cloudUrl);
+    }
+
     const disposition = req.query.download === '1' ? 'attachment' : 'inline';
     res.setHeader('ETag', etag);
     res.setHeader('Content-Type', meta.mimeType);
@@ -2021,6 +2031,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       }
       try {
         const session = await initChunkedUpload({
+          id: parsed.data.id,
           fileName: parsed.data.fileName,
           mimeType: resolvedMime,
           totalBytes: parsed.data.totalBytes,
@@ -2030,6 +2041,8 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           tags: parsed.data.tags,
           notes: parsed.data.notes,
           uploadedBy: req.adminSession!.email,
+          cloudUrl: parsed.data.cloudUrl,
+          cloudPath: parsed.data.cloudPath,
         });
         await storageBackend.flushPendingWrites();
         return res.status(201).json({ ...session, mimeType: resolvedMime });
@@ -2097,7 +2110,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      const { fileName, mimeType, dataBase64, visibility, category, folder, tags, notes } = parsed.data;
+      const { id, fileName, mimeType, dataBase64, visibility, category, folder, tags, notes, cloudUrl, cloudPath } = parsed.data;
       const rawBase64 = (dataBase64.includes(',') ? dataBase64.split(',').pop() || '' : dataBase64).replace(/\s+/g, '');
       let buffer: Buffer;
       try {
@@ -2120,6 +2133,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       }
       try {
         const saved = await saveValidatedUpload({
+          id,
           buffer,
           mimeType: resolvedMime,
           originalName: fileName,
@@ -2129,6 +2143,8 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           tags: tags || [],
           notes: notes || '',
           uploadedBy: req.adminSession!.email,
+          cloudUrl,
+          cloudPath,
         });
         await storageBackend.flushPendingWrites();
         return res.status(201).json({
@@ -2138,6 +2154,47 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         });
       } catch (err: any) {
         return res.status(500).json({ error: err?.message || 'Failed to store uploaded file.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/uploads/register-cloud',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = vaultRegisterCloudSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+      const resolvedMime = resolveVaultMimeType(parsed.data.mimeType, parsed.data.fileName);
+      if (!resolvedMime) {
+        return res.status(400).json({ error: 'Unsupported or restricted file format.' });
+      }
+      try {
+        const saved = await registerCloudBackedUpload({
+          id: parsed.data.id,
+          fileName: parsed.data.fileName,
+          mimeType: resolvedMime,
+          sizeBytes: parsed.data.sizeBytes,
+          sha256: parsed.data.sha256,
+          visibility: parsed.data.visibility || 'public',
+          category: parsed.data.category || 'admin-vault',
+          folder: parsed.data.folder || 'General Archive',
+          tags: parsed.data.tags || [],
+          notes: parsed.data.notes || '',
+          pinned: Boolean(parsed.data.pinned),
+          uploadedBy: req.adminSession!.email,
+          cloudUrl: parsed.data.cloudUrl,
+          cloudPath: parsed.data.cloudPath,
+        });
+        await storageBackend.flushPendingWrites();
+        return res.status(201).json({
+          file: saved,
+          files: listStoredUploads(),
+          stats: listUploadStats(),
+        });
+      } catch (err: any) {
+        return res.status(400).json({ error: err?.message || 'Unable to register cloud upload.' });
       }
     }
   );

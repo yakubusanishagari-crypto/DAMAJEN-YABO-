@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { VaultUploadMime } from './validation.ts';
-import { sanitizeFileName, verifyMagicBytes } from './validation.ts';
+import { isTrustedCloudMediaUrl, sanitizeFileName, verifyMagicBytes } from './validation.ts';
 import { electionStore } from './election.ts';
 import { storageBackend, type StorageBackendHealth } from './storageBackend.ts';
 
@@ -24,6 +24,8 @@ export interface StoredUploadMetadata {
   pinned?: boolean;
   uploadedBy?: string;
   ownerAgentId?: string;
+  cloudUrl?: string;
+  cloudPath?: string;
   createdAt: string;
   updatedAt?: string;
   dataBase64?: string;
@@ -49,6 +51,7 @@ export interface StorageVolumeTelemetry {
 
 interface ChunkedUploadSession {
   uploadId: string;
+  targetUploadId?: string;
   fileName: string;
   mimeType: VaultUploadMime;
   totalBytes: number;
@@ -60,6 +63,8 @@ interface ChunkedUploadSession {
   tags: string[];
   notes: string;
   uploadedBy: string;
+  cloudUrl?: string;
+  cloudPath?: string;
   createdAt: number;
 }
 
@@ -108,6 +113,7 @@ function inferDefaultFolder(category: string, explicitFolder?: string): string {
 function normalizeRecord(item: Partial<StoredUploadMetadata>): StoredUploadMetadata {
   const mime = item.mimeType || 'application/octet-stream';
   const cat = (item.category || 'general').slice(0, 64);
+  const safeCloudUrl = item.cloudUrl && isTrustedCloudMediaUrl(item.cloudUrl) ? item.cloudUrl.trim() : undefined;
   return {
     id: String(item.id || ''),
     originalName: String(item.originalName || 'file'),
@@ -124,6 +130,8 @@ function normalizeRecord(item: Partial<StoredUploadMetadata>): StoredUploadMetad
     ...(item.pinned ? { pinned: true } : {}),
     ...(item.uploadedBy ? { uploadedBy: item.uploadedBy } : {}),
     ...(item.ownerAgentId ? { ownerAgentId: item.ownerAgentId } : {}),
+    ...(safeCloudUrl ? { cloudUrl: safeCloudUrl } : {}),
+    ...(item.cloudPath ? { cloudPath: String(item.cloudPath).slice(0, 300) } : {}),
     createdAt: String(item.createdAt || new Date().toISOString()),
     ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
     ...(typeof item.dataBase64 === 'string' && item.dataBase64.includes(';base64,')
@@ -275,8 +283,14 @@ export async function saveValidatedUpload(params: {
   pinned?: boolean;
   uploadedBy?: string;
   ownerAgentId?: string;
+  cloudUrl?: string;
+  cloudPath?: string;
+  createdAt?: string;
 }): Promise<StoredUploadMetadata & { url: string; deduplicated: boolean }> {
-  const id = params.id || `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
+  const id =
+    params.id && /^upl_[a-zA-Z0-9_-]{8,64}$/.test(params.id)
+      ? params.id
+      : `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
   const sha256 = crypto.createHash('sha256').update(params.buffer).digest('hex');
 
   const blobsDir = getBlobsDir();
@@ -305,6 +319,8 @@ export async function saveValidatedUpload(params: {
       }
     }
 
+    const index = readIndex();
+    const existingRecord = index[id];
     const health = storageBackend.getHealth();
     const inlineFallback =
       !health.isDurable && params.buffer.length <= 1.5 * 1024 * 1024
@@ -312,6 +328,7 @@ export async function saveValidatedUpload(params: {
         : undefined;
 
     const meta = normalizeRecord({
+      ...(existingRecord || {}),
       id,
       originalName: sanitizeFileName(params.originalName),
       mimeType: params.mimeType,
@@ -322,16 +339,18 @@ export async function saveValidatedUpload(params: {
       visibility: params.visibility,
       category: params.category.slice(0, 64),
       folder: inferDefaultFolder(params.category, params.folder),
-      tags: params.tags,
-      notes: params.notes,
-      pinned: params.pinned,
-      uploadedBy: params.uploadedBy,
-      ownerAgentId: params.ownerAgentId ? params.ownerAgentId.slice(0, 128) : undefined,
-      createdAt: new Date().toISOString(),
+      tags: params.tags !== undefined ? params.tags : existingRecord?.tags,
+      notes: params.notes !== undefined ? params.notes : existingRecord?.notes,
+      pinned: params.pinned !== undefined ? params.pinned : existingRecord?.pinned,
+      uploadedBy: params.uploadedBy || existingRecord?.uploadedBy,
+      ownerAgentId: params.ownerAgentId ? params.ownerAgentId.slice(0, 128) : existingRecord?.ownerAgentId,
+      cloudUrl: params.cloudUrl || existingRecord?.cloudUrl,
+      cloudPath: params.cloudPath || existingRecord?.cloudPath,
+      createdAt: params.createdAt || existingRecord?.createdAt || new Date().toISOString(),
+      ...(existingRecord ? { updatedAt: new Date().toISOString() } : {}),
       ...(inlineFallback ? { dataBase64: inlineFallback } : {}),
     });
 
-    const index = readIndex();
     index[id] = meta;
     await writeIndexAndSync(index);
 
@@ -416,6 +435,7 @@ async function loadChunkedSession(uploadId: string): Promise<{ session: ChunkedU
 }
 
 export async function initChunkedUpload(params: {
+  id?: string;
   fileName: string;
   mimeType: VaultUploadMime;
   totalBytes: number;
@@ -425,6 +445,8 @@ export async function initChunkedUpload(params: {
   tags?: string[];
   notes?: string;
   uploadedBy: string;
+  cloudUrl?: string;
+  cloudPath?: string;
 }): Promise<{ uploadId: string; chunkSizeBytes: number; freeDiskBytes: number }> {
   sweepStaleUploadSessions();
   fs.mkdirSync(getStagingDir(), { recursive: true });
@@ -441,8 +463,12 @@ export async function initChunkedUpload(params: {
     throw new Error('Unable to initialize streaming upload session.');
   }
 
+  const targetUploadId =
+    params.id && /^upl_[a-zA-Z0-9_-]{8,64}$/.test(params.id) ? params.id : undefined;
+
   const session: ChunkedUploadSession = {
     uploadId,
+    ...(targetUploadId ? { targetUploadId } : {}),
     fileName: sanitizeFileName(params.fileName),
     mimeType: params.mimeType,
     totalBytes: params.totalBytes,
@@ -454,6 +480,8 @@ export async function initChunkedUpload(params: {
     tags: params.tags || [],
     notes: params.notes || '',
     uploadedBy: params.uploadedBy,
+    ...(params.cloudUrl && isTrustedCloudMediaUrl(params.cloudUrl) ? { cloudUrl: params.cloudUrl.trim() } : {}),
+    ...(params.cloudPath ? { cloudPath: params.cloudPath.slice(0, 300) } : {}),
     createdAt: Date.now(),
   };
 
@@ -605,6 +633,7 @@ export async function completeChunkedUpload(
     }
 
     const saved = await saveValidatedUpload({
+      id: session.targetUploadId,
       buffer: fullBuffer,
       mimeType: session.mimeType,
       originalName: session.fileName,
@@ -614,6 +643,8 @@ export async function completeChunkedUpload(
       tags: session.tags,
       notes: session.notes,
       uploadedBy: session.uploadedBy,
+      cloudUrl: session.cloudUrl,
+      cloudPath: session.cloudPath,
     });
 
     await cleanupRemoteStaging(uploadId, sortedOffsets);
@@ -668,14 +699,20 @@ export async function completeChunkedUpload(
     // Ignore cleanup
   }
 
-  const id = `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
+  const id =
+    session.targetUploadId && /^upl_[a-zA-Z0-9_-]{8,64}$/.test(session.targetUploadId)
+      ? session.targetUploadId
+      : `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
   const health = storageBackend.getHealth();
   const inlineFallback =
     !health.isDurable && actualStat.size <= 1.5 * 1024 * 1024
       ? `data:${session.mimeType};base64,${fs.readFileSync(blobPath).toString('base64')}`
       : undefined;
 
+  const index = readIndex();
+  const existingRecord = index[id];
   const meta = normalizeRecord({
+    ...(existingRecord || {}),
     id,
     originalName: session.fileName,
     mimeType: session.mimeType,
@@ -689,11 +726,13 @@ export async function completeChunkedUpload(
     tags: session.tags,
     notes: session.notes,
     uploadedBy: session.uploadedBy,
-    createdAt: new Date().toISOString(),
+    cloudUrl: session.cloudUrl || existingRecord?.cloudUrl,
+    cloudPath: session.cloudPath || existingRecord?.cloudPath,
+    createdAt: existingRecord?.createdAt || new Date().toISOString(),
+    ...(existingRecord ? { updatedAt: new Date().toISOString() } : {}),
     ...(inlineFallback ? { dataBase64: inlineFallback } : {}),
   });
 
-  const index = readIndex();
   index[id] = meta;
   await writeIndexAndSync(index);
 
@@ -752,6 +791,7 @@ export async function resolveUploadDelivery(
 ): Promise<
   | { source: 'local'; meta: StoredUploadMetadata; filePath: string; fileSize: number }
   | { source: 'remote'; meta: StoredUploadMetadata; remoteKey: string; fileSize: number }
+  | { source: 'cloudUrl'; meta: StoredUploadMetadata; cloudUrl: string; fileSize: number }
   | null
 > {
   if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
@@ -782,6 +822,15 @@ export async function resolveUploadDelivery(
     };
   }
 
+  if (meta.cloudUrl && isTrustedCloudMediaUrl(meta.cloudUrl)) {
+    return {
+      source: 'cloudUrl',
+      meta: stripInlinePayload(meta),
+      cloudUrl: meta.cloudUrl,
+      fileSize: meta.sizeBytes,
+    };
+  }
+
   return null;
 }
 
@@ -796,6 +845,9 @@ export async function loadStoredUpload(id: string): Promise<{
       meta: delivery.meta,
       buffer: fs.readFileSync(delivery.filePath),
     };
+  }
+  if (delivery.source === 'cloudUrl') {
+    return null;
   }
   const remoteBuf = await storageBackend.getObjectBufferRemote(delivery.remoteKey);
   if (!remoteBuf) return null;
@@ -890,10 +942,11 @@ export function listStoredUploads(): Array<StoredUploadMetadata & { url: string;
       const normalized = normalizeRecord(item);
       const hasLocal = Boolean(resolveUploadFilePath(normalized));
       const clean = stripInlinePayload(normalized);
+      const hasTrustedCloud = Boolean(clean.cloudUrl && isTrustedCloudMediaUrl(clean.cloudUrl));
       return {
         ...clean,
         url: `/api/files/${clean.id}`,
-        blobAvailable: hasLocal || (remoteEnabled && Boolean(clean.blobHash)),
+        blobAvailable: hasLocal || (remoteEnabled && Boolean(clean.blobHash)) || hasTrustedCloud,
       };
     })
     .sort((a, b) => {
@@ -902,6 +955,62 @@ export function listStoredUploads(): Array<StoredUploadMetadata & { url: string;
       }
       return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
     });
+}
+
+export async function registerCloudBackedUpload(params: {
+  id?: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  visibility: 'public' | 'private';
+  category: string;
+  folder?: string;
+  tags?: string[];
+  notes?: string;
+  pinned?: boolean;
+  uploadedBy: string;
+  cloudUrl: string;
+  cloudPath?: string;
+}): Promise<StoredUploadMetadata & { url: string; blobAvailable: boolean }> {
+  if (!isTrustedCloudMediaUrl(params.cloudUrl)) {
+    throw new Error('Untrusted cloud storage URL.');
+  }
+  const id =
+    params.id && /^upl_[a-zA-Z0-9_-]{8,64}$/.test(params.id)
+      ? params.id
+      : `upl_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
+  const cleanSha = params.sha256.toLowerCase();
+  const index = readIndex();
+  const existing = index[id];
+  const meta = normalizeRecord({
+    ...(existing || {}),
+    id,
+    originalName: sanitizeFileName(params.fileName),
+    mimeType: params.mimeType,
+    assetKind: inferAssetKind(params.mimeType),
+    sizeBytes: params.sizeBytes,
+    sha256: cleanSha,
+    blobHash: cleanSha,
+    visibility: params.visibility,
+    category: params.category.slice(0, 64),
+    folder: inferDefaultFolder(params.category, params.folder),
+    tags: params.tags !== undefined ? params.tags : existing?.tags,
+    notes: params.notes !== undefined ? params.notes : existing?.notes,
+    pinned: params.pinned !== undefined ? params.pinned : existing?.pinned,
+    uploadedBy: params.uploadedBy || existing?.uploadedBy,
+    cloudUrl: params.cloudUrl.trim(),
+    cloudPath: params.cloudPath || existing?.cloudPath,
+    createdAt: existing?.createdAt || new Date().toISOString(),
+    ...(existing ? { updatedAt: new Date().toISOString() } : {}),
+  });
+  index[id] = meta;
+  await writeIndexAndSync(index);
+  return {
+    ...stripInlinePayload(meta),
+    url: `/api/files/${id}`,
+    blobAvailable: true,
+  };
 }
 
 export async function updateStoredUploadMeta(
@@ -914,6 +1023,8 @@ export async function updateStoredUploadMeta(
     tags?: string[];
     notes?: string;
     pinned?: boolean;
+    cloudUrl?: string;
+    cloudPath?: string;
   }
 ): Promise<(StoredUploadMetadata & { url: string }) | null> {
   if (!/^upl_[a-zA-Z0-9_-]{8,64}$/.test(id)) {
@@ -932,6 +1043,10 @@ export async function updateStoredUploadMeta(
     ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
     ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
     ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+    ...(patch.cloudUrl !== undefined && (patch.cloudUrl === '' || isTrustedCloudMediaUrl(patch.cloudUrl))
+      ? { cloudUrl: patch.cloudUrl || undefined }
+      : {}),
+    ...(patch.cloudPath !== undefined ? { cloudPath: patch.cloudPath } : {}),
     updatedAt: new Date().toISOString(),
   });
 
@@ -1071,7 +1186,7 @@ export async function initializeAndRepairMediaVault(): Promise<void> {
   const index = readIndex();
   let indexModified = false;
 
-  // 1. Clean orphaned missing-blob entries only when no backing blob exists anywhere on disk or remote
+  // 1. Clean orphaned missing-blob entries only when no backing blob exists anywhere (disk, remote, cloudUrl, or inline)
   const remoteEnabled = storageBackend.isRemoteEnabled();
   for (const [id, rawMeta] of Object.entries(index)) {
     if (!rawMeta || !rawMeta.id) {
@@ -1081,8 +1196,10 @@ export async function initializeAndRepairMediaVault(): Promise<void> {
     }
     const norm = normalizeRecord(rawMeta);
     const localResolved = resolveUploadFilePath(norm);
-    if (!localResolved && !remoteEnabled) {
-      // Unrecoverable orphaned stub (blob missing on local disk)
+    const hasCloudUrl = Boolean(norm.cloudUrl && isTrustedCloudMediaUrl(norm.cloudUrl));
+    const hasInline = Boolean(norm.dataBase64 && norm.dataBase64.includes(';base64,'));
+    if (!localResolved && !remoteEnabled && !hasCloudUrl && !hasInline) {
+      // Unrecoverable orphaned stub (blob missing on local disk and no cloud URL)
       delete index[id];
       indexModified = true;
     }
@@ -1170,7 +1287,9 @@ export function ensureVaultInitializedSync(): void {
       continue;
     }
     const norm = normalizeRecord(rawMeta);
-    if (!resolveUploadFilePath(norm) && !remoteEnabled) {
+    const hasCloudUrl = Boolean(norm.cloudUrl && isTrustedCloudMediaUrl(norm.cloudUrl));
+    const hasInline = Boolean(norm.dataBase64 && norm.dataBase64.includes(';base64,'));
+    if (!resolveUploadFilePath(norm) && !remoteEnabled && !hasCloudUrl && !hasInline) {
       delete index[id];
       modified = true;
     }

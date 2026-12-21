@@ -4,6 +4,7 @@ import { GalleryItem } from '../../types';
 import { prepareAndUploadImageFile, uploadLargeFileToVault } from '../../utils/apiSync';
 import { AdminMediaStorageVault } from './AdminMediaStorageVault';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
+import { PersistentImg } from '../PersistentMedia';
 import {
   extractYouTubeId,
   fetchYouTubeMetadata,
@@ -396,9 +397,10 @@ export const AdminGalleryTab: React.FC<Props> = ({
               />
               {newMedia.imageUrl && (
                 <div className="flex items-center gap-3 pt-1">
-                  <img
+                  <PersistentImg
                     src={newMedia.imageUrl}
                     alt="Uploaded media preview"
+                    fallbackSrc="/official_logo.png"
                     className="w-24 h-16 rounded-xl object-cover border border-stone-300 bg-white"
                   />
                   <span className="text-xs font-bold text-emerald-800">
@@ -528,15 +530,15 @@ export const AdminGalleryTab: React.FC<Props> = ({
                   <tr key={item.id} className="hover:bg-stone-50 transition">
                     <td className="p-3">
                       <div className="w-20 h-14 rounded-xl overflow-hidden bg-stone-900 relative border border-stone-300">
-                        <img
+                        <PersistentImg
                           src={thumbUrl}
                           alt={item.title}
-                          className="w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = isVid
+                          fallbackSrc={
+                            isVid
                               ? YOUTUBE_PLACEHOLDER_THUMBNAIL
-                              : 'https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&q=80&w=200';
-                          }}
+                              : 'https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&q=80&w=200'
+                          }
+                          className="w-full h-full object-cover"
                         />
                         {isVid && (
                           <div className="absolute inset-0 bg-black/40 flex items-center justify-center">

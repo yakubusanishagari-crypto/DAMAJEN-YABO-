@@ -3,6 +3,7 @@ import { AlertCircle, Edit, HardDrive, Play, Plus, Save, Search, Trash2, Upload,
 import { NewsArticle } from '../../types';
 import { prepareAndUploadImageFile } from '../../utils/apiSync';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
+import { PersistentImg } from '../PersistentMedia';
 
 interface Props {
   news: NewsArticle[];
@@ -445,9 +446,10 @@ export const AdminNewsTab: React.FC<Props> = ({
                 <span>Choose from Vault</span>
               </button>
               {editingNews.imageUrl && (
-                <img
+                <PersistentImg
                   src={editingNews.imageUrl}
                   alt={editingNews.title}
+                  fallbackSrc={DEFAULT_NEWS_IMAGE}
                   className="w-16 h-11 rounded-lg object-cover border border-stone-300"
                 />
               )}
@@ -514,13 +516,11 @@ export const AdminNewsTab: React.FC<Props> = ({
                   <tr key={n.id} className="hover:bg-stone-50 transition">
                     <td className="p-3">
                       <div className="w-16 h-12 rounded-lg overflow-hidden bg-stone-900 relative border border-stone-200">
-                        <img
+                        <PersistentImg
                           src={n.imageUrl}
                           alt={n.title}
+                          fallbackSrc={DEFAULT_NEWS_IMAGE}
                           className="w-full h-full object-cover"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = DEFAULT_NEWS_IMAGE;
-                          }}
                         />
                         {n.videoUrl && (
                           <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
