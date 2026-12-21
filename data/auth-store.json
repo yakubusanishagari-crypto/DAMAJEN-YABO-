@@ -12,7 +12,7 @@
       "mustChangePassword": false,
       "failedAttempts": 0,
       "lockedUntil": null,
-      "lastLoginAt": "2026-12-21T09:56:25.218Z",
+      "lastLoginAt": "2026-12-21T13:53:26.192Z",
       "passwordUpdatedAt": "2026-12-16T21:42:57.167Z",
       "createdAt": "2026-12-16T21:32:51.038Z",
       "rotatedEnvFingerprint": null,
@@ -54,6 +54,106 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "aud-1797861208011-c8d6ca",
+      "timestamp": "2026-12-21T13:53:28.011Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxxc56ej_e3f91e989af7 (townhall-speech-copy.mp4)."
+    },
+    {
+      "id": "aud-1797861208000-96dad5",
+      "timestamp": "2026-12-21T13:53:28.000Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxxc56e3_e780e9af5b1c (townhall-keynote-final.mp4)."
+    },
+    {
+      "id": "aud-1797861207995-757d6a",
+      "timestamp": "2026-12-21T13:53:27.995Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Metadata Updated",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Updated metadata for townhall-keynote-final.mp4 (folder: Gallery & Videos, visibility: public, pinned: false)."
+    },
+    {
+      "id": "aud-1797861207981-c37707",
+      "timestamp": "2026-12-21T13:53:27.981Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Committed",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Stored townhall-speech-copy.mp4 (2520 bytes, News & Press) [deduplicated]."
+    },
+    {
+      "id": "aud-1797861207969-a10971",
+      "timestamp": "2026-12-21T13:53:27.970Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Metadata Updated",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Updated metadata for townhall-speech.mp4 (folder: Gallery & Videos, visibility: public, pinned: true)."
+    },
+    {
+      "id": "aud-1797861207964-a8eaaf",
+      "timestamp": "2026-12-21T13:53:27.964Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Committed",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Stored townhall-speech.mp4 (2520 bytes, Gallery & Videos)."
+    },
+    {
+      "id": "aud-1797861207926-0e3d1d",
+      "timestamp": "2026-12-21T13:53:27.926Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxxc55mf_1a901d6cc118 (gallery-photo.JPG)."
+    },
+    {
+      "id": "aud-1797861207251-06438b",
+      "timestamp": "2026-12-21T13:53:27.251Z",
+      "email": "Public Upload",
+      "role": "Citizen",
+      "action": "Invalid Upload File Signature Blocked",
+      "status": "BLOCKED",
+      "ip": "127.0.0.1",
+      "details": "Rejected fake-image.jpg claiming image/jpeg due to magic-byte mismatch."
+    },
+    {
+      "id": "aud-1797861206194-5d4313",
+      "timestamp": "2026-12-21T13:53:26.194Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1797861206091-c1e49c",
+      "timestamp": "2026-12-21T13:53:26.091Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
     {
       "id": "aud-1797846986936-1561f1",
       "timestamp": "2026-12-21T09:56:26.936Z",
@@ -1372,54 +1472,28 @@
       "ip": "serverless-rehydrated"
     },
     {
-      "id": "c60df6ec9ba58b313230dd89062b6717f0c83f8053b1be65e3303eb33dacc0ea",
+      "id": "176d80ca8a1a9c81e1e9f54fa4b3c1e900dd7402e698f53002a0a35f04126314",
       "userId": "usr-1",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "scope": "FULL_ACCESS",
       "rememberMe": false,
-      "createdAt": 1797846797242,
-      "lastActivityAt": 1797846797242,
-      "expiresAt": 1797875597242,
+      "createdAt": 1797861206090,
+      "lastActivityAt": 1797861206090,
+      "expiresAt": 1797890006090,
       "idleTimeoutMs": 1800000,
       "ip": "127.0.0.1"
     },
     {
-      "id": "4e242e7e66e0b781526a669080415f89e8e9d5cef3cbbf55cab0adb945a44dea",
+      "id": "f066fe425f19abb9cab18291b48b36178a54b7045c1668265309716868ff271d",
       "userId": "usr-1",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "scope": "FULL_ACCESS",
       "rememberMe": false,
-      "createdAt": 1797846797350,
-      "lastActivityAt": 1797846798939,
-      "expiresAt": 1797875597350,
-      "idleTimeoutMs": 1800000,
-      "ip": "127.0.0.1"
-    },
-    {
-      "id": "01a3efa6047ba7d34fa249c8679093ac3515e21691e6ede7fd5d889ed9b8d0f0",
-      "userId": "usr-1",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "scope": "FULL_ACCESS",
-      "rememberMe": false,
-      "createdAt": 1797846985114,
-      "lastActivityAt": 1797846985114,
-      "expiresAt": 1797875785114,
-      "idleTimeoutMs": 1800000,
-      "ip": "127.0.0.1"
-    },
-    {
-      "id": "52b58a5a5f09306d4ad155910f7a7fbe2f17f937eb820c879400deb4ea48a788",
-      "userId": "usr-1",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "scope": "FULL_ACCESS",
-      "rememberMe": false,
-      "createdAt": 1797846985218,
-      "lastActivityAt": 1797846986935,
-      "expiresAt": 1797875785218,
+      "createdAt": 1797861206193,
+      "lastActivityAt": 1797861208008,
+      "expiresAt": 1797890006193,
       "idleTimeoutMs": 1800000,
       "ip": "127.0.0.1"
     }
