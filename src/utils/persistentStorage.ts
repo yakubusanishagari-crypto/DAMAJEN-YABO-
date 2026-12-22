@@ -85,7 +85,7 @@ export interface StoredAdminRecordsSnapshot {
   savedAt: string;
 }
 
-export function mergeRecordsById<T extends { id?: string; updatedAt?: string }>(
+export function mergeRecordsById<T extends { id?: string; updatedAt?: string; passwordUpdatedAt?: string }>(
   primary: T[],
   secondary: T[]
 ): T[] {
@@ -99,12 +99,20 @@ export function mergeRecordsById<T extends { id?: string; updatedAt?: string }>(
     if (!prev) {
       byId.set(String(item.id), item);
     } else {
-      // Preserve non-empty password on admin agent mirror if server/secondary omitted it
-      const prevPwd = (prev as Record<string, unknown>).password;
-      const nextPwd = (item as Record<string, unknown>).password;
-      const merged = { ...prev, ...item } as Record<string, unknown>;
-      if (!nextPwd && typeof prevPwd === 'string' && prevPwd) {
-        merged.password = prevPwd;
+      const prevRec = prev as Record<string, unknown>;
+      const nextRec = item as Record<string, unknown>;
+      const prevTime = Date.parse(String(prevRec.passwordUpdatedAt || prevRec.updatedAt || '')) || 0;
+      const nextTime = Date.parse(String(nextRec.passwordUpdatedAt || nextRec.updatedAt || '')) || 0;
+      const secondaryIsStrictlyNewer = prevTime > 0 && nextTime > 0 && prevTime > nextTime;
+
+      const base = secondaryIsStrictlyNewer ? nextRec : prevRec;
+      const winner = secondaryIsStrictlyNewer ? prevRec : nextRec;
+      const merged = { ...base, ...winner } as Record<string, unknown>;
+
+      const winnerPwd = winner.password;
+      const basePwd = base.password;
+      if ((!winnerPwd || typeof winnerPwd !== 'string') && typeof basePwd === 'string' && basePwd) {
+        merged.password = basePwd;
       }
       byId.set(String(item.id), merged as T);
     }

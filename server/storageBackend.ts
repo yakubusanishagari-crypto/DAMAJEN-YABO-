@@ -246,7 +246,7 @@ class S3CompatibleClient {
   public async getObjectBuffer(key: string): Promise<Buffer | null> {
     const emptyHash = sha256Hex('');
     const { url, headers } = this.signHeaders('GET', key, emptyHash);
-    const res = await fetch(url, { method: 'GET', headers });
+    const res = await fetch(url, { method: 'GET', headers, cache: 'no-store' });
     if (res.status === 404) return null;
     if (!res.ok) {
       throw new Error(`S3 GET ${key} failed (${res.status})`);
@@ -329,17 +329,22 @@ class VercelBlobClient {
     return resolved;
   }
 
-  private async resolveDownloadUrl(key: string): Promise<string | null> {
+  private async resolveDownloadUrl(key: string, bypassCache = false): Promise<string | null> {
     const pathname = this.fullPath(key);
-    const cached = this.urlCache.get(pathname);
-    if (cached) return cached;
+    const shouldBypass = bypassCache || key.startsWith('state/');
+    if (!shouldBypass) {
+      const cached = this.urlCache.get(pathname);
+      if (cached) return cached;
+    }
 
     const listUrl = `${this.cfg.apiBaseUrl}?prefix=${encodeURIComponent(pathname)}&limit=5`;
     const res = await fetch(listUrl, {
       method: 'GET',
+      cache: 'no-store',
       headers: {
         Authorization: `Bearer ${this.cfg.token}`,
         'x-api-version': '7',
+        'Cache-Control': 'no-cache',
       },
     });
     if (!res.ok) return null;
@@ -348,7 +353,7 @@ class VercelBlobClient {
     };
     const exact = (data.blobs || []).find((b) => b.pathname === pathname);
     const foundUrl = exact?.downloadUrl || exact?.url || null;
-    if (foundUrl) {
+    if (foundUrl && !key.startsWith('state/')) {
       this.urlCache.set(pathname, foundUrl);
     }
     return foundUrl;
@@ -360,9 +365,13 @@ class VercelBlobClient {
   }
 
   public async getObjectBuffer(key: string): Promise<Buffer | null> {
-    const resolved = await this.resolveDownloadUrl(key);
+    const isStateKey = key.startsWith('state/');
+    const resolved = await this.resolveDownloadUrl(key, isStateKey);
     if (!resolved) return null;
-    const res = await fetch(resolved);
+    const res = await fetch(resolved, {
+      cache: 'no-store',
+      headers: isStateKey ? { 'Cache-Control': 'no-cache' } : undefined,
+    });
     if (res.status === 404) {
       this.urlCache.delete(this.fullPath(key));
       return null;
@@ -431,7 +440,10 @@ class StorageBackendManager {
   private pendingWrites = new Set<Promise<void>>();
   private hydrationPromise: Promise<void> | null = null;
   private hydratedOnce = false;
-  private hydrationListeners: Array<() => void> = [];
+  private lastHydratedAt = 0;
+  private lastRemoteHashes = new Map<string, string>();
+  private readonly stateSyncTtlMs = 4000;
+  private hydrationListeners: Array<(changedKeys?: string[]) => void> = [];
 
   constructor() {
     this.refreshConfig();
@@ -527,7 +539,7 @@ class StorageBackendManager {
     };
   }
 
-  public registerHydrationListener(listener: () => void): void {
+  public registerHydrationListener(listener: (changedKeys?: string[]) => void): void {
     this.hydrationListeners.push(listener);
   }
 
@@ -618,51 +630,93 @@ class StorageBackendManager {
     } catch {
       // Non-fatal in read-only runtimes
     }
+    const remoteKey = `state/${remoteStateKey}`;
+    this.lastRemoteHashes.set(remoteKey, sha256Hex(serializedJson));
     if (this.isRemoteEnabled()) {
-      void this.enqueueRemotePut(`state/${remoteStateKey}`, serializedJson, 'application/json');
+      void this.enqueueRemotePut(remoteKey, serializedJson, 'application/json');
     }
   }
 
-  public async ensureRemoteHydrated(): Promise<void> {
+  private getStateTargets(): Array<{ stateName: string; remoteKey: string; localPath: string }> {
+    return [
+      { stateName: 'uploads-index.json', remoteKey: 'state/uploads-index.json', localPath: path.join(this.getUploadsDir(), 'index.json') },
+      { stateName: 'app-store.json', remoteKey: 'state/app-store.json', localPath: this.getStoreFilePath('app-store.json') },
+      { stateName: 'auth-store.json', remoteKey: 'state/auth-store.json', localPath: this.getStoreFilePath('auth-store.json') },
+      { stateName: 'election-store.json', remoteKey: 'state/election-store.json', localPath: this.getStoreFilePath('election-store.json') },
+    ];
+  }
+
+  private async pullRemoteTargets(
+    targets: Array<{ stateName: string; remoteKey: string; localPath: string }>
+  ): Promise<string[]> {
+    // Ensure any local queued writes finish before pulling remote state
+    await this.flushPendingWrites();
+    const changedKeys: string[] = [];
+
+    await Promise.all(
+      targets.map(async ({ stateName, remoteKey, localPath }) => {
+        try {
+          const buf = await this.getObjectBufferRemote(remoteKey);
+          if (!buf || buf.length === 0) return;
+          const remoteHash = sha256Hex(buf);
+          // Verify JSON integrity before updating local store
+          JSON.parse(buf.toString('utf-8'));
+          let localHash = '';
+          try {
+            if (fs.existsSync(localPath)) {
+              localHash = sha256Hex(fs.readFileSync(localPath));
+            }
+          } catch {
+            // Ignore local read error
+          }
+          this.lastRemoteHashes.set(remoteKey, remoteHash);
+          if (localHash !== remoteHash) {
+            this.writeLocalAtomic(localPath, buf, 0o600);
+            changedKeys.push(stateName);
+          }
+        } catch {
+          // Keep existing local copy if remote copy is missing or invalid
+        }
+      })
+    );
+
+    if (changedKeys.length > 0) {
+      for (const listener of this.hydrationListeners) {
+        try {
+          listener(changedKeys);
+        } catch {
+          // Ignore reload listener error
+        }
+      }
+    }
+    return changedKeys;
+  }
+
+  public async refreshStateNow(
+    stateName?: 'election-store.json' | 'auth-store.json' | 'app-store.json' | 'uploads-index.json'
+  ): Promise<boolean> {
+    if (!this.isRemoteEnabled()) return false;
+    const allTargets = this.getStateTargets();
+    const targets = stateName ? allTargets.filter((t) => t.stateName === stateName) : allTargets;
+    const changed = await this.pullRemoteTargets(targets);
+    if (!stateName) {
+      this.hydratedOnce = true;
+      this.lastHydratedAt = Date.now();
+    }
+    return changed.length > 0;
+  }
+
+  public async ensureRemoteHydrated(options?: { force?: boolean; minIntervalMs?: number }): Promise<void> {
     if (!this.isRemoteEnabled()) return;
-    if (this.hydratedOnce) return;
+    const minIntervalMs = options?.minIntervalMs ?? this.stateSyncTtlMs;
+    const isFresh = this.hydratedOnce && !options?.force && Date.now() - this.lastHydratedAt < minIntervalMs;
+    if (isFresh) return;
     if (this.hydrationPromise) return this.hydrationPromise;
 
     this.hydrationPromise = (async () => {
-      const stateTargets: Array<{ remoteKey: string; localPath: string }> = [
-        { remoteKey: 'state/uploads-index.json', localPath: path.join(this.getUploadsDir(), 'index.json') },
-        { remoteKey: 'state/app-store.json', localPath: this.getStoreFilePath('app-store.json') },
-        { remoteKey: 'state/auth-store.json', localPath: this.getStoreFilePath('auth-store.json') },
-        { remoteKey: 'state/election-store.json', localPath: this.getStoreFilePath('election-store.json') },
-      ];
-
-      let restoredAny = false;
-      await Promise.all(
-        stateTargets.map(async ({ remoteKey, localPath }) => {
-          try {
-            const buf = await this.getObjectBufferRemote(remoteKey);
-            if (buf && buf.length > 0) {
-              // Verify JSON before overwriting local file
-              JSON.parse(buf.toString('utf-8'));
-              this.writeLocalAtomic(localPath, buf, 0o600);
-              restoredAny = true;
-            }
-          } catch {
-            // Keep existing local copy if remote copy is missing or invalid
-          }
-        })
-      );
-
+      await this.pullRemoteTargets(this.getStateTargets());
       this.hydratedOnce = true;
-      if (restoredAny) {
-        for (const listener of this.hydrationListeners) {
-          try {
-            listener();
-          } catch {
-            // Ignore reload listener error
-          }
-        }
-      }
+      this.lastHydratedAt = Date.now();
     })().finally(() => {
       this.hydrationPromise = null;
     });
@@ -672,6 +726,8 @@ class StorageBackendManager {
 
   public resetHydrationStateForTests(): void {
     this.hydratedOnce = false;
+    this.lastHydratedAt = 0;
+    this.lastRemoteHashes.clear();
     this.hydrationPromise = null;
     this.refreshConfig();
   }

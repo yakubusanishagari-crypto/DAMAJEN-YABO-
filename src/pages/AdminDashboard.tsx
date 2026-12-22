@@ -473,7 +473,14 @@ export const AdminDashboard: React.FC<Props> = ({
           const missingAgents = combinedAgents.filter(a => a.id && !srvAgentIds.has(a.id));
           const agentsNeedingPwd = combinedAgents.filter(a => {
             const srv = (electionData.agents || []).find(s => s.id === a.id);
-            return srv && !srv.password && Boolean(a.password);
+            if (!srv || !a.password) return false;
+            if (!srv.password) return true;
+            if (srv.password !== a.password) {
+              const backupTime = Date.parse(a.passwordUpdatedAt || a.updatedAt || '') || 0;
+              const srvTime = Date.parse(srv.passwordUpdatedAt || srv.updatedAt || '') || 0;
+              return backupTime >= srvTime;
+            }
+            return false;
           });
 
           const localReports = (localSnap?.electionReports || []) as ElectionReport[];

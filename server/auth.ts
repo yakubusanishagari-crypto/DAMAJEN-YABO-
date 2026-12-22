@@ -479,8 +479,10 @@ class AuthEngine {
 
   constructor() {
     this.state = this.loadState();
-    storageBackend.registerHydrationListener(() => {
-      this.reloadState();
+    storageBackend.registerHydrationListener((changedKeys) => {
+      if (!changedKeys || changedKeys.includes('auth-store.json')) {
+        this.reloadState();
+      }
     });
   }
 

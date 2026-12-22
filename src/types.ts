@@ -196,7 +196,9 @@ export interface PollingUnitAgentLink {
   uniqueToken: string;
   token?: string;
   password: string;
+  passwordUpdatedAt?: string;
   createdAt: string;
+  updatedAt?: string;
   isUsed: boolean;
   status?: 'PENDING' | 'SUBMITTED' | 'VERIFIED' | 'REVOKED' | 'SUSPENDED' | string;
   // Agent ID Card Enrollment & Admin Approval Fields

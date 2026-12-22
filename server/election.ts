@@ -639,12 +639,23 @@ function clearAgentCookie(res: express.Response, req: express.Request) {
   });
 }
 
+function normalizeCredentialInput(raw: string): string {
+  return raw
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ')
+    .trim();
+}
+
 export class ElectionBackendStore {
   public state: ElectionDatabaseState;
 
   constructor() {
     this.state = this.loadState();
-    storageBackend.registerHydrationListener(() => this.reloadState());
+    storageBackend.registerHydrationListener((changedKeys) => {
+      if (!changedKeys || changedKeys.includes('election-store.json')) {
+        this.reloadState();
+      }
+    });
   }
 
   public reloadState(): void {
@@ -960,8 +971,12 @@ export const electionStore = new ElectionBackendStore();
 
 // ==================== EXPRESS ROUTES ====================
 
-function requireAgentAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const resolved = electionStore.resolveAgentSession(req);
+async function requireAgentAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+  let resolved = electionStore.resolveAgentSession(req);
+  if ((!resolved.session || !resolved.agent) && storageBackend.isRemoteEnabled()) {
+    await storageBackend.refreshStateNow('election-store.json').catch(() => false);
+    resolved = electionStore.resolveAgentSession(req);
+  }
   if (!resolved.session || !resolved.agent) {
     return res.status(401).json({
       error: 'Agent session required. Please log in with your Polling Unit Agent credentials.',
@@ -1073,13 +1088,17 @@ export function mountElectionRoutes(app: express.Application) {
   });
 
   // 3. Agent Self-Registration (Pending Admin Approval)
-  app.post('/api/agents/register', (req, res) => {
+  app.post('/api/agents/register', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'agent-register', 10, 15 * 60 * 1000);
     if (!rate.allowed) {
       return res.status(429).json({
         error: `Too many registration requests. Try again in ${rate.retryAfterSeconds} seconds.`,
       });
+    }
+
+    if (storageBackend.isRemoteEnabled()) {
+      await storageBackend.refreshStateNow('election-store.json').catch(() => false);
     }
 
     const parsed = agentSelfRegisterSchema.safeParse(req.body);
@@ -1098,13 +1117,14 @@ export function mountElectionRoutes(app: express.Application) {
       });
     }
 
-    const cleanWard = d.ward.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    const token = `${cleanWard || 'pu'}-${crypto.randomBytes(2).toString('hex')}`;
+    const token = generateUniqueAgentToken(d.ward, electionStore.state.agents);
+    const plainPassword = normalizeCredentialInput(d.password);
     const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = hashPassword(d.password, salt);
+    const passwordHash = hashPassword(plainPassword, salt);
+    const encryptedPassword = encryptAdminSecret(plainPassword);
     const nowDisplay = new Date().toLocaleString();
     const nowIso = new Date().toISOString();
-    const id = `ag-${Date.now().toString(36)}`;
+    const id = `ag-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
 
     const newAgent: StoredAgentRecord = {
       id,
@@ -1113,6 +1133,8 @@ export function mountElectionRoutes(app: express.Application) {
       password: '',
       passwordHash,
       passwordSalt: salt,
+      encryptedPassword,
+      passwordUpdatedAt: nowIso,
       agentName: d.fullName,
       fullName: d.fullName,
       gender: d.gender,
@@ -1168,6 +1190,7 @@ export function mountElectionRoutes(app: express.Application) {
     });
 
     const { token: sessionToken } = electionStore.createAgentSession(newAgent, ip);
+    await storageBackend.flushPendingWrites();
     setAgentCookie(res, sessionToken, req);
 
     return res.status(201).json({
@@ -1195,17 +1218,22 @@ export function mountElectionRoutes(app: express.Application) {
       return res.status(400).json({ error: formatZodError(parsed.error) });
     }
 
-    let rawIdentifier = parsed.data.identifier.trim();
-    let rawPassword = parsed.data.password.trim();
+    if (storageBackend.isRemoteEnabled()) {
+      await storageBackend.refreshStateNow('election-store.json').catch(() => false);
+    }
+
+    let rawIdentifier = normalizeCredentialInput(parsed.data.identifier);
+    let rawPassword = normalizeCredentialInput(parsed.data.password);
 
     if (rawIdentifier.includes('agent_token=') || rawIdentifier.includes('http')) {
       try {
-        const q = rawIdentifier.includes('?') ? rawIdentifier.split('?')[1] : rawIdentifier;
+        const noHash = rawIdentifier.split('#')[0];
+        const q = noHash.includes('?') ? noHash.split('?')[1] : noHash;
         const sp = new URLSearchParams(q);
         const t = sp.get('agent_token') || sp.get('token');
         const p = sp.get('pwd') || sp.get('password');
-        if (t) rawIdentifier = t.trim();
-        if (p && !rawPassword) rawPassword = p.trim();
+        if (t) rawIdentifier = normalizeCredentialInput(t);
+        if (p && !rawPassword) rawPassword = normalizeCredentialInput(p);
       } catch {
         // ignore URL parse error
       }
@@ -1290,7 +1318,7 @@ export function mountElectionRoutes(app: express.Application) {
         ? verifyPasswordHash(rawPassword, matched.passwordSalt, matched.passwordHash)
         : false) ||
       (matched.password && matched.password === rawPassword) ||
-      (isSeededInitial && rawPassword.toUpperCase() === MASTER_CAMPAIGN_KEY);
+      (isSeededInitial && !matched.passwordUpdatedAt && rawPassword.toUpperCase() === MASTER_CAMPAIGN_KEY);
 
     if (!pwdValid) {
       electionStore.logAudit({
@@ -1420,7 +1448,7 @@ export function mountElectionRoutes(app: express.Application) {
   });
 
   // 7. Agent Digital ID Card Enrollment Submission
-  app.post('/api/agents/id-card/enroll', requireAgentAuth, (req, res) => {
+  app.post('/api/agents/id-card/enroll', requireAgentAuth, async (req, res) => {
     const agent = (req as AgentReq).agentRecord!;
     const ip = authEngine.getClientIp(req);
     const parsed = agentIdEnrollmentSchema.safeParse(req.body);
@@ -1518,6 +1546,7 @@ export function mountElectionRoutes(app: express.Application) {
       details: `Agent ${d.fullName} enrolled ID card ${cardNumber} pending approval.`,
     });
 
+    await storageBackend.flushPendingWrites();
     return res.json({
       agent: electionStore.sanitizeAgentForClient(updatedAgent),
       idCard: cardRecord,
@@ -1614,7 +1643,7 @@ export function mountElectionRoutes(app: express.Application) {
   });
 
   // 9. Polling Unit Election Report Submission (Anti-Duplicate & Server Math Validation)
-  app.post('/api/agents/reports', requireAgentAuth, (req, res) => {
+  app.post('/api/agents/reports', requireAgentAuth, async (req, res) => {
     const agent = (req as AgentReq).agentRecord!;
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'agent-report', 25, 10 * 60 * 1000);
@@ -1748,6 +1777,7 @@ export function mountElectionRoutes(app: express.Application) {
       details: `PU ${agent.pollingUnitCode}: Valid=${d.totalValidVotes}, Danmaje=${d.danmajeVotes}, Opp=${d.opponentVotes}.`,
     });
 
+    await storageBackend.flushPendingWrites();
     return res.status(existingReport ? 200 : 201).json({
       report,
       agent: agIdx >= 0 ? electionStore.sanitizeAgentForClient(electionStore.state.agents[agIdx]) : undefined,
@@ -1886,6 +1916,7 @@ export function mountElectionRoutes(app: express.Application) {
       details: `Bound Form EC8A (${saved.sha256.slice(0, 12)}...) to Report ${linkedReport.id}.`,
     });
 
+    await storageBackend.flushPendingWrites();
     return res.status(201).json({
       document: ec8aDoc,
       report: linkedReport,
@@ -1894,7 +1925,7 @@ export function mountElectionRoutes(app: express.Application) {
   });
 
   // 11. Agent Field Incident Logging
-  app.post('/api/agents/incidents', requireAgentAuth, (req, res) => {
+  app.post('/api/agents/incidents', requireAgentAuth, async (req, res) => {
     const agent = (req as AgentReq).agentRecord!;
     const ip = authEngine.getClientIp(req);
     const parsed = agentIncidentSchema.safeParse(req.body);
@@ -1940,10 +1971,11 @@ export function mountElectionRoutes(app: express.Application) {
       details: `${parsed.data.category} (${parsed.data.severity}) at ${agent.pollingUnitName}.`,
     });
 
+    await storageBackend.flushPendingWrites();
     return res.status(201).json(incident);
   });
 
-  app.post('/api/agents/notifications/:id/read', requireAgentAuth, (req, res) => {
+  app.post('/api/agents/notifications/:id/read', requireAgentAuth, async (req, res) => {
     const agent = (req as AgentReq).agentRecord!;
     const effectiveToken = agent.token || agent.uniqueToken;
     const note = electionStore.state.notifications.find(
@@ -1953,6 +1985,7 @@ export function mountElectionRoutes(app: express.Application) {
     note.isRead = true;
     note.updatedAt = new Date().toISOString();
     electionStore.saveState();
+    await storageBackend.flushPendingWrites();
     return res.json(note);
   });
 
@@ -1961,7 +1994,10 @@ export function mountElectionRoutes(app: express.Application) {
   app.get(
     '/api/admin/election/overview',
     requireAdminAuth(),
-    (_req, res) => {
+    async (_req, res) => {
+      if (storageBackend.isRemoteEnabled()) {
+        await storageBackend.refreshStateNow('election-store.json').catch(() => false);
+      }
       const analytics = electionStore.computeAnalyticsSummary();
       return res.json({
         agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForAdmin(a)),
@@ -2135,6 +2171,10 @@ export function mountElectionRoutes(app: express.Application) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
 
+      if (storageBackend.isRemoteEnabled()) {
+        await storageBackend.refreshStateNow('election-store.json').catch(() => false);
+      }
+
       const d = parsed.data;
       let restoredAgents = 0;
       let restoredReports = 0;
@@ -2149,8 +2189,8 @@ export function mountElectionRoutes(app: express.Application) {
         if (!id || !tok || !name) continue;
 
         const existingIdx = electionStore.state.agents.findIndex((a) => a.id === id || a.token === tok || a.uniqueToken === tok);
+        const rawPwd = normalizeCredentialInput(typeof raw.password === 'string' ? raw.password : '');
         if (existingIdx === -1) {
-          const rawPwd = typeof raw.password === 'string' ? raw.password.trim() : '';
           const salt = rawPwd.length >= 4 ? crypto.randomBytes(16).toString('hex') : undefined;
           const passwordHash = rawPwd.length >= 4 && salt ? hashPassword(rawPwd, salt) : undefined;
           const encryptedPassword = rawPwd.length >= 4 ? encryptAdminSecret(rawPwd) : undefined;
@@ -2172,7 +2212,9 @@ export function mountElectionRoutes(app: express.Application) {
             passwordHash,
             passwordSalt: salt,
             encryptedPassword,
-            passwordUpdatedAt: encryptedPassword ? nowIso : undefined,
+            passwordUpdatedAt: encryptedPassword
+              ? (typeof raw.passwordUpdatedAt === 'string' && raw.passwordUpdatedAt) || nowIso
+              : undefined,
             partyName: typeof raw.partyName === 'string' && raw.partyName.trim() ? raw.partyName.trim() : 'APC',
             designation: typeof raw.designation === 'string' && raw.designation.trim() ? raw.designation.trim() : 'Polling Unit Agent',
             status: typeof raw.status === 'string' && raw.status.trim() ? raw.status.trim() : 'ACTIVE',
@@ -2187,14 +2229,54 @@ export function mountElectionRoutes(app: express.Application) {
           electionStore.state.agents.push(newAgent);
           restoredAgents++;
         } else {
-          // If server agent exists without encryptedPassword (e.g. cold restart), preserve or restore hash if needed
+          // Synchronize credentials cleanly even when bundled seed or prior deploy already had an older passwordHash
           const existing = electionStore.state.agents[existingIdx];
-          const rawPwd = typeof raw.password === 'string' ? raw.password.trim() : '';
-          if (rawPwd.length >= 4 && !existing.encryptedPassword && !existing.passwordHash) {
-            const salt = crypto.randomBytes(16).toString('hex');
-            existing.passwordSalt = salt;
-            existing.passwordHash = hashPassword(rawPwd, salt);
-            existing.encryptedPassword = encryptAdminSecret(rawPwd);
+          let modified = false;
+          if (rawPwd.length >= 4) {
+            const currentPlain = existing.encryptedPassword ? decryptAdminSecret(existing.encryptedPassword) : '';
+            const alreadyMatchesHash = Boolean(
+              existing.passwordHash &&
+                existing.passwordSalt &&
+                verifyPasswordHash(rawPwd, existing.passwordSalt, existing.passwordHash)
+            );
+            const incomingPwdTime = Date.parse(String(raw.passwordUpdatedAt || raw.updatedAt || '')) || 0;
+            const existingPwdTime = Date.parse(String(existing.passwordUpdatedAt || '')) || 0;
+
+            if (!alreadyMatchesHash && (!existing.encryptedPassword || incomingPwdTime >= existingPwdTime)) {
+              const salt = crypto.randomBytes(16).toString('hex');
+              existing.passwordSalt = salt;
+              existing.passwordHash = hashPassword(rawPwd, salt);
+              existing.encryptedPassword = encryptAdminSecret(rawPwd);
+              existing.passwordUpdatedAt =
+                (typeof raw.passwordUpdatedAt === 'string' && raw.passwordUpdatedAt) || new Date().toISOString();
+              existing.updatedAt = new Date().toISOString();
+              modified = true;
+            } else if (alreadyMatchesHash && currentPlain !== rawPwd) {
+              existing.encryptedPassword = encryptAdminSecret(rawPwd);
+              if (!existing.passwordUpdatedAt && typeof raw.passwordUpdatedAt === 'string' && raw.passwordUpdatedAt) {
+                existing.passwordUpdatedAt = raw.passwordUpdatedAt;
+              }
+              modified = true;
+            }
+          }
+
+          const incomingUpdated = Date.parse(String(raw.updatedAt || '')) || 0;
+          const existingUpdated = Date.parse(String(existing.updatedAt || '')) || 0;
+          if (incomingUpdated > existingUpdated) {
+            if (typeof raw.status === 'string' && raw.status.trim() && existing.status !== 'VERIFIED') {
+              existing.status = raw.status.trim();
+            }
+            if (typeof raw.idCardNumber === 'string' && raw.idCardNumber.trim() && !existing.idCardNumber) {
+              existing.idCardNumber = raw.idCardNumber.trim();
+            }
+            if (typeof raw.passportPhotoUrl === 'string' && raw.passportPhotoUrl.trim() && !existing.passportPhotoUrl) {
+              existing.passportPhotoUrl = raw.passportPhotoUrl.trim();
+            }
+            existing.updatedAt = String(raw.updatedAt);
+            modified = true;
+          }
+
+          if (modified) {
             restoredAgents++;
           }
         }
@@ -2315,7 +2397,7 @@ export function mountElectionRoutes(app: express.Application) {
   app.delete(
     '/api/admin/agents/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const before = electionStore.state.agents.length;
       electionStore.state.agents = electionStore.state.agents.filter((a) => a.id !== req.params.id);
       if (electionStore.state.agents.length === before) {
@@ -2323,6 +2405,7 @@ export function mountElectionRoutes(app: express.Application) {
       }
       electionStore.state.agentAssignments = electionStore.state.agentAssignments.filter((asg) => asg.agentId !== req.params.id);
       electionStore.saveState();
+      await storageBackend.flushPendingWrites();
 
       electionStore.logAudit({
         actorEmail: req.adminSession!.email,
@@ -2334,6 +2417,7 @@ export function mountElectionRoutes(app: express.Application) {
         ip: authEngine.getClientIp(req),
         details: `Removed agent ${req.params.id} from constituency register.`,
       });
+      await storageBackend.flushPendingWrites();
       return res.json({ success: true });
     }
   );
@@ -2342,7 +2426,7 @@ export function mountElectionRoutes(app: express.Application) {
   app.post(
     '/api/admin/id-cards/:agentId/approve',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.agentId);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const agent = electionStore.state.agents[idx];
@@ -2415,6 +2499,7 @@ export function mountElectionRoutes(app: express.Application) {
         details: `Approved ID card ${cardNumber} for ${updated.fullName || updated.agentName}.`,
       });
 
+      await storageBackend.flushPendingWrites();
       return res.json(electionStore.sanitizeAgentForAdmin(updated));
     }
   );
@@ -2422,7 +2507,7 @@ export function mountElectionRoutes(app: express.Application) {
   app.post(
     '/api/admin/id-cards/:agentId/reject',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.agentId);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const agent = electionStore.state.agents[idx];
@@ -2488,6 +2573,7 @@ export function mountElectionRoutes(app: express.Application) {
         details: `Rejected enrollment for ${agent.fullName || agent.agentName}: ${note}`,
       });
 
+      await storageBackend.flushPendingWrites();
       return res.json(electionStore.sanitizeAgentForAdmin(updated));
     }
   );
@@ -2495,7 +2581,7 @@ export function mountElectionRoutes(app: express.Application) {
   app.post(
     '/api/admin/id-cards/:agentId/revoke',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.agentId);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const agent = electionStore.state.agents[idx];
@@ -2561,6 +2647,7 @@ export function mountElectionRoutes(app: express.Application) {
         details: note,
       });
 
+      await storageBackend.flushPendingWrites();
       return res.json(electionStore.sanitizeAgentForAdmin(updated));
     }
   );
@@ -2568,7 +2655,7 @@ export function mountElectionRoutes(app: express.Application) {
   app.post(
     '/api/admin/id-cards/bulk-issue',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const nowDisplay = new Date().toLocaleString();
       const nowIso = new Date().toISOString();
       let issuedCount = 0;
@@ -2613,6 +2700,7 @@ export function mountElectionRoutes(app: express.Application) {
         details: `Approved and issued ${issuedCount} pending agent ID cards.`,
       });
 
+      await storageBackend.flushPendingWrites();
       return res.json({
         issuedCount,
         agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForAdmin(a)),
@@ -2624,7 +2712,7 @@ export function mountElectionRoutes(app: express.Application) {
   app.put(
     '/api/admin/reports/:id/verify',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const parsed = adminReviewDecisionSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
@@ -2685,6 +2773,7 @@ export function mountElectionRoutes(app: express.Application) {
         details: `PU ${updated.pollingUnitName}: ${reply}`,
       });
 
+      await storageBackend.flushPendingWrites();
       return res.json(updated);
     }
   );
@@ -2693,7 +2782,7 @@ export function mountElectionRoutes(app: express.Application) {
   app.put(
     '/api/admin/ec8a/:reportId/review',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const parsed = adminReviewDecisionSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
@@ -2767,6 +2856,7 @@ export function mountElectionRoutes(app: express.Application) {
         details: `${updated.pollingUnitName}: ${note}`,
       });
 
+      await storageBackend.flushPendingWrites();
       return res.json(updated);
     }
   );
@@ -2775,7 +2865,7 @@ export function mountElectionRoutes(app: express.Application) {
   app.put(
     '/api/admin/incidents/:id/respond',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const parsed = adminReviewDecisionSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
@@ -2818,6 +2908,7 @@ export function mountElectionRoutes(app: express.Application) {
         details: `${updated.pollingUnitName}: ${reply}`,
       });
 
+      await storageBackend.flushPendingWrites();
       return res.json(updated);
     }
   );

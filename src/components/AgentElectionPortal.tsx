@@ -34,12 +34,19 @@ interface Props {
   onBackToHome?: () => void;
 }
 
+function sanitizeCredentialInput(raw: string): string {
+  return raw
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ')
+    .trim();
+}
+
 export const AgentElectionPortal: React.FC<Props> = ({ 
   initialToken = '',
   currentLang: _currentLang = 'en',
   onBackToHome
 }) => {
-  const [tokenInput, setTokenInput] = useState(initialToken);
+  const [tokenInput, setTokenInput] = useState(() => sanitizeCredentialInput(initialToken));
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -152,7 +159,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
   }, [applyMasterCatalog]);
 
   useEffect(() => {
-    const cleanInitToken = (initialToken || '').trim();
+    const cleanInitToken = sanitizeCredentialInput(initialToken || '').split('#')[0];
     setTokenInput(cleanInitToken);
     setPasswordInput('');
 
@@ -211,15 +218,18 @@ export const AgentElectionPortal: React.FC<Props> = ({
     e.preventDefault();
     setError('');
 
-    let rawToken = tokenInput.trim();
-    const rawPassword = passwordInput.trim();
+    let rawToken = sanitizeCredentialInput(tokenInput);
+    let rawPassword = sanitizeCredentialInput(passwordInput);
 
     if (rawToken.includes('agent_token=') || rawToken.includes('token=') || rawToken.includes('http')) {
       try {
-        const queryStr = rawToken.includes('?') ? rawToken.split('?')[1] : rawToken;
+        const noHash = rawToken.split('#')[0];
+        const queryStr = noHash.includes('?') ? noHash.split('?')[1] : noHash;
         const search = new URLSearchParams(queryStr);
         const extractedToken = search.get('agent_token') || search.get('token') || search.get('user');
-        if (extractedToken) rawToken = extractedToken;
+        const extractedPwd = search.get('pwd') || search.get('password');
+        if (extractedToken) rawToken = sanitizeCredentialInput(extractedToken);
+        if (extractedPwd && !rawPassword) rawPassword = sanitizeCredentialInput(extractedPwd);
       } catch {
         // Ignore URL parsing issue
       }

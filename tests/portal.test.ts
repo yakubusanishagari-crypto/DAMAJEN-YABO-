@@ -2329,12 +2329,216 @@ describe('Persistent Storage Cross-Restart & Cloud Object Storage (S3/R2 & Verce
       );
       assert.strictEqual(merged[0].status, 'ACTIVE');
       assert.strictEqual(merged[0].password, resetData.password);
+
+      // Timestamp-aware merge prefers strictly newer passwordUpdatedAt across local vs Firestore mirrors
+      const newerCloudMerge = mergeRecordsById(
+        [{ id: createdAgent.id, password: 'OLD-PWD-1', passwordUpdatedAt: '2026-12-20T10:00:00.000Z' }],
+        [{ id: createdAgent.id, password: 'NEW-PWD-2', passwordUpdatedAt: '2026-12-22T12:00:00.000Z' }]
+      );
+      assert.strictEqual(newerCloudMerge[0].password, 'NEW-PWD-2');
     } finally {
       srv1!.closeAllConnections?.();
       await new Promise<void>((r) => srv1!.close(() => r()));
       restoreEnvAndStorageState();
     }
   });
+
+  test('E2E: Vercel post-deploy warm lambda cache sync & bundled seed rehydrate password override succeed on login', async () => {
+    const blobStore = new Map<string, { body: Buffer; contentType: string }>();
+    let blobBaseUrl = '';
+
+    const mockBlob = http.createServer((req, res) => {
+      const urlObj = new URL(req.url || '/', blobBaseUrl || 'http://127.0.0.1');
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks);
+        if (req.method === 'PUT') {
+          const pathname = decodeURIComponent(urlObj.pathname.replace(/^\/+/, ''));
+          blobStore.set(pathname, {
+            body,
+            contentType: String(req.headers['x-content-type'] || req.headers['content-type'] || 'application/octet-stream'),
+          });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(
+            JSON.stringify({
+              url: `${blobBaseUrl}/files/${pathname}`,
+              downloadUrl: `${blobBaseUrl}/files/${pathname}`,
+              pathname,
+            })
+          );
+        }
+        if (req.method === 'GET' && urlObj.pathname === '/') {
+          const prefix = urlObj.searchParams.get('prefix') || '';
+          const blobs = Array.from(blobStore.entries())
+            .filter(([p]) => p.startsWith(prefix))
+            .map(([p, v]) => ({
+              url: `${blobBaseUrl}/files/${p}`,
+              downloadUrl: `${blobBaseUrl}/files/${p}`,
+              pathname: p,
+              size: v.body.length,
+            }));
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ blobs }));
+        }
+        if (req.method === 'GET' && urlObj.pathname.startsWith('/files/')) {
+          const pathname = decodeURIComponent(urlObj.pathname.slice('/files/'.length));
+          const obj = blobStore.get(pathname);
+          if (!obj) {
+            res.writeHead(404);
+            return res.end();
+          }
+          res.writeHead(200, { 'Content-Length': String(obj.body.length), 'Content-Type': obj.contentType });
+          return res.end(obj.body);
+        }
+        res.writeHead(404);
+        return res.end();
+      });
+    });
+
+    blobBaseUrl = await new Promise<string>((resolve) => {
+      mockBlob.listen(0, '127.0.0.1', () => {
+        const a = mockBlob.address();
+        assert(a && typeof a === 'object');
+        resolve(`http://127.0.0.1:${a.port}`);
+      });
+    });
+
+    const cache1 = makeTempDir('danmaje-vercel-drift-');
+    const app1 = createApiApp({ disableAutoBackup: true });
+    let srv1: http.Server | undefined;
+
+    try {
+      process.env.VERCEL = '1';
+      process.env.PERSISTENT_DATA_DIR = cache1;
+      process.env.BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_mock_token_12345';
+      process.env.VERCEL_BLOB_API_URL = blobBaseUrl;
+      delete process.env.S3_BUCKET;
+      delete process.env.R2_BUCKET;
+
+      resetVaultInitFlagForTests();
+      storageBackend.resetHydrationStateForTests();
+      authEngine.reloadState();
+      electionStore.reloadState();
+
+      srv1 = app1.listen(0, '127.0.0.1');
+      await new Promise<void>((resolve) => srv1!.once('listening', resolve));
+      const a1 = srv1.address();
+      assert(a1 && typeof a1 === 'object');
+      const url1 = `http://127.0.0.1:${a1.port}`;
+
+      const adminLoginRes = await fetch(`${url1}/api/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'yakubusanishagari@gmail.com', password: 'Shagari234#' }),
+      });
+      assert.strictEqual(adminLoginRes.status, 200);
+      const { token: adminTokenLocal } = (await adminLoginRes.json()) as { token: string };
+
+      // Scenario A: Seeded/bundled agent ALREADY has a passwordHash on disk (e.g. ag-1 / ag-mxyk9nco).
+      // Client/Firestore rehydrates with an updated password -> server MUST update hash & accept new password.
+      const rehydratedPassword = 'DMJ-REHY-8844';
+      const seededAgent = electionStore.state.agents.find((a) => a.id === 'ag-1');
+      assert.ok(seededAgent && seededAgent.passwordHash, 'Bundled ag-1 must already have passwordHash');
+      seededAgent.encryptedPassword = undefined;
+
+      const rehydrateSeedRes = await fetch(`${url1}/api/admin/election/rehydrate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTokenLocal}` },
+        body: JSON.stringify({
+          agents: [
+            {
+              id: seededAgent.id,
+              uniqueToken: seededAgent.uniqueToken,
+              token: seededAgent.token,
+              agentName: seededAgent.agentName,
+              password: rehydratedPassword,
+              passwordUpdatedAt: new Date(Date.now() + 5000).toISOString(),
+              status: 'VERIFIED',
+            },
+          ],
+          electionReports: [],
+          incidents: [],
+          idCards: [],
+          ec8aDocuments: [],
+        }),
+      });
+      assert.strictEqual(rehydrateSeedRes.status, 200);
+      const rehydrateJson = (await rehydrateSeedRes.json()) as {
+        restored: { agents: number };
+        agents: Array<{ id: string; password?: string }>;
+      };
+      assert.ok(rehydrateJson.restored.agents >= 1);
+      assert.strictEqual(rehydrateJson.agents.find((a) => a.id === 'ag-1')?.password, rehydratedPassword);
+
+      // Login with invisible zero-width clipboard artifacts + full URL + new password MUST succeed
+      const cleanLogin = await fetch(`${url1}/api/agents/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: `https://danmaje.vercel.app/?agent_token=${seededAgent.token}\u200B#top`,
+          password: `\uFEFF${rehydratedPassword}\u200B`,
+        }),
+      });
+      assert.strictEqual(cleanLogin.status, 200);
+
+      // Old bundled password / master key no longer bypasses rotated password
+      const oldPwdAttempt = await fetch(`${url1}/api/agents/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: seededAgent.token, password: 'YABO001' }),
+      });
+      assert.strictEqual(oldPwdAttempt.status, 401);
+
+      // Scenario B: Warm Vercel Lambda B cache drift -> Lambda A updates password in Blob while Lambda B stays warm (hydratedOnce=true)
+      const createRes = await fetch(`${url1}/api/admin/agents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTokenLocal}` },
+        body: JSON.stringify({
+          agentName: 'Suleiman Warm Lambda Test',
+          localGovernment: 'Shagari',
+          ward: 'Shagari North Ward',
+          pollingUnitName: 'Warm Cache Primary School',
+          password: 'DMJ-WARM-1111',
+        }),
+      });
+      assert.strictEqual(createRes.status, 201);
+      const { agent: warmAgent } = (await createRes.json()) as { agent: { id: string; token: string } };
+
+      // Capture Lambda B's stale state BEFORE Lambda A resets password to DMJ-WARM-2222
+      const staleElectionFile = fs.readFileSync(path.join(cache1, 'election-store.json'));
+
+      const resetWarmRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(warmAgent.id)}/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTokenLocal}` },
+        body: JSON.stringify({ password: 'DMJ-WARM-2222' }),
+      });
+      assert.strictEqual(resetWarmRes.status, 200);
+      await storageBackend.flushPendingWrites();
+
+      // Roll ONLY local cache1 + in-memory electionStore back to V1 while keeping remote Blob at V2 and hydratedOnce=true!
+      fs.writeFileSync(path.join(cache1, 'election-store.json'), staleElectionFile);
+      electionStore.reloadState();
+
+      // Warm Lambda B handles login with DMJ-WARM-2222 -> MUST refresh from Blob and return 200 OK
+      const driftedLogin = await fetch(`${url1}/api/agents/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: warmAgent.token, password: 'DMJ-WARM-2222' }),
+      });
+      assert.strictEqual(driftedLogin.status, 200);
+    } finally {
+      await storageBackend.flushPendingWrites();
+      if (srv1) {
+        srv1.closeAllConnections?.();
+        await new Promise<void>((r) => srv1!.close(() => r()));
+      }
+      mockBlob.closeAllConnections?.();
+      await new Promise<void>((r) => mockBlob.close(() => r()));
+      restoreEnvAndStorageState();
+    }
+  });
 });
+
 
 

@@ -101,7 +101,14 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
       const missingAgents = combinedBackupAgents.filter((a) => a.id && !serverAgentIds.has(a.id));
       const agentsNeedingPwd = combinedBackupAgents.filter((a) => {
         const srv = (overview.agents || []).find((s) => s.id === a.id);
-        return srv && !srv.password && Boolean(a.password);
+        if (!srv || !a.password) return false;
+        if (!srv.password) return true;
+        if (srv.password !== a.password) {
+          const backupTime = Date.parse(a.passwordUpdatedAt || a.updatedAt || '') || 0;
+          const srvTime = Date.parse(srv.passwordUpdatedAt || srv.updatedAt || '') || 0;
+          return backupTime >= srvTime;
+        }
+        return false;
       });
       const localReports = (localSnap?.electionReports || []) as ElectionReport[];
       const cloudReports = (cloudSnap?.electionReports || []) as ElectionReport[];
@@ -385,6 +392,12 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         agents: nextAgents,
         lastLocalMutationAt: new Date().toISOString(),
       });
+      if (getCloudAdminUser()?.emailVerified && overviewSnapshot) {
+        void syncElectionOverviewToFirestore({
+          ...overviewSnapshot,
+          agents: nextAgents,
+        }).catch(() => undefined);
+      }
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to reset agent password.' });
     } finally {

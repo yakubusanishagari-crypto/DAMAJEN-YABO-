@@ -380,14 +380,54 @@
       "pollingUnitCode": "001",
       "agentName": "Yakubu Sani",
       "phone": "09039692811",
-      "partyName": "APC",
+      "partyName": "ADC",
       "designation": "Polling Unit Agent",
-      "status": "PENDING",
+      "status": "VERIFIED",
       "isUsed": false,
-      "idCardStatus": "NOT_ENROLLED",
+      "idCardStatus": "APPROVED",
       "electionId": "elec-2026-yabo-shagari",
       "createdAt": "12/22/2026, 10:28:39 AM",
-      "updatedAt": "2026-12-22T10:28:39.672Z"
+      "updatedAt": "2026-12-22T11:00:33.770Z",
+      "fullName": "Yakubu Sani",
+      "gender": "Male",
+      "dateOfBirth": "2026-12-22",
+      "email": "yakubusanishagari@gmail.com",
+      "nin": "12553480908",
+      "votersCardNumber": "12553480908",
+      "residentialAddress": "Kaneuri area shagari",
+      "emergencyContact": "",
+      "passportPhotoUrl": "/api/files/upl_mxyl98dm_45123a0c31f8",
+      "idCardSubmittedAt": "12/22/2026, 10:57:16 AM",
+      "idCardAdminNotes": "Bulk verified and issued by Chief Administrator.",
+      "idCardNumber": "DAN-SHA-9NCO",
+      "idCardHistory": [
+        {
+          "action": "ENROLLED_FOR_APPROVAL",
+          "timestamp": "12/22/2026, 10:57:16 AM",
+          "actor": "Yakubu Sani",
+          "note": "Submitted full credentials and passport photograph for Admin approval."
+        },
+        {
+          "action": "BULK_APPROVED_AND_ISSUED",
+          "timestamp": "12/22/2026, 10:57:56 AM",
+          "actor": "yakubusanishagari@gmail.com",
+          "note": "Bulk ID card issuance run."
+        },
+        {
+          "action": "APPROVED_AND_ISSUED",
+          "timestamp": "12/22/2026, 10:58:05 AM",
+          "actor": "yakubusanishagari@gmail.com",
+          "note": "Bulk verified and issued by Chief Administrator."
+        },
+        {
+          "action": "APPROVED_AND_ISSUED",
+          "timestamp": "12/22/2026, 11:00:33 AM",
+          "actor": "yakubusanishagari@gmail.com",
+          "note": "Bulk verified and issued by Chief Administrator."
+        }
+      ],
+      "idCardReviewedAt": "12/22/2026, 11:00:33 AM",
+      "idCardReviewedBy": "yakubusanishagari@gmail.com"
     },
     {
       "id": "ag-1",
@@ -573,7 +613,56 @@
       "updatedAt": "2026-12-19T18:19:11.389Z"
     }
   ],
-  "agentIdCards": [],
+  "agentIdCards": [
+    {
+      "id": "card-ag-mxyk9nco",
+      "agentId": "ag-mxyk9nco",
+      "cardNumber": "DAN-SHA-9NCO",
+      "fullName": "Yakubu Sani",
+      "gender": "Male",
+      "phone": "09039692811",
+      "partyName": "ADC",
+      "designation": "Polling Unit Agent",
+      "localGovernment": "shagari",
+      "ward": "Shagari",
+      "pollingUnitName": "Kaneuri area shagari",
+      "pollingUnitCode": "001",
+      "passportPhotoUrl": "/api/files/upl_mxyl98dm_45123a0c31f8",
+      "verificationStatus": "APPROVED",
+      "issueDate": "12/22/2026, 11:00:33 AM",
+      "expiryDate": "31 Dec 2027",
+      "qrVerificationToken": "shagari-13ba",
+      "history": [
+        {
+          "action": "ENROLLED_FOR_APPROVAL",
+          "timestamp": "12/22/2026, 10:57:16 AM",
+          "actor": "Yakubu Sani",
+          "note": "Submitted full credentials and passport photograph for Admin approval."
+        },
+        {
+          "action": "BULK_APPROVED_AND_ISSUED",
+          "timestamp": "12/22/2026, 10:57:56 AM",
+          "actor": "yakubusanishagari@gmail.com",
+          "note": "Bulk ID card issuance run."
+        },
+        {
+          "action": "APPROVED_AND_ISSUED",
+          "timestamp": "12/22/2026, 10:58:05 AM",
+          "actor": "yakubusanishagari@gmail.com",
+          "note": "Bulk verified and issued by Chief Administrator."
+        },
+        {
+          "action": "APPROVED_AND_ISSUED",
+          "timestamp": "12/22/2026, 11:00:33 AM",
+          "actor": "yakubusanishagari@gmail.com",
+          "note": "Bulk verified and issued by Chief Administrator."
+        }
+      ],
+      "createdAt": "2026-12-22T10:57:16.362Z",
+      "updatedAt": "2026-12-22T11:00:33.770Z",
+      "adminNotes": "Bulk verified and issued by Chief Administrator."
+    }
+  ],
   "electionReports": [
     {
       "id": "rep-1",
@@ -792,9 +881,172 @@
   ],
   "ec8aDocuments": [],
   "electionIncidents": [],
-  "notifications": [],
-  "verificationRecords": [],
+  "notifications": [
+    {
+      "id": "notif_mxyleoa3_e506c5",
+      "recipientId": "ag-mxyk9nco",
+      "recipientRole": "AGENT",
+      "title": "Digital ID Card Approved",
+      "message": "Your official Agent ID Card (DAN-SHA-9NCO) has been approved and issued.",
+      "category": "ID_CARD_APPROVED",
+      "isRead": false,
+      "createdAt": "2026-12-22T11:00:33.771Z",
+      "updatedAt": "2026-12-22T11:00:33.771Z"
+    },
+    {
+      "id": "notif_mxylbhhu_a9eca9",
+      "recipientId": "ag-mxyk9nco",
+      "recipientRole": "AGENT",
+      "title": "Digital ID Card Approved",
+      "message": "Your official Agent ID Card (DAN-SHA-9NCO) has been approved and issued.",
+      "category": "ID_CARD_APPROVED",
+      "isRead": false,
+      "createdAt": "2026-12-22T10:58:05.010Z",
+      "updatedAt": "2026-12-22T10:58:05.010Z"
+    },
+    {
+      "id": "notif_mxylafyj_55068b",
+      "recipientId": "admin",
+      "recipientRole": "ADMIN",
+      "title": "ID Card Enrollment Pending Approval",
+      "message": "Yakubu Sani (Kaneuri area shagari) submitted ID card enrollment for review.",
+      "category": "ID_CARD_ENROLLMENT",
+      "isRead": false,
+      "createdAt": "2026-12-22T10:57:16.363Z",
+      "updatedAt": "2026-12-22T10:57:16.363Z"
+    }
+  ],
+  "verificationRecords": [
+    {
+      "id": "ver_mxyleoa3_d1897d",
+      "targetType": "ID_CARD",
+      "targetId": "DAN-SHA-9NCO",
+      "agentId": "ag-mxyk9nco",
+      "decision": "APPROVED",
+      "reviewerEmail": "yakubusanishagari@gmail.com",
+      "notes": "Bulk verified and issued by Chief Administrator.",
+      "createdAt": "2026-12-22T11:00:33.771Z"
+    },
+    {
+      "id": "ver_mxylbhhu_a30ba2",
+      "targetType": "ID_CARD",
+      "targetId": "DAN-SHA-9NCO",
+      "agentId": "ag-mxyk9nco",
+      "decision": "APPROVED",
+      "reviewerEmail": "yakubusanishagari@gmail.com",
+      "notes": "Bulk verified and issued by Chief Administrator.",
+      "createdAt": "2026-12-22T10:58:05.010Z"
+    }
+  ],
   "auditLogs": [
+    {
+      "id": "eaud_mxylhc3z_09ae1a",
+      "actorEmail": "kuchi-001",
+      "actorRole": "Agent",
+      "action": "Agent Login Failed",
+      "entityType": "agent",
+      "entityId": "ag-3",
+      "status": "WARNING",
+      "ip": "2c0f:f5c0:542:25e7:ed40:71b2:67df:c709",
+      "details": "Incorrect password entered for agent account.",
+      "createdAt": "2026-12-22T11:02:37.967Z"
+    },
+    {
+      "id": "eaud_mxylh1pn_8fecf8",
+      "actorEmail": "shagari-13ba",
+      "actorRole": "Agent",
+      "action": "Agent Login Failed",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "WARNING",
+      "ip": "2c0f:f5c0:542:25e7:ed40:71b2:67df:c709",
+      "details": "Incorrect password entered for agent account.",
+      "createdAt": "2026-12-22T11:02:24.491Z"
+    },
+    {
+      "id": "eaud_mxylfw6a_e31912",
+      "actorEmail": "shagari-13ba",
+      "actorRole": "Agent",
+      "action": "Agent Login Failed",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "WARNING",
+      "ip": "2c0f:f5c0:542:25e7:ed40:71b2:67df:c709",
+      "details": "Incorrect password entered for agent account.",
+      "createdAt": "2026-12-22T11:01:30.658Z"
+    },
+    {
+      "id": "eaud_mxyleoa4_8027b1",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Approved Agent Digital ID Card",
+      "entityType": "agent_id_card",
+      "entityId": "DAN-SHA-9NCO",
+      "status": "SUCCESS",
+      "ip": "2c0f:f5c0:542:25e7:ed40:71b2:67df:c709",
+      "details": "Approved ID card DAN-SHA-9NCO for Yakubu Sani.",
+      "createdAt": "2026-12-22T11:00:33.772Z"
+    },
+    {
+      "id": "eaud_mxyldmws_51692e",
+      "actorEmail": "shagari-13ba",
+      "actorRole": "Agent",
+      "action": "Agent Login Failed",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "WARNING",
+      "ip": "2c0f:f5c0:542:25e7:ed40:71b2:67df:c709",
+      "details": "Incorrect password entered for agent account.",
+      "createdAt": "2026-12-22T10:59:45.340Z"
+    },
+    {
+      "id": "eaud_mxyldj47_a5d03c",
+      "actorEmail": "shagari-13ba",
+      "actorRole": "Agent",
+      "action": "Agent Login Failed",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "WARNING",
+      "ip": "2c0f:f5c0:542:25e7:ed40:71b2:67df:c709",
+      "details": "Incorrect password entered for agent account.",
+      "createdAt": "2026-12-22T10:59:40.423Z"
+    },
+    {
+      "id": "eaud_mxylbhhv_f81eb4",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Approved Agent Digital ID Card",
+      "entityType": "agent_id_card",
+      "entityId": "DAN-SHA-9NCO",
+      "status": "SUCCESS",
+      "ip": "2c0f:f5c0:542:25e7:ed40:71b2:67df:c709",
+      "details": "Approved ID card DAN-SHA-9NCO for Yakubu Sani.",
+      "createdAt": "2026-12-22T10:58:05.011Z"
+    },
+    {
+      "id": "eaud_mxylbbaf_c93bc9",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Bulk ID Card Issuance Completed",
+      "entityType": "agent_id_card",
+      "entityId": "bulk",
+      "status": "SUCCESS",
+      "ip": "2c0f:f5c0:542:25e7:ed40:71b2:67df:c709",
+      "details": "Approved and issued 1 pending agent ID cards.",
+      "createdAt": "2026-12-22T10:57:56.967Z"
+    },
+    {
+      "id": "eaud_mxylafyk_74ad16",
+      "actorEmail": "shagari-13ba",
+      "actorRole": "Agent",
+      "action": "ID Card Enrollment Submitted",
+      "entityType": "agent_id_card",
+      "entityId": "card-ag-mxyk9nco",
+      "status": "SUCCESS",
+      "ip": "2c0f:f5c0:542:25e7:ed40:71b2:67df:c709",
+      "details": "Agent Yakubu Sani enrolled ID card DAN-SHA-9NCO pending approval.",
+      "createdAt": "2026-12-22T10:57:16.364Z"
+    },
     {
       "id": "eaud_mxykkagy_5fca7e",
       "actorEmail": "yakubusanishagari@gmail.com",
@@ -879,7 +1131,9 @@
       "ip": "127.0.0.1"
     }
   ],
-  "revokedSessionIds": [],
+  "revokedSessionIds": [
+    "18e7be7e11a2048acad54e01e845f4c0a1dc298d79e34c2f"
+  ],
   "storedUploads": {
     "upl_seed_nass_chamber": {
       "id": "upl_seed_nass_chamber",
@@ -984,6 +1238,20 @@
       "notes": "Official Yabo / Shagari Federal Constituency Office crest.",
       "uploadedBy": "System Constituency Archive",
       "createdAt": "2026-12-21T20:39:08.882Z"
+    },
+    "upl_mxyl98dm_45123a0c31f8": {
+      "id": "upl_mxyl98dm_45123a0c31f8",
+      "originalName": "passport-1797936979458.jpg",
+      "mimeType": "image/jpeg",
+      "assetKind": "image",
+      "sizeBytes": 25050,
+      "sha256": "47ff0840743c404993bae92a40bf3ce6bf8383edab69700e389399be8866dedf",
+      "blobHash": "47ff0840743c404993bae92a40bf3ce6bf8383edab69700e389399be8866dedf",
+      "visibility": "private",
+      "category": "agent-passport",
+      "folder": "Election & Agents",
+      "ownerAgentId": "ag-mxyk9nco",
+      "createdAt": "2026-12-22T10:56:19.883Z"
     }
   }
 }

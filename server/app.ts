@@ -455,8 +455,10 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // Load or initialize persistent data store without overwriting existing records
   let store: AppStoreState = loadAppStoreFromDisk();
-  storageBackend.registerHydrationListener(() => {
-    store = loadAppStoreFromDisk();
+  storageBackend.registerHydrationListener((changedKeys) => {
+    if (!changedKeys || changedKeys.includes('app-store.json')) {
+      store = loadAppStoreFromDisk();
+    }
   });
   ensureVaultInitializedSync();
 
@@ -590,6 +592,10 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         error: `Too many login attempts from this network. Please wait ${rate.retryAfterSeconds} seconds.`,
         retryAfterSeconds: rate.retryAfterSeconds
       });
+    }
+
+    if (storageBackend.isRemoteEnabled()) {
+      await storageBackend.refreshStateNow('auth-store.json');
     }
 
     const { email, password, rememberMe } = req.body || {};

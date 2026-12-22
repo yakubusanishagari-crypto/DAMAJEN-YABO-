@@ -501,7 +501,7 @@ export function formatZodError(err: z.ZodError): string {
 // ==================== ELECTION & AGENT VALIDATION SCHEMAS ====================
 
 export const agentLoginSchema = z.object({
-  identifier: z.string().trim().min(2, 'Agent token, PU code, or phone is required.').max(140),
+  identifier: z.string().trim().min(2, 'Agent token, PU code, or phone is required.').max(512),
   password: z.string().trim().min(3, 'Agent password is required.').max(128),
 });
 
