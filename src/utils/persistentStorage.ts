@@ -63,6 +63,55 @@ export interface StoredPortalSnapshot {
   lastLocalMutationAt?: string;
 }
 
+export interface StoredElectionSnapshot {
+  key: string;
+  agents?: Array<Record<string, any>>;
+  electionReports?: Array<Record<string, any>>;
+  incidents?: Array<Record<string, any>>;
+  idCards?: Array<Record<string, any>>;
+  ec8aDocuments?: Array<Record<string, any>>;
+  master?: Record<string, any>;
+  savedAt: string;
+  lastLocalMutationAt?: string;
+}
+
+export interface StoredAdminRecordsSnapshot {
+  key: string;
+  contacts?: Array<Record<string, any>>;
+  applications?: Array<Record<string, any>>;
+  petitions?: Array<Record<string, any>>;
+  townHallTopics?: Array<Record<string, any>>;
+  analytics?: Record<string, any>;
+  savedAt: string;
+}
+
+export function mergeRecordsById<T extends { id?: string; updatedAt?: string }>(
+  primary: T[],
+  secondary: T[]
+): T[] {
+  const byId = new Map<string, T>();
+  for (const item of secondary) {
+    if (item && item.id) byId.set(String(item.id), item);
+  }
+  for (const item of primary) {
+    if (!item || !item.id) continue;
+    const prev = byId.get(String(item.id));
+    if (!prev) {
+      byId.set(String(item.id), item);
+    } else {
+      // Preserve non-empty password on admin agent mirror if server/secondary omitted it
+      const prevPwd = (prev as Record<string, unknown>).password;
+      const nextPwd = (item as Record<string, unknown>).password;
+      const merged = { ...prev, ...item } as Record<string, unknown>;
+      if (!nextPwd && typeof prevPwd === 'string' && prevPwd) {
+        merged.password = prevPwd;
+      }
+      byId.set(String(item.id), merged as T);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 export interface StorageEstimateResult {
   usage: number;
   quota: number;
@@ -123,7 +172,7 @@ export async function computeBlobSha256(blob: Blob): Promise<string> {
 
 class PersistentStorageEngine {
   private dbName = 'DanmajePortalDB';
-  private dbVersion = 2;
+  private dbVersion = 3;
   private dbPromise: Promise<IDBDatabase> | null = null;
   private persistenceRequested = false;
   private persistenceGranted = false;
@@ -185,6 +234,12 @@ class PersistentStorageEngine {
         }
         if (!db.objectStoreNames.contains('portal_snapshot')) {
           db.createObjectStore('portal_snapshot', { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains('election_snapshot')) {
+          db.createObjectStore('election_snapshot', { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains('admin_records')) {
+          db.createObjectStore('admin_records', { keyPath: 'key' });
         }
       };
     });
@@ -295,6 +350,144 @@ class PersistentStorageEngine {
       if (raw) {
         return JSON.parse(raw) as StoredPortalSnapshot;
       }
+    } catch {
+      // Ignore
+    }
+    return null;
+  }
+
+  // ==================== ELECTION & ADMIN RECORDS DURABLE SNAPSHOTS ====================
+
+  public async saveElectionSnapshot(
+    snapshot: Omit<StoredElectionSnapshot, 'key' | 'savedAt'> & { lastLocalMutationAt?: string }
+  ): Promise<void> {
+    await this.requestPersistentGrant();
+    const existing = await this.loadElectionSnapshot().catch(() => null);
+
+    // Preserve admin-stored passwords from existing snapshot if incoming agent list lacks them
+    const mergedAgents = snapshot.agents
+      ? mergeRecordsById(
+          snapshot.agents,
+          (existing?.agents as Array<{ id?: string; updatedAt?: string }>) || []
+        )
+      : existing?.agents;
+
+    const fullItem: StoredElectionSnapshot = {
+      key: 'main',
+      agents: mergedAgents,
+      electionReports: snapshot.electionReports ?? existing?.electionReports,
+      incidents: snapshot.incidents ?? existing?.incidents,
+      idCards: snapshot.idCards ?? existing?.idCards,
+      ec8aDocuments: snapshot.ec8aDocuments ?? existing?.ec8aDocuments,
+      master: snapshot.master ?? existing?.master,
+      lastLocalMutationAt: snapshot.lastLocalMutationAt ?? existing?.lastLocalMutationAt,
+      savedAt: new Date().toISOString(),
+    };
+
+    try {
+      const db = await this.initDB();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('election_snapshot', 'readwrite');
+        tx.objectStore('election_snapshot').put(fullItem);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      // Fallback to compact localStorage below
+    }
+
+    try {
+      const compactItem: StoredElectionSnapshot = {
+        ...fullItem,
+        agents: (fullItem.agents || []).map((a) => ({
+          ...a,
+          passportPhotoUrl:
+            typeof a.passportPhotoUrl === 'string' && a.passportPhotoUrl.startsWith('data:')
+              ? ''
+              : a.passportPhotoUrl,
+        })),
+        idCards: [],
+      };
+      window.localStorage.setItem('danmaje_election_snapshot_v1', JSON.stringify(compactItem));
+    } catch {
+      // Ignore 5MB localStorage limit
+    }
+  }
+
+  public async loadElectionSnapshot(): Promise<StoredElectionSnapshot | null> {
+    try {
+      const db = await this.initDB();
+      const idbSnap = await new Promise<StoredElectionSnapshot | null>((resolve, reject) => {
+        const tx = db.transaction('election_snapshot', 'readonly');
+        const req = tx.objectStore('election_snapshot').get('main');
+        req.onsuccess = () => resolve((req.result as StoredElectionSnapshot) || null);
+        req.onerror = () => reject(req.error);
+      });
+      if (idbSnap) return idbSnap;
+    } catch {
+      // Fallback
+    }
+
+    try {
+      const raw = window.localStorage.getItem('danmaje_election_snapshot_v1');
+      if (raw) return JSON.parse(raw) as StoredElectionSnapshot;
+    } catch {
+      // Ignore
+    }
+    return null;
+  }
+
+  public async saveAdminRecordsSnapshot(
+    snapshot: Omit<StoredAdminRecordsSnapshot, 'key' | 'savedAt'>
+  ): Promise<void> {
+    await this.requestPersistentGrant();
+    const existing = await this.loadAdminRecordsSnapshot().catch(() => null);
+    const fullItem: StoredAdminRecordsSnapshot = {
+      key: 'main',
+      contacts: snapshot.contacts ?? existing?.contacts,
+      applications: snapshot.applications ?? existing?.applications,
+      petitions: snapshot.petitions ?? existing?.petitions,
+      townHallTopics: snapshot.townHallTopics ?? existing?.townHallTopics,
+      analytics: snapshot.analytics ?? existing?.analytics,
+      savedAt: new Date().toISOString(),
+    };
+
+    try {
+      const db = await this.initDB();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('admin_records', 'readwrite');
+        tx.objectStore('admin_records').put(fullItem);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      // Fallback below
+    }
+
+    try {
+      window.localStorage.setItem('danmaje_admin_records_v1', JSON.stringify(fullItem));
+    } catch {
+      // Ignore
+    }
+  }
+
+  public async loadAdminRecordsSnapshot(): Promise<StoredAdminRecordsSnapshot | null> {
+    try {
+      const db = await this.initDB();
+      const idbSnap = await new Promise<StoredAdminRecordsSnapshot | null>((resolve, reject) => {
+        const tx = db.transaction('admin_records', 'readonly');
+        const req = tx.objectStore('admin_records').get('main');
+        req.onsuccess = () => resolve((req.result as StoredAdminRecordsSnapshot) || null);
+        req.onerror = () => reject(req.error);
+      });
+      if (idbSnap) return idbSnap;
+    } catch {
+      // Fallback
+    }
+
+    try {
+      const raw = window.localStorage.getItem('danmaje_admin_records_v1');
+      if (raw) return JSON.parse(raw) as StoredAdminRecordsSnapshot;
     } catch {
       // Ignore
     }
@@ -767,27 +960,36 @@ class PersistentStorageEngine {
     }
   }
 
-  // ==================== EXPORT / BACKUP ====================
+  // ==================== EXPORT / BACKUP & RECOVERY ====================
 
   public async exportBackupJson(): Promise<string> {
     const backup: {
+      version: number;
       forms: Record<string, unknown>;
       cache: Record<string, unknown>;
       vaultRecords: PersistentVaultRecord[];
       portalSnapshot: StoredPortalSnapshot | null;
+      electionSnapshot: StoredElectionSnapshot | null;
+      adminRecordsSnapshot: StoredAdminRecordsSnapshot | null;
       timestamp: string;
     } = {
+      version: 3,
       forms: {},
       cache: {},
       vaultRecords: [],
       portalSnapshot: null,
+      electionSnapshot: null,
+      adminRecordsSnapshot: null,
       timestamp: new Date().toISOString(),
     };
 
     try {
       const db = await this.initDB();
       await new Promise<void>((resolve) => {
-        const tx = db.transaction(['forms', 'cache', 'vault_records', 'portal_snapshot'], 'readonly');
+        const tx = db.transaction(
+          ['forms', 'cache', 'vault_records', 'portal_snapshot', 'election_snapshot', 'admin_records'],
+          'readonly'
+        );
 
         const formsReq = tx.objectStore('forms').getAll();
         formsReq.onsuccess = () => {
@@ -813,6 +1015,16 @@ class PersistentStorageEngine {
           backup.portalSnapshot = (snapReq.result as StoredPortalSnapshot) || null;
         };
 
+        const elecReq = tx.objectStore('election_snapshot').get('main');
+        elecReq.onsuccess = () => {
+          backup.electionSnapshot = (elecReq.result as StoredElectionSnapshot) || null;
+        };
+
+        const adminReq = tx.objectStore('admin_records').get('main');
+        adminReq.onsuccess = () => {
+          backup.adminRecordsSnapshot = (adminReq.result as StoredAdminRecordsSnapshot) || null;
+        };
+
         tx.oncomplete = () => resolve();
         tx.onerror = () => resolve();
       });
@@ -830,6 +1042,74 @@ class PersistentStorageEngine {
     }
 
     return JSON.stringify(backup, null, 2);
+  }
+
+  public async importBackupJson(rawJson: string): Promise<{ restoredKeys: string[] }> {
+    const parsed = JSON.parse(rawJson) as {
+      forms?: Record<string, StoredFormDraft>;
+      cache?: Record<string, { key: string; expiry: number; data: unknown }>;
+      vaultRecords?: PersistentVaultRecord[];
+      portalSnapshot?: StoredPortalSnapshot | null;
+      electionSnapshot?: StoredElectionSnapshot | null;
+      adminRecordsSnapshot?: StoredAdminRecordsSnapshot | null;
+    };
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('Invalid persistent backup JSON format.');
+    }
+
+    const restoredKeys: string[] = [];
+    const db = await this.initDB();
+
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(
+        ['forms', 'cache', 'vault_records', 'portal_snapshot', 'election_snapshot', 'admin_records'],
+        'readwrite'
+      );
+
+      if (parsed.forms && typeof parsed.forms === 'object') {
+        const store = tx.objectStore('forms');
+        for (const item of Object.values(parsed.forms)) {
+          if (item && item.key) store.put(item);
+        }
+        restoredKeys.push('forms');
+      }
+
+      if (parsed.cache && typeof parsed.cache === 'object') {
+        const store = tx.objectStore('cache');
+        for (const item of Object.values(parsed.cache)) {
+          if (item && item.key) store.put(item);
+        }
+        restoredKeys.push('cache');
+      }
+
+      if (Array.isArray(parsed.vaultRecords)) {
+        const store = tx.objectStore('vault_records');
+        for (const rec of parsed.vaultRecords) {
+          if (rec && rec.id) store.put(rec);
+        }
+        restoredKeys.push('vaultRecords');
+      }
+
+      if (parsed.portalSnapshot && parsed.portalSnapshot.key) {
+        tx.objectStore('portal_snapshot').put(parsed.portalSnapshot);
+        restoredKeys.push('portalSnapshot');
+      }
+
+      if (parsed.electionSnapshot && parsed.electionSnapshot.key) {
+        tx.objectStore('election_snapshot').put(parsed.electionSnapshot);
+        restoredKeys.push('electionSnapshot');
+      }
+
+      if (parsed.adminRecordsSnapshot && parsed.adminRecordsSnapshot.key) {
+        tx.objectStore('admin_records').put(parsed.adminRecordsSnapshot);
+        restoredKeys.push('adminRecordsSnapshot');
+      }
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Failed to restore backup into IndexedDB'));
+    });
+
+    return { restoredKeys };
   }
 }
 

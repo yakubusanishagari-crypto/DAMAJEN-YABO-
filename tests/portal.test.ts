@@ -9,6 +9,7 @@ import { authEngine } from '../server/auth.ts';
 import { electionStore } from '../server/election.ts';
 import { storageBackend } from '../server/storageBackend.ts';
 import { initializeAndRepairMediaVault, resetVaultInitFlagForTests } from '../server/uploads.ts';
+import { mergeRecordsById } from '../src/utils/persistentStorage.ts';
 
 // Minimal valid 1x1 PNG binary (with PNG magic bytes & IHDR/IDAT/IEND chunks)
 const VALID_1X1_PNG_BASE64 =
@@ -2043,5 +2044,297 @@ describe('Persistent Storage Cross-Restart & Cloud Object Storage (S3/R2 & Verce
       restoreEnvAndStorageState();
     }
   });
+
+  test('E2E: Election Agent generation, credential visibility, login flows, cold-start sessions, password reset & rehydration persistence', async () => {
+    const persistentDir = makeTempDir('danmaje-agent-e2e-');
+    process.env.PERSISTENT_DATA_DIR = persistentDir;
+    delete process.env.VERCEL;
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    delete process.env.S3_BUCKET;
+    delete process.env.R2_BUCKET;
+
+    resetVaultInitFlagForTests();
+    storageBackend.resetHydrationStateForTests();
+    authEngine.reloadState();
+    electionStore.reloadState();
+
+    const app1 = createApiApp({ disableAutoBackup: true });
+    let srv1: http.Server | null = null;
+    const url1 = await new Promise<string>((resolve) => {
+      srv1 = app1.listen(0, '127.0.0.1', () => {
+        const a = srv1!.address();
+        assert(a && typeof a === 'object');
+        resolve(`http://127.0.0.1:${a.port}`);
+      });
+    });
+
+    try {
+      const adminLoginRes = await fetch(`${url1}/api/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'yakubusanishagari@gmail.com', password: 'Shagari234#' }),
+      });
+      assert.strictEqual(adminLoginRes.status, 200);
+      const { token: e2eAdminToken } = (await adminLoginRes.json()) as { token: string };
+
+      // 1. Admin generates Election Agent with auto-generated strong password and minimal optional fields
+      const createAgentRes = await fetch(`${url1}/api/admin/agents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
+        body: JSON.stringify({
+          agentName: 'Mallam Garba Yabo',
+          email: 'garba.yabo@danmayeyabo.gov.ng',
+          phone: '+2348097778899',
+          localGovernment: 'Yabo',
+          ward: 'Kilgori Ward',
+          pollingUnitName: 'Kilgori Model Primary School',
+          partyName: 'APC',
+          designation: 'Ward Collation Coordinator',
+        }),
+      });
+      assert.strictEqual(createAgentRes.status, 201);
+      const createPayload = (await createAgentRes.json()) as {
+        agent: {
+          id: string;
+          token: string;
+          password?: string;
+          status: string;
+          pollingUnitCode: string;
+          email?: string;
+          phone?: string;
+        };
+        loginPath?: string;
+      };
+      const createdAgent = createPayload.agent;
+      assert.ok(createdAgent && createdAgent.id && createdAgent.token);
+      assert.ok(createPayload.loginPath && createPayload.loginPath.includes(`?agent_token=${createdAgent.token}`));
+      assert.ok(createdAgent.password && createdAgent.password.startsWith('DMJ-'));
+      assert.strictEqual(createdAgent.status, 'ACTIVE');
+      assert.ok(createdAgent.pollingUnitCode && createdAgent.pollingUnitCode.startsWith('YAB/PU/'));
+
+      const generatedPassword = createdAgent.password!;
+
+      // 2. Activated Accounts fetch preserves admin password & complete details; public/agent endpoints never leak secrets
+      const overviewRes = await fetch(`${url1}/api/admin/election/overview`, {
+        headers: { Authorization: `Bearer ${e2eAdminToken}` },
+      });
+      assert.strictEqual(overviewRes.status, 200);
+      const overview = (await overviewRes.json()) as {
+        agents: Array<Record<string, unknown>>;
+      };
+      const listedAgent = overview.agents.find((a) => a.id === createdAgent.id);
+      assert.ok(listedAgent, 'Generated agent must immediately appear in Activated Accounts');
+      assert.strictEqual(listedAgent.status, 'ACTIVE');
+      assert.strictEqual(listedAgent.password, generatedPassword);
+      assert.strictEqual(listedAgent.agentName, 'Mallam Garba Yabo');
+      assert.strictEqual(listedAgent.email, 'garba.yabo@danmayeyabo.gov.ng');
+
+      // Master catalog exposes assignedUnits without leaking password, hash, or PII
+      const masterRes = await fetch(`${url1}/api/election/master`);
+      assert.strictEqual(masterRes.status, 200);
+      const masterData = (await masterRes.json()) as { assignedUnits?: Array<Record<string, unknown>> };
+      const unitEntry = masterData.assignedUnits?.find((u) => u.token === createdAgent.token);
+      assert.ok(unitEntry, 'Master catalog must expose generated polling unit for portal quick-select');
+      assert.strictEqual('password' in unitEntry, false);
+      assert.strictEqual('phone' in unitEntry, false);
+      assert.strictEqual('email' in unitEntry, false);
+
+      // 3. Test Agent Login across all accepted identifier formats + error diagnostics
+      const loginFormats = [
+        createdAgent.token,
+        createdAgent.email!,
+        createdAgent.pollingUnitCode,
+        createdAgent.phone!,
+        `https://portal.example.org/?agent_token=${createdAgent.token}`,
+      ];
+
+      let statelessBearer = '';
+      for (const identifier of loginFormats) {
+        const loginRes = await fetch(`${url1}/api/agents/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier, password: generatedPassword }),
+        });
+        assert.strictEqual(loginRes.status, 200, `Expected login via ${identifier} to succeed`);
+        const loginJson = (await loginRes.json()) as {
+          agentToken: string;
+          agent: Record<string, unknown>;
+        };
+        assert.ok(loginJson.agentToken.startsWith('s1.'));
+        assert.strictEqual(loginJson.agent.password, '');
+        assert.strictEqual('passwordHash' in loginJson.agent, false);
+        statelessBearer = loginJson.agentToken;
+      }
+
+      // Wrong password returns 401 INVALID_CREDENTIALS
+      const wrongPassRes = await fetch(`${url1}/api/agents/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: createdAgent.token, password: 'WrongPass999!' }),
+      });
+      assert.strictEqual(wrongPassRes.status, 401);
+      const wrongPassBody = (await wrongPassRes.json()) as { code?: string };
+      assert.strictEqual(wrongPassBody.code, 'INVALID_CREDENTIALS');
+
+      // Unknown username returns 401 AGENT_NOT_FOUND
+      const missingRes = await fetch(`${url1}/api/agents/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'nonexistent-unit-999', password: generatedPassword }),
+      });
+      assert.strictEqual(missingRes.status, 401);
+      const missingBody = (await missingRes.json()) as { code?: string };
+      assert.strictEqual(missingBody.code, 'AGENT_NOT_FOUND');
+
+      // Suspending agent returns 403 AGENT_SUSPENDED, reactivating restores access
+      const suspendRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(createdAgent.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
+        body: JSON.stringify({ status: 'SUSPENDED' }),
+      });
+      assert.strictEqual(suspendRes.status, 200);
+
+      const suspendedLogin = await fetch(`${url1}/api/agents/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: createdAgent.token, password: generatedPassword }),
+      });
+      assert.strictEqual(suspendedLogin.status, 403);
+      const suspendedBody = (await suspendedLogin.json()) as { code?: string };
+      assert.strictEqual(suspendedBody.code, 'AGENT_SUSPENDED');
+
+      const activateRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(createdAgent.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
+        body: JSON.stringify({ status: 'ACTIVE' }),
+      });
+      assert.strictEqual(activateRes.status, 200);
+
+      // 4. Cold-start / browser restart simulation: wipe in-memory sessions -> s1. token STILL authenticates & submits report
+      electionStore.state.agentSessions = [];
+
+      const coldSessionRes = await fetch(`${url1}/api/agents/session`, {
+        headers: { 'X-Agent-Session': statelessBearer },
+      });
+      assert.strictEqual(coldSessionRes.status, 200);
+
+      const submitReportRes = await fetch(`${url1}/api/agents/reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Session': statelessBearer },
+        body: JSON.stringify({
+          totalRegisteredVoters: 600,
+          totalAccreditedVoters: 450,
+          totalValidVotes: 440,
+          rejectedVotes: 10,
+          danmajeVotes: 320,
+          danmajePartyName: 'APC',
+          opponentVotes: 110,
+          opponentPartyName: 'PDP',
+          otherPartyVotes: 10,
+          otherPartyName: 'Others',
+          notes: 'Kilgori polling unit tallies balanced.',
+        }),
+      });
+      assert.strictEqual(submitReportRes.status, 201);
+      const reportJson = (await submitReportRes.json()) as { report: { id: string } };
+
+      // 5. Reset password rotates scrypt hash & encrypted admin password cleanly
+      const resetRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(createdAgent.id)}/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(resetRes.status, 200);
+      const resetData = (await resetRes.json()) as { password: string };
+      assert.ok(resetData.password && resetData.password !== generatedPassword);
+
+      const oldLoginAfterReset = await fetch(`${url1}/api/agents/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: createdAgent.token, password: generatedPassword }),
+      });
+      assert.strictEqual(oldLoginAfterReset.status, 401);
+
+      const newLoginAfterReset = await fetch(`${url1}/api/agents/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: createdAgent.token, password: resetData.password }),
+      });
+      assert.strictEqual(newLoginAfterReset.status, 200);
+      const newSessionJson = (await newLoginAfterReset.json()) as { agentToken: string };
+
+      // Logout revokes even stateless s1. token
+      const logoutRes = await fetch(`${url1}/api/agents/logout`, {
+        method: 'POST',
+        headers: { 'X-Agent-Session': newSessionJson.agentToken },
+      });
+      assert.strictEqual(logoutRes.status, 200);
+
+      const revokedSessionCheck = await fetch(`${url1}/api/agents/session`, {
+        headers: { 'X-Agent-Session': newSessionJson.agentToken },
+      });
+      assert.strictEqual(revokedSessionCheck.status, 401);
+
+      // 6. Verify disk reload persistence & client-to-server cold rehydration recovery
+      await storageBackend.flushPendingWrites();
+      electionStore.reloadState();
+      const reloadedAgent = electionStore.state.agents.find((a) => a.id === createdAgent.id);
+      assert.ok(reloadedAgent, 'Agent must survive reloadState from election-store.json');
+
+      // Snapshot records, simulate completely wiped ephemeral server container, then rehydrate
+      const overviewBeforeWipe = (await (
+        await fetch(`${url1}/api/admin/election/overview`, {
+          headers: { Authorization: `Bearer ${e2eAdminToken}` },
+        })
+      ).json()) as {
+        agents: Array<Record<string, unknown>>;
+        electionReports: Array<Record<string, unknown>>;
+      };
+
+      electionStore.state.agents = electionStore.state.agents.filter((a) => a.id !== createdAgent.id);
+      electionStore.state.electionReports = electionStore.state.electionReports.filter((r) => r.id !== reportJson.report.id);
+
+      const rehydrateRes = await fetch(`${url1}/api/admin/election/rehydrate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
+        body: JSON.stringify({
+          agents: overviewBeforeWipe.agents,
+          electionReports: overviewBeforeWipe.electionReports,
+          incidents: [],
+          idCards: [],
+          ec8aDocuments: [],
+        }),
+      });
+      assert.strictEqual(rehydrateRes.status, 200);
+      const rehydrated = (await rehydrateRes.json()) as {
+        restored: { agents: number; reports: number };
+        agents: Array<{ id: string; password?: string }>;
+      };
+      assert.ok(rehydrated.restored.agents >= 1);
+      assert.ok(rehydrated.restored.reports >= 1);
+      assert.strictEqual(rehydrated.agents.find((a) => a.id === createdAgent.id)?.password, resetData.password);
+
+      // Restored agent can log in immediately using the restored credentials
+      const postRehydrateLogin = await fetch(`${url1}/api/agents/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: createdAgent.token, password: resetData.password }),
+      });
+      assert.strictEqual(postRehydrateLogin.status, 200);
+
+      // 7. IndexedDB mergeRecordsById preserves cached admin passwords if server returns blank
+      const merged = mergeRecordsById(
+        [{ id: createdAgent.id, status: 'ACTIVE', password: '' }],
+        [{ id: createdAgent.id, status: 'PENDING', password: resetData.password }]
+      );
+      assert.strictEqual(merged[0].status, 'ACTIVE');
+      assert.strictEqual(merged[0].password, resetData.password);
+    } finally {
+      srv1!.closeAllConnections?.();
+      await new Promise<void>((r) => srv1!.close(() => r()));
+      restoreEnvAndStorageState();
+    }
+  });
 });
+
 

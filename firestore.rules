@@ -360,16 +360,16 @@ service cloud.firestore {
         && isValidString(data.agentName, 2, 120)
         && (!('fullName' in data) || isValidString(data.fullName, 0, 120))
         && (!('gender' in data) || isValidString(data.gender, 0, 16))
-        && isValidString(data.phone, 5, 32)
+        && isValidString(data.phone, 0, 32)
         && (!('email' in data) || isValidString(data.email, 0, 120))
         && isValidString(data.localGovernment, 2, 120)
         && isValidString(data.ward, 2, 120)
         && isValidString(data.pollingUnitName, 2, 160)
-        && isValidString(data.pollingUnitCode, 1, 40)
+        && isValidString(data.pollingUnitCode, 0, 40)
         && (!('partyName' in data) || isValidString(data.partyName, 0, 40))
         && (!('designation' in data) || isValidString(data.designation, 0, 80))
         && (!('passportPhotoUrl' in data) || isValidString(data.passportPhotoUrl, 0, 500))
-        && data.status in ['PENDING', 'SUBMITTED', 'VERIFIED', 'REVOKED', 'SUSPENDED']
+        && data.status in ['ACTIVE', 'PENDING', 'SUBMITTED', 'VERIFIED', 'REVOKED', 'SUSPENDED']
         && data.idCardStatus in ['NOT_ENROLLED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED']
         && (!('idCardNumber' in data) || isValidString(data.idCardNumber, 0, 64))
         && data.createdAt is timestamp
@@ -448,7 +448,7 @@ service cloud.firestore {
         && isValidString(data.localGovernment, 2, 120)
         && isValidString(data.ward, 2, 120)
         && isValidString(data.pollingUnitName, 2, 160)
-        && isValidString(data.pollingUnitCode, 1, 40)
+        && isValidString(data.pollingUnitCode, 0, 40)
         && data.totalRegisteredVoters is number && data.totalRegisteredVoters >= 0
         && data.totalAccreditedVoters is number && data.totalAccreditedVoters >= 0
         && data.totalValidVotes is number && data.totalValidVotes >= 0
@@ -506,7 +506,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && isValidId(data.ownerUid)
         && isValidId(data.agentId)
-        && isValidString(data.pollingUnitCode, 1, 40)
+        && isValidString(data.pollingUnitCode, 0, 40)
         && isValidString(data.pollingUnitName, 2, 160)
         && isValidString(data.category, 2, 80)
         && data.severity in ['Low', 'Medium', 'High', 'Critical']

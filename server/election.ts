@@ -12,11 +12,15 @@ import type {
 } from '../src/types.ts';
 import {
   authEngine,
+  decryptAdminSecret,
+  encryptAdminSecret,
   hashPassword,
   requireAdminAuth,
   signSessionId,
+  signStatelessPayload,
   verifyPasswordHash,
   verifySignedToken,
+  verifyStatelessPayload,
   type AuthenticatedRequest,
 } from './auth.ts';
 import { buildAgentIdCardPdf, buildElectionAnalyticsPdf } from './pdfGenerator.ts';
@@ -24,6 +28,8 @@ import { storageBackend } from './storageBackend.ts';
 import { loadStoredUpload, saveValidatedUpload } from './uploads.ts';
 import {
   adminCreateAgentSchema,
+  adminRehydrateElectionSchema,
+  adminResetAgentPasswordSchema,
   adminReviewDecisionSchema,
   agentIdEnrollmentSchema,
   agentIncidentSchema,
@@ -111,6 +117,8 @@ export interface PollingUnitRecord {
 export interface StoredAgentRecord extends PollingUnitAgentLink {
   passwordHash?: string;
   passwordSalt?: string;
+  encryptedPassword?: string;
+  passwordUpdatedAt?: string;
   ownerUid?: string;
   electionId?: string;
   updatedAt?: string;
@@ -247,6 +255,7 @@ export interface ElectionDatabaseState {
   verificationRecords: VerificationRecordEntry[];
   auditLogs: ElectionAuditEntry[];
   agentSessions: AgentSessionRecord[];
+  revokedSessionIds?: string[];
   storedUploads: Record<string, any>;
 }
 
@@ -544,8 +553,49 @@ function createInitialSeedState(): ElectionDatabaseState {
       },
     ],
     agentSessions: [],
+    revokedSessionIds: [],
     storedUploads: {},
   };
+}
+
+// ==================== CRYPTOGRAPHIC & CREDENTIAL HELPERS ====================
+
+function generateUniqueAgentToken(ward: string, agents: StoredAgentRecord[]): string {
+  const cleanWard = ward.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pu';
+  const taken = new Set(
+    agents.flatMap((a) => [String(a.token || '').toLowerCase(), String(a.uniqueToken || '').toLowerCase()]).filter(Boolean)
+  );
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const suffixLen = attempt < 8 ? 2 : 3;
+    const candidate = `${cleanWard}-${crypto.randomBytes(suffixLen).toString('hex')}`;
+    if (!taken.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  return `${cleanWard}-${Date.now().toString(36).slice(-4)}${crypto.randomBytes(1).toString('hex')}`;
+}
+
+function generateStrongAgentPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(8);
+  let p1 = '';
+  let p2 = '';
+  for (let i = 0; i < 4; i++) {
+    p1 += alphabet[bytes[i] % alphabet.length];
+    p2 += alphabet[bytes[i + 4] % alphabet.length];
+  }
+  return `DMJ-${p1}-${p2}`;
+}
+
+function generateUniquePollingUnitCode(lga: string, agents: StoredAgentRecord[]): string {
+  const prefix = lga.toLowerCase().includes('shagari') ? 'SHG' : 'YAB';
+  const taken = new Set(agents.map((a) => String(a.pollingUnitCode || '').toUpperCase()));
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const num = String((crypto.randomBytes(2).readUInt16BE(0) % 899) + 100);
+    const code = `${prefix}/PU/${num}`;
+    if (!taken.has(code)) return code;
+  }
+  return `${prefix}/PU/${Date.now().toString().slice(-4)}`;
 }
 
 // ==================== INTERNAL STORE MANAGER ====================
@@ -572,10 +622,10 @@ function setAgentCookie(res: express.Response, signedToken: string, req: express
   const isProd = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production' || req.secure);
   res.cookie(AGENT_COOKIE_NAME, signedToken, {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: isProd ? 'none' : 'lax',
     secure: isProd,
     path: '/api',
-    maxAge: 12 * 60 * 60 * 1000,
+    maxAge: 24 * 60 * 60 * 1000,
   });
 }
 
@@ -583,7 +633,7 @@ function clearAgentCookie(res: express.Response, req: express.Request) {
   const isProd = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production' || req.secure);
   res.clearCookie(AGENT_COOKIE_NAME, {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: isProd ? 'none' : 'lax',
     secure: isProd,
     path: '/api',
   });
@@ -634,6 +684,7 @@ export class ElectionBackendStore {
           verificationRecords: Array.isArray(parsed.verificationRecords) ? parsed.verificationRecords : [],
           auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : seed.auditLogs,
           agentSessions: Array.isArray(parsed.agentSessions) ? parsed.agentSessions : [],
+          revokedSessionIds: Array.isArray(parsed.revokedSessionIds) ? parsed.revokedSessionIds : [],
           storedUploads: parsed.storedUploads && typeof parsed.storedUploads === 'object' ? parsed.storedUploads : {},
         };
         if (sourcePath !== storePath) {
@@ -653,10 +704,19 @@ export class ElectionBackendStore {
   }
 
   public sanitizeAgentForClient(agent: StoredAgentRecord): PollingUnitAgentLink {
-    const { passwordHash: _ph, passwordSalt: _ps, ...safe } = agent;
+    const { passwordHash: _ph, passwordSalt: _ps, encryptedPassword: _ep, ...safe } = agent;
     return {
       ...safe,
-      password: '', // never transmit stored credentials back in normal API responses
+      password: '', // never transmit credentials in non-admin or public endpoints
+    };
+  }
+
+  public sanitizeAgentForAdmin(agent: StoredAgentRecord): PollingUnitAgentLink {
+    const { passwordHash: _ph, passwordSalt: _ps, encryptedPassword, ...safe } = agent;
+    const recoveredPassword = decryptAdminSecret(encryptedPassword) || agent.password || '';
+    return {
+      ...safe,
+      password: recoveredPassword,
     };
   }
 
@@ -745,6 +805,7 @@ export class ElectionBackendStore {
 
   public createAgentSession(agent: StoredAgentRecord, ip: string): { token: string; session: AgentSessionRecord } {
     const now = Date.now();
+    const expiresAt = now + 24 * 60 * 60 * 1000;
     const sessionId = crypto.randomBytes(24).toString('hex');
     const session: AgentSessionRecord = {
       id: sessionId,
@@ -752,13 +813,32 @@ export class ElectionBackendStore {
       token: agent.token || agent.uniqueToken,
       createdAt: now,
       lastActivityAt: now,
-      expiresAt: now + 12 * 60 * 60 * 1000,
+      expiresAt,
       ip,
     };
-    this.state.agentSessions = this.state.agentSessions.filter((s) => s.expiresAt > now).slice(-200);
+    this.state.agentSessions = this.state.agentSessions.filter((s) => s.expiresAt > now).slice(-250);
     this.state.agentSessions.push(session);
     this.saveState();
-    return { token: signSessionId(sessionId), session };
+    const statelessToken = signStatelessPayload({
+      v: 1,
+      sid: sessionId,
+      aid: agent.id,
+      tok: agent.token || agent.uniqueToken,
+      iat: now,
+      exp: expiresAt,
+    });
+    return { token: statelessToken, session };
+  }
+
+  public revokeAgentSession(sessionId: string): void {
+    const now = Date.now();
+    this.state.agentSessions = this.state.agentSessions.filter((s) => s.id !== sessionId);
+    const revoked = Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : [];
+    if (!revoked.includes(sessionId)) {
+      this.state.revokedSessionIds = [...revoked.slice(-400), sessionId];
+    }
+    this.state.agentSessions = this.state.agentSessions.filter((s) => s.expiresAt > now);
+    this.saveState();
   }
 
   public resolveAgentSession(req: express.Request): { session: AgentSessionRecord | null; agent: StoredAgentRecord | null } {
@@ -774,18 +854,53 @@ export class ElectionBackendStore {
     }
 
     if (!rawToken) return { session: null, agent: null };
+
+    const now = Date.now();
+    const revoked = new Set(Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : []);
+
+    // 1. Check signed stateless token (survives Vercel cold starts without ephemeral memory)
+    if (rawToken.startsWith('s1.')) {
+      const claims = verifyStatelessPayload<{ v?: number; sid?: string; aid?: string; tok?: string; iat?: number; exp?: number }>(rawToken);
+      if (!claims || !claims.sid || !claims.aid || !claims.exp || claims.exp <= now || revoked.has(claims.sid)) {
+        return { session: null, agent: null };
+      }
+      const agent =
+        this.state.agents.find((a) => a.id === claims.aid) ||
+        (claims.tok ? this.state.agents.find((a) => a.token === claims.tok || a.uniqueToken === claims.tok) : undefined) ||
+        null;
+      if (!agent) return { session: null, agent: null };
+
+      let existingSession = this.state.agentSessions.find((s) => s.id === claims.sid);
+      if (!existingSession) {
+        existingSession = {
+          id: claims.sid,
+          agentId: agent.id,
+          token: agent.token || agent.uniqueToken,
+          createdAt: claims.iat || now,
+          lastActivityAt: now,
+          expiresAt: claims.exp,
+          ip: authEngine.getClientIp(req),
+        };
+        this.state.agentSessions.push(existingSession);
+      } else {
+        existingSession.lastActivityAt = now;
+      }
+      return { session: existingSession, agent };
+    }
+
+    // 2. Fallback: legacy HMAC sessionId token
     const sessionId = verifySignedToken(rawToken);
-    if (!sessionId) return { session: null, agent: null };
+    if (!sessionId || revoked.has(sessionId)) return { session: null, agent: null };
 
     const session = this.state.agentSessions.find((s) => s.id === sessionId);
-    if (!session || session.expiresAt <= Date.now()) {
+    if (!session || session.expiresAt <= now) {
       return { session: null, agent: null };
     }
 
     const agent = this.state.agents.find((a) => a.id === session.agentId) || null;
     if (!agent) return { session: null, agent: null };
 
-    session.lastActivityAt = Date.now();
+    session.lastActivityAt = now;
     return { session, agent };
   }
 
@@ -866,7 +981,7 @@ function requireAgentAuth(req: express.Request, res: express.Response, next: exp
 export function mountElectionRoutes(app: express.Application) {
   type AgentReq = express.Request & { agentRecord?: StoredAgentRecord };
 
-  // 1. Public Master Catalog (Elections, Parties, Candidates, LGAs, Wards, Polling Units)
+  // 1. Public Master Catalog (Elections, Parties, Candidates, LGAs, Wards, Polling Units, Non-PII Assigned PU Tokens)
   app.get('/api/election/master', (_req, res) => {
     return res.json({
       elections: electionStore.state.elections,
@@ -875,6 +990,17 @@ export function mountElectionRoutes(app: express.Application) {
       lgas: electionStore.state.lgas,
       wards: electionStore.state.wards,
       pollingUnits: electionStore.state.pollingUnits,
+      assignedUnits: electionStore.state.agents
+        .filter((a) => a.status !== 'REVOKED' && a.status !== 'SUSPENDED')
+        .map((a) => ({
+          id: a.id,
+          token: a.token || a.uniqueToken,
+          pollingUnitName: a.pollingUnitName,
+          pollingUnitCode: a.pollingUnitCode || '',
+          ward: a.ward || a.wardName || '',
+          localGovernment: a.localGovernment,
+          status: a.status || 'ACTIVE',
+        })),
     });
   });
 
@@ -1055,9 +1181,9 @@ export function mountElectionRoutes(app: express.Application) {
   });
 
   // 4. Agent Secure Login
-  app.post('/api/agents/login', (req, res) => {
+  app.post('/api/agents/login', async (req, res) => {
     const ip = authEngine.getClientIp(req);
-    const rate = authEngine.checkRateLimit(ip, 'agent-login', 20, 5 * 60 * 1000);
+    const rate = authEngine.checkRateLimit(ip, 'agent-login', 25, 5 * 60 * 1000);
     if (!rate.allowed) {
       return res.status(429).json({
         error: `Too many login attempts. Please wait ${rate.retryAfterSeconds} seconds.`,
@@ -1078,28 +1204,61 @@ export function mountElectionRoutes(app: express.Application) {
         const sp = new URLSearchParams(q);
         const t = sp.get('agent_token') || sp.get('token');
         const p = sp.get('pwd') || sp.get('password');
-        if (t) rawIdentifier = t;
-        if (p && !rawPassword) rawPassword = p;
+        if (t) rawIdentifier = t.trim();
+        if (p && !rawPassword) rawPassword = p.trim();
       } catch {
         // ignore URL parse error
       }
     }
 
     const normAlpha = rawIdentifier.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const normEmail = rawIdentifier.toLowerCase();
     const normDigits = rawIdentifier.replace(/\D/g, '').replace(/^234/, '').replace(/^0/, '');
 
-    const matched = electionStore.state.agents.find((ag) => {
-      const t1 = (ag.uniqueToken || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const t2 = (ag.token || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const pu = (ag.pollingUnitCode || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const phone = (ag.phone || '').replace(/\D/g, '').replace(/^234/, '').replace(/^0/, '');
-      return (
-        t1 === normAlpha ||
-        t2 === normAlpha ||
-        (pu.length >= 4 && pu === normAlpha) ||
-        (normDigits.length >= 7 && (phone === normDigits || phone.endsWith(normDigits)))
-      );
-    });
+    // Match in deterministic priority order so placeholder dummy PU codes/phones never shadow exact matches:
+    // 1. Exact uniqueToken / token
+    let matched =
+      electionStore.state.agents.find((ag) => {
+        const t1 = (ag.uniqueToken || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const t2 = (ag.token || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return Boolean(normAlpha) && (t1 === normAlpha || t2 === normAlpha);
+      }) || null;
+
+    // 2. Exact case-insensitive email
+    if (!matched && normEmail.includes('@')) {
+      matched =
+        electionStore.state.agents.find((ag) => (ag.email || '').trim().toLowerCase() === normEmail) || null;
+    }
+
+    // 3. Exact ID card number
+    if (!matched && normAlpha.length >= 4) {
+      matched =
+        electionStore.state.agents.find(
+          (ag) => (ag.idCardNumber || '').toLowerCase().replace(/[^a-z0-9]/g, '') === normAlpha
+        ) || null;
+    }
+
+    // 4. Unique non-placeholder polling unit code
+    if (!matched && normAlpha.length >= 4 && normAlpha !== '010500000') {
+      const puMatches = electionStore.state.agents.filter((ag) => {
+        const pu = (ag.pollingUnitCode || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        return pu.length >= 4 && pu !== '010500000' && pu === normAlpha;
+      });
+      if (puMatches.length === 1) {
+        matched = puMatches[0];
+      }
+    }
+
+    // 5. Unique non-placeholder phone number
+    if (!matched && normDigits.length >= 7 && normDigits !== '8030000000') {
+      const phoneMatches = electionStore.state.agents.filter((ag) => {
+        const phone = (ag.phone || '').replace(/\D/g, '').replace(/^234/, '').replace(/^0/, '');
+        return phone.length >= 7 && phone !== '8030000000' && (phone === normDigits || phone.endsWith(normDigits));
+      });
+      if (phoneMatches.length === 1) {
+        matched = phoneMatches[0];
+      }
+    }
 
     if (!matched) {
       electionStore.logAudit({
@@ -1112,7 +1271,17 @@ export function mountElectionRoutes(app: express.Application) {
         ip,
         details: `Unknown agent identifier attempted login: ${rawIdentifier}.`,
       });
-      return res.status(401).json({ error: 'Unrecognized Agent Token, Polling Unit Code, or Phone Number.' });
+      return res.status(401).json({
+        error: 'Unrecognized Agent Username/Token, Email, Polling Unit Code, or Phone Number.',
+        code: 'AGENT_NOT_FOUND',
+      });
+    }
+
+    if (matched.status === 'REVOKED' || matched.status === 'SUSPENDED') {
+      return res.status(403).json({
+        error: `This Agent Account is currently ${matched.status}. Contact Central Command to reactivate access.`,
+        code: 'AGENT_SUSPENDED',
+      });
     }
 
     const isSeededInitial = INITIAL_AGENTS.find((i) => i.id === matched.id || i.token === matched.token);
@@ -1120,7 +1289,7 @@ export function mountElectionRoutes(app: express.Application) {
       (matched.passwordHash && matched.passwordSalt
         ? verifyPasswordHash(rawPassword, matched.passwordSalt, matched.passwordHash)
         : false) ||
-      (matched.password && matched.password.toLowerCase() === rawPassword.toLowerCase()) ||
+      (matched.password && matched.password === rawPassword) ||
       (isSeededInitial && rawPassword.toUpperCase() === MASTER_CAMPAIGN_KEY);
 
     if (!pwdValid) {
@@ -1134,16 +1303,14 @@ export function mountElectionRoutes(app: express.Application) {
         ip,
         details: 'Incorrect password entered for agent account.',
       });
-      return res.status(401).json({ error: 'Incorrect Agent Password. Please verify your credential.' });
-    }
-
-    if (matched.status === 'REVOKED' || matched.status === 'SUSPENDED') {
-      return res.status(403).json({
-        error: `This Agent Account has been ${matched.status} by Central Command. Contact the Admin desk.`,
+      return res.status(401).json({
+        error: 'Incorrect Agent Password. Please check uppercase/lowercase characters or request a password reset from Admin.',
+        code: 'INVALID_CREDENTIALS',
       });
     }
 
     const { token: sessionToken } = electionStore.createAgentSession(matched, ip);
+    await storageBackend.flushPendingWrites();
     setAgentCookie(res, sessionToken, req);
 
     electionStore.logAudit({
@@ -1177,13 +1344,11 @@ export function mountElectionRoutes(app: express.Application) {
     });
   });
 
-  app.post('/api/agents/logout', (req, res) => {
+  app.post('/api/agents/logout', async (req, res) => {
     const resolved = electionStore.resolveAgentSession(req);
     if (resolved.session) {
-      electionStore.state.agentSessions = electionStore.state.agentSessions.filter(
-        (s) => s.id !== resolved.session!.id
-      );
-      electionStore.saveState();
+      electionStore.revokeAgentSession(resolved.session.id);
+      await storageBackend.flushPendingWrites();
     }
     clearAgentCookie(res, req);
     return res.json({ success: true });
@@ -1799,7 +1964,7 @@ export function mountElectionRoutes(app: express.Application) {
     (_req, res) => {
       const analytics = electionStore.computeAnalyticsSummary();
       return res.json({
-        agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForClient(a)),
+        agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForAdmin(a)),
         electionReports: electionStore.state.electionReports,
         incidents: electionStore.state.electionIncidents,
         idCards: electionStore.state.agentIdCards,
@@ -1826,7 +1991,7 @@ export function mountElectionRoutes(app: express.Application) {
   app.post(
     '/api/admin/agents',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       const parsed = adminCreateAgentSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -1834,14 +1999,14 @@ export function mountElectionRoutes(app: express.Application) {
       }
 
       const d = parsed.data;
-      const cleanWard = d.ward.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-      const token = `${cleanWard || 'pu'}-${crypto.randomBytes(2).toString('hex')}`;
-      const plainPassword = d.password.trim() || `DAN${Math.floor(1000 + Math.random() * 9000)}`;
+      const token = generateUniqueAgentToken(d.ward, electionStore.state.agents);
+      const plainPassword = (d.password || '').trim() || generateStrongAgentPassword();
       const salt = crypto.randomBytes(16).toString('hex');
       const passwordHash = hashPassword(plainPassword, salt);
-      const id = `ag-${Date.now().toString(36)}`;
+      const encryptedPassword = encryptAdminSecret(plainPassword);
+      const id = `ag-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
       const nowIso = new Date().toISOString();
-      const nowDisplay = new Date().toLocaleString();
+      const puCode = (d.pollingUnitCode || '').trim() || generateUniquePollingUnitCode(d.localGovernment, electionStore.state.agents);
 
       const created: StoredAgentRecord = {
         id,
@@ -1850,20 +2015,24 @@ export function mountElectionRoutes(app: express.Application) {
         password: '',
         passwordHash,
         passwordSalt: salt,
+        encryptedPassword,
+        passwordUpdatedAt: nowIso,
         localGovernment: d.localGovernment,
         ward: d.ward,
         wardName: d.ward,
         pollingUnitName: d.pollingUnitName,
-        pollingUnitCode: d.pollingUnitCode,
+        pollingUnitCode: puCode,
         agentName: d.agentName,
-        phone: d.phone,
+        fullName: d.agentName,
+        phone: (d.phone || '').trim(),
+        email: (d.email || '').trim() || undefined,
         partyName: d.partyName.toUpperCase(),
         designation: d.designation,
-        status: 'PENDING',
+        status: d.status || 'ACTIVE',
         isUsed: false,
         idCardStatus: 'NOT_ENROLLED',
         electionId: 'elec-2026-yabo-shagari',
-        createdAt: nowDisplay,
+        createdAt: nowIso,
         updatedAt: nowIso,
       };
 
@@ -1880,6 +2049,7 @@ export function mountElectionRoutes(app: express.Application) {
         updatedAt: nowIso,
       });
       electionStore.saveState();
+      await storageBackend.flushPendingWrites();
 
       electionStore.logAudit({
         actorEmail: req.adminSession!.email,
@@ -1889,14 +2059,206 @@ export function mountElectionRoutes(app: express.Application) {
         entityId: id,
         status: 'SUCCESS',
         ip,
-        details: `Created token ${token} for ${d.agentName} at ${d.pollingUnitName}.`,
+        details: `Created token ${token} (${created.status}) for ${d.agentName} at ${d.pollingUnitName}.`,
       });
 
+      const safeAdminAgent = electionStore.sanitizeAgentForAdmin(created);
       return res.status(201).json({
         agent: {
-          ...electionStore.sanitizeAgentForClient(created),
-          password: plainPassword, // returned once at creation for WhatsApp dispatch
+          ...safeAdminAgent,
+          password: plainPassword,
         },
+        loginPath: `/?agent_token=${encodeURIComponent(token)}`,
+      });
+    }
+  );
+
+  // Admin resets or sets an agent's password cleanly (hashes with scrypt + updates encrypted admin vault)
+  app.post(
+    '/api/admin/agents/:id/reset-password',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    async (req: AuthenticatedRequest, res) => {
+      const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.id);
+      if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
+
+      const parsed = adminResetAgentPasswordSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+
+      const plainPassword = (parsed.data.password || '').trim() || generateStrongAgentPassword();
+      const salt = crypto.randomBytes(16).toString('hex');
+      const passwordHash = hashPassword(plainPassword, salt);
+      const encryptedPassword = encryptAdminSecret(plainPassword);
+      const nowIso = new Date().toISOString();
+
+      electionStore.state.agents[idx] = {
+        ...electionStore.state.agents[idx],
+        password: '',
+        passwordHash,
+        passwordSalt: salt,
+        encryptedPassword,
+        passwordUpdatedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      electionStore.saveState();
+      await storageBackend.flushPendingWrites();
+
+      electionStore.logAudit({
+        actorEmail: req.adminSession!.email,
+        actorRole: req.adminSession!.role,
+        action: 'Admin Reset Agent Password',
+        entityType: 'agent',
+        entityId: electionStore.state.agents[idx].id,
+        status: 'SUCCESS',
+        ip: authEngine.getClientIp(req),
+        details: `Updated login password for agent ${electionStore.state.agents[idx].token}.`,
+      });
+
+      return res.json({
+        agent: {
+          ...electionStore.sanitizeAgentForAdmin(electionStore.state.agents[idx]),
+          password: plainPassword,
+        },
+        password: plainPassword,
+      });
+    }
+  );
+
+  // Admin rehydrates server election database from durable IndexedDB/Firestore mirror after serverless cold start
+  app.post(
+    '/api/admin/election/rehydrate',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    async (req: AuthenticatedRequest, res) => {
+      const parsed = adminRehydrateElectionSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+
+      const d = parsed.data;
+      let restoredAgents = 0;
+      let restoredReports = 0;
+      let restoredIncidents = 0;
+      let restoredCards = 0;
+      let restoredEc8a = 0;
+
+      for (const raw of d.agents) {
+        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+        const tok = typeof raw.uniqueToken === 'string' ? raw.uniqueToken.trim() : typeof raw.token === 'string' ? raw.token.trim() : '';
+        const name = typeof raw.agentName === 'string' ? raw.agentName.trim() : typeof raw.fullName === 'string' ? raw.fullName.trim() : '';
+        if (!id || !tok || !name) continue;
+
+        const existingIdx = electionStore.state.agents.findIndex((a) => a.id === id || a.token === tok || a.uniqueToken === tok);
+        if (existingIdx === -1) {
+          const rawPwd = typeof raw.password === 'string' ? raw.password.trim() : '';
+          const salt = rawPwd.length >= 4 ? crypto.randomBytes(16).toString('hex') : undefined;
+          const passwordHash = rawPwd.length >= 4 && salt ? hashPassword(rawPwd, salt) : undefined;
+          const encryptedPassword = rawPwd.length >= 4 ? encryptAdminSecret(rawPwd) : undefined;
+          const nowIso = new Date().toISOString();
+          const newAgent: StoredAgentRecord = {
+            id,
+            agentName: name,
+            fullName: (typeof raw.fullName === 'string' && raw.fullName.trim()) || name,
+            localGovernment: typeof raw.localGovernment === 'string' ? raw.localGovernment.trim() : 'Yabo',
+            ward: typeof raw.ward === 'string' ? raw.ward.trim() : 'Yabo Central',
+            wardName: typeof raw.wardName === 'string' ? raw.wardName.trim() : (typeof raw.ward === 'string' ? raw.ward.trim() : 'Yabo Central'),
+            pollingUnitName: typeof raw.pollingUnitName === 'string' ? raw.pollingUnitName.trim() : 'Polling Unit',
+            pollingUnitCode: typeof raw.pollingUnitCode === 'string' ? raw.pollingUnitCode.trim() : '',
+            phone: typeof raw.phone === 'string' ? raw.phone.trim() : '',
+            email: typeof raw.email === 'string' && raw.email.trim() ? raw.email.trim() : undefined,
+            uniqueToken: tok,
+            token: typeof raw.token === 'string' && raw.token.trim() ? raw.token.trim() : tok,
+            password: '',
+            passwordHash,
+            passwordSalt: salt,
+            encryptedPassword,
+            passwordUpdatedAt: encryptedPassword ? nowIso : undefined,
+            partyName: typeof raw.partyName === 'string' && raw.partyName.trim() ? raw.partyName.trim() : 'APC',
+            designation: typeof raw.designation === 'string' && raw.designation.trim() ? raw.designation.trim() : 'Polling Unit Agent',
+            status: typeof raw.status === 'string' && raw.status.trim() ? raw.status.trim() : 'ACTIVE',
+            isUsed: Boolean(raw.isUsed),
+            idCardStatus: (typeof raw.idCardStatus === 'string' ? raw.idCardStatus : 'NOT_ENROLLED') as IdCardEnrollmentStatus,
+            idCardNumber: typeof raw.idCardNumber === 'string' ? raw.idCardNumber : undefined,
+            passportPhotoUrl: typeof raw.passportPhotoUrl === 'string' ? raw.passportPhotoUrl : undefined,
+            electionId: 'elec-2026-yabo-shagari',
+            createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : nowIso,
+            updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : nowIso,
+          };
+          electionStore.state.agents.push(newAgent);
+          restoredAgents++;
+        } else {
+          // If server agent exists without encryptedPassword (e.g. cold restart), preserve or restore hash if needed
+          const existing = electionStore.state.agents[existingIdx];
+          const rawPwd = typeof raw.password === 'string' ? raw.password.trim() : '';
+          if (rawPwd.length >= 4 && !existing.encryptedPassword && !existing.passwordHash) {
+            const salt = crypto.randomBytes(16).toString('hex');
+            existing.passwordSalt = salt;
+            existing.passwordHash = hashPassword(rawPwd, salt);
+            existing.encryptedPassword = encryptAdminSecret(rawPwd);
+            restoredAgents++;
+          }
+        }
+      }
+
+      for (const raw of d.electionReports) {
+        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+        if (!id || electionStore.state.electionReports.some((r) => r.id === id)) continue;
+        electionStore.state.electionReports.push(raw as unknown as ElectionReport);
+        restoredReports++;
+      }
+
+      for (const raw of d.incidents) {
+        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+        if (!id || electionStore.state.electionIncidents.some((i) => i.id === id)) continue;
+        electionStore.state.electionIncidents.push(raw as unknown as AgentIncidentReport);
+        restoredIncidents++;
+      }
+
+      for (const raw of d.idCards) {
+        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+        if (!id || electionStore.state.agentIdCards.some((c) => c.id === id)) continue;
+        electionStore.state.agentIdCards.push(raw as unknown as AgentIdCardRecord);
+        restoredCards++;
+      }
+
+      for (const raw of d.ec8aDocuments) {
+        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+        if (!id || electionStore.state.ec8aDocuments.some((doc) => doc.id === id)) continue;
+        electionStore.state.ec8aDocuments.push(raw as unknown as Ec8aDocumentRecord);
+        restoredEc8a++;
+      }
+
+      if (restoredAgents + restoredReports + restoredIncidents + restoredCards + restoredEc8a > 0) {
+        electionStore.saveState();
+        await storageBackend.flushPendingWrites();
+        electionStore.logAudit({
+          actorEmail: req.adminSession!.email,
+          actorRole: req.adminSession!.role,
+          action: 'Rehydrated Election Registry from Persistent Storage',
+          entityType: 'system',
+          entityId: 'rehydrate',
+          status: 'SUCCESS',
+          ip: authEngine.getClientIp(req),
+          details: `Merged ${restoredAgents} agents, ${restoredReports} reports, ${restoredIncidents} incidents, ${restoredCards} cards, ${restoredEc8a} EC8A docs.`,
+        });
+      }
+
+      const analytics = electionStore.computeAnalyticsSummary();
+      return res.json({
+        success: true,
+        restored: {
+          agents: restoredAgents,
+          reports: restoredReports,
+          incidents: restoredIncidents,
+          idCards: restoredCards,
+          ec8aDocuments: restoredEc8a,
+        },
+        agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForAdmin(a)),
+        electionReports: electionStore.state.electionReports,
+        incidents: electionStore.state.electionIncidents,
+        idCards: electionStore.state.agentIdCards,
+        ec8aDocuments: electionStore.state.ec8aDocuments,
+        analytics,
       });
     }
   );
@@ -1905,11 +2267,18 @@ export function mountElectionRoutes(app: express.Application) {
   app.put(
     '/api/admin/agents/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.id);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const existing = electionStore.state.agents[idx];
       const allowedUpdates: Partial<StoredAgentRecord> = {};
+      if (typeof req.body.agentName === 'string' && req.body.agentName.trim()) {
+        allowedUpdates.agentName = req.body.agentName.trim().slice(0, 120);
+        allowedUpdates.fullName = allowedUpdates.agentName;
+      }
+      if (typeof req.body.phone === 'string') allowedUpdates.phone = req.body.phone.trim().slice(0, 32);
+      if (typeof req.body.email === 'string') allowedUpdates.email = req.body.email.trim().slice(0, 120) || undefined;
+      if (typeof req.body.partyName === 'string' && req.body.partyName.trim()) allowedUpdates.partyName = req.body.partyName.trim().toUpperCase().slice(0, 40);
       if (typeof req.body.localGovernment === 'string') allowedUpdates.localGovernment = req.body.localGovernment.trim().slice(0, 120);
       if (typeof req.body.ward === 'string') {
         allowedUpdates.ward = req.body.ward.trim().slice(0, 120);
@@ -1926,6 +2295,7 @@ export function mountElectionRoutes(app: express.Application) {
         updatedAt: new Date().toISOString(),
       };
       electionStore.saveState();
+      await storageBackend.flushPendingWrites();
 
       electionStore.logAudit({
         actorEmail: req.adminSession!.email,
@@ -1935,10 +2305,10 @@ export function mountElectionRoutes(app: express.Application) {
         entityId: existing.id,
         status: 'SUCCESS',
         ip: authEngine.getClientIp(req),
-        details: `Updated agent ${existing.agentName} assignment/status.`,
+        details: `Updated agent ${electionStore.state.agents[idx].agentName} (${electionStore.state.agents[idx].status}).`,
       });
 
-      return res.json(electionStore.sanitizeAgentForClient(electionStore.state.agents[idx]));
+      return res.json(electionStore.sanitizeAgentForAdmin(electionStore.state.agents[idx]));
     }
   );
 
@@ -2045,7 +2415,7 @@ export function mountElectionRoutes(app: express.Application) {
         details: `Approved ID card ${cardNumber} for ${updated.fullName || updated.agentName}.`,
       });
 
-      return res.json(electionStore.sanitizeAgentForClient(updated));
+      return res.json(electionStore.sanitizeAgentForAdmin(updated));
     }
   );
 
@@ -2118,7 +2488,7 @@ export function mountElectionRoutes(app: express.Application) {
         details: `Rejected enrollment for ${agent.fullName || agent.agentName}: ${note}`,
       });
 
-      return res.json(electionStore.sanitizeAgentForClient(updated));
+      return res.json(electionStore.sanitizeAgentForAdmin(updated));
     }
   );
 
@@ -2191,7 +2561,7 @@ export function mountElectionRoutes(app: express.Application) {
         details: note,
       });
 
-      return res.json(electionStore.sanitizeAgentForClient(updated));
+      return res.json(electionStore.sanitizeAgentForAdmin(updated));
     }
   );
 
@@ -2245,7 +2615,7 @@ export function mountElectionRoutes(app: express.Application) {
 
       return res.json({
         issuedCount,
-        agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForClient(a)),
+        agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForAdmin(a)),
       });
     }
   );

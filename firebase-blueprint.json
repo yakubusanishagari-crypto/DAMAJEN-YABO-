@@ -357,7 +357,7 @@
         "partyName": { "type": "string", "maxLength": 40 },
         "designation": { "type": "string", "maxLength": 80 },
         "passportPhotoUrl": { "type": "string", "maxLength": 500 },
-        "status": { "type": "string", "enum": ["PENDING", "SUBMITTED", "VERIFIED", "REVOKED", "SUSPENDED"], "maxLength": 24 },
+        "status": { "type": "string", "enum": ["ACTIVE", "PENDING", "SUBMITTED", "VERIFIED", "REVOKED", "SUSPENDED"], "maxLength": 24 },
         "idCardStatus": { "type": "string", "enum": ["NOT_ENROLLED", "PENDING_APPROVAL", "APPROVED", "REJECTED"], "maxLength": 24 },
         "idCardNumber": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },

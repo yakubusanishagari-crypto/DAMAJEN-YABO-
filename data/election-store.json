@@ -367,6 +367,29 @@
   ],
   "agents": [
     {
+      "id": "ag-mxyk9nco",
+      "uniqueToken": "shagari-13ba",
+      "token": "shagari-13ba",
+      "password": "",
+      "passwordHash": "27abcf18624e101fb1767e0a6ec40b531bfbf6d098c9b723d8465936cda6bd2395f7f4ec9bcd2b862645b8cab050a6cfa5d8583b05bd9bfc3bb1248846637eab",
+      "passwordSalt": "6aa670a9fd35f419ee145fe6556d6824",
+      "localGovernment": "shagari",
+      "ward": "Shagari",
+      "wardName": "Shagari",
+      "pollingUnitName": "Kaneuri area shagari",
+      "pollingUnitCode": "001",
+      "agentName": "Yakubu Sani",
+      "phone": "09039692811",
+      "partyName": "APC",
+      "designation": "Polling Unit Agent",
+      "status": "PENDING",
+      "isUsed": false,
+      "idCardStatus": "NOT_ENROLLED",
+      "electionId": "elec-2026-yabo-shagari",
+      "createdAt": "12/22/2026, 10:28:39 AM",
+      "updatedAt": "2026-12-22T10:28:39.672Z"
+    },
+    {
       "id": "ag-1",
       "token": "yabo-central-001",
       "uniqueToken": "yabo-central-001",
@@ -483,6 +506,17 @@
     }
   ],
   "agentAssignments": [
+    {
+      "id": "assign-ag-mxyk9nco",
+      "agentId": "ag-mxyk9nco",
+      "electionId": "elec-2026-yabo-shagari",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-yabo-1",
+      "pollingUnitId": "pu-ag-mxyk9nco",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-22T10:28:39.672Z",
+      "updatedAt": "2026-12-22T10:28:39.672Z"
+    },
     {
       "id": "assign-ag-1",
       "agentId": "ag-1",
@@ -762,6 +796,66 @@
   "verificationRecords": [],
   "auditLogs": [
     {
+      "id": "eaud_mxykkagy_5fca7e",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Deleted Agent Record",
+      "entityType": "agent",
+      "entityId": "ag-mxykkae6-a3e1",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Removed agent ag-mxykkae6-a3e1 from constituency register.",
+      "createdAt": "2026-12-22T10:36:56.195Z"
+    },
+    {
+      "id": "eaud_mxykkagm_e40dde",
+      "actorEmail": "yabo-central-2d51",
+      "actorRole": "Agent",
+      "action": "Agent Login Successful",
+      "entityType": "agent",
+      "entityId": "ag-mxykkae6-a3e1",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated Polling Unit Agent for Live Verify Primary School.",
+      "createdAt": "2026-12-22T10:36:56.182Z"
+    },
+    {
+      "id": "eaud_mxykkae7_439aa2",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Admin Assigned Polling Unit Agent",
+      "entityType": "agent",
+      "entityId": "ag-mxykkae6-a3e1",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Created token yabo-central-2d51 (ACTIVE) for Live Verification Agent at Live Verify Primary School.",
+      "createdAt": "2026-12-22T10:36:56.095Z"
+    },
+    {
+      "id": "eaud_mxykauct_9f2730",
+      "actorEmail": "shagari-13ba",
+      "actorRole": "Agent",
+      "action": "Agent Login Failed",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "WARNING",
+      "ip": "2c0f:f5c0:560:1f3:d91:e985:c81a:b218",
+      "details": "Incorrect password entered for agent account.",
+      "createdAt": "2026-12-22T10:29:35.405Z"
+    },
+    {
+      "id": "eaud_mxyk9nd1_864b7b",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Admin Assigned Polling Unit Agent",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "SUCCESS",
+      "ip": "2c0f:f5c0:560:1f3:d91:e985:c81a:b218",
+      "details": "Created token shagari-13ba for Yakubu Sani at Kaneuri area shagari.",
+      "createdAt": "2026-12-22T10:28:39.685Z"
+    },
+    {
       "id": "eaud_mxuqr7ci",
       "actorEmail": "system@danmayeyabo.gov.ng",
       "actorRole": "System",
@@ -774,7 +868,18 @@
       "createdAt": "2026-12-19T18:19:11.389Z"
     }
   ],
-  "agentSessions": [],
+  "agentSessions": [
+    {
+      "id": "61872f4186a4fb06496ddfc411092022a1692f9f838f2aaa",
+      "agentId": "ag-mxykkae6-a3e1",
+      "token": "yabo-central-2d51",
+      "createdAt": 1797935816180,
+      "lastActivityAt": 1797935816189,
+      "expiresAt": 1798022216180,
+      "ip": "127.0.0.1"
+    }
+  ],
+  "revokedSessionIds": [],
   "storedUploads": {
     "upl_seed_nass_chamber": {
       "id": "upl_seed_nass_chamber",

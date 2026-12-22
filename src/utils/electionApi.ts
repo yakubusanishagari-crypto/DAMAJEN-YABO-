@@ -38,6 +38,15 @@ export interface ElectionMasterCatalog {
     code: string;
     registeredVoters: number;
   }>;
+  assignedUnits?: Array<{
+    id: string;
+    token: string;
+    pollingUnitName: string;
+    pollingUnitCode: string;
+    ward: string;
+    localGovernment: string;
+    status: string;
+  }>;
 }
 
 export interface AgentNotificationItem {
@@ -111,7 +120,9 @@ let inMemoryAgentToken: string | null = null;
 export function getAgentSessionToken(): string | null {
   if (inMemoryAgentToken) return inMemoryAgentToken;
   try {
-    const saved = sessionStorage.getItem(AGENT_TOKEN_KEY);
+    const saved =
+      localStorage.getItem(AGENT_TOKEN_KEY) ||
+      sessionStorage.getItem(AGENT_TOKEN_KEY);
     if (saved) {
       inMemoryAgentToken = saved;
       return saved;
@@ -126,8 +137,10 @@ export function setAgentSessionToken(token: string | null): void {
   inMemoryAgentToken = token;
   try {
     if (token) {
+      localStorage.setItem(AGENT_TOKEN_KEY, token);
       sessionStorage.setItem(AGENT_TOKEN_KEY, token);
     } else {
+      localStorage.removeItem(AGENT_TOKEN_KEY);
       sessionStorage.removeItem(AGENT_TOKEN_KEY);
     }
   } catch {
@@ -441,20 +454,70 @@ export async function createAdminAgentApi(payload: {
   pollingUnitCode?: string;
   agentName: string;
   phone?: string;
+  email?: string;
   password?: string;
   partyName?: string;
   designation?: string;
-}): Promise<{ agent: PollingUnitAgentLink }> {
+  status?: 'ACTIVE' | 'PENDING' | 'VERIFIED';
+}): Promise<{ agent: PollingUnitAgentLink; loginPath?: string }> {
   const res = await adminFetch('/api/admin/agents', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
-  return parseJsonOrThrow<{ agent: PollingUnitAgentLink }>(res);
+  return parseJsonOrThrow<{ agent: PollingUnitAgentLink; loginPath?: string }>(res);
+}
+
+export async function resetAdminAgentPasswordApi(
+  agentId: string,
+  password?: string
+): Promise<{ agent: PollingUnitAgentLink; password: string }> {
+  const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}/reset-password`, {
+    method: 'POST',
+    body: JSON.stringify({ password: password || '' }),
+  });
+  return parseJsonOrThrow<{ agent: PollingUnitAgentLink; password: string }>(res);
+}
+
+export async function rehydrateAdminElectionApi(payload: {
+  agents?: Array<Record<string, any>>;
+  electionReports?: Array<Record<string, any>>;
+  incidents?: Array<Record<string, any>>;
+  idCards?: Array<Record<string, any>>;
+  ec8aDocuments?: Array<Record<string, any>>;
+}): Promise<{
+  success: boolean;
+  restored: Record<string, number>;
+  agents: PollingUnitAgentLink[];
+  electionReports: ElectionReport[];
+  incidents: AgentIncidentReport[];
+  idCards: Array<Record<string, any>>;
+  ec8aDocuments: Array<Record<string, any>>;
+  analytics: Record<string, any>;
+}> {
+  const res = await adminFetch('/api/admin/election/rehydrate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(res);
 }
 
 export async function updateAdminAgentApi(
   agentId: string,
-  payload: Partial<Pick<PollingUnitAgentLink, 'localGovernment' | 'ward' | 'pollingUnitName' | 'pollingUnitCode' | 'designation' | 'status'>>
+  payload: Partial<
+    Pick<
+      PollingUnitAgentLink,
+      | 'agentName'
+      | 'phone'
+      | 'email'
+      | 'partyName'
+      | 'localGovernment'
+      | 'ward'
+      | 'pollingUnitName'
+      | 'pollingUnitCode'
+      | 'designation'
+      | 'status'
+    >
+  >
 ): Promise<PollingUnitAgentLink> {
   const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}`, {
     method: 'PUT',

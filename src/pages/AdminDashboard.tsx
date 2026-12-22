@@ -53,7 +53,7 @@ import {
 } from '../utils/adminAuth';
 import { AnalyticsStore, createZeroBaselineStore } from '../utils/analytics';
 import { sanitizeGalleryList } from '../utils/youtube';
-import { fetchAdminElectionOverviewApi } from '../utils/electionApi';
+import { fetchAdminElectionOverviewApi, rehydrateAdminElectionApi } from '../utils/electionApi';
 import {
   createAdminGallery,
   createAdminLegislative,
@@ -102,8 +102,13 @@ import { AdminEnquiriesTab } from '../components/admin/AdminEnquiriesTab';
 import { AdminTownHallTab } from '../components/admin/AdminTownHallTab';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import { DossierReviewModal } from '../components/admin/DossierReviewModal';
-import { persistentStorage } from '../utils/persistentStorage';
-import { getCloudAdminUser, syncPortalBundleToFirestore } from '../utils/firestoreService';
+import { mergeRecordsById, persistentStorage } from '../utils/persistentStorage';
+import {
+  fetchElectionOverviewFromFirestore,
+  getCloudAdminUser,
+  syncElectionOverviewToFirestore,
+  syncPortalBundleToFirestore
+} from '../utils/firestoreService';
 
 export type { DashboardTab };
 
@@ -419,7 +424,17 @@ export const AdminDashboard: React.FC<Props> = ({
           ]);
           setContacts(contactRows);
           setTownHallTopics(topicRows);
-        } catch {}
+        } catch {
+          const cachedAdmin = await persistentStorage.loadAdminRecordsSnapshot().catch(() => null);
+          if (cachedAdmin) {
+            if (Array.isArray(cachedAdmin.contacts) && cachedAdmin.contacts.length > 0) {
+              setContacts(cachedAdmin.contacts as ContactSubmission[]);
+            }
+            if (Array.isArray(cachedAdmin.townHallTopics) && cachedAdmin.townHallTopics.length > 0) {
+              setTownHallTopics(cachedAdmin.townHallTopics as TownHallTopic[]);
+            }
+          }
+        }
       }
 
       if (['Chief Administrator', 'Content Manager', 'Projects Manager'].includes(user.role)) {
@@ -430,18 +445,102 @@ export const AdminDashboard: React.FC<Props> = ({
           ]);
           setApplications(appRows);
           setPetitions(petRows);
-        } catch {}
+        } catch {
+          const cachedAdmin = await persistentStorage.loadAdminRecordsSnapshot().catch(() => null);
+          if (cachedAdmin) {
+            if (Array.isArray(cachedAdmin.applications) && cachedAdmin.applications.length > 0) {
+              setApplications(cachedAdmin.applications as ProgramApplication[]);
+            }
+            if (Array.isArray(cachedAdmin.petitions) && cachedAdmin.petitions.length > 0) {
+              setPetitions(cachedAdmin.petitions as ProgramApplication[]);
+            }
+          }
+        }
       }
 
       if (getAllowedTabsForRole(user.role).includes('election')) {
         try {
-          const electionData = await fetchAdminElectionOverviewApi();
-          if (Array.isArray(electionData.agents)) setAgents(electionData.agents);
-          if (Array.isArray(electionData.electionReports)) setElectionReports(electionData.electionReports);
-          if (Array.isArray(electionData.incidents)) {
-            setOpenElectionIncidents(electionData.incidents.filter(i => i.status === 'OPEN').length);
+          const [electionData, localSnap, cloudSnap] = await Promise.all([
+            fetchAdminElectionOverviewApi(),
+            persistentStorage.loadElectionSnapshot().catch(() => null),
+            getCloudAdminUser()?.emailVerified ? fetchElectionOverviewFromFirestore().catch(() => null) : Promise.resolve(null),
+          ]);
+
+          const localAgents = (localSnap?.agents || []) as PollingUnitAgentLink[];
+          const cloudAgents = (cloudSnap?.agents || []) as PollingUnitAgentLink[];
+          const combinedAgents = mergeRecordsById(localAgents, cloudAgents);
+          const srvAgentIds = new Set((electionData.agents || []).map(a => a.id));
+          const missingAgents = combinedAgents.filter(a => a.id && !srvAgentIds.has(a.id));
+          const agentsNeedingPwd = combinedAgents.filter(a => {
+            const srv = (electionData.agents || []).find(s => s.id === a.id);
+            return srv && !srv.password && Boolean(a.password);
+          });
+
+          const localReports = (localSnap?.electionReports || []) as ElectionReport[];
+          const cloudReports = (cloudSnap?.electionReports || []) as ElectionReport[];
+          const srvReportIds = new Set((electionData.electionReports || []).map(r => r.id));
+          const missingReports = mergeRecordsById(localReports, cloudReports).filter(r => r.id && !srvReportIds.has(r.id));
+
+          const localIncidents = (localSnap?.incidents || []) as Array<Record<string, any> & { id: string }>;
+          const cloudIncidents = (cloudSnap?.incidents || []) as Array<Record<string, any> & { id: string }>;
+          const srvIncidentIds = new Set((electionData.incidents || []).map(i => i.id));
+          const missingIncidents = mergeRecordsById(localIncidents, cloudIncidents).filter(i => i.id && !srvIncidentIds.has(i.id));
+
+          let effective = electionData;
+          if (missingAgents.length > 0 || agentsNeedingPwd.length > 0 || missingReports.length > 0 || missingIncidents.length > 0) {
+            try {
+              const rehydrated = await rehydrateAdminElectionApi({
+                agents: [...missingAgents, ...agentsNeedingPwd],
+                electionReports: missingReports,
+                incidents: missingIncidents,
+                idCards: (localSnap?.idCards || cloudSnap?.idCards || []) as Array<Record<string, any>>,
+                ec8aDocuments: (localSnap?.ec8aDocuments || []) as Array<Record<string, any>>,
+              });
+              effective = {
+                ...electionData,
+                agents: rehydrated.agents,
+                electionReports: rehydrated.electionReports,
+                incidents: rehydrated.incidents,
+                idCards: rehydrated.idCards,
+                ec8aDocuments: rehydrated.ec8aDocuments,
+                analytics: rehydrated.analytics,
+              };
+            } catch {
+              // Continue with server payload + local merge
+            }
           }
-        } catch {}
+
+          const mergedAgents = mergeRecordsById(effective.agents || [], localAgents);
+          setAgents(mergedAgents);
+          setElectionReports(effective.electionReports || []);
+          setOpenElectionIncidents((effective.incidents || []).filter(i => i.status === 'OPEN').length);
+
+          await persistentStorage.saveElectionSnapshot({
+            agents: mergedAgents,
+            electionReports: effective.electionReports || [],
+            incidents: effective.incidents || [],
+            idCards: effective.idCards || [],
+            ec8aDocuments: effective.ec8aDocuments || [],
+            master: effective.master,
+          });
+
+          if (getCloudAdminUser()?.emailVerified) {
+            void syncElectionOverviewToFirestore({
+              ...effective,
+              agents: mergedAgents,
+            }).catch(() => undefined);
+          }
+        } catch {
+          const cachedElection = await persistentStorage.loadElectionSnapshot().catch(() => null);
+          if (cachedElection) {
+            if (Array.isArray(cachedElection.agents) && cachedElection.agents.length > 0) {
+              setAgents(cachedElection.agents as PollingUnitAgentLink[]);
+            }
+            if (Array.isArray(cachedElection.electionReports) && cachedElection.electionReports.length > 0) {
+              setElectionReports(cachedElection.electionReports as ElectionReport[]);
+            }
+          }
+        }
       }
     },
     [setStats, setTranslations, setProjects, setLegislative, setPrograms, setNews, setGallery, setContacts, setAgents, setElectionReports]
@@ -485,6 +584,29 @@ export const AdminDashboard: React.FC<Props> = ({
   useEffect(() => {
     purgeLegacyClientSecrets();
   }, []);
+
+  // Automatically mirror authenticated admin queues & analytics into persistent IndexedDB storage
+  useEffect(() => {
+    if (!authenticatedUser) return;
+    if (
+      contacts.length === 0 &&
+      applications.length === 0 &&
+      petitions.length === 0 &&
+      townHallTopics.length === 0 &&
+      (analyticsStore?.totalPageViews || 0) === 0
+    ) {
+      return;
+    }
+    void persistentStorage
+      .saveAdminRecordsSnapshot({
+        contacts,
+        applications,
+        petitions,
+        townHallTopics,
+        analytics: analyticsStore as unknown as Record<string, unknown>,
+      })
+      .catch(() => undefined);
+  }, [authenticatedUser, contacts, applications, petitions, townHallTopics, analyticsStore]);
 
   useEffect(() => {
     if (!authenticatedUser) {

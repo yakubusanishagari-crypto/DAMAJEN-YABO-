@@ -521,15 +521,45 @@ export const agentSelfRegisterSchema = z.object({
 });
 
 export const adminCreateAgentSchema = z.object({
-  localGovernment: z.string().trim().min(2).max(120),
-  ward: z.string().trim().min(2).max(120),
-  pollingUnitName: z.string().trim().min(2).max(160),
-  pollingUnitCode: z.string().trim().max(40).optional().default('01/05/00/000'),
-  agentName: z.string().trim().min(2).max(120),
-  phone: z.string().trim().max(32).optional().default('+234 803 000 0000'),
-  password: z.string().trim().max(128).optional().default(''),
+  localGovernment: z.string().trim().min(2, 'Local Government Area is required.').max(120),
+  ward: z.string().trim().min(2, 'Ward name is required.').max(120),
+  pollingUnitName: z.string().trim().min(2, 'Polling Unit name is required.').max(160),
+  pollingUnitCode: z.string().trim().max(40).optional().default(''),
+  agentName: z.string().trim().min(2, 'Agent full name is required.').max(120),
+  phone: z.string().trim().max(32).optional().default(''),
+  email: z.string().trim().email('Please enter a valid email address.').max(120).optional().or(z.literal('')).default(''),
+  password: z
+    .string()
+    .trim()
+    .max(128)
+    .optional()
+    .default('')
+    .refine((val) => !val || val.length >= 4, {
+      message: 'Custom agent password must be at least 4 characters (or leave blank to auto-generate).',
+    }),
   partyName: z.string().trim().max(40).optional().default('APC'),
   designation: z.string().trim().max(80).optional().default('Polling Unit Agent'),
+  status: z.enum(['ACTIVE', 'PENDING', 'VERIFIED']).optional().default('ACTIVE'),
+});
+
+export const adminResetAgentPasswordSchema = z.object({
+  password: z
+    .string()
+    .trim()
+    .max(128)
+    .optional()
+    .default('')
+    .refine((val) => !val || val.length >= 4, {
+      message: 'Password must be at least 4 characters (or leave blank to auto-generate).',
+    }),
+});
+
+export const adminRehydrateElectionSchema = z.object({
+  agents: z.array(z.record(z.string(), z.unknown())).max(1000).optional().default([]),
+  electionReports: z.array(z.record(z.string(), z.unknown())).max(1000).optional().default([]),
+  incidents: z.array(z.record(z.string(), z.unknown())).max(1000).optional().default([]),
+  idCards: z.array(z.record(z.string(), z.unknown())).max(1000).optional().default([]),
+  ec8aDocuments: z.array(z.record(z.string(), z.unknown())).max(1000).optional().default([]),
 });
 
 export const agentIdEnrollmentSchema = z.object({

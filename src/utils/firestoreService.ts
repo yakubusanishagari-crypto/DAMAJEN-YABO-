@@ -7,6 +7,7 @@ import {
   getDocFromServer,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -523,6 +524,90 @@ export async function syncPortalBundleToFirestore(input: {
   }
 }
 
+function normalizeFirestoreTimestamp(val: unknown): string {
+  if (!val) return '';
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object' && val !== null && 'toDate' in val && typeof (val as { toDate?: unknown }).toDate === 'function') {
+    try {
+      return ((val as { toDate: () => Date }).toDate()).toISOString();
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+export async function fetchElectionOverviewFromFirestore(): Promise<{
+  agents: Array<Record<string, any>>;
+  electionReports: Array<Record<string, any>>;
+  incidents: Array<Record<string, any>>;
+  idCards: Array<Record<string, any>>;
+} | null> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    return null;
+  }
+
+  try {
+    const [agentSnap, reportSnap, incidentSnap, cardSnap] = await Promise.all([
+      getDocs(query(collection(db, 'agents'), orderBy('updatedAt', 'desc'), limit(200))),
+      getDocs(query(collection(db, 'election_reports'), orderBy('updatedAt', 'desc'), limit(250))),
+      getDocs(query(collection(db, 'election_incidents'), orderBy('updatedAt', 'desc'), limit(200))),
+      getDocs(query(collection(db, 'agent_id_cards'), orderBy('updatedAt', 'desc'), limit(200))),
+    ]);
+
+    const agents = agentSnap.docs.map((d) => {
+      const data = d.data();
+      return {
+        ...data,
+        id: data.id || d.id,
+        uniqueToken: data.uniqueToken || data.token || d.id,
+        token: data.token || d.id,
+        password: '',
+        isUsed: Boolean(data.isUsed),
+        createdAt: normalizeFirestoreTimestamp(data.createdAt) || new Date().toISOString(),
+        updatedAt: normalizeFirestoreTimestamp(data.updatedAt) || new Date().toISOString(),
+      };
+    });
+
+    const electionReports = reportSnap.docs.map((d) => {
+      const data = d.data();
+      return {
+        ...data,
+        id: data.id || d.id,
+        createdAt: normalizeFirestoreTimestamp(data.createdAt) || new Date().toISOString(),
+        updatedAt: normalizeFirestoreTimestamp(data.updatedAt) || new Date().toISOString(),
+      };
+    });
+
+    const incidents = incidentSnap.docs.map((d) => {
+      const data = d.data();
+      return {
+        ...data,
+        id: data.id || d.id,
+        linkId: data.linkId || data.agentId || d.id,
+        submittedAt: data.submittedAt || normalizeFirestoreTimestamp(data.createdAt) || new Date().toISOString(),
+        createdAt: normalizeFirestoreTimestamp(data.createdAt) || new Date().toISOString(),
+        updatedAt: normalizeFirestoreTimestamp(data.updatedAt) || new Date().toISOString(),
+      };
+    });
+
+    const idCards = cardSnap.docs.map((d) => {
+      const data = d.data();
+      return {
+        ...data,
+        id: data.id || d.id,
+        createdAt: normalizeFirestoreTimestamp(data.createdAt) || new Date().toISOString(),
+        updatedAt: normalizeFirestoreTimestamp(data.updatedAt) || new Date().toISOString(),
+      };
+    });
+
+    return { agents, electionReports, incidents, idCards };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'agents');
+  }
+}
+
 export async function syncElectionOverviewToFirestore(overview: {
   agents: Array<Record<string, any>>;
   electionReports: Array<Record<string, any>>;
@@ -549,251 +634,306 @@ export async function syncElectionOverviewToFirestore(overview: {
   }
 
   const adminUid = sanitizeId(user.uid, 'admin-uid');
-  const batch = writeBatch(db);
-  let syncedRecords = 0;
+
+  const [
+    elecCreated,
+    ptyCreated,
+    candCreated,
+    lgaCreated,
+    wardCreated,
+    puCreated,
+    agentCreated,
+    verCreated,
+    cardCreated,
+    reportCreated,
+    incCreated,
+  ] = await Promise.all([
+    loadExistingCreatedAtMap('elections'),
+    loadExistingCreatedAtMap('political_parties'),
+    loadExistingCreatedAtMap('candidates'),
+    loadExistingCreatedAtMap('lgas'),
+    loadExistingCreatedAtMap('wards'),
+    loadExistingCreatedAtMap('polling_units'),
+    loadExistingCreatedAtMap('agents'),
+    loadExistingCreatedAtMap('agent_card_verifications'),
+    loadExistingCreatedAtMap('agent_id_cards'),
+    loadExistingCreatedAtMap('election_reports'),
+    loadExistingCreatedAtMap('election_incidents'),
+  ]);
+
+  const ops: Array<{ ref: ReturnType<typeof doc>; data: Record<string, any> }> = [];
 
   for (const el of (overview.master?.elections || []).slice(0, 10)) {
-    const id = sanitizeId(el.id, `elec-${syncedRecords}`);
-    batch.set(doc(db, 'elections', id), {
-      id,
-      title: String(el.title || 'Constituency Election').slice(0, 200),
-      constituency: String(el.constituency || 'Yabo / Shagari Federal Constituency').slice(0, 160),
-      electionType: String(el.electionType || 'House of Representatives').slice(0, 80),
-      electionDate: String(el.electionDate || '2026-10-18').slice(0, 40),
-      status: ['UPCOMING', 'ACTIVE', 'CLOSED'].includes(el.status) ? el.status : 'ACTIVE',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    const id = sanitizeId(el.id, `elec-${ops.length}`);
+    ops.push({
+      ref: doc(db, 'elections', id),
+      data: {
+        id,
+        title: String(el.title || 'Constituency Election').slice(0, 200),
+        constituency: String(el.constituency || 'Yabo / Shagari Federal Constituency').slice(0, 160),
+        electionType: String(el.electionType || 'House of Representatives').slice(0, 80),
+        electionDate: String(el.electionDate || '2026-10-18').slice(0, 40),
+        status: ['UPCOMING', 'ACTIVE', 'CLOSED'].includes(el.status) ? el.status : 'ACTIVE',
+        createdAt: elecCreated.get(id) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
   }
 
   for (const pt of (overview.master?.politicalParties || []).slice(0, 20)) {
-    const id = sanitizeId(pt.id, `pty-${syncedRecords}`);
-    batch.set(doc(db, 'political_parties', id), {
-      id,
-      code: String(pt.code || 'APC').slice(0, 24),
-      name: String(pt.name || 'Political Party').slice(0, 160),
-      colorHex: String(pt.colorHex || '#103C2E').slice(0, 16),
-      ...(pt.logoUrl ? { logoUrl: String(pt.logoUrl).slice(0, 500) } : {}),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    const id = sanitizeId(pt.id, `pty-${ops.length}`);
+    ops.push({
+      ref: doc(db, 'political_parties', id),
+      data: {
+        id,
+        code: String(pt.code || 'APC').slice(0, 24),
+        name: String(pt.name || 'Political Party').slice(0, 160),
+        colorHex: String(pt.colorHex || '#103C2E').slice(0, 16),
+        ...(pt.logoUrl ? { logoUrl: String(pt.logoUrl).slice(0, 500) } : {}),
+        createdAt: ptyCreated.get(id) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
   }
 
   for (const cand of (overview.master?.candidates || []).slice(0, 20)) {
-    const id = sanitizeId(cand.id, `cand-${syncedRecords}`);
-    batch.set(doc(db, 'candidates', id), {
-      id,
-      electionId: sanitizeId(cand.electionId || 'elec-2026-yabo-shagari', 'elec-2026-yabo-shagari'),
-      partyId: sanitizeId(cand.partyId || 'pty-apc', 'pty-apc'),
-      partyCode: String(cand.partyCode || 'APC').slice(0, 24),
-      fullName: String(cand.fullName || 'Candidate').slice(0, 160),
-      isPrimaryCandidate: Boolean(cand.isPrimaryCandidate),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    const id = sanitizeId(cand.id, `cand-${ops.length}`);
+    ops.push({
+      ref: doc(db, 'candidates', id),
+      data: {
+        id,
+        electionId: sanitizeId(cand.electionId || 'elec-2026-yabo-shagari', 'elec-2026-yabo-shagari'),
+        partyId: sanitizeId(cand.partyId || 'pty-apc', 'pty-apc'),
+        partyCode: String(cand.partyCode || 'APC').slice(0, 24),
+        fullName: String(cand.fullName || 'Candidate').slice(0, 160),
+        isPrimaryCandidate: Boolean(cand.isPrimaryCandidate),
+        createdAt: candCreated.get(id) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
   }
 
   for (const lga of (overview.master?.lgas || []).slice(0, 10)) {
-    const id = sanitizeId(lga.id, `lga-${syncedRecords}`);
-    batch.set(doc(db, 'lgas', id), {
-      id,
-      name: String(lga.name || 'Yabo').slice(0, 120),
-      state: String(lga.state || 'Sokoto').slice(0, 80),
-      code: String(lga.code || '01/05').slice(0, 32),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    const id = sanitizeId(lga.id, `lga-${ops.length}`);
+    ops.push({
+      ref: doc(db, 'lgas', id),
+      data: {
+        id,
+        name: String(lga.name || 'Yabo').slice(0, 120),
+        state: String(lga.state || 'Sokoto').slice(0, 80),
+        code: String(lga.code || '01/05').slice(0, 32),
+        createdAt: lgaCreated.get(id) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
   }
 
   for (const ward of (overview.master?.wards || []).slice(0, 40)) {
-    const id = sanitizeId(ward.id, `ward-${syncedRecords}`);
-    batch.set(doc(db, 'wards', id), {
-      id,
-      lgaId: sanitizeId(ward.lgaId || 'lga-yabo', 'lga-yabo'),
-      lgaName: String(ward.lgaName || 'Yabo').slice(0, 120),
-      name: String(ward.name || 'Ward').slice(0, 120),
-      code: String(ward.code || '01/05/01').slice(0, 32),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    const id = sanitizeId(ward.id, `ward-${ops.length}`);
+    ops.push({
+      ref: doc(db, 'wards', id),
+      data: {
+        id,
+        lgaId: sanitizeId(ward.lgaId || 'lga-yabo', 'lga-yabo'),
+        lgaName: String(ward.lgaName || 'Yabo').slice(0, 120),
+        name: String(ward.name || 'Ward').slice(0, 120),
+        code: String(ward.code || '01/05/01').slice(0, 32),
+        createdAt: wardCreated.get(id) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
   }
 
   for (const pu of (overview.master?.pollingUnits || []).slice(0, 40)) {
-    const id = sanitizeId(pu.id, `pu-${syncedRecords}`);
-    batch.set(doc(db, 'polling_units', id), {
-      id,
-      lgaId: sanitizeId(pu.lgaId || 'lga-yabo', 'lga-yabo'),
-      wardId: sanitizeId(pu.wardId || 'ward-yabo-1', 'ward-yabo-1'),
-      lgaName: String(pu.lgaName || 'Yabo').slice(0, 120),
-      wardName: String(pu.wardName || 'Yabo Central Ward').slice(0, 120),
-      name: String(pu.name || 'Polling Unit').slice(0, 160),
-      code: String(pu.code || '01/05/01/001').slice(0, 40),
-      registeredVoters: Math.max(0, Number(pu.registeredVoters) || 0),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    const id = sanitizeId(pu.id, `pu-${ops.length}`);
+    ops.push({
+      ref: doc(db, 'polling_units', id),
+      data: {
+        id,
+        lgaId: sanitizeId(pu.lgaId || 'lga-yabo', 'lga-yabo'),
+        wardId: sanitizeId(pu.wardId || 'ward-yabo-1', 'ward-yabo-1'),
+        lgaName: String(pu.lgaName || 'Yabo').slice(0, 120),
+        wardName: String(pu.wardName || 'Yabo Central Ward').slice(0, 120),
+        name: String(pu.name || 'Polling Unit').slice(0, 160),
+        code: String(pu.code || '01/05/01/001').slice(0, 40),
+        registeredVoters: Math.max(0, Number(pu.registeredVoters) || 0),
+        createdAt: puCreated.get(id) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
   }
 
-  for (const ag of (overview.agents || []).slice(0, 60)) {
-    const id = sanitizeId(ag.id, `ag-${syncedRecords}`);
+  for (const ag of (overview.agents || []).slice(0, 100)) {
+    const id = sanitizeId(ag.id, `ag-${ops.length}`);
     const token = sanitizeId(ag.token || ag.uniqueToken || id, id);
     const photoUrl = typeof ag.passportPhotoUrl === 'string' && !ag.passportPhotoUrl.startsWith('data:')
       ? ag.passportPhotoUrl.slice(0, 500)
       : '';
-    const status = ['PENDING', 'SUBMITTED', 'VERIFIED', 'REVOKED', 'SUSPENDED'].includes(ag.status)
+    const status = ['ACTIVE', 'PENDING', 'SUBMITTED', 'VERIFIED', 'REVOKED', 'SUSPENDED'].includes(ag.status)
       ? ag.status
-      : 'PENDING';
+      : 'ACTIVE';
     const idCardStatus = ['NOT_ENROLLED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED'].includes(ag.idCardStatus)
       ? ag.idCardStatus
       : 'NOT_ENROLLED';
 
-    batch.set(doc(db, 'agents', id), {
-      id,
-      ownerUid: sanitizeId(ag.ownerUid || adminUid, adminUid),
-      token,
-      agentName: String(ag.agentName || ag.fullName || 'Agent').slice(0, 120),
-      ...(ag.fullName ? { fullName: String(ag.fullName).slice(0, 120) } : {}),
-      ...(ag.gender ? { gender: String(ag.gender).slice(0, 16) } : {}),
-      phone: String(ag.phone || '+234 803 000 0000').slice(0, 32),
-      ...(ag.email ? { email: String(ag.email).slice(0, 120) } : {}),
-      localGovernment: String(ag.localGovernment || 'Yabo').slice(0, 120),
-      ward: String(ag.ward || ag.wardName || 'Ward').slice(0, 120),
-      pollingUnitName: String(ag.pollingUnitName || 'Polling Unit').slice(0, 160),
-      pollingUnitCode: String(ag.pollingUnitCode || '01/05/00/000').slice(0, 40),
-      partyName: String(ag.partyName || 'APC').slice(0, 40),
-      designation: String(ag.designation || 'Polling Unit Agent').slice(0, 80),
-      ...(photoUrl ? { passportPhotoUrl: photoUrl } : {}),
-      status,
-      idCardStatus,
-      ...(ag.idCardNumber ? { idCardNumber: String(ag.idCardNumber).slice(0, 64) } : {}),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    // Never sync raw passwords or password hashes to Firestore
+    ops.push({
+      ref: doc(db, 'agents', id),
+      data: {
+        id,
+        ownerUid: sanitizeId(ag.ownerUid || adminUid, adminUid),
+        token,
+        agentName: String(ag.agentName || ag.fullName || 'Agent').slice(0, 120),
+        ...(ag.fullName ? { fullName: String(ag.fullName).slice(0, 120) } : {}),
+        ...(ag.gender ? { gender: String(ag.gender).slice(0, 16) } : {}),
+        phone: String(ag.phone || '').slice(0, 32),
+        ...(ag.email ? { email: String(ag.email).slice(0, 120) } : {}),
+        localGovernment: String(ag.localGovernment || 'Yabo').slice(0, 120),
+        ward: String(ag.ward || ag.wardName || 'Ward').slice(0, 120),
+        pollingUnitName: String(ag.pollingUnitName || 'Polling Unit').slice(0, 160),
+        pollingUnitCode: String(ag.pollingUnitCode || '').slice(0, 40),
+        partyName: String(ag.partyName || 'APC').slice(0, 40),
+        designation: String(ag.designation || 'Polling Unit Agent').slice(0, 80),
+        ...(photoUrl ? { passportPhotoUrl: photoUrl } : {}),
+        status,
+        idCardStatus,
+        ...(ag.idCardNumber ? { idCardNumber: String(ag.idCardNumber).slice(0, 64) } : {}),
+        createdAt: agentCreated.get(id) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
 
-    // Keep public zero-PII verification ledger synced with latest status
     const verStatus = status === 'REVOKED' || status === 'SUSPENDED'
       ? status
       : ['PENDING_APPROVAL', 'APPROVED', 'REJECTED'].includes(idCardStatus)
       ? idCardStatus
       : 'PENDING_APPROVAL';
-    batch.set(doc(db, 'agent_card_verifications', token), {
-      token,
-      cardNumber: String(ag.idCardNumber || `DAN-${id.slice(-4).toUpperCase()}`).slice(0, 64),
-      agentDisplayName: String(ag.fullName || ag.agentName || 'Agent').slice(0, 120),
-      partyName: String(ag.partyName || 'APC').slice(0, 40),
-      designation: String(ag.designation || 'Polling Unit Agent').slice(0, 80),
-      localGovernment: String(ag.localGovernment || 'Yabo').slice(0, 120),
-      ward: String(ag.ward || ag.wardName || 'Ward').slice(0, 120),
-      pollingUnitName: String(ag.pollingUnitName || 'Polling Unit').slice(0, 160),
-      verificationStatus: verStatus,
-      issueDate: String(ag.idCardReviewedAt || ag.createdAt || '2026-10-18').slice(0, 40),
-      expiryDate: '31 Dec 2027',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'agent_card_verifications', token),
+      data: {
+        token,
+        cardNumber: String(ag.idCardNumber || `DAN-${id.slice(-4).toUpperCase()}`).slice(0, 64),
+        agentDisplayName: String(ag.fullName || ag.agentName || 'Agent').slice(0, 120),
+        partyName: String(ag.partyName || 'APC').slice(0, 40),
+        designation: String(ag.designation || 'Polling Unit Agent').slice(0, 80),
+        localGovernment: String(ag.localGovernment || 'Yabo').slice(0, 120),
+        ward: String(ag.ward || ag.wardName || 'Ward').slice(0, 120),
+        pollingUnitName: String(ag.pollingUnitName || 'Polling Unit').slice(0, 160),
+        verificationStatus: verStatus,
+        issueDate: String(ag.idCardReviewedAt || ag.createdAt || '2026-10-18').slice(0, 40),
+        expiryDate: '31 Dec 2027',
+        createdAt: verCreated.get(token) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
   }
 
-  for (const card of (overview.idCards || []).slice(0, 40)) {
-    const id = sanitizeId(card.id, `card-${syncedRecords}`);
+  for (const card of (overview.idCards || []).slice(0, 80)) {
+    const id = sanitizeId(card.id, `card-${ops.length}`);
     const photoUrl = typeof card.passportPhotoUrl === 'string' && !card.passportPhotoUrl.startsWith('data:')
       ? card.passportPhotoUrl.slice(0, 500)
       : '/official_logo.png';
-    batch.set(doc(db, 'agent_id_cards', id), {
-      id,
-      ownerUid: adminUid,
-      agentId: sanitizeId(card.agentId || id, id),
-      cardNumber: String(card.cardNumber || 'DAN-0001').slice(0, 64),
-      fullName: String(card.fullName || 'Agent').slice(0, 120),
-      gender: String(card.gender || 'Verified').slice(0, 16),
-      phone: String(card.phone || '+234 803 000 0000').slice(0, 32),
-      partyName: String(card.partyName || 'APC').slice(0, 40),
-      designation: String(card.designation || 'Polling Unit Agent').slice(0, 80),
-      localGovernment: String(card.localGovernment || 'Yabo').slice(0, 120),
-      ward: String(card.ward || 'Ward').slice(0, 120),
-      pollingUnitName: String(card.pollingUnitName || 'Polling Unit').slice(0, 160),
-      pollingUnitCode: String(card.pollingUnitCode || '01/05/00/000').slice(0, 40),
-      passportPhotoUrl: photoUrl,
-      verificationStatus: ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'REVOKED', 'SUSPENDED'].includes(card.verificationStatus)
-        ? card.verificationStatus
-        : 'PENDING_APPROVAL',
-      issueDate: String(card.issueDate || '2026-10-18').slice(0, 40),
-      expiryDate: String(card.expiryDate || '31 Dec 2027').slice(0, 40),
-      qrVerificationToken: String(card.qrVerificationToken || id).slice(0, 128),
-      ...(card.adminNotes ? { adminNotes: String(card.adminNotes).slice(0, 1000) } : {}),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'agent_id_cards', id),
+      data: {
+        id,
+        ownerUid: sanitizeId(card.ownerUid || adminUid, adminUid),
+        agentId: sanitizeId(card.agentId || id, id),
+        cardNumber: String(card.cardNumber || 'DAN-0001').slice(0, 64),
+        fullName: String(card.fullName || 'Agent').slice(0, 120),
+        gender: String(card.gender || 'Verified').slice(0, 16),
+        phone: String(card.phone || '+234 803 000 0000').slice(0, 32),
+        partyName: String(card.partyName || 'APC').slice(0, 40),
+        designation: String(card.designation || 'Polling Unit Agent').slice(0, 80),
+        localGovernment: String(card.localGovernment || 'Yabo').slice(0, 120),
+        ward: String(card.ward || 'Ward').slice(0, 120),
+        pollingUnitName: String(card.pollingUnitName || 'Polling Unit').slice(0, 160),
+        pollingUnitCode: String(card.pollingUnitCode || '').slice(0, 40),
+        passportPhotoUrl: photoUrl,
+        verificationStatus: ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'REVOKED', 'SUSPENDED'].includes(card.verificationStatus)
+          ? card.verificationStatus
+          : 'PENDING_APPROVAL',
+        issueDate: String(card.issueDate || '2026-10-18').slice(0, 40),
+        expiryDate: String(card.expiryDate || '31 Dec 2027').slice(0, 40),
+        qrVerificationToken: String(card.qrVerificationToken || id).slice(0, 128),
+        ...(card.adminNotes ? { adminNotes: String(card.adminNotes).slice(0, 1000) } : {}),
+        createdAt: cardCreated.get(id) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
   }
 
-  for (const rep of (overview.electionReports || []).slice(0, 60)) {
-    const id = sanitizeId(rep.id, `rep-${syncedRecords}`);
+  for (const rep of (overview.electionReports || []).slice(0, 120)) {
+    const id = sanitizeId(rep.id, `rep-${ops.length}`);
     const ec8aUrl = typeof rep.ec8aPhotoUrl === 'string' && !rep.ec8aPhotoUrl.startsWith('data:')
       ? rep.ec8aPhotoUrl.slice(0, 500)
       : '';
-    batch.set(doc(db, 'election_reports', id), {
-      id,
-      ownerUid: adminUid,
-      electionId: 'elec-2026-yabo-shagari',
-      agentId: sanitizeId(rep.linkId || id, id),
-      linkId: String(rep.linkId || id).slice(0, 128),
-      agentName: String(rep.agentName || 'Agent').slice(0, 120),
-      localGovernment: String(rep.localGovernment || 'Yabo').slice(0, 120),
-      ward: String(rep.ward || 'Ward').slice(0, 120),
-      pollingUnitName: String(rep.pollingUnitName || 'Polling Unit').slice(0, 160),
-      pollingUnitCode: String(rep.pollingUnitCode || '01/05/00/000').slice(0, 40),
-      totalRegisteredVoters: Math.max(0, Number(rep.totalRegisteredVoters) || 0),
-      totalAccreditedVoters: Math.max(0, Number(rep.totalAccreditedVoters) || 0),
-      totalValidVotes: Math.max(0, Number(rep.totalValidVotes) || 0),
-      rejectedVotes: Math.max(0, Number(rep.rejectedVotes) || 0),
-      danmajeVotes: Math.max(0, Number(rep.danmajeVotes) || 0),
-      opponentVotes: Math.max(0, Number(rep.opponentVotes) || 0),
-      otherPartyVotes: Math.max(0, Number(rep.otherPartyVotes) || 0),
-      ...(ec8aUrl ? { ec8aPhotoUrl: ec8aUrl } : {}),
-      verificationStatus: ['PENDING', 'VERIFIED', 'REJECTED'].includes(rep.verificationStatus) ? rep.verificationStatus : 'PENDING',
-      ...(rep.evidenceVerifiedStatus && ['PENDING', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'].includes(rep.evidenceVerifiedStatus)
-        ? { evidenceVerifiedStatus: rep.evidenceVerifiedStatus }
-        : {}),
-      ...(rep.notes ? { notes: String(rep.notes).slice(0, 2000) } : {}),
-      ...(rep.inquiryDetails ? { inquiryDetails: String(rep.inquiryDetails).slice(0, 2000) } : {}),
-      ...(rep.adminResponse ? { adminResponse: String(rep.adminResponse).slice(0, 2000) } : {}),
-      submittedAt: String(rep.submittedAt || new Date().toISOString()).slice(0, 64),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    ops.push({
+      ref: doc(db, 'election_reports', id),
+      data: {
+        id,
+        ownerUid: sanitizeId(rep.ownerUid || adminUid, adminUid),
+        electionId: 'elec-2026-yabo-shagari',
+        agentId: sanitizeId(rep.linkId || id, id),
+        linkId: String(rep.linkId || id).slice(0, 128),
+        agentName: String(rep.agentName || 'Agent').slice(0, 120),
+        localGovernment: String(rep.localGovernment || 'Yabo').slice(0, 120),
+        ward: String(rep.ward || 'Ward').slice(0, 120),
+        pollingUnitName: String(rep.pollingUnitName || 'Polling Unit').slice(0, 160),
+        pollingUnitCode: String(rep.pollingUnitCode || '').slice(0, 40),
+        totalRegisteredVoters: Math.max(0, Number(rep.totalRegisteredVoters) || 0),
+        totalAccreditedVoters: Math.max(0, Number(rep.totalAccreditedVoters) || 0),
+        totalValidVotes: Math.max(0, Number(rep.totalValidVotes) || 0),
+        rejectedVotes: Math.max(0, Number(rep.rejectedVotes) || 0),
+        danmajeVotes: Math.max(0, Number(rep.danmajeVotes) || 0),
+        opponentVotes: Math.max(0, Number(rep.opponentVotes) || 0),
+        otherPartyVotes: Math.max(0, Number(rep.otherPartyVotes) || 0),
+        ...(ec8aUrl ? { ec8aPhotoUrl: ec8aUrl } : {}),
+        verificationStatus: ['PENDING', 'VERIFIED', 'REJECTED'].includes(rep.verificationStatus) ? rep.verificationStatus : 'PENDING',
+        ...(rep.evidenceVerifiedStatus && ['PENDING', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'].includes(rep.evidenceVerifiedStatus)
+          ? { evidenceVerifiedStatus: rep.evidenceVerifiedStatus }
+          : {}),
+        ...(rep.notes ? { notes: String(rep.notes).slice(0, 2000) } : {}),
+        ...(rep.inquiryDetails ? { inquiryDetails: String(rep.inquiryDetails).slice(0, 2000) } : {}),
+        ...(rep.adminResponse ? { adminResponse: String(rep.adminResponse).slice(0, 2000) } : {}),
+        submittedAt: String(rep.submittedAt || new Date().toISOString()).slice(0, 64),
+        createdAt: reportCreated.get(id) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
   }
 
-  for (const inc of (overview.incidents || []).slice(0, 40)) {
-    const id = sanitizeId(inc.id, `inc-${syncedRecords}`);
-    batch.set(doc(db, 'election_incidents', id), {
-      id,
-      ownerUid: adminUid,
-      agentId: sanitizeId(inc.agentId || id, id),
-      pollingUnitCode: String(inc.pollingUnitCode || '01/05/00/000').slice(0, 40),
-      pollingUnitName: String(inc.pollingUnitName || 'Polling Unit').slice(0, 160),
-      category: String(inc.category || 'Observation').slice(0, 80),
-      severity: ['Low', 'Medium', 'High', 'Critical'].includes(inc.severity) ? inc.severity : 'Medium',
-      description: String(inc.description || 'Field observation recorded.').slice(0, 4000),
-      status: ['OPEN', 'ACKNOWLEDGED', 'RESOLVED'].includes(inc.status) ? inc.status : 'OPEN',
-      ...(inc.adminResponse ? { adminResponse: String(inc.adminResponse).slice(0, 2000) } : {}),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+  for (const inc of (overview.incidents || []).slice(0, 80)) {
+    const id = sanitizeId(inc.id, `inc-${ops.length}`);
+    ops.push({
+      ref: doc(db, 'election_incidents', id),
+      data: {
+        id,
+        ownerUid: sanitizeId(inc.ownerUid || adminUid, adminUid),
+        agentId: sanitizeId(inc.agentId || id, id),
+        pollingUnitCode: String(inc.pollingUnitCode || '').slice(0, 40),
+        pollingUnitName: String(inc.pollingUnitName || 'Polling Unit').slice(0, 160),
+        category: String(inc.category || 'Observation').slice(0, 80),
+        severity: ['Low', 'Medium', 'High', 'Critical'].includes(inc.severity) ? inc.severity : 'Medium',
+        description: String(inc.description || 'Field observation recorded.').slice(0, 4000),
+        status: ['OPEN', 'ACKNOWLEDGED', 'RESOLVED'].includes(inc.status) ? inc.status : 'OPEN',
+        ...(inc.adminResponse ? { adminResponse: String(inc.adminResponse).slice(0, 2000) } : {}),
+        createdAt: incCreated.get(id) || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
     });
-    syncedRecords += 1;
   }
 
   try {
-    await batch.commit();
-    return { syncedRecords };
+    const CHUNK_SIZE = 350;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const item of ops.slice(i, i + CHUNK_SIZE)) {
+        batch.set(item.ref, item.data);
+      }
+      await batch.commit();
+    }
+    return { syncedRecords: ops.length };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'agents');
   }

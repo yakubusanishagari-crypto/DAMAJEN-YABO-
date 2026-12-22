@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
-import { Plus, X, Trash2, Copy, Printer, MessageCircle, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield } from 'lucide-react';
+import { Plus, X, Trash2, Copy, Printer, MessageCircle, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, Eye, EyeOff, KeyRound, Sparkles, Power } from 'lucide-react';
 import { ElectionAnalyticsModule } from './admin/ElectionAnalyticsModule';
 import { ResultSheetEvidenceReview } from './admin/ResultSheetEvidenceReview';
 import { AgentIdCardManagement } from './admin/AgentIdCardManagement';
@@ -9,9 +9,18 @@ import {
   createAdminAgentApi,
   deleteAdminAgentApi,
   fetchAdminElectionOverviewApi,
+  rehydrateAdminElectionApi,
+  resetAdminAgentPasswordApi,
   respondAdminIncidentApi,
+  updateAdminAgentApi,
   verifyAdminReportApi
 } from '../utils/electionApi';
+import { mergeRecordsById, persistentStorage } from '../utils/persistentStorage';
+import {
+  fetchElectionOverviewFromFirestore,
+  getCloudAdminUser,
+  syncElectionOverviewToFirestore
+} from '../utils/firestoreService';
 
 interface Props {
   agents: PollingUnitAgentLink[];
@@ -29,7 +38,15 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [newPUCode, setNewPUCode] = useState('');
   const [newAgentName, setNewAgentName] = useState('');
   const [newAgentPhone, setNewAgentPhone] = useState('');
+  const [newAgentEmail, setNewAgentEmail] = useState('');
+  const [newPartyName, setNewPartyName] = useState('APC');
+  const [newDesignation, setNewDesignation] = useState('Polling Unit Agent');
   const [newPassword, setNewPassword] = useState('');
+  const [showCreatePwd, setShowCreatePwd] = useState(true);
+  const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({});
+  const [resetTargetAgent, setResetTargetAgent] = useState<PollingUnitAgentLink | null>(null);
+  const [resetPasswordInput, setResetPasswordInput] = useState('');
+  const [resettingPassword, setResettingPassword] = useState(false);
   const [copiedToken, setCopiedToken] = useState('');
   const [copiedType, setCopiedType] = useState('');
   const [showCollationDocket, setShowCollationDocket] = useState(false);
@@ -51,21 +68,117 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [incidentReplyText, setIncidentReplyText] = useState('');
   const [incidentStatus, setIncidentStatus] = useState<'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED'>('RESOLVED');
 
+  const generateReadablePassword = () => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const buf = new Uint8Array(8);
+    crypto.getRandomValues(buf);
+    let p1 = '';
+    let p2 = '';
+    for (let i = 0; i < 4; i++) {
+      p1 += alphabet[buf[i] % alphabet.length];
+      p2 += alphabet[buf[i + 4] % alphabet.length];
+    }
+    return `DMJ-${p1}-${p2}`;
+  };
+
   const syncFromServer = useCallback(async (showFeedback = false) => {
     setSyncingServer(true);
     try {
-      const overview = await fetchAdminElectionOverviewApi();
-      setOverviewSnapshot(overview);
-      setAgents(overview.agents || []);
-      setElectionReports(overview.electionReports || []);
-      setIncidents(overview.incidents || []);
+      const [overview, localSnap, cloudSnap] = await Promise.all([
+        fetchAdminElectionOverviewApi(),
+        persistentStorage.loadElectionSnapshot().catch(() => null),
+        getCloudAdminUser()?.emailVerified ? fetchElectionOverviewFromFirestore().catch(() => null) : Promise.resolve(null),
+      ]);
+
+      const serverAgentIds = new Set((overview.agents || []).map((a) => a.id));
+      const serverReportIds = new Set((overview.electionReports || []).map((r) => r.id));
+      const serverIncidentIds = new Set((overview.incidents || []).map((i) => i.id));
+
+      const localAgents = (localSnap?.agents || []) as PollingUnitAgentLink[];
+      const cloudAgents = (cloudSnap?.agents || []) as PollingUnitAgentLink[];
+      const combinedBackupAgents = mergeRecordsById(localAgents, cloudAgents);
+
+      const missingAgents = combinedBackupAgents.filter((a) => a.id && !serverAgentIds.has(a.id));
+      const agentsNeedingPwd = combinedBackupAgents.filter((a) => {
+        const srv = (overview.agents || []).find((s) => s.id === a.id);
+        return srv && !srv.password && Boolean(a.password);
+      });
+      const localReports = (localSnap?.electionReports || []) as ElectionReport[];
+      const cloudReports = (cloudSnap?.electionReports || []) as ElectionReport[];
+      const missingReports = mergeRecordsById(localReports, cloudReports).filter((r) => r.id && !serverReportIds.has(r.id));
+
+      const localIncidents = (localSnap?.incidents || []) as AgentIncidentReport[];
+      const cloudIncidents = (cloudSnap?.incidents || []) as AgentIncidentReport[];
+      const missingIncidents = mergeRecordsById(localIncidents, cloudIncidents).filter((i) => i.id && !serverIncidentIds.has(i.id));
+
+      let effectiveOverview: AdminElectionOverviewPayload = overview;
+      if (missingAgents.length > 0 || agentsNeedingPwd.length > 0 || missingReports.length > 0 || missingIncidents.length > 0) {
+        try {
+          const rehydrated = await rehydrateAdminElectionApi({
+            agents: [...missingAgents, ...agentsNeedingPwd],
+            electionReports: missingReports,
+            incidents: missingIncidents,
+            idCards: (localSnap?.idCards || cloudSnap?.idCards || []) as Array<Record<string, any>>,
+            ec8aDocuments: (localSnap?.ec8aDocuments || []) as Array<Record<string, any>>,
+          });
+          effectiveOverview = {
+            ...overview,
+            agents: rehydrated.agents,
+            electionReports: rehydrated.electionReports,
+            incidents: rehydrated.incidents,
+            idCards: rehydrated.idCards,
+            ec8aDocuments: rehydrated.ec8aDocuments,
+            analytics: rehydrated.analytics,
+          };
+        } catch {
+          // Non-fatal fallback: still merge locally below
+        }
+      }
+
+      // Preserve any client-cached admin passwords if server could not decrypt (e.g. key rotation)
+      const mergedAgents = mergeRecordsById(effectiveOverview.agents || [], localAgents);
+
+      setOverviewSnapshot({ ...effectiveOverview, agents: mergedAgents });
+      setAgents(mergedAgents);
+      setElectionReports(effectiveOverview.electionReports || []);
+      setIncidents(effectiveOverview.incidents || []);
+
+      await persistentStorage.saveElectionSnapshot({
+        agents: mergedAgents,
+        electionReports: effectiveOverview.electionReports || [],
+        incidents: effectiveOverview.incidents || [],
+        idCards: effectiveOverview.idCards || [],
+        ec8aDocuments: effectiveOverview.ec8aDocuments || [],
+        master: effectiveOverview.master,
+      });
+
+      if (getCloudAdminUser()?.emailVerified) {
+        void syncElectionOverviewToFirestore({
+          ...effectiveOverview,
+          agents: mergedAgents,
+        }).catch(() => undefined);
+      }
+
       if (showFeedback) {
         setActionBanner({
           type: 'success',
-          text: `Live sync complete: ${(overview.agents || []).length} agents, ${(overview.electionReports || []).length} reports, ${(overview.incidents || []).length} incidents.`
+          text: `Live sync complete: ${mergedAgents.length} agents, ${(effectiveOverview.electionReports || []).length} reports, ${(effectiveOverview.incidents || []).length} incidents.`
         });
       }
     } catch (err: any) {
+      // Offline / transient fallback from IndexedDB
+      const cached = await persistentStorage.loadElectionSnapshot().catch(() => null);
+      if (cached) {
+        if (Array.isArray(cached.agents) && cached.agents.length > 0) {
+          setAgents(cached.agents as PollingUnitAgentLink[]);
+        }
+        if (Array.isArray(cached.electionReports)) {
+          setElectionReports(cached.electionReports as ElectionReport[]);
+        }
+        if (Array.isArray(cached.incidents)) {
+          setIncidents(cached.incidents as AgentIncidentReport[]);
+        }
+      }
       if (showFeedback) {
         setActionBanner({ type: 'error', text: err?.message || 'Unable to synchronize election overview from server.' });
       }
@@ -78,7 +191,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
     void syncFromServer(false);
     const interval = setInterval(() => {
       void syncFromServer(false);
-    }, 15000);
+    }, 20000);
     const onFocus = () => void syncFromServer(false);
     window.addEventListener('focus', onFocus);
     return () => {
@@ -211,10 +324,15 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         pollingUnitCode: newPUCode.trim() || undefined,
         agentName: newAgentName.trim(),
         phone: newAgentPhone.trim() || undefined,
-        password: newPassword.trim() || undefined
+        email: newAgentEmail.trim() || undefined,
+        partyName: newPartyName.trim() || 'APC',
+        designation: newDesignation.trim() || 'Polling Unit Agent',
+        password: newPassword.trim() || undefined,
+        status: 'ACTIVE',
       });
       const created = res.agent;
-      setAgents(prev => [created, ...prev]);
+      const nextAgents = [created, ...agents.filter((a) => a.id !== created.id)];
+      setAgents(nextAgents);
       setJustCreatedAgent(created);
       setShowNewAgentModal(false);
       setNewLGA('');
@@ -223,12 +341,81 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
       setNewPUCode('');
       setNewAgentName('');
       setNewAgentPhone('');
+      setNewAgentEmail('');
+      setNewPartyName('APC');
+      setNewDesignation('Polling Unit Agent');
       setNewPassword('');
-      setActionBanner({ type: 'success', text: `Created agent credentials for ${created.agentName} (${created.token}).` });
+      setActionBanner({ type: 'success', text: `Created ACTIVE agent account for ${created.agentName} (Token: ${created.token}).` });
+
+      await persistentStorage.saveElectionSnapshot({
+        agents: nextAgents,
+        lastLocalMutationAt: new Date().toISOString(),
+      });
+      if (getCloudAdminUser()?.emailVerified && overviewSnapshot) {
+        void syncElectionOverviewToFirestore({
+          ...overviewSnapshot,
+          agents: nextAgents,
+        }).catch(() => undefined);
+      }
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to provision agent credentials.' });
     } finally {
       setCreatingAgent(false);
+    }
+  };
+
+  const handleResetAgentPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetTargetAgent) return;
+    setResettingPassword(true);
+    setActionBanner(null);
+    try {
+      const res = await resetAdminAgentPasswordApi(resetTargetAgent.id, resetPasswordInput.trim() || undefined);
+      const updated = res.agent;
+      const nextAgents = agents.map((a) => (a.id === updated.id ? updated : a));
+      setAgents(nextAgents);
+      setRevealedPasswords((prev) => ({ ...prev, [updated.id]: true }));
+      setResetTargetAgent(null);
+      setResetPasswordInput('');
+      setActionBanner({
+        type: 'success',
+        text: `Updated login password for ${updated.agentName} (${updated.token || updated.uniqueToken}): ${res.password}`,
+      });
+      await persistentStorage.saveElectionSnapshot({
+        agents: nextAgents,
+        lastLocalMutationAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Unable to reset agent password.' });
+    } finally {
+      setResettingPassword(false);
+    }
+  };
+
+  const handleToggleAgentStatus = async (agent: PollingUnitAgentLink) => {
+    const currentlyBlocked = agent.status === 'SUSPENDED' || agent.status === 'REVOKED';
+    const nextStatus = currentlyBlocked ? 'ACTIVE' : 'SUSPENDED';
+    setActionBanner(null);
+    try {
+      const updated = await updateAdminAgentApi(agent.id, { status: nextStatus });
+      const nextAgents = agents.map((a) => (a.id === agent.id ? { ...updated, password: updated.password || a.password } : a));
+      setAgents(nextAgents);
+      setActionBanner({
+        type: 'success',
+        text: `Agent ${agent.agentName} (${agent.token}) status changed to ${nextStatus}.`,
+      });
+      await persistentStorage.saveElectionSnapshot({
+        agents: nextAgents,
+        lastLocalMutationAt: new Date().toISOString(),
+      });
+      if (getCloudAdminUser()?.emailVerified && overviewSnapshot) {
+        void syncElectionOverviewToFirestore({
+          ...overviewSnapshot,
+          agents: nextAgents,
+        }).catch(() => undefined);
+      }
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Unable to update agent account status.' });
     }
   };
 
@@ -240,8 +427,15 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
     try {
       await deleteAdminAgentApi(agent.id);
       const tokenVal = agent.token || agent.uniqueToken;
-      setAgents(prev => prev.filter(a => a.id !== agent.id));
-      setElectionReports(prev => prev.filter(r => r.linkId !== tokenVal && r.linkId !== agent.id));
+      const nextAgents = agents.filter(a => a.id !== agent.id);
+      const nextReports = electionReports.filter(r => r.linkId !== tokenVal && r.linkId !== agent.id);
+      setAgents(nextAgents);
+      setElectionReports(nextReports);
+      await persistentStorage.saveElectionSnapshot({
+        agents: nextAgents,
+        electionReports: nextReports,
+        lastLocalMutationAt: new Date().toISOString(),
+      });
       setActionBanner({ type: 'success', text: `Removed agent ${agent.fullName || agent.agentName}.` });
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to delete agent record (Chief Administrator privilege required).' });
@@ -253,6 +447,27 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
     navigator.clipboard.writeText(link);
     setCopiedToken(agent.token || agent.uniqueToken);
     setCopiedType('link');
+    setTimeout(() => {
+      setCopiedToken('');
+      setCopiedType('');
+    }, 3000);
+  };
+
+  const copyFullCredentialsBundle = (agent: PollingUnitAgentLink) => {
+    const tok = agent.token || agent.uniqueToken;
+    const link = `${window.location.origin}/?agent_token=${encodeURIComponent(tok)}`;
+    const bundle = [
+      `Agent Name: ${agent.fullName || agent.agentName}`,
+      `Polling Unit: ${agent.pollingUnitName}${agent.pollingUnitCode ? ` (${agent.pollingUnitCode})` : ''}`,
+      `Ward / LGA: ${agent.ward || agent.wardName} • ${agent.localGovernment}`,
+      `Status: ${agent.status || 'ACTIVE'}`,
+      `Username / Token: ${tok}`,
+      `Password: ${agent.password || '(Reset in Admin Panel if needed)'}`,
+      `Login Link: ${link}`,
+    ].join('\n');
+    navigator.clipboard.writeText(bundle);
+    setCopiedToken(agent.id);
+    setCopiedType('bundle');
     setTimeout(() => {
       setCopiedToken('');
       setCopiedType('');
@@ -727,19 +942,75 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-1">
+                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Email (Optional)</label>
+                  <input
+                    type="email"
+                    placeholder="agent@example.com"
+                    value={newAgentEmail}
+                    onChange={(e) => setNewAgentEmail(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Party Affiliation</label>
+                  <input
+                    type="text"
+                    placeholder="APC"
+                    value={newPartyName}
+                    onChange={(e) => setNewPartyName(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Designation</label>
+                  <input
+                    type="text"
+                    placeholder="Polling Unit Agent"
+                    value={newDesignation}
+                    onChange={(e) => setNewDesignation(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium"
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="font-bold text-[#103C2E] block mb-1 uppercase">
-                  Agent Access Password (Optional - leave blank to auto-generate)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 123456 or leave blank for secure auto-code"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium font-mono text-xs"
-                />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-[#103C2E] uppercase">
+                    Agent Password (Auto-Generated or Custom)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewPassword(generateReadablePassword());
+                      setShowCreatePwd(true);
+                    }}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>Auto-Generate Strong Password</span>
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showCreatePwd ? 'text' : 'password'}
+                    placeholder="Leave blank to auto-generate (e.g. DMJ-7K4M-9P2X)"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full px-3 py-2.5 pr-10 bg-stone-50 border border-stone-200 rounded-xl font-medium font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCreatePwd(!showCreatePwd)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                    title={showCreatePwd ? 'Hide password' : 'Show password'}
+                  >
+                    {showCreatePwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
                 <span className="text-[10px] text-stone-500 mt-0.5 block">
-                  You can set an easy memorable password for the polling unit agent or leave blank.
+                  Minimum 4 characters if setting manually, or leave blank for automatic secure generation.
                 </span>
               </div>
 
@@ -775,9 +1046,9 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                 </div>
                 <div>
                   <h4 className="font-['Manrope'] font-extrabold text-[#103C2E] text-base uppercase">
-                    Agent Credentials Generated
+                    Agent Account Activated
                   </h4>
-                  <span className="text-[11px] text-stone-500 font-medium">Ready for direct WhatsApp DM transmission</span>
+                  <span className="text-[11px] text-emerald-700 font-bold">Status: {justCreatedAgent.status || 'ACTIVE'} • Saved to Database</span>
                 </div>
               </div>
               <button onClick={() => setJustCreatedAgent(null)} className="text-stone-400 hover:text-stone-700 cursor-pointer">
@@ -791,35 +1062,71 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                 <span className="font-extrabold text-[#103C2E] text-sm">{justCreatedAgent.agentName}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-stone-500 font-bold uppercase text-[10px]">Phone Number:</span>
-                <span className="font-mono font-bold text-stone-800">{justCreatedAgent.phone}</span>
+                <span className="text-stone-500 font-bold uppercase text-[10px]">Contact / Email:</span>
+                <span className="font-mono font-bold text-stone-800">
+                  {justCreatedAgent.phone || 'Not provided'}{justCreatedAgent.email ? ` • ${justCreatedAgent.email}` : ''}
+                </span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-stone-500 font-bold uppercase text-[10px]">Polling Unit:</span>
-                <span className="font-bold text-stone-800">{justCreatedAgent.pollingUnitName}</span>
+                <span className="text-stone-500 font-bold uppercase text-[10px]">Polling Unit & Code:</span>
+                <span className="font-bold text-stone-800">{justCreatedAgent.pollingUnitName} ({justCreatedAgent.pollingUnitCode})</span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-stone-500 font-bold uppercase text-[10px]">Ward & LGA:</span>
                 <span className="text-stone-700">{justCreatedAgent.ward} • {justCreatedAgent.localGovernment}</span>
               </div>
-              <div className="pt-2 border-t border-stone-200 flex justify-between items-center">
-                <div>
-                  <span className="text-stone-500 text-[10px] uppercase font-bold block">Assigned Token & Password:</span>
-                  <span className="font-mono text-emerald-800 font-bold text-xs select-all">
-                    {justCreatedAgent.token} / {justCreatedAgent.password}
-                  </span>
+
+              <div className="pt-2 border-t border-stone-200 space-y-2">
+                <div className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-stone-200">
+                  <div>
+                    <span className="text-stone-500 text-[10px] uppercase font-bold block">Username / Agent Token</span>
+                    <strong className="font-mono text-[#103C2E] text-xs select-all">{justCreatedAgent.token}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyCredential(justCreatedAgent.token || justCreatedAgent.uniqueToken, justCreatedAgent.id, 'modal_user')}
+                    className="bg-stone-100 hover:bg-stone-200 text-stone-800 px-3 py-1.5 rounded-lg font-bold text-[10px] uppercase cursor-pointer flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>{copiedToken === justCreatedAgent.id && copiedType === 'modal_user' ? 'Copied!' : 'Copy User'}</span>
+                  </button>
                 </div>
-                <button
-                  onClick={() => copyDirectAgentLink(justCreatedAgent)}
-                  className="bg-stone-200 hover:bg-stone-300 text-stone-800 px-3 py-1.5 rounded-lg font-bold text-[10px] uppercase cursor-pointer"
-                >
-                  Copy Link
-                </button>
+
+                <div className="flex items-center justify-between bg-emerald-50 px-3 py-2 rounded-xl border border-emerald-300">
+                  <div>
+                    <span className="text-emerald-800 text-[10px] uppercase font-bold block">Generated Password</span>
+                    <strong className="font-mono text-emerald-950 text-sm select-all">{justCreatedAgent.password}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyCredential(justCreatedAgent.password || '', justCreatedAgent.id, 'modal_pass')}
+                    className="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-lg font-bold text-[10px] uppercase cursor-pointer flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>{copiedToken === justCreatedAgent.id && copiedType === 'modal_pass' ? 'Copied!' : 'Copy Password'}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-stone-200 gap-2">
+                  <div className="min-w-0">
+                    <span className="text-stone-500 text-[10px] uppercase font-bold block">Portal Login Link</span>
+                    <span className="font-mono text-[11px] text-emerald-800 truncate block select-all">
+                      {`${window.location.origin}/?agent_token=${encodeURIComponent(justCreatedAgent.token || justCreatedAgent.uniqueToken)}`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyDirectAgentLink(justCreatedAgent)}
+                    className="bg-stone-100 hover:bg-stone-200 text-stone-800 px-3 py-1.5 rounded-lg font-bold text-[10px] uppercase cursor-pointer shrink-0"
+                  >
+                    {copiedType === 'link' ? 'Copied!' : 'Copy Link'}
+                  </button>
+                </div>
               </div>
             </div>
 
             {/* Direct WhatsApp Transmission Action */}
-            <div className="space-y-3 pt-1">
+            <div className="space-y-2.5 pt-1">
               <a
                 href={getAgentWhatsAppUrl(justCreatedAgent)}
                 target="_blank"
@@ -828,21 +1135,23 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                   window.open(getAgentWhatsAppUrl(justCreatedAgent), '_blank');
                   e.preventDefault();
                 }}
-                className="w-full bg-[#25D366] hover:bg-[#1EBE5D] text-white py-4 px-4 rounded-2xl font-black text-xs sm:text-sm uppercase flex items-center justify-center gap-2.5 shadow-xl transition active:scale-[0.98] cursor-pointer tracking-wider border-2 border-white/40"
+                className="w-full bg-[#25D366] hover:bg-[#1EBE5D] text-white py-3.5 px-4 rounded-2xl font-black text-xs sm:text-sm uppercase flex items-center justify-center gap-2.5 shadow-xl transition active:scale-[0.98] cursor-pointer tracking-wider border-2 border-white/40"
               >
                 <MessageCircle className="w-5 h-5 fill-current shrink-0" />
-                <span className="text-center">SEND LINK & LOGIN CREDENTIALS DIRECTLY TO AGENT'S WHATSAPP DM ({justCreatedAgent.phone})</span>
+                <span className="text-center">Send Credentials via WhatsApp {justCreatedAgent.phone ? `(${justCreatedAgent.phone})` : ''}</span>
               </a>
 
               <div className="flex gap-2">
                 <button
-                  onClick={() => copyDirectAgentLink(justCreatedAgent)}
+                  type="button"
+                  onClick={() => copyFullCredentialsBundle(justCreatedAgent)}
                   className="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-800 py-2.5 px-4 rounded-xl font-bold text-xs uppercase transition cursor-pointer flex items-center justify-center gap-1.5"
                 >
                   <Copy className="w-3.5 h-3.5 text-stone-600" />
-                  <span>Copy 1-Click Link Only</span>
+                  <span>{copiedToken === justCreatedAgent.id && copiedType === 'bundle' ? 'All Copied!' : 'Copy All Credentials'}</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setJustCreatedAgent(null)}
                   className="bg-[#103C2E] hover:bg-[#09291F] text-white py-2.5 px-5 rounded-xl font-bold text-xs uppercase transition cursor-pointer"
                 >
@@ -854,12 +1163,70 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         </div>
       )}
 
-      {/* Assigned Agents Table */}
+      {/* Admin Password Reset Modal */}
+      {resetTargetAgent && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-[#C6A15B]">
+            <div className="flex justify-between items-center border-b border-stone-100 pb-3">
+              <h4 className="font-bold text-[#103C2E] text-base uppercase flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[#C6A15B]" />
+                <span>Reset Agent Password</span>
+              </h4>
+              <button onClick={() => setResetTargetAgent(null)} className="text-stone-400 hover:text-stone-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-stone-600">
+              Resetting login password for <strong>{resetTargetAgent.fullName || resetTargetAgent.agentName}</strong> ({resetTargetAgent.token}). The new password will be immediately hashed in the database and displayed for Admin dispatch.
+            </p>
+            <form onSubmit={handleResetAgentPasswordSubmit} className="space-y-4 text-xs">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-[#103C2E] uppercase">New Password</label>
+                  <button
+                    type="button"
+                    onClick={() => setResetPasswordInput(generateReadablePassword())}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>Auto-Generate</span>
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Leave blank to auto-generate strong password"
+                  value={resetPasswordInput}
+                  onChange={(e) => setResetPasswordInput(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setResetTargetAgent(null)}
+                  className="bg-stone-100 hover:bg-stone-200 text-stone-700 px-4 py-2 rounded-xl font-bold uppercase cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resettingPassword}
+                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-5 py-2 rounded-xl font-bold uppercase cursor-pointer"
+                >
+                  {resettingPassword ? 'Updating...' : 'Save & Activate Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Assigned & Activated Agents Table */}
       <div className="bg-white rounded-3xl shadow-sm border border-stone-200 overflow-hidden space-y-4 p-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-stone-100 pb-3">
           <div>
-            <h4 className="font-bold text-[#103C2E] text-base uppercase">Polling Unit Agents & Secure Submission Links</h4>
-            <span className="text-xs text-stone-500 font-medium">Click WhatsApp DM to send credentials directly to your agent or copy 1-click link.</span>
+            <h4 className="font-bold text-[#103C2E] text-base uppercase">Activated Accounts & Polling Unit Agents ({agents.length})</h4>
+            <span className="text-xs text-stone-500 font-medium">All created and activated Polling Unit Agents appear here immediately with copyable credentials and 1-click links.</span>
           </div>
           <span className="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full font-bold">
             Master Campaign Key: <code>DANMAJE2026</code>
@@ -873,7 +1240,7 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                 <th className="p-3.5">Location & PU</th>
                 <th className="p-3.5">Agent Details</th>
                 <th className="p-3.5">Access Credentials</th>
-                <th className="p-3.5">Status</th>
+                <th className="p-3.5">Account & Report Status</th>
                 <th className="p-3.5">1-Click Submission & WhatsApp</th>
                 <th className="p-3.5 text-right">Actions</th>
               </tr>
@@ -882,25 +1249,33 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
               {agents.map(ag => {
                 const tokenVal = ag.token || ag.uniqueToken;
                 const hasReport = electionReports.find(r => r.linkId === tokenVal || r.linkId === ag.id);
+                const acctStatus = (ag.status || 'ACTIVE').toUpperCase();
+                const isBlocked = acctStatus === 'REVOKED' || acctStatus === 'SUSPENDED';
+                const isRevealed = revealedPasswords[ag.id] !== undefined ? revealedPasswords[ag.id] : true;
                 return (
                   <tr key={ag.id} className="hover:bg-stone-50 transition">
                     <td className="p-3.5">
                       <strong className="text-[#103C2E] text-xs block">{ag.pollingUnitName}</strong>
                       <span className="text-stone-500 text-[11px] block">{ag.localGovernment} • {ag.ward || ag.wardName}</span>
-                      <span className="font-mono text-[10px] text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/60 inline-block mt-0.5">
-                        Code: {ag.pollingUnitCode}
-                      </span>
+                      {ag.pollingUnitCode && (
+                        <span className="font-mono text-[10px] text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/60 inline-block mt-0.5">
+                          Code: {ag.pollingUnitCode}
+                        </span>
+                      )}
                     </td>
                     <td className="p-3.5">
-                      <span className="font-bold text-stone-900 block text-xs">{ag.agentName}</span>
-                      <span className="text-stone-500 text-[11px] font-mono">{ag.phone}</span>
+                      <span className="font-bold text-stone-900 block text-xs">{ag.fullName || ag.agentName}</span>
+                      <span className="text-stone-500 text-[11px] font-mono block">{ag.phone || 'No phone'}</span>
+                      {ag.email && <span className="text-stone-500 text-[10px] block">{ag.email}</span>}
+                      <span className="text-[10px] text-stone-400 block">{ag.partyName || 'APC'} • {ag.designation || 'Polling Unit Agent'}</span>
                     </td>
                     <td className="p-3.5">
-                      <div className="space-y-1">
+                      <div className="space-y-1 min-w-[210px]">
                         <div className="flex items-center gap-1.5 bg-stone-100 px-2 py-1 rounded font-mono text-[10px]">
                           <span className="text-stone-500">User:</span>
                           <strong className="text-stone-900 select-all">{tokenVal}</strong>
                           <button
+                            type="button"
                             onClick={() => copyCredential(tokenVal, ag.id, 'user')}
                             className="p-1 hover:bg-stone-200 rounded cursor-pointer ml-auto"
                             title="Copy Username/Token"
@@ -913,38 +1288,103 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                           <span className="text-emerald-700">Pass:</span>
                           {ag.password ? (
                             <>
-                              <strong className="text-emerald-950 select-all">{ag.password}</strong>
-                              <button
-                                onClick={() => copyCredential(ag.password, ag.id, 'pass')}
-                                className="p-1 hover:bg-emerald-200 rounded cursor-pointer ml-auto"
-                                title="Copy Password"
-                              >
-                                <Copy className="w-3 h-3 text-emerald-700" />
-                              </button>
+                              <strong className="text-emerald-950 select-all">
+                                {isRevealed ? ag.password : '••••••••••••'}
+                              </strong>
+                              <div className="ml-auto flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setRevealedPasswords(prev => ({ ...prev, [ag.id]: !isRevealed }))}
+                                  className="p-1 hover:bg-emerald-200 rounded cursor-pointer"
+                                  title={isRevealed ? 'Hide Password' : 'Show Password'}
+                                >
+                                  {isRevealed ? <EyeOff className="w-3 h-3 text-emerald-700" /> : <Eye className="w-3 h-3 text-emerald-700" />}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => copyCredential(ag.password, ag.id, 'pass')}
+                                  className="p-1 hover:bg-emerald-200 rounded cursor-pointer"
+                                  title="Copy Password"
+                                >
+                                  <Copy className="w-3 h-3 text-emerald-700" />
+                                </button>
+                              </div>
                             </>
                           ) : (
-                            <span className="text-emerald-900 font-semibold">Protected (Scrypt Hash)</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetTargetAgent(ag);
+                                setResetPasswordInput(generateReadablePassword());
+                              }}
+                              className="text-emerald-800 hover:text-emerald-950 underline font-semibold cursor-pointer ml-1"
+                            >
+                              Set / Reset Password
+                            </button>
                           )}
+                        </div>
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetTargetAgent(ag);
+                              setResetPasswordInput('');
+                            }}
+                            className="text-[10px] font-bold text-[#103C2E] hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            <KeyRound className="w-2.5 h-2.5" />
+                            <span>Reset</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => copyFullCredentialsBundle(ag)}
+                            className="text-[10px] font-bold text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            <Copy className="w-2.5 h-2.5" />
+                            <span>Copy Bundle</span>
+                          </button>
                         </div>
                         {copiedToken === ag.id && (
                           <span className="text-[10px] text-emerald-700 font-bold block">
-                            {copiedType === 'user' ? 'Token Copied!' : 'Password Copied!'}
+                            {copiedType === 'user'
+                              ? 'Token Copied!'
+                              : copiedType === 'pass'
+                              ? 'Password Copied!'
+                              : 'All Credentials Copied!'}
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="p-3.5">
-                      {hasReport ? (
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] uppercase inline-flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-                          Reported
+                    <td className="p-3.5 space-y-1.5">
+                      <div>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] uppercase inline-flex items-center gap-1 ${
+                            isBlocked
+                              ? 'bg-rose-100 text-rose-800'
+                              : acctStatus === 'VERIFIED' || acctStatus === 'ACTIVE'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-sky-100 text-sky-800'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isBlocked ? 'bg-rose-600' : 'bg-emerald-600'
+                            }`}
+                          ></span>
+                          {acctStatus}
                         </span>
-                      ) : (
-                        <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px] uppercase inline-flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
-                          Awaiting
-                        </span>
-                      )}
+                      </div>
+                      <div>
+                        {hasReport ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[9px] uppercase inline-block">
+                            Report Submitted
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold text-[9px] uppercase inline-block">
+                            Awaiting Report
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="p-3.5">
                       <div className="space-y-1.5">
@@ -960,6 +1400,7 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                         </a>
 
                         <button
+                          type="button"
                           onClick={() => copyDirectAgentLink(ag)}
                           className="bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white px-3 py-1.5 rounded-xl font-bold text-[11px] flex items-center gap-1.5 shadow-xs transition cursor-pointer w-fit"
                           title="Copy Direct Link with Credentials Pre-loaded for WhatsApp/SMS"
@@ -974,15 +1415,29 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
                         )}
                       </div>
                     </td>
-                    <td className="p-3.5 text-right space-x-1.5">
+                    <td className="p-3.5 text-right space-x-1 whitespace-nowrap">
                       <button
+                        type="button"
                         onClick={() => handleTestLogin(ag)}
                         className="bg-[#103C2E] hover:bg-[#09291F] text-white px-2.5 py-1.5 rounded-xl text-[10px] font-bold uppercase transition cursor-pointer shadow-xs inline-flex items-center gap-1"
-                        title="Directly test agent portal login for this polling unit"
+                        title="Open Agent Portal prefilled with this agent token"
                       >
                         <span>Test Portal</span>
                       </button>
                       <button
+                        type="button"
+                        onClick={() => void handleToggleAgentStatus(ag)}
+                        className={`p-1.5 rounded-lg transition cursor-pointer inline-flex items-center ${
+                          isBlocked
+                            ? 'text-emerald-700 hover:bg-emerald-50'
+                            : 'text-amber-600 hover:bg-amber-50'
+                        }`}
+                        title={isBlocked ? 'Activate Account' : 'Suspend Account'}
+                      >
+                        <Power className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleDeleteAgent(ag)}
                         className="text-rose-600 hover:text-rose-800 p-1.5 hover:bg-rose-50 rounded-lg transition cursor-pointer"
                         title="Delete Agent Link"

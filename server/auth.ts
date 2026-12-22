@@ -222,6 +222,69 @@ export function verifyMediaStreamToken(token: string | undefined | null, fileId:
   }
 }
 
+function deriveAdminCredCipherKey(): Buffer {
+  return crypto.createHash('sha256').update(`${activeSessionSecret}:agent-cred-v1`).digest();
+}
+
+export function encryptAdminSecret(plaintext: string): string {
+  if (!plaintext) return '';
+  const iv = crypto.randomBytes(12);
+  const key = deriveAdminCredCipherKey();
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `gcm:v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptAdminSecret(ciphertext: string | undefined | null): string {
+  if (!ciphertext || typeof ciphertext !== 'string' || !ciphertext.startsWith('gcm:v1:')) return '';
+  try {
+    const parts = ciphertext.split(':');
+    if (parts.length !== 5) return '';
+    const iv = Buffer.from(parts[2], 'hex');
+    const tag = Buffer.from(parts[3], 'hex');
+    const data = Buffer.from(parts[4], 'hex');
+    if (iv.length !== 12 || tag.length !== 16 || data.length === 0) return '';
+    const key = deriveAdminCredCipherKey();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+export function signStatelessPayload(payload: object): string {
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', activeSessionSecret)
+    .update(`s1:${payloadB64}`)
+    .digest('hex');
+  return `s1.${payloadB64}.${sig}`;
+}
+
+export function verifyStatelessPayload<T = Record<string, unknown>>(token: string): T | null {
+  if (!token || typeof token !== 'string' || !token.startsWith('s1.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [, payloadB64, sig] = parts;
+  if (!payloadB64 || !sig || !/^[a-f0-9]{64}$/i.test(sig)) return null;
+  const expected = crypto
+    .createHmac('sha256', activeSessionSecret)
+    .update(`s1:${payloadB64}`)
+    .digest('hex');
+  try {
+    const a = Buffer.from(sig, 'hex');
+    const b = Buffer.from(expected, 'hex');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!decoded || typeof decoded !== 'object') return null;
+    return decoded as T;
+  } catch {
+    return null;
+  }
+}
+
 export function getEnvInitialPassword(): string {
   return (process.env.ADMIN_INITIAL_PASSWORD || process.env.ADMIN_PASSCODE || '').trim();
 }

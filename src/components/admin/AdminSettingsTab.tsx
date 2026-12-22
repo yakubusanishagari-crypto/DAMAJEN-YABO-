@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AlertCircle, Check, CheckCircle2, Copy, Eye, EyeOff, KeyRound, Plus, RefreshCw, Save, Shield, Trash2
+  AlertCircle, Check, CheckCircle2, Copy, Download, Eye, EyeOff, KeyRound, Plus, RefreshCw, Save, Shield, Trash2, Upload
 } from 'lucide-react';
 import { ConstituencyStats } from '../../App';
 import {
@@ -21,10 +21,13 @@ import {
   signInCloudAdmin,
   signOutCloudAdmin,
   subscribeCloudAdminAuth,
+  syncElectionOverviewToFirestore,
   syncPortalBundleToFirestore
 } from '../../utils/firestoreService';
 import { rehydrateAllPendingAssets } from '../../utils/apiSync';
-import { EmpowermentProgram, GalleryItem, LegislativeRecord, NewsArticle, Project, TownHallTopic } from '../../types';
+import { fetchAdminElectionOverviewApi, rehydrateAdminElectionApi } from '../../utils/electionApi';
+import { mergeRecordsById, persistentStorage } from '../../utils/persistentStorage';
+import { EmpowermentProgram, GalleryItem, LegislativeRecord, NewsArticle, PollingUnitAgentLink, Project, TownHallTopic } from '../../types';
 
 interface Props {
   authenticatedUser: AuthenticatedAdminUser;
@@ -117,18 +120,109 @@ export const AdminSettingsTab: React.FC<Props> = ({
     try {
       const vaultRes = await rehydrateAllPendingAssets();
       let cmsSynced = 0;
+      let electionAgentsSynced = 0;
+
       if (portalBundle && getCloudAdminUser()?.emailVerified) {
         const cmsRes = await syncPortalBundleToFirestore(portalBundle);
         cmsSynced = cmsRes.syncedRecords;
       }
+
+      if (adminRole === 'Chief Administrator') {
+        try {
+          const [overview, localElection] = await Promise.all([
+            fetchAdminElectionOverviewApi(),
+            persistentStorage.loadElectionSnapshot().catch(() => null),
+          ]);
+          const mergedAgents = mergeRecordsById(
+            overview.agents || [],
+            ((localElection?.agents || []) as PollingUnitAgentLink[])
+          );
+          await persistentStorage.saveElectionSnapshot({
+            agents: mergedAgents,
+            electionReports: overview.electionReports || [],
+            incidents: overview.incidents || [],
+            idCards: overview.idCards || [],
+            ec8aDocuments: overview.ec8aDocuments || [],
+            master: overview.master,
+          });
+          if (getCloudAdminUser()?.emailVerified) {
+            await syncElectionOverviewToFirestore({ ...overview, agents: mergedAgents });
+          }
+          electionAgentsSynced = mergedAgents.length;
+        } catch {
+          // Keep vault/CMS sync non-blocking if election scope is unavailable
+        }
+      }
+
       setCloudSyncMsg(
         `Sync complete: ${vaultRes.synced} vault asset(s) synchronized${
           cmsSynced > 0 ? ` · ${cmsSynced} CMS record(s) backed up to Firestore` : ''
-        }.`
+        }${electionAgentsSynced > 0 ? ` · ${electionAgentsSynced} election agent record(s) backed up` : ''}.`
       );
-      onLogLocalActivity('Executed manual Portal & Media Vault synchronization');
+      onLogLocalActivity('Executed manual Portal, Election & Media Vault synchronization');
     } catch (err) {
       setCloudSyncErr(err instanceof Error ? err.message : 'Cloud synchronization failed.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  const handleDownloadBackupJson = async () => {
+    setCloudSyncErr('');
+    setCloudSyncMsg('');
+    try {
+      const jsonText = await persistentStorage.exportBackupJson();
+      const blob = new Blob([jsonText], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `danmaje-persistent-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setCloudSyncMsg('Downloaded complete IndexedDB persistent backup snapshot (.json).');
+      onLogLocalActivity('Exported complete persistent portal backup snapshot');
+    } catch (err) {
+      setCloudSyncErr(err instanceof Error ? err.message : 'Failed to export backup file.');
+    }
+  };
+
+  const handleRestoreBackupJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setCloudSyncing(true);
+    setCloudSyncErr('');
+    setCloudSyncMsg('');
+    try {
+      const text = await file.text();
+      const result = await persistentStorage.importBackupJson(text);
+      const snap = await persistentStorage.loadElectionSnapshot().catch(() => null);
+      if (snap && adminRole === 'Chief Administrator' && (snap.agents?.length || snap.electionReports?.length)) {
+        try {
+          await rehydrateAdminElectionApi({
+            agents: (snap.agents || []) as PollingUnitAgentLink[],
+            electionReports: snap.electionReports || [],
+            incidents: snap.incidents || [],
+            idCards: snap.idCards || [],
+            ec8aDocuments: snap.ec8aDocuments || [],
+          });
+        } catch {
+          // Server rehydrate best-effort; local IndexedDB state is already restored
+        }
+      }
+      setCloudSyncMsg(
+        `Backup restored cleanly: ${
+          result.restoredKeys.length > 0 ? result.restoredKeys.join(', ') : 'IndexedDB snapshot'
+        } (${(parsedCountSummary => parsedCountSummary)(
+          snap?.agents?.length ? `${snap.agents.length} agent(s)` : 'all saved items'
+        )}).`
+      );
+      onLogLocalActivity('Restored portal & election records from backup JSON');
+    } catch (err) {
+      setCloudSyncErr(err instanceof Error ? err.message : 'Invalid backup JSON file.');
     } finally {
       setCloudSyncing(false);
     }
@@ -832,48 +926,67 @@ export const AdminSettingsTab: React.FC<Props> = ({
                     Backs up uploaded media binaries, vault metadata, and CMS records across serverless redeploys.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {cloudUser?.emailVerified ? (
-                    <>
-                      <button
-                        type="button"
-                        disabled={cloudSyncing}
-                        onClick={() => void handleSyncPortalAndVaultNow()}
-                        className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 text-[#C6A15B] ${cloudSyncing ? 'animate-spin' : ''}`} />
-                        <span>{cloudSyncing ? 'Syncing...' : 'Sync Portal & Vault Now'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDisconnectCloudAdmin()}
-                        className="bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                      >
-                        Sign Out Cloud
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => void handleConnectCloudAdmin()}
-                        className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                      >
-                        Connect Google Admin
-                      </button>
-                      <button
-                        type="button"
-                        disabled={cloudSyncing}
-                        onClick={() => void handleSyncPortalAndVaultNow()}
-                        className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
-                        <span>Sync Local Vault</span>
-                      </button>
-                    </>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {cloudUser?.emailVerified ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={cloudSyncing}
+                          onClick={() => void handleSyncPortalAndVaultNow()}
+                          className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 text-[#C6A15B] ${cloudSyncing ? 'animate-spin' : ''}`} />
+                          <span>{cloudSyncing ? 'Syncing...' : 'Sync Portal & Vault Now'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDisconnectCloudAdmin()}
+                          className="bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                        >
+                          Sign Out Cloud
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleConnectCloudAdmin()}
+                          className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                        >
+                          Connect Google Admin
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cloudSyncing}
+                          onClick={() => void handleSyncPortalAndVaultNow()}
+                          className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                          <span>Sync Local Vault</span>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={cloudSyncing}
+                      onClick={() => void handleDownloadBackupJson()}
+                      className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#C6A15B]" />
+                      <span>Download Backup</span>
+                    </button>
+                    <label className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>Restore Backup</span>
+                      <input
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={(e) => void handleRestoreBackupJson(e)}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
                 </div>
-              </div>
               {cloudSyncMsg && (
                 <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />

@@ -3,7 +3,7 @@ import {
   AlertCircle, Users, MapPin, Send, Shield, ArrowRight, Award,
   Lock, KeyRound, ArrowLeft, RefreshCw, ChevronDown, CheckCircle2,
   Home, UserCheck, CreditCard, Camera, FolderCheck, AlertTriangle,
-  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, Sparkles, UserPlus
+  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, Sparkles, UserPlus, Eye, EyeOff
 } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
 import { Language, Translations } from '../utils/i18n';
@@ -22,6 +22,7 @@ import {
   logoutAgentApi,
   markAgentNotificationReadApi,
   registerAgentApi,
+  setAgentSessionToken,
   submitAgentIncidentApi,
   submitAgentReportApi
 } from '../utils/electionApi';
@@ -40,6 +41,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
 }) => {
   const [tokenInput, setTokenInput] = useState(initialToken);
   const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -96,10 +98,34 @@ export const AgentElectionPortal: React.FC<Props> = ({
   const [incidentSubmittedMsg, setIncidentSubmittedMsg] = useState('');
   const [syncNotice, setSyncNotice] = useState('');
 
+  const applyMasterCatalog = useCallback((catalog: ElectionMasterCatalog) => {
+    setMasterCatalog(catalog);
+    if (Array.isArray(catalog.assignedUnits) && catalog.assignedUnits.length > 0) {
+      setAvailableAgents(
+        catalog.assignedUnits.map((u) => ({
+          id: u.id,
+          agentName: u.pollingUnitName,
+          localGovernment: u.localGovernment,
+          ward: u.ward,
+          wardName: u.ward,
+          pollingUnitName: u.pollingUnitName,
+          pollingUnitCode: u.pollingUnitCode,
+          phone: '',
+          uniqueToken: u.token,
+          token: u.token,
+          password: '',
+          createdAt: '',
+          isUsed: false,
+          status: u.status,
+        }))
+      );
+    }
+  }, []);
+
   const syncPortalData = useCallback(async (showFeedback = false) => {
     try {
       const catalog = await fetchElectionMasterApi();
-      setMasterCatalog(catalog);
+      applyMasterCatalog(catalog);
     } catch {
       // Master catalog retry silently handled
     }
@@ -123,20 +149,31 @@ export const AgentElectionPortal: React.FC<Props> = ({
         setError(err?.message || 'Unable to refresh session from server.');
       }
     }
-  }, []);
+  }, [applyMasterCatalog]);
 
   useEffect(() => {
-    setTokenInput(initialToken || '');
+    const cleanInitToken = (initialToken || '').trim();
+    setTokenInput(cleanInitToken);
     setPasswordInput('');
 
     void fetchElectionMasterApi()
-      .then(catalog => setMasterCatalog(catalog))
+      .then((catalog) => applyMasterCatalog(catalog))
       .catch(() => undefined);
 
     if (getAgentSessionToken()) {
       setLoading(true);
       void fetchAgentSessionApi()
         .then(session => {
+          const activeToken = (session.agent.token || session.agent.uniqueToken || '').toLowerCase();
+          if (cleanInitToken && activeToken !== cleanInitToken.toLowerCase()) {
+            // URL explicitly targets a different agent token (e.g. Admin "Test Portal" or 1-click link)
+            setAgentSessionToken(null);
+            setVerifiedAgentLink(null);
+            setElectionReports([]);
+            setIncidents([]);
+            setServerNotifications([]);
+            return;
+          }
           setVerifiedAgentLink(session.agent);
           setElectionReports(session.reports || []);
           setIncidents(session.incidents || []);
@@ -145,7 +182,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
         .catch(() => undefined)
         .finally(() => setLoading(false));
     }
-  }, [initialToken]);
+  }, [initialToken, applyMasterCatalog]);
 
   useEffect(() => {
     const syncWhenActive = () => {
@@ -563,14 +600,24 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     <label className="text-xs font-bold text-[#103C2E] uppercase">
                       Agent Password *
                     </label>
-                    <input
-                      type="password"
-                      required
-                      placeholder="Enter assigned password"
-                      value={passwordInput}
-                      onChange={(e) => setPasswordInput(e.target.value)}
-                      className="w-full px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm font-mono text-[#103C2E] focus:outline-none focus:border-[#103C2E] focus:ring-1 focus:ring-[#103C2E]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        placeholder="Enter assigned password"
+                        value={passwordInput}
+                        onChange={(e) => setPasswordInput(e.target.value)}
+                        className="w-full px-4 py-3 pr-11 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm font-mono text-[#103C2E] focus:outline-none focus:border-[#103C2E] focus:ring-1 focus:ring-[#103C2E]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                        title={showPassword ? 'Hide Password' : 'Show Password'}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
 
                   <button
