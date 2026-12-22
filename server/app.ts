@@ -94,6 +94,7 @@ import {
 } from './backups.ts';
 import { electionStore, mountElectionRoutes } from './election.ts';
 import { verifyFirebaseIdToken } from './firebaseToken.ts';
+import { getSupabaseStatusSummary } from './supabaseClient.ts';
 
 function getAppStorePath(): string {
   return storageBackend.getStoreFilePath('app-store.json');
@@ -509,6 +510,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       electionReports: electionStore.state.electionReports.length,
       registeredAgents: electionStore.state.agents.length,
       storage: storageBackend.getHealth(),
+      supabase: getSupabaseStatusSummary(),
     });
   });
 

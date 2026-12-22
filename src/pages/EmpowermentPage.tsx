@@ -210,15 +210,21 @@ export const EmpowermentPage: React.FC<Props> = ({
     }
   };
 
-  // Document Upload Handler (optimizes images, validates size & MIME type, and uploads via hardened server check)
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
+  const [uploadProgressPercent, setUploadProgressPercent] = useState(0);
+
+  // Document Upload Handler (optimizes images, validates size & MIME type, shows loading bar, and stores securely in server/Supabase)
   const handleFileUpload = async (docType: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setUploadError('');
+    setIsUploadingFile(true);
+    setUploadProgressPercent(15);
 
     const detectedMime = inferUploadMimeType(file);
     if (!detectedMime) {
+      setIsUploadingFile(false);
       setUploadError('Unsupported document format. Please upload JPG, PNG, WEBP, or PDF files only.');
       return;
     }
@@ -226,9 +232,11 @@ export const EmpowermentPage: React.FC<Props> = ({
     try {
       let storedUrl = '';
       let sizeLabel = `${(file.size / 1024).toFixed(1)} KB`;
+      setUploadProgressPercent(40);
 
       if (detectedMime === 'application/pdf') {
         if (file.size > 3 * 1024 * 1024) {
+          setIsUploadingFile(false);
           setUploadError('Uploaded PDF exceeds the 3 MB safe upload limit. Please compress or upload a PDF under 3 MB.');
           return;
         }
@@ -238,6 +246,7 @@ export const EmpowermentPage: React.FC<Props> = ({
           reader.onerror = () => reject(new Error('Failed to read selected PDF file.'));
           reader.readAsDataURL(file);
         });
+        setUploadProgressPercent(70);
         const uploaded = await uploadValidatedMedia({
           fileName: file.name || `${docType}.pdf`,
           mimeType: 'application/pdf',
@@ -247,6 +256,7 @@ export const EmpowermentPage: React.FC<Props> = ({
         });
         storedUrl = uploaded.url;
       } else {
+        setUploadProgressPercent(65);
         const uploaded = await prepareAndUploadImageFile(file, {
           visibility: 'private',
           category: docType,
@@ -255,6 +265,7 @@ export const EmpowermentPage: React.FC<Props> = ({
         sizeLabel = `${(uploaded.sizeBytes / 1024).toFixed(1)} KB`;
       }
 
+      setUploadProgressPercent(100);
       const newDoc: AttachedDocument = {
         id: `doc-${Date.now()}`,
         name: file.name,
@@ -267,7 +278,13 @@ export const EmpowermentPage: React.FC<Props> = ({
         ...prev,
         documents: [...prev.documents.filter(d => d.type !== docType), newDoc]
       }));
+      setTimeout(() => {
+        setIsUploadingFile(false);
+        setUploadProgressPercent(0);
+      }, 400);
     } catch (err) {
+      setIsUploadingFile(false);
+      setUploadProgressPercent(0);
       setUploadError(err instanceof Error ? err.message : 'Unable to upload document to server.');
     }
   };
@@ -1531,6 +1548,21 @@ export const EmpowermentPage: React.FC<Props> = ({
                       </strong>
                       I hereby solemnly certify that all details, NIN credentials, and certificates submitted herein are true, genuine, and directly pertain to my identity. I understand that submitting false claims will result in immediate disqualification and legal liability under constituency verification guidelines.
                     </label>
+                  </div>
+                </div>
+              )}
+
+              {isUploadingFile && (
+                <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl text-xs space-y-2">
+                  <div className="flex justify-between items-center text-emerald-900 font-bold">
+                    <span>Uploading and verifying document / image securely...</span>
+                    <span>{uploadProgressPercent}%</span>
+                  </div>
+                  <div className="w-full bg-emerald-200 h-2 rounded-full overflow-hidden">
+                    <div
+                      className="bg-[#103C2E] h-full transition-all duration-300"
+                      style={{ width: `${uploadProgressPercent}%` }}
+                    />
                   </div>
                 </div>
               )}
