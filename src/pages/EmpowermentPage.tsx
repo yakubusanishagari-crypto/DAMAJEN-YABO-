@@ -212,54 +212,85 @@ export const EmpowermentPage: React.FC<Props> = ({
 
   const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [uploadProgressPercent, setUploadProgressPercent] = useState(0);
+  const [uploadProgressMeta, setUploadProgressMeta] = useState<{
+    label: string;
+    loaded: number;
+    total: number;
+    stage: string;
+  } | null>(null);
+  const [lastFailedUpload, setLastFailedUpload] = useState<
+    | { kind: 'document'; docType: string; file: File }
+    | { kind: 'passport'; file: File }
+    | null
+  >(null);
+  const uploadControllerRef = useRef<AbortController | null>(null);
 
-  // Document Upload Handler (optimizes images, validates size & MIME type, shows loading bar, and stores securely in server/Supabase)
-  const handleFileUpload = async (docType: string, e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const runDocumentUpload = async (docType: string, file: File) => {
     setUploadError('');
-    setIsUploadingFile(true);
-    setUploadProgressPercent(15);
-
+    setLastFailedUpload(null);
     const detectedMime = inferUploadMimeType(file);
     if (!detectedMime) {
-      setIsUploadingFile(false);
       setUploadError('Unsupported document format. Please upload JPG, PNG, WEBP, or PDF files only.');
       return;
     }
 
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
+    setIsUploadingFile(true);
+    setUploadProgressPercent(0);
+    setUploadProgressMeta({
+      label: `${docType}: ${file.name}`,
+      loaded: 0,
+      total: file.size,
+      stage: 'preparing'
+    });
+
     try {
       let storedUrl = '';
       let sizeLabel = `${(file.size / 1024).toFixed(1)} KB`;
-      setUploadProgressPercent(40);
 
       if (detectedMime === 'application/pdf') {
-        if (file.size > 3 * 1024 * 1024) {
+        if (file.size > 15 * 1024 * 1024) {
           setIsUploadingFile(false);
-          setUploadError('Uploaded PDF exceeds the 3 MB safe upload limit. Please compress or upload a PDF under 3 MB.');
+          setUploadProgressMeta(null);
+          setUploadError('Uploaded PDF exceeds the 15 MB upload limit. Please compress or upload a PDF under 15 MB.');
           return;
         }
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ''));
-          reader.onerror = () => reject(new Error('Failed to read selected PDF file.'));
-          reader.readAsDataURL(file);
-        });
-        setUploadProgressPercent(70);
         const uploaded = await uploadValidatedMedia({
           fileName: file.name || `${docType}.pdf`,
           mimeType: 'application/pdf',
-          dataBase64: dataUrl,
+          file,
           visibility: 'private',
           category: docType,
+          folder: 'Citizen Dossiers',
+          signal: controller.signal,
+          onProgress: (p) => {
+            setUploadProgressPercent(p.percentage);
+            setUploadProgressMeta({
+              label: `${docType}: ${file.name}`,
+              loaded: p.loaded,
+              total: p.total || file.size,
+              stage: p.stage || 'uploading'
+            });
+          }
         });
         storedUrl = uploaded.url;
+        sizeLabel = `${((uploaded.sizeBytes || file.size) / 1024).toFixed(1)} KB`;
       } else {
-        setUploadProgressPercent(65);
         const uploaded = await prepareAndUploadImageFile(file, {
           visibility: 'private',
           category: docType,
+          folder: 'Citizen Dossiers',
+          signal: controller.signal,
+          onProgress: (p) => {
+            setUploadProgressPercent(p.percentage);
+            setUploadProgressMeta({
+              label: `${docType}: ${file.name}`,
+              loaded: p.loaded,
+              total: p.total || file.size,
+              stage: p.stage || 'uploading'
+            });
+          }
         });
         storedUrl = uploaded.url;
         sizeLabel = `${(uploaded.sizeBytes / 1024).toFixed(1)} KB`;
@@ -281,12 +312,31 @@ export const EmpowermentPage: React.FC<Props> = ({
       setTimeout(() => {
         setIsUploadingFile(false);
         setUploadProgressPercent(0);
-      }, 400);
+        setUploadProgressMeta(null);
+      }, 300);
     } catch (err) {
       setIsUploadingFile(false);
       setUploadProgressPercent(0);
-      setUploadError(err instanceof Error ? err.message : 'Unable to upload document to server.');
+      setUploadProgressMeta(null);
+      setLastFailedUpload({ kind: 'document', docType, file });
+      setUploadError(
+        controller.signal.aborted
+          ? `Upload cancelled for "${file.name}".`
+          : err instanceof Error
+          ? err.message
+          : 'Unable to upload document to cloud storage.'
+      );
+    } finally {
+      uploadControllerRef.current = null;
     }
+  };
+
+  // Document Upload Handler (optimizes images, streams PDFs directly to Supabase Storage, real progress + Cancel/Retry)
+  const handleFileUpload = async (docType: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await runDocumentUpload(docType, file);
   };
 
   const handleRemoveDoc = (docType: string) => {
@@ -312,26 +362,69 @@ export const EmpowermentPage: React.FC<Props> = ({
     }));
   };
 
-  const handlePassportPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const runPassportUpload = async (file: File) => {
     setUploadError('');
+    setLastFailedUpload(null);
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
+    setIsUploadingFile(true);
+    setUploadProgressPercent(0);
+    setUploadProgressMeta({
+      label: `Passport Photo: ${file.name}`,
+      loaded: 0,
+      total: file.size,
+      stage: 'preparing'
+    });
     try {
       const uploaded = await prepareAndUploadImageFile(file, {
         visibility: 'private',
         category: 'passport_photo',
+        folder: 'Citizen Dossiers',
         fixedWidth: 320,
         fixedHeight: 380,
+        signal: controller.signal,
+        onProgress: (p) => {
+          setUploadProgressPercent(p.percentage);
+          setUploadProgressMeta({
+            label: `Passport Photo: ${file.name}`,
+            loaded: p.loaded,
+            total: p.total || file.size,
+            stage: p.stage || 'uploading'
+          });
+        }
       });
       setPassportPreviewUrl(uploaded.previewDataUrl);
       setFormData(prev => ({
         ...prev,
         passportPhoto: uploaded.url
       }));
+      setTimeout(() => {
+        setIsUploadingFile(false);
+        setUploadProgressPercent(0);
+        setUploadProgressMeta(null);
+      }, 300);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Unable to upload passport photograph.');
+      setIsUploadingFile(false);
+      setUploadProgressPercent(0);
+      setUploadProgressMeta(null);
+      setLastFailedUpload({ kind: 'passport', file });
+      setUploadError(
+        controller.signal.aborted
+          ? 'Passport photograph upload cancelled.'
+          : err instanceof Error
+          ? err.message
+          : 'Unable to upload passport photograph.'
+      );
+    } finally {
+      uploadControllerRef.current = null;
     }
+  };
+
+  const handlePassportPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await runPassportUpload(file);
   };
 
   const handleUseSamplePassport = () => {
@@ -1554,13 +1647,28 @@ export const EmpowermentPage: React.FC<Props> = ({
 
               {isUploadingFile && (
                 <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl text-xs space-y-2">
-                  <div className="flex justify-between items-center text-emerald-900 font-bold">
-                    <span>Uploading and verifying document / image securely...</span>
-                    <span>{uploadProgressPercent}%</span>
+                  <div className="flex justify-between items-center gap-2 text-emerald-900 font-bold">
+                    <span className="truncate">
+                      {uploadProgressMeta ? `${uploadProgressMeta.label} (${uploadProgressMeta.stage})` : 'Uploading document / image to Supabase Storage...'}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono">
+                        {uploadProgressMeta
+                          ? `${Math.round(uploadProgressMeta.loaded / 1024)} / ${Math.max(1, Math.round(uploadProgressMeta.total / 1024))} KB · ${uploadProgressPercent}%`
+                          : `${uploadProgressPercent}%`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => uploadControllerRef.current?.abort()}
+                        className="px-2.5 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded-lg font-bold text-[11px] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                   <div className="w-full bg-emerald-200 h-2 rounded-full overflow-hidden">
                     <div
-                      className="bg-[#103C2E] h-full transition-all duration-300"
+                      className="bg-[#103C2E] h-full transition-all duration-150"
                       style={{ width: `${uploadProgressPercent}%` }}
                     />
                   </div>
@@ -1568,9 +1676,24 @@ export const EmpowermentPage: React.FC<Props> = ({
               )}
 
               {(submitError || uploadError) && (
-                <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>{submitError || uploadError}</span>
+                <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl text-xs flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{submitError || uploadError}</span>
+                  </div>
+                  {!submitError && uploadError && lastFailedUpload && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        lastFailedUpload.kind === 'passport'
+                          ? void runPassportUpload(lastFailedUpload.file)
+                          : void runDocumentUpload(lastFailedUpload.docType, lastFailedUpload.file)
+                      }
+                      className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
+                    >
+                      Retry Upload
+                    </button>
+                  )}
                 </div>
               )}
 

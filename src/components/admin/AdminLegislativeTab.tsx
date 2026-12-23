@@ -21,6 +21,15 @@ export const AdminLegislativeTab: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
+  const [uploadProgressInfo, setUploadProgressInfo] = useState<{
+    fileName: string;
+    loaded: number;
+    total: number;
+    percent: number;
+    stage: string;
+  } | null>(null);
+  const [lastFailedFile, setLastFailedFile] = useState<File | null>(null);
+  const uploadControllerRef = React.useRef<AbortController | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [newLeg, setNewLeg] = useState({
     title: '',
@@ -32,26 +41,60 @@ export const AdminLegislativeTab: React.FC<Props> = ({
     coSponsors: ['Hon. Umar Yusuf Danmaje']
   });
 
-  const handleDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const runDocUpload = async (file: File) => {
     setUploadError('');
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+    setLastFailedFile(null);
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
     setUploadingDoc(true);
     setUploadPercent(0);
+    setUploadProgressInfo({
+      fileName: file.name,
+      loaded: 0,
+      total: file.size,
+      percent: 0,
+      stage: 'preparing'
+    });
     try {
       const res = await uploadLargeFileToVault(file, {
         visibility: 'public',
         folder: 'Legislative Docs',
         category: 'legislative-docs',
-        onProgress: (p) => setUploadPercent(p.percent),
+        signal: controller.signal,
+        onProgress: (p) => {
+          setUploadPercent(p.percent);
+          setUploadProgressInfo({
+            fileName: file.name,
+            loaded: p.uploadedBytes,
+            total: p.totalBytes || file.size,
+            percent: p.percent,
+            stage: p.stage || 'uploading'
+          });
+        }
       });
       setNewLeg(prev => ({ ...prev, documentUrl: res.file.url }));
+      setUploadProgressInfo(null);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Unable to upload document to storage vault.');
+      setLastFailedFile(file);
+      setUploadError(
+        controller.signal.aborted
+          ? 'Document upload cancelled.'
+          : err instanceof Error
+          ? err.message
+          : 'Unable to upload document to storage vault.'
+      );
+      setUploadProgressInfo(null);
     } finally {
+      uploadControllerRef.current = null;
       setUploadingDoc(false);
     }
+  };
+
+  const handleDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await runDocUpload(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -168,10 +211,45 @@ export const AdminLegislativeTab: React.FC<Props> = ({
                 </button>
               </div>
             </div>
+            {uploadProgressInfo && (
+              <div className="bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#103C2E] truncate">
+                    {uploadProgressInfo.fileName} ({uploadProgressInfo.stage})
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[11px] text-emerald-900">
+                      {(uploadProgressInfo.loaded / (1024 * 1024)).toFixed(2)} / {(Math.max(1, uploadProgressInfo.total) / (1024 * 1024)).toFixed(2)} MB · {uploadProgressInfo.percent}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => uploadControllerRef.current?.abort()}
+                      className="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[11px] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+                <div className="h-1.5 w-full bg-emerald-200 rounded-full overflow-hidden">
+                  <div className="h-full bg-[#103C2E] rounded-full transition-all" style={{ width: `${uploadProgressInfo.percent}%` }} />
+                </div>
+              </div>
+            )}
             {uploadError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2 rounded-xl text-xs flex items-center gap-1.5">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>{uploadError}</span>
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2 rounded-xl text-xs flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{uploadError}</span>
+                </div>
+                {lastFailedFile && (
+                  <button
+                    type="button"
+                    onClick={() => void runDocUpload(lastFailedFile)}
+                    className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
+                  >
+                    Retry
+                  </button>
+                )}
               </div>
             )}
             <input

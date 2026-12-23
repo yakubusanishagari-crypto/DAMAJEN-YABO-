@@ -11,13 +11,21 @@ interface Props {
 
 export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionReports, setElectionReports }) => {
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [capturedBlob, setCapturedBlob] = useState<Blob | null>(null);
   const [capturedFileName, setCapturedFileName] = useState<string>('form-ec8a.jpg');
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    loaded: number;
+    total: number;
+    percentage: number;
+    stage: string;
+  } | null>(null);
   const [successMsg, setSuccessMsg] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const uploadControllerRef = useRef<AbortController | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setErrorMsg(null);
@@ -46,7 +54,6 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
     reader.onload = (event) => {
       const img = new Image();
       img.onload = () => {
-        // Resize cleanly while preserving legibility of vote figures and signatures
         const maxDim = 1600;
         let targetW = img.width;
         let targetH = img.height;
@@ -64,10 +71,19 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
           ctx.fillRect(0, 0, targetW, targetH);
           ctx.drawImage(img, 0, 0, targetW, targetH);
           setCapturedImage(canvas.toDataURL('image/jpeg', 0.86));
+          canvas.toBlob(
+            (blob) => {
+              setCapturedBlob(blob || file);
+              setUploading(false);
+            },
+            'image/jpeg',
+            0.86
+          );
         } else {
           setCapturedImage(event.target?.result as string);
+          setCapturedBlob(file);
+          setUploading(false);
         }
-        setUploading(false);
       };
       img.onerror = () => {
         setUploading(false);
@@ -83,9 +99,17 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
   };
 
   const handleSaveEvidence = async () => {
-    if (!capturedImage) return;
+    if (!capturedImage && !capturedBlob) return;
     setErrorMsg(null);
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
     setSubmitting(true);
+    setUploadProgress({
+      loaded: 0,
+      total: capturedBlob?.size || capturedImage?.length || 1,
+      percentage: 0,
+      stage: 'preparing'
+    });
 
     try {
       const linkId = agent.token || agent.uniqueToken || agent.id;
@@ -96,8 +120,19 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
       const result = await uploadEc8aEvidenceApi({
         fileName: capturedFileName.endsWith('.jpg') || capturedFileName.endsWith('.jpeg') ? capturedFileName : 'form-ec8a.jpg',
         mimeType: 'image/jpeg',
-        dataBase64: capturedImage,
+        blob: capturedBlob || undefined,
+        dataBase64: capturedImage || undefined,
+        agentId: agent.id,
         reportId: existingReport?.id,
+        signal: controller.signal,
+        onProgress: (p) => {
+          setUploadProgress({
+            loaded: p.loaded,
+            total: p.total || capturedBlob?.size || 1,
+            percentage: p.percentage,
+            stage: p.stage || 'uploading'
+          });
+        }
       });
 
       const serverReport = result.report;
@@ -107,10 +142,17 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
         : [serverReport, ...electionReports];
 
       setElectionReports(nextReports);
+      setUploadProgress(null);
       setSuccessMsg(true);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to upload Form EC8A photograph. Please retry.');
+      setUploadProgress(null);
+      setErrorMsg(
+        controller.signal.aborted
+          ? 'Form EC8A upload cancelled. Your captured image is still ready to submit.'
+          : err?.message || 'Failed to upload Form EC8A photograph. Please retry.'
+      );
     } finally {
+      uploadControllerRef.current = null;
       setSubmitting(false);
     }
   };
@@ -172,10 +214,46 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
             className="hidden"
           />
 
+          {uploadProgress && (
+            <div className="bg-emerald-50 border border-emerald-200 p-3.5 rounded-xl text-xs space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[#103C2E] truncate">
+                  Uploading EC8A sheet ({uploadProgress.stage})
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono text-[11px] text-emerald-900">
+                    {Math.round(uploadProgress.loaded / 1024)} / {Math.max(1, Math.round(uploadProgress.total / 1024))} KB · {uploadProgress.percentage}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => uploadControllerRef.current?.abort()}
+                    className="px-2.5 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[11px] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+              <div className="h-2 w-full bg-emerald-200 rounded-full overflow-hidden">
+                <div className="h-full bg-[#103C2E] rounded-full transition-all" style={{ width: `${uploadProgress.percentage}%` }} />
+              </div>
+            </div>
+          )}
+
           {errorMsg && (
-            <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3.5 rounded-xl text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMsg}</span>
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3.5 rounded-xl text-xs flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+              {capturedImage && !submitting && (
+                <button
+                  type="button"
+                  onClick={() => void handleSaveEvidence()}
+                  className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
+                >
+                  Retry Upload
+                </button>
+              )}
             </div>
           )}
 

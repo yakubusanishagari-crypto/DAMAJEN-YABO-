@@ -308,6 +308,23 @@ export const uploadRequestSchema = z.object({
   category: z.string().trim().max(64).optional().default('general'),
 });
 
+export const publicRegisterSupabaseUploadSchema = z.object({
+  id: z.string().trim().regex(/^upl_[a-zA-Z0-9_-]{8,64}$/, 'Invalid upload ID format.').optional(),
+  fileName: z.string().trim().min(1).max(200),
+  mimeType: z.string().trim().max(160).optional().default(''),
+  sizeBytes: z.coerce.number().int().min(1).max(MAX_VAULT_FILE_BYTES),
+  sha256: z.string().trim().regex(/^[a-f0-9]{64}$/i, 'Valid 64-character SHA-256 digest required.').optional(),
+  visibility: z.enum(['public', 'private']).optional().default('private'),
+  category: z.string().trim().max(64).optional().default('general'),
+  folder: z.string().trim().max(64).optional(),
+  storagePath: z.string().trim().min(3).max(300),
+  bucket: z.string().trim().min(2).max(64).optional(),
+  storageBucket: z.string().trim().min(2).max(64).optional(),
+  cloudUrl: z.string().trim().max(1200).optional(),
+  cloudPath: z.string().trim().max(300).optional(),
+  agentId: z.string().trim().max(64).optional(),
+});
+
 const canonicalUploadIdSchema = z
   .string()
   .trim()
@@ -387,6 +404,8 @@ export const vaultRegisterCloudSchema = z.object({
     .max(1200)
     .refine((val) => isTrustedCloudMediaUrl(val), 'Cloud storage URL must point to a trusted storage bucket.'),
   cloudPath: cleanText(300).optional(),
+  storageBucket: z.string().trim().min(2).max(64).optional(),
+  bucket: z.string().trim().min(2).max(64).optional(),
 });
 
 export const vaultUpdateMetadataSchema = z.object({
@@ -603,10 +622,14 @@ const normalizedImageMime = z.preprocess(
 export const ec8aUploadSchema = z.object({
   fileName: z.string().trim().min(1).max(160),
   mimeType: normalizedImageMime,
-  dataBase64: z.string().min(16).max(7_500_000),
+  dataBase64: z.string().min(16).max(7_500_000).optional(),
   reportId: z.string().trim().max(128).optional(),
   storagePath: cleanText(300).optional(),
   cloudDownloadUrl: cleanText(500).optional(),
+  sha256: z.string().trim().regex(/^[a-f0-9]{64}$/i).optional(),
+  sizeBytes: z.coerce.number().int().min(1).max(50 * 1024 * 1024).optional(),
+}).refine((d) => Boolean(d.dataBase64 || (d.storagePath && d.cloudDownloadUrl)), {
+  message: 'Either image bytes or verified Supabase cloud storage path is required.',
 });
 
 export const agentIncidentSchema = z.object({

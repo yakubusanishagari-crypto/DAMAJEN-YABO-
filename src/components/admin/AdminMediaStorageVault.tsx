@@ -57,10 +57,14 @@ const VAULT_FILE_ACCEPT =
 
 interface UploadQueueItem {
   queueId: string;
+  file: File;
   fileName: string;
   totalBytes: number;
   uploadedBytes: number;
   percent: number;
+  stage?: string;
+  uploadMethod?: string;
+  tags: string[];
   status: 'uploading' | 'completed' | 'error' | 'cancelled';
   error?: string;
   controller: AbortController;
@@ -243,6 +247,91 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
     }
   };
 
+  const runSingleQueueUpload = async (
+    queueId: string,
+    file: File,
+    parsedTags: string[],
+    controller: AbortController
+  ): Promise<{ ok: boolean; deduplicated: boolean }> => {
+    try {
+      const res = await uploadLargeFileToVault(file, {
+        visibility: uploadVisibility,
+        folder: uploadFolder,
+        category: uploadFolder.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        tags: parsedTags,
+        signal: controller.signal,
+        onProgress: (p) => {
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.queueId === queueId
+                ? {
+                    ...q,
+                    uploadedBytes: p.uploadedBytes,
+                    totalBytes: p.totalBytes || q.totalBytes,
+                    percent: p.percent,
+                    stage: p.stage,
+                    uploadMethod: p.uploadMethod
+                  }
+                : q
+            )
+          );
+        }
+      });
+
+      setFiles(res.files || []);
+      setStats(res.stats || { count: 0, totalBytes: 0 });
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.queueId === queueId
+            ? { ...q, uploadedBytes: q.totalBytes, percent: 100, stage: 'completed', status: 'completed', error: undefined }
+            : q
+        )
+      );
+      return { ok: true, deduplicated: Boolean(res.file?.deduplicated) };
+    } catch (err) {
+      const aborted = controller.signal.aborted;
+      const msg = err instanceof Error ? err.message : 'Upload failed';
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.queueId === queueId
+            ? { ...q, status: aborted ? 'cancelled' : 'error', error: aborted ? 'Cancelled' : msg }
+            : q
+        )
+      );
+      if (!aborted) {
+        setErrorMsg(msg);
+      }
+      return { ok: false, deduplicated: false };
+    }
+  };
+
+  const retryQueueItem = async (queueId: string) => {
+    const existing = queue.find((q) => q.queueId === queueId);
+    if (!existing || existing.status === 'uploading') return;
+    setErrorMsg('');
+    setSuccessMsg('');
+    const controller = new AbortController();
+    setQueue((prev) =>
+      prev.map((q) =>
+        q.queueId === queueId
+          ? {
+              ...q,
+              uploadedBytes: 0,
+              percent: 0,
+              stage: 'preparing',
+              status: 'uploading',
+              error: undefined,
+              controller
+            }
+          : q
+      )
+    );
+    const outcome = await runSingleQueueUpload(queueId, existing.file, existing.tags, controller);
+    if (outcome.ok) {
+      setSuccessMsg(`Uploaded and verified "${existing.fileName}" in Supabase Storage & PostgreSQL Vault.`);
+    }
+  };
+
   const enqueueAndUploadFiles = async (selectedList: File[]) => {
     if (selectedList.length === 0) return;
     setErrorMsg('');
@@ -264,66 +353,30 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
       setQueue((prev) => [
         {
           queueId,
+          file,
           fileName: file.name,
           totalBytes: file.size,
           uploadedBytes: 0,
           percent: 0,
+          stage: 'preparing',
+          tags: parsedTags,
           status: 'uploading',
           controller
         },
         ...prev
       ]);
 
-      try {
-        const res = await uploadLargeFileToVault(file, {
-          visibility: uploadVisibility,
-          folder: uploadFolder,
-          category: uploadFolder.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-          tags: parsedTags,
-          signal: controller.signal,
-          onProgress: (p) => {
-            setQueue((prev) =>
-              prev.map((q) =>
-                q.queueId === queueId
-                  ? { ...q, uploadedBytes: p.uploadedBytes, percent: p.percent }
-                  : q
-              )
-            );
-          }
-        });
-
-        setFiles(res.files || []);
-        setStats(res.stats || { count: 0, totalBytes: 0 });
-        if (res.file?.deduplicated) dedupCount += 1;
+      const outcome = await runSingleQueueUpload(queueId, file, parsedTags, controller);
+      if (outcome.ok) {
         successCount += 1;
-
-        setQueue((prev) =>
-          prev.map((q) =>
-            q.queueId === queueId
-              ? { ...q, uploadedBytes: q.totalBytes, percent: 100, status: 'completed' }
-              : q
-          )
-        );
-      } catch (err) {
-        const aborted = controller.signal.aborted;
-        const msg = err instanceof Error ? err.message : 'Upload failed';
-        setQueue((prev) =>
-          prev.map((q) =>
-            q.queueId === queueId
-              ? { ...q, status: aborted ? 'cancelled' : 'error', error: aborted ? 'Cancelled' : msg }
-              : q
-          )
-        );
-        if (!aborted) {
-          setErrorMsg(msg);
-        }
+        if (outcome.deduplicated) dedupCount += 1;
       }
     }
 
     if (successCount > 0) {
       setSuccessMsg(
-        `Committed ${successCount} asset${successCount === 1 ? '' : 's'} to permanent local storage${
-          dedupCount > 0 ? ` (${dedupCount} content-deduplicated with zero extra disk cost)` : ''
+        `Committed ${successCount} asset${successCount === 1 ? '' : 's'} to Supabase Storage & PostgreSQL Vault${
+          dedupCount > 0 ? ` (${dedupCount} content-deduplicated with zero extra storage cost)` : ''
         }.`
       );
     }
@@ -582,12 +635,12 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Persistence Warning when serverless runtime lacks S3/R2/Vercel Blob */}
+      {/* Persistence Warning when cloud storage backend is unavailable */}
       {stats.persistenceWarning && (
         <div className="bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-xl text-xs flex items-start gap-2.5">
           <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
           <div>
-            <strong className="block font-bold">Serverless Persistent Object Storage Not Configured</strong>
+            <strong className="block font-bold">Supabase Storage Configuration Notice</strong>
             <span>{stats.persistenceWarning}</span>
           </div>
         </div>
@@ -608,15 +661,17 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
         <div className="space-y-1">
           <span className="text-xs text-stone-500 block">Storage Backend &amp; Capacity</span>
           <strong className={`text-lg font-bold font-mono tabular-nums block ${stats.isDurable === false ? 'text-amber-700' : 'text-emerald-700'}`}>
-            {stats.storageMode === 's3-object-storage' || stats.storageMode === 'vercel-blob'
-              ? 'Uncapped Cloud'
-              : freeDiskBytes > 0
-                ? formatStorageBytes(freeDiskBytes)
-                : 'Active Volume'}
+            {stats.storageMode === 'supabase'
+              ? 'Supabase Cloud'
+              : stats.storageMode === 's3-object-storage' || stats.storageMode === 'vercel-blob'
+                ? 'Cloud Storage'
+                : freeDiskBytes > 0
+                  ? formatStorageBytes(freeDiskBytes)
+                  : 'Active Volume'}
           </strong>
           <div className="space-y-1">
             <span className="text-[11px] text-stone-500 font-mono tabular-nums block truncate" title={stats.storageEngine}>
-              {stats.storageEngine || (totalDiskBytes > 0 ? `${formatStorageBytes(totalDiskBytes)} (${diskPercentUsed}% used)` : 'CAS Streaming Storage')}
+              {stats.storageEngine || (totalDiskBytes > 0 ? `${formatStorageBytes(totalDiskBytes)} (${diskPercentUsed}% used)` : 'Supabase Storage + PostgreSQL')}
             </span>
             {browserEstimate && (
               <div className="flex items-center justify-between gap-2 text-[10px] text-stone-500 font-mono tabular-nums">
@@ -756,9 +811,9 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                       <span className="font-mono tabular-nums text-[11px] text-stone-600 shrink-0">
                         {formatStorageBytes(q.uploadedBytes)} / {formatStorageBytes(q.totalBytes)} ·{' '}
                         {q.status === 'uploading'
-                          ? `${q.percent}%`
+                          ? `${q.percent}%${q.stage ? ` (${q.stage}${q.uploadMethod === 'tus-resumable' ? ' · TUS' : ''})` : ''}`
                           : q.status === 'completed'
-                          ? 'Saved'
+                          ? 'Saved in Supabase'
                           : q.error || q.status}
                       </span>
                     </div>
@@ -784,6 +839,15 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                       className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-md text-[11px] font-semibold cursor-pointer shrink-0"
                     >
                       Cancel
+                    </button>
+                  )}
+                  {(q.status === 'error' || q.status === 'cancelled') && (
+                    <button
+                      type="button"
+                      onClick={() => void retryQueueItem(q.queueId)}
+                      className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-[#103C2E] border border-emerald-300 rounded-md text-[11px] font-semibold cursor-pointer shrink-0"
+                    >
+                      Retry
                     </button>
                   )}
                 </div>
@@ -907,7 +971,7 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
       {/* Stored Files View (Grid or High-Density Table) */}
       {loading ? (
         <div className="py-12 text-center text-xs text-stone-500">
-          Loading stored assets from local storage vault...
+          Loading stored assets from Supabase Storage &amp; PostgreSQL vault...
         </div>
       ) : filteredFiles.length === 0 ? (
         <div className="py-12 text-center bg-stone-50 rounded-xl border border-dashed border-stone-300 space-y-2">

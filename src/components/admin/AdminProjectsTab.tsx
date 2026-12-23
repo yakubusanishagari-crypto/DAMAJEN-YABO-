@@ -26,6 +26,15 @@ export const AdminProjectsTab: React.FC<Props> = ({
   const [projectCategoryFilter, setProjectCategoryFilter] = useState('ALL');
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    fileName: string;
+    loaded: number;
+    total: number;
+    percent: number;
+    stage: string;
+  } | null>(null);
+  const [lastFailedPhoto, setLastFailedPhoto] = useState<{ file: File; isEdit: boolean } | null>(null);
+  const uploadControllerRef = React.useRef<AbortController | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [vaultOpenFor, setVaultOpenFor] = useState<'create' | 'edit' | null>(null);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
@@ -44,28 +53,62 @@ export const AdminProjectsTab: React.FC<Props> = ({
     updates: []
   });
 
-  const handleProjectImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, isEdit = false) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const runProjectImageUpload = async (file: File, isEdit = false) => {
     setUploadError('');
+    setLastFailedPhoto(null);
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
     setUploadingPhoto(true);
+    setUploadProgress({
+      fileName: file.name,
+      loaded: 0,
+      total: file.size,
+      percent: 0,
+      stage: 'preparing'
+    });
     try {
       const uploaded = await prepareAndUploadImageFile(file, {
         visibility: 'public',
         category: 'admin-project',
-        useAdminAuth: true
+        useAdminAuth: true,
+        signal: controller.signal,
+        onProgress: (p) => {
+          setUploadProgress({
+            fileName: file.name,
+            loaded: p.loaded,
+            total: p.total,
+            percent: p.percentage,
+            stage: p.stage || 'uploading'
+          });
+        }
       });
       if (isEdit) {
         setEditingProject(prev => (prev ? { ...prev, images: [uploaded.url] } : null));
       } else {
         setNewProj(prev => ({ ...prev, images: [uploaded.url] }));
       }
+      setUploadProgress(null);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Unable to upload project photograph.');
+      setLastFailedPhoto({ file, isEdit });
+      setUploadError(
+        controller.signal.aborted
+          ? 'Project photo upload cancelled.'
+          : err instanceof Error
+          ? err.message
+          : 'Unable to upload project photograph.'
+      );
+      setUploadProgress(null);
     } finally {
+      uploadControllerRef.current = null;
       setUploadingPhoto(false);
     }
+  };
+
+  const handleProjectImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, isEdit = false) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await runProjectImageUpload(file, isEdit);
   };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
@@ -227,10 +270,45 @@ export const AdminProjectsTab: React.FC<Props> = ({
               </button>
               <span className="text-[11px] text-stone-500 font-medium">Supports JPG, PNG, WEBP or Vault Archive</span>
             </div>
+            {uploadProgress && (
+              <div className="bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#103C2E] truncate">
+                    {uploadProgress.fileName} ({uploadProgress.stage})
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[11px] text-emerald-900">
+                      {Math.round(uploadProgress.loaded / 1024)} / {Math.max(1, Math.round(uploadProgress.total / 1024))} KB · {uploadProgress.percent}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => uploadControllerRef.current?.abort()}
+                      className="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[11px] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+                <div className="h-1.5 w-full bg-emerald-200 rounded-full overflow-hidden">
+                  <div className="h-full bg-[#103C2E] rounded-full transition-all" style={{ width: `${uploadProgress.percent}%` }} />
+                </div>
+              </div>
+            )}
             {uploadError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2.5 rounded-xl text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{uploadError}</span>
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2.5 rounded-xl text-xs flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{uploadError}</span>
+                </div>
+                {lastFailedPhoto && (
+                  <button
+                    type="button"
+                    onClick={() => void runProjectImageUpload(lastFailedPhoto.file, lastFailedPhoto.isEdit)}
+                    className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
+                  >
+                    Retry
+                  </button>
+                )}
               </div>
             )}
 
@@ -400,10 +478,45 @@ export const AdminProjectsTab: React.FC<Props> = ({
                 <span>Choose from Vault</span>
               </button>
             </div>
+            {uploadProgress && (
+              <div className="bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#103C2E] truncate">
+                    {uploadProgress.fileName} ({uploadProgress.stage})
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[11px] text-emerald-900">
+                      {Math.round(uploadProgress.loaded / 1024)} / {Math.max(1, Math.round(uploadProgress.total / 1024))} KB · {uploadProgress.percent}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => uploadControllerRef.current?.abort()}
+                      className="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[11px] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+                <div className="h-1.5 w-full bg-emerald-200 rounded-full overflow-hidden">
+                  <div className="h-full bg-[#103C2E] rounded-full transition-all" style={{ width: `${uploadProgress.percent}%` }} />
+                </div>
+              </div>
+            )}
             {uploadError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2.5 rounded-xl text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{uploadError}</span>
+              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2.5 rounded-xl text-xs flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{uploadError}</span>
+                </div>
+                {lastFailedPhoto && (
+                  <button
+                    type="button"
+                    onClick={() => void runProjectImageUpload(lastFailedPhoto.file, lastFailedPhoto.isEdit)}
+                    className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
+                  >
+                    Retry
+                  </button>
+                )}
               </div>
             )}
             <input

@@ -93,7 +93,10 @@ export async function supabaseRestRequest(
     headers.set('Content-Type', 'application/json');
   }
 
-  const { useServiceRole: _ignored, accessToken: _tok, ...fetchInit } = options;
+  const { useServiceRole, accessToken: _tok, ...fetchInit } = options;
+  if (useServiceRole && cfg.serviceRoleKey) {
+    headers.set('Prefer', 'return=representation');
+  }
   return fetch(`${cfg.url}${cleanPath}`, {
     ...fetchInit,
     headers,
@@ -207,3 +210,127 @@ export async function supabaseAdminEnsureAuthUser(params: {
     return null;
   }
 }
+
+export async function supabaseSelectAll<T = Record<string, unknown>>(
+  table: string,
+  extraQuery = ''
+): Promise<T[]> {
+  if (!isSupabaseAdminConfigured()) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for authoritative PostgreSQL reads.');
+  }
+  const suffix = extraQuery ? (extraQuery.startsWith('&') ? extraQuery : `&${extraQuery}`) : '';
+  const allRows: T[] = [];
+  const pageSize = 1000;
+  let offset = 0;
+
+  while (true) {
+    const res = await supabaseRestRequest(
+      `/rest/v1/${table}?select=*${suffix}&limit=${pageSize}&offset=${offset}`,
+      {
+        method: 'GET',
+        useServiceRole: true,
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Supabase SELECT ${table} failed (${res.status}): ${errText}`);
+    }
+    const batch = (await res.json()) as T[];
+    if (!Array.isArray(batch)) break;
+    allRows.push(...batch);
+    if (batch.length < pageSize) break;
+    offset += pageSize;
+  }
+  return allRows;
+}
+
+export async function supabaseUpsert(
+  table: string,
+  rows: Record<string, unknown> | Record<string, unknown>[],
+  onConflict = 'id'
+): Promise<void> {
+  if (!isSupabaseAdminConfigured()) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for authoritative PostgreSQL writes.');
+  }
+  const list = Array.isArray(rows) ? rows : [rows];
+  if (list.length === 0) return;
+
+  const chunkSize = 200;
+  for (let i = 0; i < list.length; i += chunkSize) {
+    const chunk = list.slice(i, i + chunkSize);
+    const res = await supabaseRestRequest(
+      `/rest/v1/${table}?on_conflict=${encodeURIComponent(onConflict)}`,
+      {
+        method: 'POST',
+        headers: {
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+        body: JSON.stringify(chunk),
+        useServiceRole: true,
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Supabase UPSERT ${table} failed (${res.status}): ${errText}`);
+    }
+  }
+}
+
+export async function supabaseDeleteEq(
+  table: string,
+  column: string,
+  value: string
+): Promise<void> {
+  if (!isSupabaseAdminConfigured()) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for authoritative PostgreSQL deletes.');
+  }
+  const res = await supabaseRestRequest(
+    `/rest/v1/${table}?${encodeURIComponent(column)}=eq.${encodeURIComponent(value)}`,
+    {
+      method: 'DELETE',
+      useServiceRole: true,
+    }
+  );
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Supabase DELETE ${table} failed (${res.status}): ${errText}`);
+  }
+}
+
+export async function supabasePingDatabase(): Promise<{
+  reachable: boolean;
+  error?: string;
+  bucketsCount?: number;
+}> {
+  if (!isSupabaseConfigured()) {
+    return { reachable: false, error: 'Supabase environment variables are not set.' };
+  }
+  try {
+    const dbRes = await supabaseRestRequest('/rest/v1/portal_settings?select=key&limit=1', {
+      method: 'GET',
+      useServiceRole: isSupabaseAdminConfigured(),
+    });
+    if (!dbRes.ok) {
+      const text = await dbRes.text().catch(() => '');
+      return { reachable: false, error: `PostgreSQL REST HTTP ${dbRes.status}: ${text.slice(0, 180)}` };
+    }
+    let bucketsCount: number | undefined;
+    if (isSupabaseAdminConfigured()) {
+      const bRes = await supabaseRestRequest('/storage/v1/bucket', {
+        method: 'GET',
+        useServiceRole: true,
+      });
+      if (bRes.ok) {
+        const list = await bRes.json().catch(() => []);
+        if (Array.isArray(list)) bucketsCount = list.length;
+      }
+    }
+    return { reachable: true, bucketsCount };
+  } catch (err) {
+    return {
+      reachable: false,
+      error: err instanceof Error ? err.message : 'Unable to reach Supabase host.',
+    };
+  }
+}
+

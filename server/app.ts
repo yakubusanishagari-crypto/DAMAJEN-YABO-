@@ -57,6 +57,7 @@ import {
   programUpdateSchema,
   projectSchema,
   projectUpdateSchema,
+  publicRegisterSupabaseUploadSchema,
   resolveVaultMimeType,
   statsUpdateSchema,
   townHallCommentSchema,
@@ -86,16 +87,58 @@ import {
   updateStoredUploadMeta
 } from './uploads.ts';
 import {
-  createBackupSnapshot,
-  deleteBackupById,
+  createBackupSnapshotAsync,
+  deleteBackupByIdAsync,
   ensureDailyBackup,
-  getVerifiedBackupById,
-  listBackups
+  getVerifiedBackupByIdAsync,
+  listBackups,
+  listBackupsAsync,
+  getVerifiedBackupById
 } from './backups.ts';
 import { electionStore, mountElectionRoutes } from './election.ts';
 import { verifyFirebaseIdToken } from './firebaseToken.ts';
-import { getSupabaseStatusSummary } from './supabaseClient.ts';
-import { createSupabaseSignedUploadUrl, verifySupabaseObjectExists } from './supabaseStorage.ts';
+import {
+  getSupabaseEnvConfig,
+  getSupabaseStatusSummary,
+  isSupabaseConfigured,
+  supabaseAdminEnsureAuthUser,
+  supabaseAuthSignInPassword,
+  supabasePingDatabase
+} from './supabaseClient.ts';
+import {
+  createSupabaseSignedUploadUrl,
+  getSupabaseObjectStream,
+  verifySupabaseObjectExists
+} from './supabaseStorage.ts';
+import {
+  deleteApplicationFromSupabase,
+  deleteContactFromSupabase,
+  deleteGalleryFromSupabase,
+  deleteLegislativeFromSupabase,
+  deleteNewsFromSupabase,
+  deletePetitionFromSupabase,
+  deleteProgramFromSupabase,
+  deleteProjectFromSupabase,
+  deleteTopicFromSupabase,
+  isSupabaseDbReady,
+  loadAuthStateFromSupabase,
+  loadElectionStateFromSupabase,
+  loadFullPortalStateFromSupabase,
+  pushInitialPortalStateToSupabase,
+  syncAnalyticsToSupabase,
+  syncApplicationToSupabase,
+  syncContactToSupabase,
+  syncDraftToSupabase,
+  syncGalleryToSupabase,
+  syncLegislativeToSupabase,
+  syncMediaEngagementToSupabase,
+  syncNewsToSupabase,
+  syncPetitionToSupabase,
+  syncPortalSettingToSupabase,
+  syncProgramToSupabase,
+  syncProjectToSupabase,
+  syncTopicToSupabase
+} from './supabaseDb.ts';
 
 function getAppStorePath(): string {
   return storageBackend.getStoreFilePath('app-store.json');
@@ -300,23 +343,94 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
   });
+  let supabaseHydrated = false;
+  let supabaseHydratingPromise: Promise<void> | null = null;
+  let lastHydrationError: string | null = null;
+
+  async function ensureSupabaseHydrated() {
+    if (supabaseHydrated || !isSupabaseDbReady()) return;
+    if (!supabaseHydratingPromise) {
+      supabaseHydratingPromise = (async () => {
+        try {
+          const [authRemote, electionRemote, portalRemote] = await Promise.all([
+            loadAuthStateFromSupabase(),
+            loadElectionStateFromSupabase(),
+            loadFullPortalStateFromSupabase(),
+          ]);
+
+          await authEngine.hydrateFromSupabase(authRemote);
+          await electionStore.hydrateFromSupabase(electionRemote);
+
+          if (!portalRemote.seeded) {
+            await pushInitialPortalStateToSupabase(store);
+          } else {
+            store.projects = portalRemote.projects;
+            store.legislative = portalRemote.legislative;
+            store.programs = portalRemote.programs;
+            store.news = portalRemote.news;
+            store.gallery = sanitizeGalleryList(portalRemote.gallery);
+            store.contacts = portalRemote.contacts;
+            store.applications = portalRemote.applications;
+            store.petitions = portalRemote.petitions;
+            store.townHallTopics = portalRemote.townHallTopics;
+            store.mediaEngagement = {
+              ...createInitialMediaEngagement(),
+              ...portalRemote.mediaEngagement,
+            };
+            store.applicationDrafts = portalRemote.applicationDrafts || {};
+            if (portalRemote.stats) {
+              store.stats = { ...store.stats, ...portalRemote.stats };
+            }
+            if (portalRemote.translations) {
+              const mergedTranslations: Translations = { ...DEFAULT_TRANSLATIONS };
+              for (const [key, value] of Object.entries(portalRemote.translations)) {
+                if (value) {
+                  mergedTranslations[key] = value;
+                }
+              }
+              store.translations = mergedTranslations;
+            }
+            if (portalRemote.analytics) {
+              store.analytics = {
+                ...createEmptyAnalytics(portalRemote.analytics.baselineDate),
+                ...portalRemote.analytics,
+              };
+            }
+            persistAppStore();
+          }
+
+          await initializeAndRepairMediaVault();
+          supabaseHydrated = true;
+          lastHydrationError = null;
+        } catch (err) {
+          lastHydrationError = err instanceof Error ? err.message : 'Supabase hydration failed.';
+          console.warn('Supabase cold-start hydration warning:', lastHydrationError);
+        } finally {
+          supabaseHydratingPromise = null;
+        }
+      })();
+    }
+    await supabaseHydratingPromise;
+  }
+
   app.use('/api', async (req, res, next) => {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Cache-Control', 'no-store');
+    try {
+      await storageBackend.ensureRemoteHydrated();
+      await ensureSupabaseHydrated();
+      if (!isSupabaseDbReady() && storageBackend.isRemoteEnabled()) {
+        await initializeAndRepairMediaVault();
+      }
+    } catch {
+      // Non-fatal hydration guard
+    }
     const clientIp = authEngine.getClientIp(req);
     if (authEngine.isIpBlocked(clientIp)) {
       return res.status(403).json({
         error: 'Access denied by portal firewall.',
         code: 'IP_BLOCKED'
       });
-    }
-    try {
-      await storageBackend.ensureRemoteHydrated();
-      if (storageBackend.isRemoteEnabled()) {
-        await initializeAndRepairMediaVault();
-      }
-    } catch {
-      // Non-fatal hydration guard
     }
     next();
   });
@@ -503,7 +617,8 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   }
 
   // ==================== HEALTH CHECK ====================
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
+    const livePing = isSupabaseConfigured() ? await supabasePingDatabase() : { reachable: false };
     res.json({
       status: 'ok',
       service: 'danmaje-yabo-internal-backend',
@@ -511,7 +626,12 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       electionReports: electionStore.state.electionReports.length,
       registeredAgents: electionStore.state.agents.length,
       storage: storageBackend.getHealth(),
-      supabase: getSupabaseStatusSummary(),
+      supabase: {
+        ...getSupabaseStatusSummary(),
+        hydrated: supabaseHydrated,
+        lastHydrationError,
+        livePing,
+      },
     });
   });
 
@@ -539,6 +659,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.status(result.status).json({ error: result.error });
     }
 
+    await authEngine.flushSupabaseSyncs();
     await storageBackend.flushPendingWrites();
     return res.status(201).json({
       success: true,
@@ -591,6 +712,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         ip,
         `Blocked login request for ${rate.retryAfterSeconds}s due to rapid attempts.`
       );
+      await authEngine.flushSupabaseSyncs().catch(() => undefined);
       return res.status(429).json({
         error: `Too many login attempts from this network. Please wait ${rate.retryAfterSeconds} seconds.`,
         retryAfterSeconds: rate.retryAfterSeconds
@@ -605,6 +727,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     const result = authEngine.authenticateLogin(email, password, Boolean(rememberMe), ip);
 
     if (!result.ok || !result.token || !result.session) {
+      await authEngine.flushSupabaseSyncs().catch(() => undefined);
       await storageBackend.flushPendingWrites();
       return res.status(result.status).json({
         error: result.error,
@@ -620,11 +743,35 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       clearSessionCookie(res, req);
     }
 
+    let supabaseSession: { accessToken: string; refreshToken: string; expiresIn: number } | undefined;
+    if (!result.requiresPasswordChange && result.user && isSupabaseConfigured() && typeof password === 'string') {
+      try {
+        await supabaseAdminEnsureAuthUser({
+          email: result.user.email,
+          password,
+          fullName: result.user.name,
+          role: result.user.role,
+        });
+        const signedIn = await supabaseAuthSignInPassword(result.user.email, password);
+        if (signedIn) {
+          supabaseSession = {
+            accessToken: signedIn.accessToken,
+            refreshToken: signedIn.refreshToken,
+            expiresIn: signedIn.expiresIn,
+          };
+        }
+      } catch {
+        // Non-fatal Supabase Auth provisioning fallback
+      }
+    }
+
+    await authEngine.flushSupabaseSyncs();
     await storageBackend.flushPendingWrites();
     return res.json({
       token: result.token,
       user: result.user,
       requiresPasswordChange: Boolean(result.requiresPasswordChange),
+      ...(supabaseSession ? { supabaseSession } : {}),
       sessionInfo: {
         rememberMe: result.session.rememberMe,
         expiresAt: result.session.expiresAt,
@@ -656,12 +803,36 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         setSessionCookie(res, req, result.token);
       }
 
+      let supabaseSession: { accessToken: string; refreshToken: string; expiresIn: number } | undefined;
+      if (result.user && isSupabaseConfigured() && typeof newPassword === 'string') {
+        try {
+          await supabaseAdminEnsureAuthUser({
+            email: result.user.email,
+            password: newPassword,
+            fullName: result.user.name,
+            role: result.user.role,
+          });
+          const signedIn = await supabaseAuthSignInPassword(result.user.email, newPassword);
+          if (signedIn) {
+            supabaseSession = {
+              accessToken: signedIn.accessToken,
+              refreshToken: signedIn.refreshToken,
+              expiresIn: signedIn.expiresIn,
+            };
+          }
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      await authEngine.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
       return res.json({
         success: true,
         token: result.token,
         user: result.user,
         recoveryCodes: result.recoveryCodes,
+        ...(supabaseSession ? { supabaseSession } : {}),
         sessionInfo: {
           rememberMe: result.newSession.rememberMe,
           expiresAt: result.newSession.expiresAt,
@@ -695,6 +866,19 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         setSessionCookie(res, req, result.token);
       }
 
+      if (isSupabaseConfigured() && typeof newPassword === 'string') {
+        try {
+          await supabaseAdminEnsureAuthUser({
+            email: req.adminSession!.email,
+            password: newPassword,
+            role: req.adminSession!.role,
+          });
+        } catch {
+          // Non-fatal
+        }
+      }
+
+      await authEngine.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
       return res.json({
         success: true,
@@ -725,13 +909,23 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     );
 
     if (!result.ok) {
+      await authEngine.flushSupabaseSyncs().catch(() => undefined);
       return res.status(result.status).json({
         error: result.error,
         lockoutRemainingSeconds: result.lockoutRemainingSeconds
       });
     }
 
+    if (isSupabaseConfigured() && typeof email === 'string' && typeof newPassword === 'string') {
+      try {
+        await supabaseAdminEnsureAuthUser({ email, password: newPassword });
+      } catch {
+        // Non-fatal
+      }
+    }
+
     clearSessionCookie(res, req);
+    await authEngine.flushSupabaseSyncs();
     await storageBackend.flushPendingWrites();
     return res.json({
       success: true,
@@ -749,6 +943,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!codes) {
         return res.status(404).json({ error: 'Administrator account not found.' });
       }
+      await authEngine.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
       return res.json({
         success: true,
@@ -764,6 +959,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     const { token } = extractAuthFromRequest(req);
     authEngine.revokeSession(token, ip);
     clearSessionCookie(res, req);
+    await authEngine.flushSupabaseSyncs().catch(() => undefined);
     await storageBackend.flushPendingWrites();
     return res.json({ success: true, message: 'Logged out securely.' });
   });
@@ -804,6 +1000,19 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!result.ok) {
         return res.status(result.status).json({ error: result.error });
       }
+      if (result.user && isSupabaseConfigured() && typeof initialPassword === 'string') {
+        try {
+          await supabaseAdminEnsureAuthUser({
+            email: result.user.email,
+            password: initialPassword,
+            fullName: result.user.name,
+            role: result.user.role,
+          });
+        } catch {
+          // Non-fatal
+        }
+      }
+      await authEngine.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
       return res.status(201).json(result.user);
     }
@@ -824,6 +1033,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!result.ok) {
         return res.status(result.status).json({ error: result.error });
       }
+      await authEngine.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
       return res.json(result.user);
     }
@@ -838,6 +1048,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!result.ok) {
         return res.status(result.status).json({ error: result.error });
       }
+      await authEngine.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
       return res.json({ success: true });
     }
@@ -860,10 +1071,12 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/admin/security/lockdown',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       const enabled = Boolean(req.body?.enabled);
       const result = authEngine.setEmergencyLockdown(req.adminSession!, enabled, ip);
+      await authEngine.flushSupabaseSyncs();
+      await storageBackend.flushPendingWrites();
       res.json({ success: true, ...result });
     }
   );
@@ -871,13 +1084,15 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/admin/security/blocked-ips',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const actorIp = authEngine.getClientIp(req);
       const { ip, reason } = req.body || {};
       const result = authEngine.addBlockedIp(req.adminSession!, String(ip || ''), String(reason || ''), actorIp);
       if (!result.ok) {
         return res.status(result.status).json({ error: result.error });
       }
+      await authEngine.flushSupabaseSyncs();
+      await storageBackend.flushPendingWrites();
       return res.status(201).json({ success: true, blockedIps: result.blockedIps });
     }
   );
@@ -885,12 +1100,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/admin/security/blocked-ips/:ip',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const actorIp = authEngine.getClientIp(req);
       const result = authEngine.removeBlockedIp(req.adminSession!, req.params.ip, actorIp);
       if (!result.ok) {
         return res.status(result.status).json({ error: result.error });
       }
+      await authEngine.flushSupabaseSyncs();
+      await storageBackend.flushPendingWrites();
       return res.json({ success: true, blockedIps: result.blockedIps });
     }
   );
@@ -994,6 +1211,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     ].slice(0, 50);
 
     persistAppStore();
+    if (isSupabaseDbReady()) {
+      void syncAnalyticsToSupabase(store.analytics).catch((err) => {
+        console.warn('Supabase analytics sync warning:', err instanceof Error ? err.message : err);
+      });
+    }
     return res.status(202).json({ ok: true });
   });
 
@@ -1008,19 +1230,25 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.post(
     '/api/analytics/reset',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
       store.analytics = createEmptyAnalytics(new Date().toISOString());
-      persistAppStore();
-      authEngine.logEvent(
-        req.adminSession!.email,
-        req.adminSession!.role,
-        'Analytics Baseline Reset',
-        'WARNING',
-        ip,
-        'Portal visitor analytics reset to fresh zero baseline.'
-      );
-      res.json(store.analytics);
+      try {
+        await syncAnalyticsToSupabase(store.analytics);
+        await persistAppStoreAsync();
+        authEngine.logEvent(
+          req.adminSession!.email,
+          req.adminSession!.role,
+          'Analytics Baseline Reset',
+          'WARNING',
+          ip,
+          'Portal visitor analytics reset to fresh zero baseline.'
+        );
+        await authEngine.flushSupabaseSyncs();
+        return res.json(store.analytics);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to reset analytics in database.' });
+      }
     }
   );
 
@@ -1033,14 +1261,19 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.put(
     '/api/stats',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const parsed = statsUpdateSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       store.stats = parsed.data;
-      await persistAppStoreAsync();
-      res.json(store.stats);
+      try {
+        await syncPortalSettingToSupabase('stats', store.stats, req.adminSession?.email || 'admin');
+        await persistAppStoreAsync();
+        return res.json(store.stats);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to persist stats to database.' });
+      }
     }
   );
 
@@ -1057,9 +1290,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       const newProj: Project = { ...parsed.data, id: `proj-${Date.now()}` };
-      store.projects.unshift(newProj);
-      await persistAppStoreAsync();
-      res.status(201).json(newProj);
+      try {
+        await syncProjectToSupabase(newProj);
+        store.projects.unshift(newProj);
+        await persistAppStoreAsync();
+        return res.status(201).json(newProj);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to save project to database.' });
+      }
     }
   );
   app.put(
@@ -1073,9 +1311,15 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      store.projects[index] = { ...store.projects[index], ...parsed.data, id };
-      await persistAppStoreAsync();
-      res.json(store.projects[index]);
+      const updated: Project = { ...store.projects[index], ...parsed.data, id };
+      try {
+        await syncProjectToSupabase(updated);
+        store.projects[index] = updated;
+        await persistAppStoreAsync();
+        return res.json(updated);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to update project in database.' });
+      }
     }
   );
   app.delete(
@@ -1083,9 +1327,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req, res) => {
       const { id } = req.params;
-      store.projects = store.projects.filter(p => p.id !== id);
-      await persistAppStoreAsync();
-      res.json({ success: true });
+      try {
+        await deleteProjectFromSupabase(id);
+        store.projects = store.projects.filter(p => p.id !== id);
+        await persistAppStoreAsync();
+        return res.json({ success: true });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to delete project from database.' });
+      }
     }
   );
 
@@ -1102,9 +1351,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       const item: LegislativeRecord = { ...parsed.data, id: `leg-${Date.now()}` };
-      store.legislative.unshift(item);
-      await persistAppStoreAsync();
-      res.status(201).json(item);
+      try {
+        await syncLegislativeToSupabase(item);
+        store.legislative.unshift(item);
+        await persistAppStoreAsync();
+        return res.status(201).json(item);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to save legislative record to database.' });
+      }
     }
   );
   app.put(
@@ -1118,18 +1372,29 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      store.legislative[index] = { ...store.legislative[index], ...parsed.data, id };
-      await persistAppStoreAsync();
-      res.json(store.legislative[index]);
+      const updated: LegislativeRecord = { ...store.legislative[index], ...parsed.data, id };
+      try {
+        await syncLegislativeToSupabase(updated);
+        store.legislative[index] = updated;
+        await persistAppStoreAsync();
+        return res.json(updated);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to update legislative record in database.' });
+      }
     }
   );
   app.delete(
     '/api/legislative/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
     async (req, res) => {
-      store.legislative = store.legislative.filter(l => l.id !== req.params.id);
-      await persistAppStoreAsync();
-      res.json({ success: true });
+      try {
+        await deleteLegislativeFromSupabase(req.params.id);
+        store.legislative = store.legislative.filter(l => l.id !== req.params.id);
+        await persistAppStoreAsync();
+        return res.json({ success: true });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to delete legislative record from database.' });
+      }
     }
   );
 
@@ -1146,9 +1411,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       const item: EmpowermentProgram = { ...parsed.data, id: `prog-${Date.now()}` };
-      store.programs.unshift(item);
-      await persistAppStoreAsync();
-      res.status(201).json(item);
+      try {
+        await syncProgramToSupabase(item);
+        store.programs.unshift(item);
+        await persistAppStoreAsync();
+        return res.status(201).json(item);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to save programme to database.' });
+      }
     }
   );
   app.put(
@@ -1162,18 +1432,29 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      store.programs[index] = { ...store.programs[index], ...parsed.data, id };
-      await persistAppStoreAsync();
-      res.json(store.programs[index]);
+      const updated: EmpowermentProgram = { ...store.programs[index], ...parsed.data, id };
+      try {
+        await syncProgramToSupabase(updated);
+        store.programs[index] = updated;
+        await persistAppStoreAsync();
+        return res.json(updated);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to update programme in database.' });
+      }
     }
   );
   app.delete(
     '/api/programs/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req, res) => {
-      store.programs = store.programs.filter(p => p.id !== req.params.id);
-      await persistAppStoreAsync();
-      res.json({ success: true });
+      try {
+        await deleteProgramFromSupabase(req.params.id);
+        store.programs = store.programs.filter(p => p.id !== req.params.id);
+        await persistAppStoreAsync();
+        return res.json({ success: true });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to delete programme from database.' });
+      }
     }
   );
 
@@ -1190,9 +1471,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
       const item: NewsArticle = { ...parsed.data, id: `news-${Date.now()}` };
-      store.news.unshift(item);
-      await persistAppStoreAsync();
-      res.status(201).json(item);
+      try {
+        await syncNewsToSupabase(item);
+        store.news.unshift(item);
+        await persistAppStoreAsync();
+        return res.status(201).json(item);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to publish news article to database.' });
+      }
     }
   );
   app.put(
@@ -1206,18 +1492,29 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      store.news[index] = { ...store.news[index], ...parsed.data, id };
-      await persistAppStoreAsync();
-      res.json(store.news[index]);
+      const updated: NewsArticle = { ...store.news[index], ...parsed.data, id };
+      try {
+        await syncNewsToSupabase(updated);
+        store.news[index] = updated;
+        await persistAppStoreAsync();
+        return res.json(updated);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to update news article in database.' });
+      }
     }
   );
   app.delete(
     '/api/news/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     async (req, res) => {
-      store.news = store.news.filter(n => n.id !== req.params.id);
-      await persistAppStoreAsync();
-      res.json({ success: true });
+      try {
+        await deleteNewsFromSupabase(req.params.id);
+        store.news = store.news.filter(n => n.id !== req.params.id);
+        await persistAppStoreAsync();
+        return res.json({ success: true });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to delete news article from database.' });
+      }
     }
   );
 
@@ -1233,10 +1530,17 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      const item: GalleryItem = { ...parsed.data, id: `gal-${Date.now()}` };
-      store.gallery = sanitizeGalleryList([item, ...store.gallery]);
-      await persistAppStoreAsync();
-      res.status(201).json(store.gallery[0]);
+      const rawItem: GalleryItem = { ...parsed.data, id: `gal-${Date.now()}` };
+      const sanitizedList = sanitizeGalleryList([rawItem, ...store.gallery]);
+      const created = sanitizedList[0] || rawItem;
+      try {
+        await syncGalleryToSupabase(created);
+        store.gallery = sanitizedList;
+        await persistAppStoreAsync();
+        return res.status(201).json(created);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to save gallery item to database.' });
+      }
     }
   );
   app.put(
@@ -1250,20 +1554,32 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      store.gallery[index] = { ...store.gallery[index], ...parsed.data, id };
-      store.gallery = sanitizeGalleryList(store.gallery);
-      await persistAppStoreAsync();
-      const updatedItem = store.gallery.find(g => g.id === id) || store.gallery[index];
-      res.json(updatedItem);
+      const nextList = sanitizeGalleryList(
+        store.gallery.map((g, idx) => (idx === index ? { ...g, ...parsed.data, id } : g))
+      );
+      const updatedItem = nextList.find(g => g.id === id) || nextList[index];
+      try {
+        await syncGalleryToSupabase(updatedItem);
+        store.gallery = nextList;
+        await persistAppStoreAsync();
+        return res.json(updatedItem);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to update gallery item in database.' });
+      }
     }
   );
   app.delete(
     '/api/gallery/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     async (req, res) => {
-      store.gallery = store.gallery.filter(g => g.id !== req.params.id);
-      await persistAppStoreAsync();
-      res.json({ success: true });
+      try {
+        await deleteGalleryFromSupabase(req.params.id);
+        store.gallery = store.gallery.filter(g => g.id !== req.params.id);
+        await persistAppStoreAsync();
+        return res.json({ success: true });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to delete gallery item from database.' });
+      }
     }
   );
 
@@ -1299,9 +1615,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       date: new Date().toISOString().split('T')[0],
       status: 'Unread'
     };
-    store.contacts.unshift(item);
-    await persistAppStoreAsync();
-    res.status(201).json(item);
+    try {
+      await syncContactToSupabase(item);
+      store.contacts.unshift(item);
+      await persistAppStoreAsync();
+      return res.status(201).json(item);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to submit enquiry to database.' });
+    }
   });
   app.put(
     '/api/contacts/:id',
@@ -1314,9 +1635,15 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      store.contacts[index] = { ...store.contacts[index], ...parsed.data, id };
-      await persistAppStoreAsync();
-      res.json(store.contacts[index]);
+      const updated: ContactSubmission = { ...store.contacts[index], ...parsed.data, id };
+      try {
+        await syncContactToSupabase(updated);
+        store.contacts[index] = updated;
+        await persistAppStoreAsync();
+        return res.json(updated);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to update contact enquiry in database.' });
+      }
     }
   );
 
@@ -1324,13 +1651,18 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/contacts/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     async (req, res) => {
-      const before = store.contacts.length;
-      store.contacts = store.contacts.filter(c => c.id !== req.params.id);
-      if (store.contacts.length === before) {
+      const exists = store.contacts.some(c => c.id === req.params.id);
+      if (!exists) {
         return res.status(404).json({ error: 'Contact not found' });
       }
-      await persistAppStoreAsync();
-      return res.json({ success: true });
+      try {
+        await deleteContactFromSupabase(req.params.id);
+        store.contacts = store.contacts.filter(c => c.id !== req.params.id);
+        await persistAppStoreAsync();
+        return res.json({ success: true });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to delete contact enquiry from database.' });
+      }
     }
   );
 
@@ -1341,14 +1673,20 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.put(
     '/api/translations',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Translation Manager'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const body = req.body;
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         return res.status(400).json({ error: 'Invalid translations payload.' });
       }
-      store.translations = { ...store.translations, ...body };
-      await persistAppStoreAsync();
-      return res.json(store.translations);
+      const nextTranslations = { ...store.translations, ...body };
+      try {
+        await syncPortalSettingToSupabase('translations', nextTranslations, req.adminSession?.email || 'admin');
+        store.translations = nextTranslations;
+        await persistAppStoreAsync();
+        return res.json(store.translations);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to save translations to database.' });
+      }
     }
   );
 
@@ -1414,9 +1752,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       date: cleanApp.date || new Date().toISOString().split('T')[0],
       status: (cleanApp.status as ProgramApplication['status']) || 'SUBMITTED'
     };
-    store.applications.unshift(appItem);
-    await persistAppStoreAsync();
-    res.status(201).json(appItem);
+    try {
+      await syncApplicationToSupabase(appItem);
+      store.applications.unshift(appItem);
+      await persistAppStoreAsync();
+      return res.status(201).json(appItem);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to save application to database.' });
+    }
   });
   // Application Draft Persistence (replaces browser localStorage drafts)
   app.post('/api/applications/drafts', requirePublicWritesOpen, async (req, res) => {
@@ -1435,24 +1778,30 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     const draftKey =
       parsed.data.draftKey || `DRF-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
     const savedAt = new Date().toISOString();
-    store.applicationDrafts[draftKey] = {
+    const draftObj = {
       draftKey,
       programId: parsed.data.programId || '',
       step: parsed.data.step || 1,
       data: parsed.data.data,
       savedAt
     };
-    // Cap retained drafts at 200 (evict oldest)
-    const keys = Object.keys(store.applicationDrafts);
-    if (keys.length > 200) {
-      const oldest = keys
-        .map(k => ({ k, t: store.applicationDrafts[k].savedAt }))
-        .sort((a, b) => a.t.localeCompare(b.t))
-        .slice(0, keys.length - 200);
-      for (const o of oldest) delete store.applicationDrafts[o.k];
+    try {
+      await syncDraftToSupabase(draftObj);
+      store.applicationDrafts[draftKey] = draftObj;
+      // Cap retained drafts at 200 (evict oldest)
+      const keys = Object.keys(store.applicationDrafts);
+      if (keys.length > 200) {
+        const oldest = keys
+          .map(k => ({ k, t: store.applicationDrafts[k].savedAt }))
+          .sort((a, b) => a.t.localeCompare(b.t))
+          .slice(0, keys.length - 200);
+        for (const o of oldest) delete store.applicationDrafts[o.k];
+      }
+      await persistAppStoreAsync();
+      return res.status(201).json(store.applicationDrafts[draftKey]);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to save draft to database.' });
     }
-    await persistAppStoreAsync();
-    return res.status(201).json(store.applicationDrafts[draftKey]);
   });
 
   app.get('/api/applications/drafts/:key', (req, res) => {
@@ -1478,22 +1827,33 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      store.applications[index] = { ...store.applications[index], ...parsed.data, id };
-      await persistAppStoreAsync();
-      return res.json(store.applications[index]);
+      const updated: ProgramApplication = { ...store.applications[index], ...parsed.data, id };
+      try {
+        await syncApplicationToSupabase(updated);
+        store.applications[index] = updated;
+        await persistAppStoreAsync();
+        return res.json(updated);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to update application in database.' });
+      }
     }
   );
   app.delete(
     '/api/applications/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req, res) => {
-      const before = store.applications.length;
-      store.applications = store.applications.filter(a => a.id !== req.params.id);
-      if (store.applications.length === before) {
+      const exists = store.applications.some(a => a.id === req.params.id);
+      if (!exists) {
         return res.status(404).json({ error: 'Application not found' });
       }
-      await persistAppStoreAsync();
-      return res.json({ success: true });
+      try {
+        await deleteApplicationFromSupabase(req.params.id);
+        store.applications = store.applications.filter(a => a.id !== req.params.id);
+        await persistAppStoreAsync();
+        return res.json({ success: true });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to delete application from database.' });
+      }
     }
   );
 
@@ -1558,9 +1918,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       notes: cleanPetition.notes,
       timeline: cleanPetition.timeline
     };
-    store.petitions.unshift(item);
-    await persistAppStoreAsync();
-    res.status(201).json(item);
+    try {
+      await syncPetitionToSupabase(item);
+      store.petitions.unshift(item);
+      await persistAppStoreAsync();
+      return res.status(201).json(item);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to submit petition to database.' });
+    }
   });
   app.put(
     '/api/petitions/:id',
@@ -1573,22 +1938,33 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      store.petitions[index] = { ...store.petitions[index], ...parsed.data, id };
-      await persistAppStoreAsync();
-      return res.json(store.petitions[index]);
+      const updated: ProgramApplication = { ...store.petitions[index], ...parsed.data, id };
+      try {
+        await syncPetitionToSupabase(updated);
+        store.petitions[index] = updated;
+        await persistAppStoreAsync();
+        return res.json(updated);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to update petition in database.' });
+      }
     }
   );
   app.delete(
     '/api/petitions/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req, res) => {
-      const before = store.petitions.length;
-      store.petitions = store.petitions.filter(p => p.id !== req.params.id);
-      if (store.petitions.length === before) {
+      const exists = store.petitions.some(p => p.id === req.params.id);
+      if (!exists) {
         return res.status(404).json({ error: 'Petition not found' });
       }
-      await persistAppStoreAsync();
-      return res.json({ success: true });
+      try {
+        await deletePetitionFromSupabase(req.params.id);
+        store.petitions = store.petitions.filter(p => p.id !== req.params.id);
+        await persistAppStoreAsync();
+        return res.json({ success: true });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to delete petition from database.' });
+      }
     }
   );
 
@@ -1628,9 +2004,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       status: 'Open',
       comments: []
     };
-    store.townHallTopics.unshift(topic);
-    await persistAppStoreAsync();
-    return res.status(201).json(topic);
+    try {
+      await syncTopicToSupabase(topic);
+      store.townHallTopics.unshift(topic);
+      await persistAppStoreAsync();
+      return res.status(201).json(topic);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to create town hall topic in database.' });
+    }
   });
 
   app.post('/api/townhall/:id/vote', requirePublicWritesOpen, async (req, res) => {
@@ -1643,12 +2024,18 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     if (index === -1) {
       return res.status(404).json({ error: 'Town hall proposal not found.' });
     }
-    store.townHallTopics[index] = {
+    const updated: TownHallTopic = {
       ...store.townHallTopics[index],
       votes: (store.townHallTopics[index].votes || 0) + 1
     };
-    await persistAppStoreAsync();
-    return res.json(store.townHallTopics[index]);
+    try {
+      await syncTopicToSupabase(updated);
+      store.townHallTopics[index] = updated;
+      await persistAppStoreAsync();
+      return res.json(updated);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to save vote to database.' });
+    }
   });
 
   app.post('/api/townhall/:id/comments', requirePublicWritesOpen, async (req, res) => {
@@ -1677,13 +2064,19 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     };
     const current = store.townHallTopics[index];
     const updatedComments = [newComment, ...(current.comments || [])].slice(0, 200);
-    store.townHallTopics[index] = {
+    const updated: TownHallTopic = {
       ...current,
       comments: updatedComments,
       commentsCount: (current.commentsCount || 0) + 1
     };
-    await persistAppStoreAsync();
-    return res.status(201).json(store.townHallTopics[index]);
+    try {
+      await syncTopicToSupabase(updated);
+      store.townHallTopics[index] = updated;
+      await persistAppStoreAsync();
+      return res.status(201).json(updated);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to save town hall comment to database.' });
+    }
   });
 
   app.put(
@@ -1696,12 +2089,18 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
-      store.townHallTopics[index] = {
+      const updated: TownHallTopic = {
         ...store.townHallTopics[index],
         status: parsed.data.status
       };
-      await persistAppStoreAsync();
-      return res.json(store.townHallTopics[index]);
+      try {
+        await syncTopicToSupabase(updated);
+        store.townHallTopics[index] = updated;
+        await persistAppStoreAsync();
+        return res.json(updated);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to update town hall status in database.' });
+      }
     }
   );
 
@@ -1709,13 +2108,18 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/townhall/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     async (req, res) => {
-      const before = store.townHallTopics.length;
-      store.townHallTopics = store.townHallTopics.filter(t => t.id !== req.params.id);
-      if (store.townHallTopics.length === before) {
+      const exists = store.townHallTopics.some(t => t.id === req.params.id);
+      if (!exists) {
         return res.status(404).json({ error: 'Town hall proposal not found.' });
       }
-      await persistAppStoreAsync();
-      return res.json({ success: true });
+      try {
+        await deleteTopicFromSupabase(req.params.id);
+        store.townHallTopics = store.townHallTopics.filter(t => t.id !== req.params.id);
+        await persistAppStoreAsync();
+        return res.json({ success: true });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to delete town hall proposal from database.' });
+      }
     }
   );
 
@@ -1753,8 +2157,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     const item = getOrCreateMediaRecord(req.params.id);
     item.views += 1;
     item.updatedAt = new Date().toISOString();
-    await persistAppStoreAsync();
-    return res.json(item);
+    try {
+      await syncMediaEngagementToSupabase(item);
+      await persistAppStoreAsync();
+      return res.json(item);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to record view in database.' });
+    }
   });
 
   app.post('/api/media/:id/like', requirePublicWritesOpen, async (req, res) => {
@@ -1774,8 +2183,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       item.likes += 1;
     }
     item.updatedAt = new Date().toISOString();
-    await persistAppStoreAsync();
-    return res.json(item);
+    try {
+      await syncMediaEngagementToSupabase(item);
+      await persistAppStoreAsync();
+      return res.json(item);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to save like to database.' });
+    }
   });
 
   app.post('/api/media/:id/comments', requirePublicWritesOpen, async (req, res) => {
@@ -1802,21 +2216,91 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     };
     item.comments = [newComment, ...(item.comments || [])].slice(0, 200);
     item.updatedAt = new Date().toISOString();
-    await persistAppStoreAsync();
-    return res.status(201).json(item);
+    try {
+      await syncMediaEngagementToSupabase(item);
+      await persistAppStoreAsync();
+      return res.status(201).json(item);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to save comment to database.' });
+    }
   });
 
   // ==================== HARDENED MEDIA & DOCUMENT UPLOAD ROUTES ====================
+
+  function validateUploadBucketAndPathAuthorization(params: {
+    bucket: string;
+    storagePath: string;
+    isAdminCaller: boolean;
+    agentId?: string;
+  }): { ok: true; cleanPath: string } | { ok: false; status: number; error: string } {
+    const { bucket, storagePath, isAdminCaller, agentId } = params;
+    if (bucket !== 'portal-public-media' && bucket !== 'media-vault') {
+      return { ok: false, status: 400, error: 'Unsupported storage bucket.' };
+    }
+    const cleanPath = String(storagePath || '').trim().replace(/^\/+/, '');
+    if (!cleanPath || cleanPath.length > 300 || cleanPath.includes('..') || cleanPath.includes('\\')) {
+      return { ok: false, status: 400, error: 'Invalid storage path.' };
+    }
+    if (bucket === 'portal-public-media') {
+      if (!isAdminCaller) {
+        return { ok: false, status: 401, error: 'Administrator authentication required for public media uploads.' };
+      }
+      return { ok: true, cleanPath };
+    }
+    if (cleanPath.startsWith('admin/')) {
+      if (!isAdminCaller) {
+        return { ok: false, status: 401, error: 'Administrator authentication required for admin vault uploads.' };
+      }
+      return { ok: true, cleanPath };
+    }
+    if (cleanPath.startsWith('agents/')) {
+      const parts = cleanPath.split('/');
+      const pathAgentId = parts[1] || '';
+      if (!isAdminCaller && (!agentId || pathAgentId !== agentId)) {
+        return { ok: false, status: 403, error: 'Not authorized to upload into this agent folder.' };
+      }
+      return { ok: true, cleanPath };
+    }
+    if (cleanPath.startsWith('citizens/')) {
+      return { ok: true, cleanPath };
+    }
+    if (!isAdminCaller) {
+      return { ok: false, status: 401, error: 'Authentication required for this storage location.' };
+    }
+    return { ok: true, cleanPath };
+  }
 
   app.post('/api/uploads/supabase-sign', async (req, res) => {
     const { bucket, storagePath, upsert } = req.body || {};
     if (!bucket || !storagePath) {
       return res.status(400).json({ error: 'bucket and storagePath are required.' });
     }
+    const { token } = extractAuthFromRequest(req);
+    const resolved = token ? authEngine.resolveSessionFromToken(token) : { session: null };
+    const isAdminCaller = Boolean(resolved.session && resolved.session.scope === 'FULL_ACCESS');
+    const agentResolved = electionStore.resolveAgentSession(req);
+
+    if (!isAdminCaller && authEngine.isEmergencyLockdownActive()) {
+      return res.status(503).json({
+        error: 'Public uploads are temporarily paused during administrative security maintenance.',
+        code: 'LOCKDOWN_ACTIVE',
+      });
+    }
+
+    const authz = validateUploadBucketAndPathAuthorization({
+      bucket: String(bucket),
+      storagePath: String(storagePath),
+      isAdminCaller,
+      agentId: agentResolved.agent?.id,
+    });
+    if (!authz.ok) {
+      return res.status(authz.status).json({ error: authz.error });
+    }
+
     try {
       const signed = await createSupabaseSignedUploadUrl({
         bucketName: String(bucket),
-        storagePath: String(storagePath),
+        storagePath: authz.cleanPath,
         upsert: Boolean(upsert),
       });
       if (!signed) {
@@ -1825,6 +2309,85 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.json(signed);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Failed to sign upload URL.' });
+    }
+  });
+
+  app.post('/api/uploads/register-supabase', requirePublicWritesOpen, async (req, res) => {
+    const parsed = publicRegisterSupabaseUploadSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+
+    const { token } = extractAuthFromRequest(req);
+    const resolved = token ? authEngine.resolveSessionFromToken(token) : { session: null };
+    const isAdminCaller = Boolean(resolved.session && resolved.session.scope === 'FULL_ACCESS');
+    const agentResolved = electionStore.resolveAgentSession(req);
+
+    const rawBucket = parsed.data.storageBucket || parsed.data.bucket;
+    const targetBucket =
+      rawBucket ||
+      (parsed.data.visibility === 'public' ? 'portal-public-media' : 'media-vault');
+
+    const authz = validateUploadBucketAndPathAuthorization({
+      bucket: targetBucket,
+      storagePath: parsed.data.storagePath,
+      isAdminCaller,
+      agentId: agentResolved.agent?.id || parsed.data.agentId,
+    });
+    if (!authz.ok) {
+      return res.status(authz.status).json({ error: authz.error });
+    }
+
+    const resolvedMime = resolveVaultMimeType(parsed.data.mimeType, parsed.data.fileName);
+    if (!resolvedMime) {
+      return res.status(400).json({ error: 'Unsupported or restricted file format.' });
+    }
+
+    const cfg = getSupabaseEnvConfig();
+    if (!cfg.url) {
+      return res.status(500).json({ error: 'Supabase URL is not configured on the server.' });
+    }
+
+    const encodedPath = authz.cleanPath
+      .split('/')
+      .filter(Boolean)
+      .map((s) => encodeURIComponent(s))
+      .join('/');
+    const cloudUrl =
+      parsed.data.cloudUrl && isTrustedCloudMediaUrl(parsed.data.cloudUrl)
+        ? parsed.data.cloudUrl
+        : targetBucket === 'portal-public-media'
+        ? `${cfg.url}/storage/v1/object/public/${targetBucket}/${encodedPath}`
+        : `${cfg.url}/storage/v1/object/${targetBucket}/${encodedPath}`;
+
+    const sha256 =
+      parsed.data.sha256 ||
+      `0000000000000000000000000000000000000000000000000000000000000000`;
+
+    try {
+      const saved = await registerCloudBackedUpload({
+        id: parsed.data.id,
+        fileName: parsed.data.fileName,
+        mimeType: resolvedMime,
+        sizeBytes: parsed.data.sizeBytes,
+        sha256,
+        visibility: isAdminCaller ? parsed.data.visibility : 'private',
+        category: parsed.data.category,
+        folder: parsed.data.folder,
+        uploadedBy: isAdminCaller
+          ? resolved.session!.email
+          : agentResolved.agent
+            ? agentResolved.agent.agentName
+            : 'public-citizen',
+        ownerAgentId: agentResolved.agent?.id || parsed.data.agentId,
+        storageBucket: targetBucket,
+        cloudUrl,
+        cloudPath: authz.cleanPath,
+      });
+      await storageBackend.flushPendingWrites();
+      return res.status(201).json(saved);
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || 'Unable to register Supabase upload.' });
     }
   });
 
@@ -1904,12 +2467,18 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         mimeType,
         originalName: fileName,
         visibility: isAdminCaller ? visibility : 'private',
-        category
+        category,
+        uploadedBy: isAdminCaller
+          ? resolved.session!.email
+          : agentResolved.agent
+            ? agentResolved.agent.agentName
+            : 'public-citizen',
+        ownerAgentId: agentResolved.agent?.id,
       });
       await storageBackend.flushPendingWrites();
       return res.status(201).json(saved);
-    } catch {
-      return res.status(500).json({ error: 'Failed to store validated upload.' });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to store validated upload.' });
     }
   });
 
@@ -1962,6 +2531,40 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     res.setHeader('Content-Disposition', `${disposition}; filename="${meta.originalName}"`);
 
     const rangeHeader = req.headers.range;
+
+    if (delivery.source === 'supabase') {
+      try {
+        const supaRes = await getSupabaseObjectStream(
+          delivery.bucket,
+          delivery.storagePath,
+          typeof rangeHeader === 'string' ? rangeHeader : undefined
+        );
+        if (!supaRes) {
+          return res.status(404).json({ error: 'Supabase Storage object is unavailable.' });
+        }
+        const supaStatus =
+          typeof supaRes.statusCode === 'number' && supaRes.statusCode >= 100 && supaRes.statusCode < 600
+            ? supaRes.statusCode
+            : 200;
+        res.status(supaStatus);
+        if (supaRes.contentRange) {
+          res.setHeader('Content-Range', supaRes.contentRange);
+        }
+        if (supaRes.contentLength !== undefined) {
+          res.setHeader('Content-Length', String(supaRes.contentLength));
+        }
+        supaRes.stream.on('error', () => {
+          if (!res.headersSent) res.status(500).end();
+          else res.end();
+        });
+        return supaRes.stream.pipe(res);
+      } catch {
+        if (!res.headersSent) {
+          return res.status(500).json({ error: 'Failed to stream media file from Supabase Storage.' });
+        }
+        return;
+      }
+    }
 
     if (delivery.source === 'remote') {
       try {
@@ -2212,6 +2815,11 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!resolvedMime) {
         return res.status(400).json({ error: 'Unsupported or restricted file format.' });
       }
+      const targetBucket =
+        parsed.data.storageBucket ||
+        parsed.data.bucket ||
+        (parsed.data.visibility === 'public' ? 'portal-public-media' : 'media-vault');
+
       try {
         const saved = await registerCloudBackedUpload({
           id: parsed.data.id,
@@ -2226,6 +2834,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           notes: parsed.data.notes || '',
           pinned: Boolean(parsed.data.pinned),
           uploadedBy: req.adminSession!.email,
+          storageBucket: targetBucket,
           cloudUrl: parsed.data.cloudUrl,
           cloudPath: parsed.data.cloudPath,
         });
@@ -2317,11 +2926,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.get(
     '/api/admin/backups',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (_req, res) => {
+    async (_req, res) => {
+      const backups = await listBackupsAsync();
       return res.json({
-        backups: listBackups(),
+        backups,
         uploadStats: listUploadStats(),
-        schedule: 'Automated daily UTC snapshot (14 rolling snapshots retained)'
+        schedule: isSupabaseDbReady()
+          ? 'PostgreSQL authoritative snapshots (portal_backups) + rolling 14-snapshot archive'
+          : 'Automated daily UTC snapshot (14 rolling snapshots retained)'
       });
     }
   );
@@ -2331,29 +2943,34 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
-      const meta = createBackupSnapshot(
-        store as unknown as Record<string, unknown>,
-        'manual',
-        req.adminSession!.email
-      );
-      await storageBackend.flushPendingWrites();
-      authEngine.logEvent(
-        req.adminSession!.email,
-        req.adminSession!.role,
-        'Manual Portal Backup Created',
-        'SUCCESS',
-        ip,
-        `Snapshot ${meta.id} verified (SHA-256 ${meta.sha256.slice(0, 12)}...).`
-      );
-      return res.status(201).json(meta);
+      try {
+        const meta = await createBackupSnapshotAsync(
+          store as unknown as Record<string, unknown>,
+          'manual',
+          req.adminSession!.email
+        );
+        await storageBackend.flushPendingWrites();
+        authEngine.logEvent(
+          req.adminSession!.email,
+          req.adminSession!.role,
+          'Manual Portal Backup Created',
+          'SUCCESS',
+          ip,
+          `Snapshot ${meta.id} verified (SHA-256 ${meta.sha256.slice(0, 12)}...).`
+        );
+        await authEngine.flushSupabaseSyncs();
+        return res.status(201).json(meta);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to create backup snapshot.' });
+      }
     }
   );
 
   app.get(
     '/api/admin/backups/:id/download',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
-    (req, res) => {
-      const verified = getVerifiedBackupById(req.params.id);
+    async (req, res) => {
+      const verified = await getVerifiedBackupByIdAsync(req.params.id);
       if (!verified.ok || !verified.snapshot) {
         return res.status(404).json({ error: verified.error || 'Backup not found.' });
       }
@@ -2368,55 +2985,63 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
-      const verified = getVerifiedBackupById(req.params.id);
+      const verified = await getVerifiedBackupByIdAsync(req.params.id);
       if (!verified.ok || !verified.snapshot) {
         return res.status(400).json({ error: verified.error || 'Cannot restore unverified backup.' });
       }
 
-      // Take safety pre-restore checkpoint first
-      createBackupSnapshot(
-        store as unknown as Record<string, unknown>,
-        'pre-restore',
-        req.adminSession!.email
-      );
+      try {
+        // Take safety pre-restore checkpoint first
+        await createBackupSnapshotAsync(
+          store as unknown as Record<string, unknown>,
+          'pre-restore',
+          req.adminSession!.email
+        );
 
-      const d = verified.snapshot.data as Partial<typeof store>;
-      if (Array.isArray(d.projects)) store.projects = d.projects;
-      if (Array.isArray(d.legislative)) store.legislative = d.legislative;
-      if (Array.isArray(d.programs)) store.programs = d.programs;
-      if (Array.isArray(d.news)) store.news = d.news;
-      if (Array.isArray(d.gallery)) store.gallery = sanitizeGalleryList(d.gallery);
-      if (Array.isArray(d.contacts)) store.contacts = d.contacts;
-      if (Array.isArray(d.applications)) store.applications = d.applications;
-      if (Array.isArray(d.petitions)) store.petitions = d.petitions;
-      if (Array.isArray(d.townHallTopics)) store.townHallTopics = d.townHallTopics;
-      if (d.mediaEngagement && typeof d.mediaEngagement === 'object') {
-        store.mediaEngagement = { ...createInitialMediaEngagement(), ...d.mediaEngagement };
+        const d = verified.snapshot.data as Partial<typeof store>;
+        if (Array.isArray(d.projects)) store.projects = d.projects;
+        if (Array.isArray(d.legislative)) store.legislative = d.legislative;
+        if (Array.isArray(d.programs)) store.programs = d.programs;
+        if (Array.isArray(d.news)) store.news = d.news;
+        if (Array.isArray(d.gallery)) store.gallery = sanitizeGalleryList(d.gallery);
+        if (Array.isArray(d.contacts)) store.contacts = d.contacts;
+        if (Array.isArray(d.applications)) store.applications = d.applications;
+        if (Array.isArray(d.petitions)) store.petitions = d.petitions;
+        if (Array.isArray(d.townHallTopics)) store.townHallTopics = d.townHallTopics;
+        if (d.mediaEngagement && typeof d.mediaEngagement === 'object') {
+          store.mediaEngagement = { ...createInitialMediaEngagement(), ...d.mediaEngagement };
+        }
+        if (d.applicationDrafts && typeof d.applicationDrafts === 'object') {
+          store.applicationDrafts = d.applicationDrafts;
+        }
+        if (d.translations) store.translations = { ...DEFAULT_TRANSLATIONS, ...d.translations };
+        if (d.stats) store.stats = { ...store.stats, ...d.stats };
+        if (d.analytics) store.analytics = { ...createEmptyAnalytics(), ...d.analytics };
+
+        if (isSupabaseDbReady()) {
+          await pushInitialPortalStateToSupabase(store);
+        }
+        await persistAppStoreAsync();
+
+        authEngine.logEvent(
+          req.adminSession!.email,
+          req.adminSession!.role,
+          'Portal Data Restored from Snapshot',
+          'WARNING',
+          ip,
+          `Restored dataset from verified backup ${verified.snapshot.id}.`
+        );
+        await authEngine.flushSupabaseSyncs();
+
+        return res.json({
+          success: true,
+          restoredFrom: verified.snapshot.id,
+          recordCounts: verified.snapshot.recordCounts,
+          backups: await listBackupsAsync()
+        });
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to restore portal backup.' });
       }
-      if (d.applicationDrafts && typeof d.applicationDrafts === 'object') {
-        store.applicationDrafts = d.applicationDrafts;
-      }
-      if (d.translations) store.translations = { ...DEFAULT_TRANSLATIONS, ...d.translations };
-      if (d.stats) store.stats = { ...store.stats, ...d.stats };
-      if (d.analytics) store.analytics = { ...createEmptyAnalytics(), ...d.analytics };
-
-      await persistAppStoreAsync();
-
-      authEngine.logEvent(
-        req.adminSession!.email,
-        req.adminSession!.role,
-        'Portal Data Restored from Snapshot',
-        'WARNING',
-        ip,
-        `Restored dataset from verified backup ${verified.snapshot.id}.`
-      );
-
-      return res.json({
-        success: true,
-        restoredFrom: verified.snapshot.id,
-        recordCounts: verified.snapshot.recordCounts,
-        backups: listBackups()
-      });
     }
   );
 
@@ -2424,7 +3049,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/admin/backups/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
-      const ok = deleteBackupById(req.params.id);
+      const ok = await deleteBackupByIdAsync(req.params.id);
       if (!ok) {
         return res.status(404).json({ error: 'Backup snapshot not found.' });
       }
@@ -2438,7 +3063,8 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         ip,
         `Removed snapshot ${req.params.id}.`
       );
-      return res.json({ success: true, backups: listBackups() });
+      await authEngine.flushSupabaseSyncs();
+      return res.json({ success: true, backups: await listBackupsAsync() });
     }
   );
 

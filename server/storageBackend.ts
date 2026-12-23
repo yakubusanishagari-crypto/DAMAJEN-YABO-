@@ -4,6 +4,7 @@ import path from 'path';
 import { Readable } from 'stream';
 
 export type StorageMode =
+  | 'supabase'
   | 's3-object-storage'
   | 'vercel-blob'
   | 'persistent-disk'

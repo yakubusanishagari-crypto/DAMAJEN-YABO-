@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  AlertCircle, Check, CheckCircle2, Copy, Download, Eye, EyeOff, KeyRound, Plus, RefreshCw, Save, Shield, Trash2, Upload
+  AlertCircle, Check, CheckCircle2, Copy, Database, Download, Eye, EyeOff, HardDrive, KeyRound, Plus, RefreshCw, RotateCcw, Save, Shield, Trash2
 } from 'lucide-react';
 import { ConstituencyStats } from '../../App';
 import {
@@ -17,17 +17,18 @@ import { Translations } from '../../utils/i18n';
 import { AdminMediaStorageVault } from './AdminMediaStorageVault';
 import { DashboardTab } from './types';
 import {
-  getCloudAdminUser,
-  signInCloudAdmin,
-  signOutCloudAdmin,
-  subscribeCloudAdminAuth,
-  syncElectionOverviewToFirestore,
-  syncPortalBundleToFirestore
-} from '../../utils/firestoreService';
-import { rehydrateAllPendingAssets } from '../../utils/apiSync';
-import { fetchAdminElectionOverviewApi, rehydrateAdminElectionApi } from '../../utils/electionApi';
-import { mergeRecordsById, persistentStorage } from '../../utils/persistentStorage';
-import { EmpowermentProgram, GalleryItem, LegislativeRecord, NewsArticle, PollingUnitAgentLink, Project, TownHallTopic } from '../../types';
+  type BackupDashboardResponse,
+  type SystemHealthStatus,
+  createAdminBackup,
+  deleteAdminBackup,
+  downloadAdminBackupFile,
+  fetchAdminBackups,
+  fetchSystemHealthStatus,
+  rehydrateAllPendingAssets,
+  restoreAdminBackup,
+} from '../../utils/apiSync';
+import { persistentStorage } from '../../utils/persistentStorage';
+import { EmpowermentProgram, GalleryItem, LegislativeRecord, NewsArticle, Project, TownHallTopic } from '../../types';
 
 interface Props {
   authenticatedUser: AuthenticatedAdminUser;
@@ -45,6 +46,7 @@ interface Props {
   usersLoading: boolean;
   serverAuditLogs: AuthAuditLogItem[];
   onRefreshSecurityData: () => Promise<void>;
+  onWorkspaceRefresh?: () => Promise<void> | void;
   onLogLocalActivity: (action: string) => void;
   portalBundle?: {
     projects: Project[];
@@ -74,94 +76,90 @@ export const AdminSettingsTab: React.FC<Props> = ({
   usersLoading,
   serverAuditLogs,
   onRefreshSecurityData,
+  onWorkspaceRefresh,
   onLogLocalActivity,
-  portalBundle
 }) => {
   const email = authenticatedUser.email;
-  const [cloudUser, setCloudUser] = useState(() => getCloudAdminUser());
+  const [healthStatus, setHealthStatus] = useState<SystemHealthStatus | null>(null);
+  const [backupDashboard, setBackupDashboard] = useState<BackupDashboardResponse | null>(null);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [cloudSyncMsg, setCloudSyncMsg] = useState('');
   const [cloudSyncErr, setCloudSyncErr] = useState('');
 
+  const loadSupabaseHealthAndBackups = useCallback(async () => {
+    try {
+      const [h, b] = await Promise.all([
+        fetchSystemHealthStatus().catch(() => null),
+        adminRole === 'Chief Administrator' || adminRole === 'Content Manager'
+          ? fetchAdminBackups().catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (h) setHealthStatus(h);
+      if (b) setBackupDashboard(b);
+    } catch {
+      // Non-fatal UI load
+    }
+  }, [adminRole]);
+
   useEffect(() => {
-    const unsub = subscribeCloudAdminAuth((u) => setCloudUser(u));
-    return () => unsub();
-  }, []);
-
-  const handleConnectCloudAdmin = async () => {
-    setCloudSyncErr('');
-    setCloudSyncMsg('');
-    try {
-      const user = await signInCloudAdmin();
-      setCloudUser(user);
-      setCloudSyncMsg(`Connected Google Cloud Admin: ${user.email || 'Verified'}`);
-      onLogLocalActivity('Connected Google Cloud Admin for Firestore & Storage backup');
-    } catch (err) {
-      setCloudSyncErr(err instanceof Error ? err.message : 'Unable to connect Google Cloud Admin account.');
+    if (settingsTab === 'security') {
+      void loadSupabaseHealthAndBackups();
     }
-  };
+  }, [settingsTab, loadSupabaseHealthAndBackups]);
 
-  const handleDisconnectCloudAdmin = async () => {
-    setCloudSyncErr('');
-    setCloudSyncMsg('');
-    try {
-      await signOutCloudAdmin();
-      setCloudUser(null);
-      setCloudSyncMsg('Disconnected Google Cloud Admin session.');
-    } catch (err) {
-      setCloudSyncErr(err instanceof Error ? err.message : 'Unable to disconnect Google Cloud session.');
-    }
-  };
-
-  const handleSyncPortalAndVaultNow = async () => {
+  const handleCreateServerBackup = async () => {
     setCloudSyncing(true);
     setCloudSyncErr('');
     setCloudSyncMsg('');
     try {
-      const vaultRes = await rehydrateAllPendingAssets();
-      let cmsSynced = 0;
-      let electionAgentsSynced = 0;
-
-      if (portalBundle && getCloudAdminUser()?.emailVerified) {
-        const cmsRes = await syncPortalBundleToFirestore(portalBundle);
-        cmsSynced = cmsRes.syncedRecords;
-      }
-
-      if (adminRole === 'Chief Administrator') {
-        try {
-          const [overview, localElection] = await Promise.all([
-            fetchAdminElectionOverviewApi(),
-            persistentStorage.loadElectionSnapshot().catch(() => null),
-          ]);
-          const mergedAgents = mergeRecordsById(
-            overview.agents || [],
-            ((localElection?.agents || []) as PollingUnitAgentLink[])
-          );
-          await persistentStorage.saveElectionSnapshot({
-            agents: mergedAgents,
-            electionReports: overview.electionReports || [],
-            incidents: overview.incidents || [],
-            idCards: overview.idCards || [],
-            ec8aDocuments: overview.ec8aDocuments || [],
-            master: overview.master,
-          });
-          if (getCloudAdminUser()?.emailVerified) {
-            await syncElectionOverviewToFirestore({ ...overview, agents: mergedAgents });
-          }
-          electionAgentsSynced = mergedAgents.length;
-        } catch {
-          // Keep vault/CMS sync non-blocking if election scope is unavailable
-        }
-      }
-
+      const [snap, vaultRes] = await Promise.all([
+        createAdminBackup(),
+        rehydrateAllPendingAssets().catch(() => ({ synced: 0, failed: 0 })),
+      ]);
+      await loadSupabaseHealthAndBackups();
       setCloudSyncMsg(
-        `Sync complete: ${vaultRes.synced} vault asset(s) synchronized${
-          cmsSynced > 0 ? ` · ${cmsSynced} CMS record(s) backed up to Firestore` : ''
-        }${electionAgentsSynced > 0 ? ` · ${electionAgentsSynced} election agent record(s) backed up` : ''}.`
+        `Saved PostgreSQL backup snapshot ${snap.id} (${(snap.sizeBytes / 1024).toFixed(1)} KB)${
+          vaultRes.synced > 0 ? ` and verified ${vaultRes.synced} media asset(s)` : ''
+        }.`
       );
-      onLogLocalActivity('Executed manual Portal, Election & Media Vault synchronization');
+      onLogLocalActivity(`Created PostgreSQL backup snapshot ${snap.id}`);
     } catch (err) {
-      setCloudSyncErr(err instanceof Error ? err.message : 'Cloud synchronization failed.');
+      setCloudSyncErr(err instanceof Error ? err.message : 'Unable to create PostgreSQL backup snapshot.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  const handleRestoreServerBackup = async (backupId: string) => {
+    if (!window.confirm(`Restore database snapshot ${backupId}? A safety pre-restore snapshot will be captured automatically.`)) {
+      return;
+    }
+    setCloudSyncing(true);
+    setCloudSyncErr('');
+    setCloudSyncMsg('');
+    try {
+      const res = await restoreAdminBackup(backupId);
+      await loadSupabaseHealthAndBackups();
+      await onWorkspaceRefresh?.();
+      setCloudSyncMsg(`Database restored from snapshot ${res.restoredFrom}. All live dashboards synchronized.`);
+      onLogLocalActivity(`Restored portal database from snapshot ${res.restoredFrom}`);
+    } catch (err) {
+      setCloudSyncErr(err instanceof Error ? err.message : 'Failed to restore backup snapshot.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  const handleDeleteServerBackup = async (backupId: string) => {
+    if (!window.confirm(`Delete backup snapshot ${backupId}?`)) return;
+    setCloudSyncing(true);
+    setCloudSyncErr('');
+    try {
+      const res = await deleteAdminBackup(backupId);
+      setBackupDashboard((prev) => (prev ? { ...prev, backups: res.backups } : prev));
+      setCloudSyncMsg(`Deleted backup snapshot ${backupId}.`);
+    } catch (err) {
+      setCloudSyncErr(err instanceof Error ? err.message : 'Failed to delete backup snapshot.');
     } finally {
       setCloudSyncing(false);
     }
@@ -176,55 +174,14 @@ export const AdminSettingsTab: React.FC<Props> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `danmaje-persistent-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `danmaje-local-cache-export-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setCloudSyncMsg('Downloaded complete IndexedDB persistent backup snapshot (.json).');
-      onLogLocalActivity('Exported complete persistent portal backup snapshot');
+      setCloudSyncMsg('Downloaded local offline cache snapshot (.json).');
     } catch (err) {
-      setCloudSyncErr(err instanceof Error ? err.message : 'Failed to export backup file.');
-    }
-  };
-
-  const handleRestoreBackupJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setCloudSyncing(true);
-    setCloudSyncErr('');
-    setCloudSyncMsg('');
-    try {
-      const text = await file.text();
-      const result = await persistentStorage.importBackupJson(text);
-      const snap = await persistentStorage.loadElectionSnapshot().catch(() => null);
-      if (snap && adminRole === 'Chief Administrator' && (snap.agents?.length || snap.electionReports?.length)) {
-        try {
-          await rehydrateAdminElectionApi({
-            agents: (snap.agents || []) as PollingUnitAgentLink[],
-            electionReports: snap.electionReports || [],
-            incidents: snap.incidents || [],
-            idCards: snap.idCards || [],
-            ec8aDocuments: snap.ec8aDocuments || [],
-          });
-        } catch {
-          // Server rehydrate best-effort; local IndexedDB state is already restored
-        }
-      }
-      setCloudSyncMsg(
-        `Backup restored cleanly: ${
-          result.restoredKeys.length > 0 ? result.restoredKeys.join(', ') : 'IndexedDB snapshot'
-        } (${(parsedCountSummary => parsedCountSummary)(
-          snap?.agents?.length ? `${snap.agents.length} agent(s)` : 'all saved items'
-        )}).`
-      );
-      onLogLocalActivity('Restored portal & election records from backup JSON');
-    } catch (err) {
-      setCloudSyncErr(err instanceof Error ? err.message : 'Invalid backup JSON file.');
-    } finally {
-      setCloudSyncing(false);
+      setCloudSyncErr(err instanceof Error ? err.message : 'Failed to export local cache file.');
     }
   };
 
@@ -910,83 +867,140 @@ export const AdminSettingsTab: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Cloud Firestore & Vault Persistence Sync Control */}
-            <div className="p-4 sm:p-5 bg-stone-50 rounded-2xl border border-stone-200 space-y-3">
+            {/* Supabase PostgreSQL, Storage & Backups Single Source of Truth */}
+            <div className="p-4 sm:p-5 bg-stone-50 rounded-2xl border border-stone-200 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-stone-500 block">
-                    Cross-Deploy Cloud Backup &amp; Sync
+                    Authoritative Backend Infrastructure &amp; Backups
                   </span>
-                  <h5 className="font-bold text-sm text-[#103C2E]">
-                    {cloudUser?.emailVerified
-                      ? `Connected: ${cloudUser.email || cloudUser.uid}`
-                      : 'Connect Google Admin for Permanent Cloud Sync'}
+                  <h5 className="font-bold text-sm text-[#103C2E] flex items-center gap-2">
+                    <Database className="w-4 h-4 text-[#C6A15B]" />
+                    <span>
+                      {healthStatus?.database.reachable
+                        ? `Connected: ${healthStatus.database.engine}`
+                        : 'Supabase PostgreSQL & Storage Diagnostics'}
+                    </span>
                   </h5>
                   <p className="text-xs text-stone-600 mt-0.5">
-                    Backs up uploaded media binaries, vault metadata, and CMS records across serverless redeploys.
+                    All CMS records, applications, election agents, reports, and uploaded files persist directly to Supabase PostgreSQL &amp; Storage.
                   </p>
                 </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {cloudUser?.emailVerified ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={cloudSyncing}
-                          onClick={() => void handleSyncPortalAndVaultNow()}
-                          className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 text-[#C6A15B] ${cloudSyncing ? 'animate-spin' : ''}`} />
-                          <span>{cloudSyncing ? 'Syncing...' : 'Sync Portal & Vault Now'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDisconnectCloudAdmin()}
-                          className="bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                        >
-                          Sign Out Cloud
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleConnectCloudAdmin()}
-                          className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                        >
-                          Connect Google Admin
-                        </button>
-                        <button
-                          type="button"
-                          disabled={cloudSyncing}
-                          onClick={() => void handleSyncPortalAndVaultNow()}
-                          className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
-                          <span>Sync Local Vault</span>
-                        </button>
-                      </>
-                    )}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={cloudSyncing}
+                    onClick={() => void loadSupabaseHealthAndBackups()}
+                    className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                    <span>Check Health</span>
+                  </button>
+                  {(adminRole === 'Chief Administrator' || adminRole === 'Content Manager') && (
                     <button
                       type="button"
                       disabled={cloudSyncing}
-                      onClick={() => void handleDownloadBackupJson()}
-                      className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      onClick={() => void handleCreateServerBackup()}
+                      className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5 text-[#C6A15B]" />
-                      <span>Download Backup</span>
+                      <Save className="w-3.5 h-3.5 text-[#C6A15B]" />
+                      <span>{cloudSyncing ? 'Working...' : 'Create Database Backup'}</span>
                     </button>
-                    <label className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer">
-                      <Upload className="w-3.5 h-3.5 text-emerald-700" />
-                      <span>Restore Backup</span>
-                      <input
-                        type="file"
-                        accept=".json,application/json"
-                        onChange={(e) => void handleRestoreBackupJson(e)}
-                        className="hidden"
-                      />
-                    </label>
+                  )}
+                  <button
+                    type="button"
+                    disabled={cloudSyncing}
+                    onClick={() => void handleDownloadBackupJson()}
+                    className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#C6A15B]" />
+                    <span>Export Cache JSON</span>
+                  </button>
+                </div>
+              </div>
+
+              {healthStatus && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3 bg-white rounded-xl border border-stone-200">
+                    <span className="text-[10px] uppercase font-bold text-stone-400 block">PostgreSQL Database</span>
+                    <strong className={healthStatus.database.reachable ? 'text-emerald-700' : 'text-rose-700'}>
+                      {healthStatus.database.reachable ? 'Online & Reachable' : 'Unavailable / Degraded'}
+                    </strong>
+                    <span className="block text-[11px] text-stone-500 truncate mt-0.5">
+                      {healthStatus.database.error || (healthStatus.database.hydrated ? 'Hydrated cleanly' : 'Pending hydration')}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-white rounded-xl border border-stone-200">
+                    <span className="text-[10px] uppercase font-bold text-stone-400 block">Supabase Storage Buckets</span>
+                    <strong className={healthStatus.storage.supabaseConfigured ? 'text-emerald-700' : 'text-amber-700'}>
+                      {healthStatus.storage.supabaseConfigured ? 'Connected' : healthStatus.storage.engine}
+                    </strong>
+                    <span className="block text-[11px] text-stone-500 truncate mt-0.5">
+                      {healthStatus.storage.publicBucket} · {healthStatus.storage.privateBucket}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-white rounded-xl border border-stone-200">
+                    <span className="text-[10px] uppercase font-bold text-stone-400 block">PostgreSQL Snapshots</span>
+                    <strong className="text-[#103C2E] flex items-center gap-1">
+                      <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
+                      <span>{backupDashboard?.backups.length ?? healthStatus.backups?.count ?? 0} Snapshot(s)</span>
+                    </strong>
+                    <span className="block text-[11px] text-stone-500 truncate mt-0.5">
+                      {backupDashboard?.schedule || healthStatus.backups?.schedule || 'Daily automated retention'}
+                    </span>
                   </div>
                 </div>
+              )}
+
+              {backupDashboard && backupDashboard.backups.length > 0 && (
+                <div className="bg-white rounded-xl border border-stone-200 overflow-hidden">
+                  <div className="px-3.5 py-2 bg-stone-100 text-[10px] font-bold uppercase text-stone-600 flex items-center justify-between">
+                    <span>Server Backup History (PostgreSQL `portal_backups`)</span>
+                    <span>{backupDashboard.backups.length} archived</span>
+                  </div>
+                  <div className="divide-y divide-stone-100 max-h-56 overflow-y-auto">
+                    {backupDashboard.backups.map((b) => (
+                      <div key={b.id} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-[#103C2E] truncate">{b.id}</div>
+                          <div className="text-[11px] text-stone-500">
+                            {b.createdAt.replace('T', ' ').slice(0, 19)} · {(b.sizeBytes / 1024).toFixed(1)} KB · {b.trigger}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void downloadAdminBackupFile(b.id, `${b.id}.zip`)}
+                            className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>ZIP</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cloudSyncing}
+                            onClick={() => void handleRestoreServerBackup(b.id)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-700 text-emerald-800 hover:text-white border border-emerald-200 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Restore</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cloudSyncing}
+                            onClick={() => void handleDeleteServerBackup(b.id)}
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 cursor-pointer"
+                            title="Delete backup"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {cloudSyncMsg && (
                 <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />

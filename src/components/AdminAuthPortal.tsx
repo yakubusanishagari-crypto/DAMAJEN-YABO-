@@ -26,6 +26,7 @@ import {
   purgeLegacyClientSecrets,
   setInMemoryAuthToken
 } from '../utils/adminAuth';
+import { applySupabaseBackendSession, signOutSupabaseClient } from '../utils/supabaseStorageClient';
 
 export type AuthView =
   | 'loading'
@@ -136,6 +137,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
           const ses = await safeParseJson(sessionRes);
           if (ses?.authenticated && ses?.token && ses?.user) {
             setInMemoryAuthToken(ses.token);
+            void applySupabaseBackendSession(ses.supabaseSession);
             if (ses.requiresPasswordChange) {
               setPendingToken(ses.token);
               setPendingUser(ses.user);
@@ -290,6 +292,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
       // Clear plaintext password from input state immediately
       setPassword('');
       setInMemoryAuthToken(data.token);
+      void applySupabaseBackendSession(data.supabaseSession);
 
       if (data.requiresPasswordChange) {
         setPendingToken(data.token);
@@ -352,6 +355,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
       setNewPassword('');
       setConfirmPassword('');
       setInMemoryAuthToken(data.token);
+      void applySupabaseBackendSession(data.supabaseSession);
       setPendingToken(data.token);
       setPendingUser(data.user);
       setPendingSessionInfo(data.sessionInfo);
@@ -383,6 +387,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
     } catch {
       // Ignore logout network error
     }
+    void signOutSupabaseClient();
     setInMemoryAuthToken(null);
     setPendingToken(null);
     setPendingUser(null);

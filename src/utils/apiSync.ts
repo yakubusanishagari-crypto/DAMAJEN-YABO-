@@ -10,21 +10,19 @@ import {
   TownHallTopic
 } from '../types';
 import { Translations } from './i18n';
-import { adminFetch } from './adminAuth';
-import { auth } from '../firebase';
+import { adminFetch, getInMemoryAuthToken } from './adminAuth';
+import { getClientSupabaseConfig } from '../supabase';
+import {
+  uploadFileDirectToSupabaseStorage,
+  uploadValidatedFileDirectToSupabase,
+  type SupabaseUploadProgress,
+} from './supabaseStorageClient';
 import {
   computeBlobSha256,
   dataUrlToBlob,
   persistentStorage,
   type PersistentVaultRecord,
 } from './persistentStorage';
-import {
-  deleteBlobFromCloudStorage,
-  deleteVaultAssetFromFirestore,
-  fetchVaultAssetsFromFirestore,
-  syncVaultAssetToFirestore,
-  uploadBlobToCloudStorage,
-} from './firestoreService';
 
 export interface PortalStatsPayload {
   projectsCount: string;
@@ -60,7 +58,7 @@ async function parseJsonOrThrow<T>(res: Response, fallbackMessage: string): Prom
 
 async function fetchPublicJson<T>(url: string): Promise<T | undefined> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) return undefined;
     return (await res.json()) as T;
   } catch {
@@ -651,85 +649,135 @@ function generateCanonicalUploadId(): string {
 export async function uploadValidatedMedia(payload: {
   fileName: string;
   mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
-  dataBase64: string;
+  dataBase64?: string;
+  file?: File | Blob;
+  blob?: Blob;
   visibility?: 'public' | 'private';
   category?: string;
+  folder?: string;
   useAdminAuth?: boolean;
+  signal?: AbortSignal;
+  onProgress?: (progress: SupabaseUploadProgress) => void;
 }): Promise<UploadedMediaResponse> {
-  const body = JSON.stringify({
-    fileName: payload.fileName,
-    mimeType: payload.mimeType,
-    dataBase64: payload.dataBase64,
-    visibility: payload.visibility || 'private',
-    category: payload.category || 'general'
-  });
+  const rawBlob =
+    payload.file ||
+    payload.blob ||
+    (payload.dataBase64 ? dataUrlToBlob(payload.dataBase64, payload.mimeType) : null);
+  const visibility = payload.visibility || 'private';
+  const category = payload.category || 'general';
+  const supaCfg = getClientSupabaseConfig();
 
-  const res = payload.useAdminAuth
-    ? await adminFetch('/api/uploads', { method: 'POST', body })
-    : await fetch('/api/uploads', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body
-      });
+  if (supaCfg.isConfigured && rawBlob) {
+    const uploaded = await uploadValidatedFileDirectToSupabase(rawBlob, {
+      fileName: payload.fileName,
+      mimeType: payload.mimeType,
+      visibility,
+      category,
+      folder: payload.folder || inferFolderFromCategory(category),
+      scopePrefix: payload.useAdminAuth ? 'admin' : 'citizens',
+      authBearer: payload.useAdminAuth ? getInMemoryAuthToken() : null,
+      signal: payload.signal,
+      onProgress: payload.onProgress,
+    });
 
-  const uploaded = await parseJsonOrThrow<UploadedMediaResponse>(res, 'File upload validation failed');
-
-  try {
-    const blob = dataUrlToBlob(payload.dataBase64, payload.mimeType);
-    if (blob) {
-      let cloudUrl: string | undefined;
-      let cloudPath: string | undefined;
-      if (auth.currentUser?.emailVerified) {
-        const cloud = await uploadBlobToCloudStorage({
-          blob,
-          assetId: uploaded.id,
-          fileName: uploaded.originalName,
-          visibility: uploaded.visibility,
-        }).catch(() => null);
-        if (cloud) {
-          cloudUrl = cloud.cloudUrl;
-          cloudPath = cloud.cloudPath;
-        }
-      }
-
+    try {
       const persistentRecord: PersistentVaultRecord = {
         id: uploaded.id,
         url: uploaded.url,
         originalName: uploaded.originalName,
         mimeType: uploaded.mimeType,
         assetKind: inferAssetKindFromMime(uploaded.mimeType),
-        sizeBytes: uploaded.sizeBytes || blob.size,
+        sizeBytes: uploaded.sizeBytes || rawBlob.size,
         sha256: uploaded.sha256,
         blobHash: uploaded.sha256,
         visibility: uploaded.visibility,
-        category: payload.category || 'general',
-        folder: inferFolderFromCategory(payload.category),
-        ...(cloudUrl ? { cloudUrl } : {}),
-        ...(cloudPath ? { cloudPath } : {}),
+        category,
+        folder: payload.folder || inferFolderFromCategory(category),
+        cloudUrl: uploaded.cloudUrl,
+        cloudPath: uploaded.cloudPath,
         syncedToServer: true,
         blobAvailable: true,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
-      await persistentStorage.saveVaultAsset(persistentRecord, blob);
-
-      if (auth.currentUser?.emailVerified) {
-        void syncVaultAssetToFirestore(persistentRecord);
-      }
-
-      return {
-        ...uploaded,
-        ...(cloudUrl ? { cloudUrl } : {}),
-        ...(cloudPath ? { cloudPath } : {}),
-        syncedToServer: true,
-      };
+      await persistentStorage.saveVaultAsset(persistentRecord, rawBlob);
+    } catch {
+      // IndexedDB cache is optional; Supabase + PostgreSQL already persisted the object & record
     }
-  } catch {
-    // Non-fatal client mirroring failure
+
+    return uploaded;
   }
 
-  return uploaded;
+  let base64Payload = payload.dataBase64 || '';
+  if (!base64Payload && rawBlob) {
+    base64Payload = await blobToDataUrl(rawBlob);
+  }
+
+  payload.onProgress?.({
+    loaded: 0,
+    total: rawBlob?.size || base64Payload.length,
+    percentage: 10,
+    stage: 'uploading',
+    uploadMethod: 'direct-xhr',
+  });
+
+  const body = JSON.stringify({
+    fileName: payload.fileName,
+    mimeType: payload.mimeType,
+    dataBase64: base64Payload,
+    visibility,
+    category,
+  });
+
+  const res = payload.useAdminAuth
+    ? await adminFetch('/api/uploads', { method: 'POST', body, signal: payload.signal })
+    : await fetch('/api/uploads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        signal: payload.signal,
+        body,
+      });
+
+  const uploaded = await parseJsonOrThrow<UploadedMediaResponse>(res, 'File upload validation failed');
+  payload.onProgress?.({
+    loaded: rawBlob?.size || uploaded.sizeBytes || 1,
+    total: rawBlob?.size || uploaded.sizeBytes || 1,
+    percentage: 100,
+    stage: 'registering',
+    uploadMethod: 'direct-xhr',
+  });
+
+  if (rawBlob) {
+    try {
+      await persistentStorage.saveVaultAsset(
+        {
+          id: uploaded.id,
+          url: uploaded.url,
+          originalName: uploaded.originalName,
+          mimeType: uploaded.mimeType,
+          assetKind: inferAssetKindFromMime(uploaded.mimeType),
+          sizeBytes: uploaded.sizeBytes || rawBlob.size,
+          sha256: uploaded.sha256,
+          blobHash: uploaded.sha256,
+          visibility: uploaded.visibility,
+          category,
+          folder: payload.folder || inferFolderFromCategory(category),
+          ...(uploaded.cloudUrl ? { cloudUrl: uploaded.cloudUrl } : {}),
+          ...(uploaded.cloudPath ? { cloudPath: uploaded.cloudPath } : {}),
+          syncedToServer: true,
+          blobAvailable: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+        rawBlob
+      );
+    } catch {
+      // Optional local cache
+    }
+  }
+
+  return { ...uploaded, syncedToServer: true };
 }
 
 export async function prepareAndUploadImageFile(
@@ -737,10 +785,13 @@ export async function prepareAndUploadImageFile(
   options: {
     visibility?: 'public' | 'private';
     category?: string;
+    folder?: string;
     useAdminAuth?: boolean;
     maxDim?: number;
     fixedWidth?: number;
     fixedHeight?: number;
+    signal?: AbortSignal;
+    onProgress?: (progress: SupabaseUploadProgress) => void;
   } = {}
 ): Promise<UploadedMediaResponse & { previewDataUrl: string }> {
   const detectedMime = inferUploadMimeType(file);
@@ -751,24 +802,36 @@ export async function prepareAndUploadImageFile(
     throw new Error('Selected image file is too large (over 20 MB). Please pick a smaller image.');
   }
 
+  options.onProgress?.({
+    loaded: 0,
+    total: file.size,
+    percentage: 0,
+    stage: 'preparing',
+  });
+
   const optimized = await optimizeImageFileToDataUrl(file, {
     maxDim: options.maxDim ?? 1600,
     fixedWidth: options.fixedWidth,
-    fixedHeight: options.fixedHeight
+    fixedHeight: options.fixedHeight,
   });
+  const optimizedBlob = dataUrlToBlob(optimized.dataUrl, optimized.mimeType);
 
   const uploaded = await uploadValidatedMedia({
     fileName: optimized.fileName,
     mimeType: optimized.mimeType,
     dataBase64: optimized.dataUrl,
+    blob: optimizedBlob || undefined,
     visibility: options.visibility || 'private',
     category: options.category || 'general',
-    useAdminAuth: options.useAdminAuth
+    folder: options.folder,
+    useAdminAuth: options.useAdminAuth,
+    signal: options.signal,
+    onProgress: options.onProgress,
   });
 
   return {
     ...uploaded,
-    previewDataUrl: optimized.dataUrl
+    previewDataUrl: optimized.dataUrl,
   };
 }
 
@@ -811,7 +874,7 @@ export interface StorageVolumeTelemetry {
   freeDiskBytes?: number | null;
   usedDiskBytes?: number;
   storageEngine?: string;
-  storageMode?: 'persistent-disk' | 's3-object-storage' | 'vercel-blob' | 'ephemeral-tmp';
+  storageMode?: 'supabase' | 'persistent-disk' | 's3-object-storage' | 'vercel-blob' | 'ephemeral-tmp';
   isDurable?: boolean;
   deploymentTarget?: 'node-vps' | 'vercel-serverless';
   persistenceWarning?: string | null;
@@ -984,6 +1047,7 @@ async function rehydrateVaultAssetToServer(
 export async function rehydrateAllPendingAssets(): Promise<{ synced: number; failed: number }> {
   let synced = 0;
   let failed = 0;
+  const supaCfg = getClientSupabaseConfig();
   const localRecords = await persistentStorage.listVaultRecords();
   for (const rec of localRecords) {
     const blob = await persistentStorage.getVaultBlob(rec.id, rec.blobHash || rec.sha256);
@@ -991,16 +1055,17 @@ export async function rehydrateAllPendingAssets(): Promise<{ synced: number; fai
 
     let cloudUrl = rec.cloudUrl;
     let cloudPath = rec.cloudPath;
-    if (auth.currentUser?.emailVerified && !cloudUrl) {
-      const cloud = await uploadBlobToCloudStorage({
-        blob,
-        assetId: rec.id,
+    if (supaCfg.isConfigured && !cloudPath) {
+      const supaRes = await uploadFileDirectToSupabaseStorage(blob, {
         fileName: rec.originalName,
-        visibility: rec.visibility,
+        visibility: rec.visibility || 'public',
+        folder: rec.folder || rec.category || 'general',
+        scopePrefix: 'admin',
+        authBearer: getInMemoryAuthToken(),
       }).catch(() => null);
-      if (cloud) {
-        cloudUrl = cloud.cloudUrl;
-        cloudPath = cloud.cloudPath;
+      if (supaRes) {
+        cloudUrl = supaRes.publicUrl;
+        cloudPath = supaRes.path;
       }
     }
 
@@ -1012,9 +1077,6 @@ export async function rehydrateAllPendingAssets(): Promise<{ synced: number; fai
     const res = await rehydrateVaultAssetToServer(updatedRec, blob);
     if (res) {
       synced += 1;
-      if (auth.currentUser?.emailVerified) {
-        void syncVaultAssetToFirestore(res);
-      }
     } else {
       failed += 1;
     }
@@ -1023,125 +1085,30 @@ export async function rehydrateAllPendingAssets(): Promise<{ synced: number; fai
 }
 
 export async function fetchAdminStoredUploads(): Promise<AdminUploadVaultResponse> {
-  const res = await adminFetch('/api/admin/uploads');
+  const res = await adminFetch('/api/admin/uploads', { cache: 'no-store' });
   const serverData = await parseJsonOrThrow<AdminUploadVaultResponse>(res, 'Failed to fetch stored uploads');
 
-  const [localRecords, tombstones, cloudRecords] = await Promise.all([
-    persistentStorage.listVaultRecords(),
-    persistentStorage.listVaultTombstones(),
-    fetchVaultAssetsFromFirestore().catch(() => []),
-  ]);
-
-  const mergedMap = new Map<string, StoredUploadRecord>();
-
-  // 1. Add cloud metadata from Firestore (non-tombstoned)
-  for (const c of cloudRecords) {
-    if (!c.id || tombstones.has(c.id)) continue;
-    mergedMap.set(c.id, {
-      id: c.id,
-      url: c.url || `/api/files/${c.id}`,
-      originalName: c.originalName,
-      mimeType: c.mimeType,
-      assetKind: c.assetKind,
-      sizeBytes: c.sizeBytes,
-      sha256: c.sha256,
-      blobHash: c.blobHash || c.sha256,
-      visibility: c.visibility,
-      category: c.category,
-      folder: c.folder,
-      tags: c.tags,
-      notes: c.notes,
-      pinned: c.pinned,
-      uploadedBy: c.uploadedBy,
-      cloudUrl: c.cloudUrl,
-      cloudPath: c.cloudPath,
-      createdAt: String(c.createdAt || new Date().toISOString()),
-      updatedAt: c.updatedAt ? String(c.updatedAt) : undefined,
-      blobAvailable: Boolean(c.cloudUrl),
-      syncedToServer: false,
+  const sortedFiles: StoredUploadRecord[] = (serverData.files || [])
+    .filter((s) => Boolean(s && s.id))
+    .map((s) => {
+      const record: StoredUploadRecord = {
+        ...s,
+        blobAvailable: Boolean(s.blobAvailable || s.cloudUrl || s.cloudPath),
+        syncedToServer: Boolean(s.blobAvailable || s.cloudUrl || s.cloudPath),
+      };
+      void persistentStorage.saveVaultAsset(record, null).catch(() => undefined);
+      return record;
+    })
+    .sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+        return a.pinned ? -1 : 1;
+      }
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
     });
-  }
-
-  // 2. Merge IndexedDB persistent records (guaranteed local availability!)
-  for (const l of localRecords) {
-    if (!l.id || tombstones.has(l.id)) continue;
-    const prev = mergedMap.get(l.id);
-    mergedMap.set(l.id, {
-      ...(prev || {}),
-      ...l,
-      cloudUrl: l.cloudUrl || prev?.cloudUrl,
-      cloudPath: l.cloudPath || prev?.cloudPath,
-      blobAvailable: true,
-      syncedToServer: false,
-    });
-  }
-
-  // 3. Merge live server index (authoritative if blobAvailable on server)
-  const serverIdsWithBlobs = new Set<string>();
-  for (const s of serverData.files) {
-    if (!s.id || tombstones.has(s.id)) continue;
-    const prev = mergedMap.get(s.id);
-    if (s.blobAvailable) {
-      serverIdsWithBlobs.add(s.id);
-    }
-    const merged: StoredUploadRecord = {
-      ...(prev || {}),
-      ...s,
-      cloudUrl: s.cloudUrl || prev?.cloudUrl,
-      cloudPath: s.cloudPath || prev?.cloudPath,
-      blobAvailable: Boolean(s.blobAvailable || prev?.blobAvailable || s.cloudUrl || prev?.cloudUrl),
-      syncedToServer: Boolean(s.blobAvailable),
-    };
-    mergedMap.set(s.id, merged);
-    // Keep IndexedDB metadata fresh without erasing stored blobs
-    void persistentStorage.saveVaultAsset(merged, null);
-    if (auth.currentUser?.emailVerified && s.blobAvailable && !s.id.startsWith('upl_seed_')) {
-      void syncVaultAssetToFirestore(merged);
-    }
-  }
-
-  // 4. Auto-rehydrate server-missing assets from IndexedDB or cloudUrl in background
-  for (const [id, rec] of mergedMap.entries()) {
-    if (!serverIdsWithBlobs.has(id) && !sessionRehydratedIds.has(id)) {
-      sessionRehydratedIds.add(id);
-      void (async () => {
-        const blob = await persistentStorage.getVaultBlob(id, rec.blobHash || rec.sha256);
-        if (blob) {
-          await rehydrateVaultAssetToServer(rec, blob);
-        } else if (rec.cloudUrl && rec.sha256) {
-          await adminFetch('/api/admin/uploads/register-cloud', {
-            method: 'POST',
-            body: JSON.stringify({
-              id: rec.id,
-              fileName: rec.originalName,
-              mimeType: rec.mimeType,
-              sizeBytes: rec.sizeBytes,
-              sha256: rec.sha256,
-              visibility: rec.visibility || 'public',
-              category: rec.category || 'admin-vault',
-              folder: rec.folder || 'General Archive',
-              tags: rec.tags || [],
-              notes: rec.notes || '',
-              pinned: Boolean(rec.pinned),
-              cloudUrl: rec.cloudUrl,
-              cloudPath: rec.cloudPath,
-            }),
-          }).catch(() => undefined);
-        }
-      })();
-    }
-  }
-
-  const mergedFiles = Array.from(mergedMap.values()).sort((a, b) => {
-    if (Boolean(a.pinned) !== Boolean(b.pinned)) {
-      return a.pinned ? -1 : 1;
-    }
-    return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
-  });
 
   return {
-    files: mergedFiles,
-    stats: computeMergedVaultStats(mergedFiles, serverData.stats),
+    files: sortedFiles,
+    stats: computeMergedVaultStats(sortedFiles, serverData.stats),
   };
 }
 
@@ -1218,47 +1185,22 @@ export async function updateAdminStoredUpload(
     cloudPath?: string;
   }
 ): Promise<AdminUploadVaultResponse & { file: StoredUploadRecord }> {
-  const existingLocal = await persistentStorage.getVaultRecord(id);
-  let serverResponse: (AdminUploadVaultResponse & { file: StoredUploadRecord }) | null = null;
-
   const res = await adminFetch(`/api/admin/uploads/${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    body: JSON.stringify(patch)
+    body: JSON.stringify(patch),
   });
 
-  if (res.ok) {
-    serverResponse = (await res.json()) as AdminUploadVaultResponse & { file: StoredUploadRecord };
-  } else if (res.status !== 404 || !existingLocal) {
-    await parseJsonOrThrow(res, 'Failed to update asset metadata');
-  }
-
+  const serverResponse = await parseJsonOrThrow<AdminUploadVaultResponse & { file: StoredUploadRecord }>(
+    res,
+    'Failed to update asset metadata'
+  );
   const updatedFile: StoredUploadRecord = {
-    ...(existingLocal || {
-      id,
-      url: `/api/files/${id}`,
-      originalName: patch.originalName || 'file',
-      mimeType: 'application/octet-stream',
-      sizeBytes: 0,
-      sha256: '',
-      visibility: 'public',
-      category: 'admin-vault',
-      createdAt: new Date().toISOString(),
-    }),
-    ...(serverResponse?.file || {}),
-    ...patch,
-    updatedAt: new Date().toISOString(),
+    ...serverResponse.file,
+    syncedToServer: true,
+    blobAvailable: true,
   };
-
-  await persistentStorage.saveVaultAsset(updatedFile, null);
-  if (auth.currentUser?.emailVerified) {
-    void syncVaultAssetToFirestore(updatedFile);
-  }
-
-  if (serverResponse) {
-    return { ...serverResponse, file: updatedFile };
-  }
-  const merged = await fetchAdminStoredUploads();
-  return { ...merged, file: updatedFile };
+  await persistentStorage.saveVaultAsset(updatedFile, null).catch(() => undefined);
+  return { ...serverResponse, file: updatedFile };
 }
 
 export async function uploadLargeFileToVault(
@@ -1270,7 +1212,13 @@ export async function uploadLargeFileToVault(
     tags?: string[];
     notes?: string;
     signal?: AbortSignal;
-    onProgress?: (progress: { uploadedBytes: number; totalBytes: number; percent: number }) => void;
+    onProgress?: (progress: {
+      uploadedBytes: number;
+      totalBytes: number;
+      percent: number;
+      stage?: string;
+      uploadMethod?: string;
+    }) => void;
   } = {}
 ): Promise<AdminUploadVaultResponse & { file: StoredUploadRecord }> {
   const resolvedMime = inferClientVaultMime(file);
@@ -1285,56 +1233,69 @@ export async function uploadLargeFileToVault(
   const visibility = options.visibility || 'public';
   const category = options.category || 'admin-vault';
   const folder = inferFolderFromCategory(category, options.folder);
-  const nowIso = new Date().toISOString();
-
-  // Persist immediately in IndexedDB before any network transfer so data can never be lost
-  let cloudUrl: string | undefined;
-  let cloudPath: string | undefined;
-
-  const baseLocalRecord: PersistentVaultRecord = {
-    id: canonicalId,
-    url: `/api/files/${canonicalId}`,
-    originalName: file.name || `upload-${Date.now()}`,
-    mimeType: resolvedMime,
-    assetKind: inferAssetKindFromMime(resolvedMime),
-    sizeBytes: file.size,
-    sha256,
-    blobHash: sha256,
-    visibility,
-    category,
-    folder,
-    tags: options.tags || [],
-    notes: options.notes || '',
-    syncedToServer: false,
-    blobAvailable: true,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-  await persistentStorage.saveVaultAsset(baseLocalRecord, file);
-
-  // If verified Cloud Admin is connected, upload binary directly to durable Firebase Storage
-  if (auth.currentUser?.emailVerified) {
-    options.onProgress?.({ uploadedBytes: 0, totalBytes: file.size, percent: 8 });
-    const cloudResult = await uploadBlobToCloudStorage({
-      blob: file,
-      assetId: canonicalId,
-      fileName: file.name,
-      visibility,
-    }).catch(() => null);
-    if (cloudResult) {
-      cloudUrl = cloudResult.cloudUrl;
-      cloudPath = cloudResult.cloudPath;
-      await persistentStorage.saveVaultAsset({ ...baseLocalRecord, cloudUrl, cloudPath }, null);
-    }
-  }
+  const supaCfg = getClientSupabaseConfig();
 
   try {
-    let serverResult: (AdminUploadVaultResponse & { file: StoredUploadRecord }) | null = null;
+    let serverResult: AdminUploadVaultResponse & { file: StoredUploadRecord };
 
-    if (file.size <= 2.5 * 1024 * 1024) {
-      options.onProgress?.({ uploadedBytes: Math.round(file.size * 0.2), totalBytes: file.size, percent: 25 });
+    if (supaCfg.isConfigured) {
+      const supaRes = await uploadFileDirectToSupabaseStorage(file, {
+        fileName: file.name || `upload-${Date.now()}`,
+        visibility,
+        folder,
+        scopePrefix: 'admin',
+        authBearer: getInMemoryAuthToken(),
+        signal: options.signal,
+        onProgress: (p) => {
+          options.onProgress?.({
+            uploadedBytes: p.loaded,
+            totalBytes: p.total,
+            percent: p.percentage,
+            stage: p.stage,
+            uploadMethod: p.uploadMethod,
+          });
+        },
+      });
+
+      const regRes = await adminFetch('/api/admin/uploads/register-cloud', {
+        method: 'POST',
+        signal: options.signal,
+        body: JSON.stringify({
+          id: canonicalId,
+          fileName: file.name || `upload-${Date.now()}`,
+          mimeType: resolvedMime,
+          sizeBytes: file.size,
+          sha256: supaRes.sha256 || sha256,
+          visibility,
+          category,
+          folder,
+          tags: options.tags || [],
+          notes: options.notes || '',
+          cloudUrl: supaRes.publicUrl,
+          cloudPath: supaRes.path,
+          storageBucket: supaRes.bucket,
+        }),
+      });
+      serverResult = await parseJsonOrThrow<AdminUploadVaultResponse & { file: StoredUploadRecord }>(
+        regRes,
+        'File uploaded to Supabase Storage, but saving metadata to PostgreSQL failed'
+      );
+    } else if (file.size <= 2.5 * 1024 * 1024) {
+      options.onProgress?.({
+        uploadedBytes: 0,
+        totalBytes: file.size,
+        percent: 5,
+        stage: 'preparing',
+        uploadMethod: 'direct-xhr',
+      });
       const dataBase64 = await blobToDataUrl(file);
-      options.onProgress?.({ uploadedBytes: Math.round(file.size * 0.55), totalBytes: file.size, percent: 55 });
+      options.onProgress?.({
+        uploadedBytes: Math.round(file.size * 0.4),
+        totalBytes: file.size,
+        percent: 40,
+        stage: 'uploading',
+        uploadMethod: 'direct-xhr',
+      });
 
       const res = await adminFetch('/api/admin/uploads/single', {
         method: 'POST',
@@ -1349,8 +1310,6 @@ export async function uploadLargeFileToVault(
           folder,
           tags: options.tags || [],
           notes: options.notes || '',
-          ...(cloudUrl ? { cloudUrl } : {}),
-          ...(cloudPath ? { cloudPath } : {}),
         }),
       });
       serverResult = await parseJsonOrThrow<AdminUploadVaultResponse & { file: StoredUploadRecord }>(
@@ -1371,8 +1330,6 @@ export async function uploadLargeFileToVault(
           folder,
           tags: options.tags || [],
           notes: options.notes || '',
-          ...(cloudUrl ? { cloudUrl } : {}),
-          ...(cloudPath ? { cloudPath } : {}),
         }),
       });
 
@@ -1388,7 +1345,7 @@ export async function uploadLargeFileToVault(
       try {
         while (offset < file.size) {
           if (options.signal?.aborted) {
-            throw new Error('Upload cancelled.');
+            throw new Error('Upload cancelled by user.');
           }
           const nextEnd = Math.min(offset + chunkSize, file.size);
           const slice = file.slice(offset, nextEnd);
@@ -1411,6 +1368,8 @@ export async function uploadLargeFileToVault(
             uploadedBytes: offset,
             totalBytes: file.size,
             percent: Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95)),
+            stage: 'uploading',
+            uploadMethod: 'tus-resumable',
           });
         }
 
@@ -1429,51 +1388,24 @@ export async function uploadLargeFileToVault(
         void adminFetch(`/api/admin/uploads/session/${encodeURIComponent(session.uploadId)}`, {
           method: 'DELETE',
         }).catch(() => undefined);
-
-        // If Firebase Storage already received the full durable file, register cloud metadata in one call
-        if (cloudUrl && sha256 && !options.signal?.aborted) {
-          const regRes = await adminFetch('/api/admin/uploads/register-cloud', {
-            method: 'POST',
-            body: JSON.stringify({
-              id: canonicalId,
-              fileName: file.name || `upload-${Date.now()}`,
-              mimeType: resolvedMime,
-              sizeBytes: file.size,
-              sha256,
-              visibility,
-              category,
-              folder,
-              tags: options.tags || [],
-              notes: options.notes || '',
-              cloudUrl,
-              cloudPath,
-            }),
-          });
-          if (regRes.ok) {
-            serverResult = (await regRes.json()) as AdminUploadVaultResponse & { file: StoredUploadRecord };
-          } else {
-            throw chunkErr;
-          }
-        } else {
-          throw chunkErr;
-        }
+        throw chunkErr;
       }
     }
 
     const finalFile: StoredUploadRecord = {
       ...serverResult.file,
-      ...(cloudUrl ? { cloudUrl } : {}),
-      ...(cloudPath ? { cloudPath } : {}),
       syncedToServer: true,
       blobAvailable: true,
     };
 
-    await persistentStorage.saveVaultAsset(finalFile, file);
-    if (auth.currentUser?.emailVerified) {
-      void syncVaultAssetToFirestore(finalFile);
-    }
+    await persistentStorage.saveVaultAsset(finalFile, file).catch(() => undefined);
+    options.onProgress?.({
+      uploadedBytes: file.size,
+      totalBytes: file.size,
+      percent: 100,
+      stage: 'registering',
+    });
 
-    options.onProgress?.({ uploadedBytes: file.size, totalBytes: file.size, percent: 100 });
     const merged = await fetchAdminStoredUploads();
     return {
       file: finalFile,
@@ -1481,67 +1413,24 @@ export async function uploadLargeFileToVault(
       stats: merged.stats,
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : '';
-    const isAuthOrValidationReject =
-      options.signal?.aborted ||
-      msg.includes('HTTP 401') ||
-      msg.includes('HTTP 403') ||
-      msg.includes('signature does not match') ||
-      msg.includes('Unsupported or restricted');
-
-    if (isAuthOrValidationReject) {
-      if (!options.signal?.aborted) {
-        await persistentStorage.markVaultDeleted(canonicalId);
-      }
-      throw err;
-    }
-
-    // Transient / Vercel stateless container split: file is safely preserved in IndexedDB (+ Firebase if connected)
-    const fallbackFile: StoredUploadRecord = {
-      ...baseLocalRecord,
-      ...(cloudUrl ? { cloudUrl } : {}),
-      ...(cloudPath ? { cloudPath } : {}),
-      syncedToServer: false,
-      blobAvailable: true,
-    };
-    await persistentStorage.saveVaultAsset(fallbackFile, file);
-    if (auth.currentUser?.emailVerified) {
-      void syncVaultAssetToFirestore(fallbackFile);
-    }
-    options.onProgress?.({ uploadedBytes: file.size, totalBytes: file.size, percent: 100 });
-    const merged = await fetchAdminStoredUploads().catch(() => ({
-      files: [fallbackFile],
-      stats: computeMergedVaultStats([fallbackFile]),
-    }));
-    return {
-      file: fallbackFile,
-      files: merged.files,
-      stats: merged.stats,
-    };
+    await persistentStorage.markVaultDeleted(canonicalId).catch(() => undefined);
+    throw err;
   }
 }
 
 export async function deleteAdminStoredUpload(id: string): Promise<AdminUploadVaultResponse> {
-  const existingLocal = await persistentStorage.getVaultRecord(id);
   const res = await adminFetch(`/api/admin/uploads/${encodeURIComponent(id)}`, {
-    method: 'DELETE'
+    method: 'DELETE',
   });
 
   if (res.status === 409) {
     await parseJsonOrThrow(res, 'Asset is pinned and cannot be deleted');
   }
-  if (!res.ok && res.status !== 404) {
+  if (!res.ok) {
     await parseJsonOrThrow(res, 'Failed to delete stored file');
   }
 
-  await persistentStorage.markVaultDeleted(id);
-  if (auth.currentUser?.emailVerified) {
-    void deleteVaultAssetFromFirestore(id);
-    if (existingLocal?.cloudPath) {
-      void deleteBlobFromCloudStorage(existingLocal.cloudPath);
-    }
-  }
-
+  await persistentStorage.markVaultDeleted(id).catch(() => undefined);
   return fetchAdminStoredUploads();
 }
 
@@ -1607,10 +1496,67 @@ export async function deleteAdminBackup(id: string): Promise<{ success: boolean;
   );
 }
 
+export async function downloadAdminBackupFile(id: string, fallbackFilename?: string): Promise<void> {
+  const res = await adminFetch(`/api/admin/backups/${encodeURIComponent(id)}/download`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as { error?: string })?.error || 'Failed to download backup archive.');
+  }
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = fallbackFilename || `${id}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+  }
+}
+
+export interface SystemHealthStatus {
+  status: 'ok' | 'degraded';
+  database: {
+    engine: string;
+    configured: boolean;
+    reachable: boolean;
+    hydrated: boolean;
+    error: string | null;
+  };
+  storage: {
+    engine: string;
+    supabaseConfigured: boolean;
+    publicBucket: string;
+    privateBucket: string;
+    durable: boolean;
+    warning: string | null;
+  };
+  auth: {
+    supabaseConfigured: boolean;
+  };
+  backups?: {
+    count: number;
+    latestBackupAt: string | null;
+    schedule: string;
+  };
+  uptimeSeconds: number;
+}
+
+export async function fetchSystemHealthStatus(): Promise<SystemHealthStatus> {
+  const res = await fetch('/api/health', { cache: 'no-store', credentials: 'same-origin' });
+  const data = await res.json().catch(() => null);
+  if (!data) {
+    throw new Error(`Health endpoint unreachable (HTTP ${res.status})`);
+  }
+  return data as SystemHealthStatus;
+}
+
 // ==================== TOWN HALL & MEDIA ENGAGEMENT ENDPOINTS ====================
 
 export async function fetchTownHallTopics(): Promise<TownHallTopic[]> {
-  const res = await fetch('/api/townhall');
+  const res = await fetch('/api/townhall', { cache: 'no-store' });
   return parseJsonOrThrow<TownHallTopic[]>(res, 'Failed to load Town Hall proposals');
 }
 
@@ -1666,12 +1612,12 @@ export async function deleteTownHallTopic(topicId: string): Promise<void> {
 }
 
 export async function fetchAllMediaEngagement(): Promise<Record<string, MediaEngagementItem>> {
-  const res = await fetch('/api/media/engagement');
+  const res = await fetch('/api/media/engagement', { cache: 'no-store' });
   return parseJsonOrThrow<Record<string, MediaEngagementItem>>(res, 'Failed to load media metrics');
 }
 
 export async function fetchMediaEngagement(mediaId: string): Promise<MediaEngagementItem> {
-  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}/engagement`);
+  const res = await fetch(`/api/media/${encodeURIComponent(mediaId)}/engagement`, { cache: 'no-store' });
   return parseJsonOrThrow<MediaEngagementItem>(res, 'Failed to load media metrics');
 }
 

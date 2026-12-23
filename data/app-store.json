@@ -575,6 +575,13 @@
       "likes": 0,
       "comments": [],
       "updatedAt": "2026-12-20T20:41:44.993Z"
+    },
+    "gal-1798005693444": {
+      "mediaId": "gal-1798005693444",
+      "views": 0,
+      "likes": 0,
+      "comments": [],
+      "updatedAt": "2026-12-23T10:20:13.971Z"
     }
   },
   "applicationDrafts": {},
@@ -1763,7 +1770,7 @@
   },
   "analytics": {
     "baselineDate": "2026-12-16T22:24:59.027Z",
-    "totalPageViews": 32,
+    "totalPageViews": 40,
     "totalVisits": 5,
     "uniqueVisitors": [
       "vis_gs72gkbh",
@@ -1773,14 +1780,16 @@
       "vis_i1gymnss",
       "vis_fs9mf4p2",
       "vis_94m58ath",
-      "vis_jv3ly9q8"
+      "vis_jv3ly9q8",
+      "vis_opf3g9kv",
+      "vis_hxmdtta2"
     ],
     "topPages": {
       "/": {
         "path": "/",
         "title": "Official Home Portal",
-        "views": 31,
-        "lastVisited": "2026-12-22 19:56:44"
+        "views": 39,
+        "lastVisited": "2026-12-23 14:05:55"
       },
       "/biography": {
         "path": "/biography",
@@ -1791,11 +1800,11 @@
     },
     "deviceCategories": {
       "desktop": 0,
-      "mobile": 27,
+      "mobile": 35,
       "tablet": 5
     },
     "trafficSources": {
-      "Google Search": 23,
+      "Google Search": 31,
       "Internal Navigation": 9
     },
     "dailyVisits": {
@@ -1823,9 +1832,86 @@
         "views": 12,
         "visits": 2,
         "date": "2026-12-22"
+      },
+      "2026-12-23": {
+        "views": 8,
+        "visits": 0,
+        "date": "2026-12-23"
       }
     },
     "recentActivity": [
+      {
+        "id": "evt_my07gwrf_ppa9",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-23 14:05:55",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_hxmdtta2"
+      },
+      {
+        "id": "evt_my07aw0t_2bkl",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-23 14:01:14",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_hxmdtta2"
+      },
+      {
+        "id": "evt_my01jv84_kezu",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-23 11:20:16",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_opf3g9kv"
+      },
+      {
+        "id": "evt_my00txg8_pn53",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-23 11:00:05",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_opf3g9kv"
+      },
+      {
+        "id": "evt_mxzznuh2_gb7m",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-23 10:27:22",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_opf3g9kv"
+      },
+      {
+        "id": "evt_mxzzjpa3_so6i",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-23 10:24:09",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_opf3g9kv"
+      },
+      {
+        "id": "evt_mxzzha2k_61mr",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-23 10:22:16",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_opf3g9kv"
+      },
+      {
+        "id": "evt_mxzzenuh_jyzh",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-23 10:20:14",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_opf3g9kv"
+      },
       {
         "id": "evt_mxz4k7o2_43fx",
         "path": "/",

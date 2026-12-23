@@ -1,0 +1,1987 @@
+import {
+  isSupabaseAdminConfigured,
+  isSupabaseConfigured,
+  supabaseDeleteEq,
+  supabaseSelectAll,
+  supabaseUpsert,
+} from './supabaseClient.ts';
+import type {
+  ContactSubmission,
+  EmpowermentProgram,
+  GalleryItem,
+  LegislativeRecord,
+  MediaEngagementItem,
+  NewsArticle,
+  ProgramApplication,
+  Project,
+  TownHallTopic,
+} from '../src/types.ts';
+import type { Translations } from '../src/utils/i18n.ts';
+import type { AuthAuditLog, BlockedIpRecord, StoredAdminUser } from './auth.ts';
+import type {
+  AgentAssignmentRecord,
+  AgentIdCardRecord,
+  CandidateRecord,
+  CandidateVoteScoreRecord,
+  Ec8aDocumentRecord,
+  ElectionAuditEntry,
+  ElectionDatabaseState,
+  ElectionRecord,
+  LgaRecord,
+  NotificationRecord,
+  PoliticalPartyRecord,
+  PollingUnitRecord,
+  StoredAgentRecord,
+  VerificationRecordEntry,
+  WardRecord,
+} from './election.ts';
+
+// ==================== SAFE DATE & CONSTRAINT COERCION ====================
+
+export function coerceIsoTimestamp(val?: string | number | null, fallbackNow = false): string | null {
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return new Date(val).toISOString();
+  }
+  if (typeof val === 'string' && val.trim()) {
+    const ms = Date.parse(val.trim());
+    if (Number.isFinite(ms)) {
+      return new Date(ms).toISOString();
+    }
+  }
+  return fallbackNow ? new Date().toISOString() : null;
+}
+
+export function coerceIsoDate(val?: string | null, offsetDaysIfMissing = 0): string {
+  if (typeof val === 'string' && val.trim()) {
+    const trimmed = val.trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+      return trimmed.slice(0, 10);
+    }
+    const ms = Date.parse(trimmed);
+    if (Number.isFinite(ms)) {
+      return new Date(ms).toISOString().slice(0, 10);
+    }
+  }
+  return new Date(Date.now() + offsetDaysIfMissing * 86400000).toISOString().slice(0, 10);
+}
+
+function cleanText(val: unknown, fallback = ''): string {
+  return typeof val === 'string' ? val : val == null ? fallback : String(val);
+}
+
+function nullableText(val: unknown): string | null {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeDevice(val: unknown): 'Desktop' | 'Mobile' | 'Tablet' {
+  if (val === 'Mobile' || val === 'Tablet') return val;
+  return 'Desktop';
+}
+
+// ==================== DATABASE ROW SHAPES & MAPPERS ====================
+
+export interface PortalStatsPayload {
+  projectsCount: string;
+  billsCount: string;
+  citizensCount: string;
+  wardsCount: string;
+}
+
+export interface AnalyticsStateShape {
+  baselineDate: string;
+  totalPageViews: number;
+  totalVisits: number;
+  uniqueVisitors: string[];
+  topPages: Record<string, { path: string; title: string; views: number; lastVisited: string }>;
+  deviceCategories: { desktop: number; mobile: number; tablet: number };
+  trafficSources: Record<string, number>;
+  dailyVisits: Record<string, { views: number; visits: number; date: string }>;
+  recentActivity: Array<{
+    id: string;
+    path: string;
+    title: string;
+    timestamp: string;
+    device: 'Desktop' | 'Mobile' | 'Tablet';
+    source: string;
+    visitorIdShort: string;
+  }>;
+}
+
+export interface HydratedPortalState {
+  seeded: boolean;
+  stats?: PortalStatsPayload;
+  translations?: Partial<Translations>;
+  analytics?: AnalyticsStateShape;
+  projects: Project[];
+  legislative: LegislativeRecord[];
+  programs: EmpowermentProgram[];
+  news: NewsArticle[];
+  gallery: GalleryItem[];
+  contacts: ContactSubmission[];
+  applications: ProgramApplication[];
+  petitions: ProgramApplication[];
+  applicationDrafts: Record<string, { draftKey: string; programId: string; step: number; data: Record<string, unknown>; savedAt: string }>;
+  townHallTopics: TownHallTopic[];
+  mediaEngagement: Record<string, MediaEngagementItem>;
+}
+
+export interface HydratedAuthState {
+  users: StoredAdminUser[];
+  auditLogs: AuthAuditLog[];
+  blockedIps: BlockedIpRecord[];
+  bootstrapClaimed: boolean;
+  emergencyLockdown: boolean;
+}
+
+export function isSupabaseDbReady(): boolean {
+  return isSupabaseAdminConfigured();
+}
+
+export function mapProjectToRow(p: Project): Record<string, unknown> {
+  return {
+    id: p.id,
+    title: cleanText(p.title, 'Untitled Project'),
+    category: cleanText(p.category, 'Infrastructure'),
+    location: cleanText(p.location, 'Yabo / Shagari'),
+    status: (['Proposed', 'Ongoing', 'Completed', 'Suspended'] as const).includes(p.status as Project['status'])
+      ? p.status
+      : 'Ongoing',
+    description: cleanText(p.description),
+    start_date: cleanText(p.startDate),
+    completion_date: nullableText(p.completionDate),
+    budget_notes: nullableText(p.budgetNotes),
+    expenditure: nullableText(p.expenditure),
+    year: nullableText(p.year),
+    currency: nullableText(p.currency) || 'NGN',
+    contractor: nullableText(p.contractor),
+    images: Array.isArray(p.images) ? p.images : [],
+    updates: Array.isArray(p.updates) ? p.updates : [],
+    published_date: cleanText(p.date || p.startDate),
+    is_featured: Boolean(p.isFeatured),
+  };
+}
+
+export function mapRowToProject(r: Record<string, unknown>): Project {
+  return {
+    id: cleanText(r.id),
+    title: cleanText(r.title),
+    category: cleanText(r.category, 'Roads & Infrastructure') as Project['category'],
+    location: cleanText(r.location),
+    status: (cleanText(r.status, 'Ongoing') as Project['status']),
+    description: cleanText(r.description),
+    startDate: cleanText(r.start_date),
+    ...(r.completion_date ? { completionDate: cleanText(r.completion_date) } : {}),
+    ...(r.budget_notes ? { budgetNotes: cleanText(r.budget_notes) } : {}),
+    ...(r.expenditure ? { expenditure: cleanText(r.expenditure) } : {}),
+    ...(r.year ? { year: cleanText(r.year) } : {}),
+    ...(r.currency ? { currency: cleanText(r.currency) } : {}),
+    ...(r.contractor ? { contractor: cleanText(r.contractor) } : {}),
+    images: Array.isArray(r.images) ? (r.images as string[]) : [],
+    updates: Array.isArray(r.updates) ? (r.updates as Project['updates']) : [],
+    date: cleanText(r.published_date || r.start_date),
+    isFeatured: Boolean(r.is_featured),
+  };
+}
+
+export function mapLegislativeToRow(l: LegislativeRecord): Record<string, unknown> {
+  const validCat = (['Bill', 'Motion', 'Committee', 'Parliamentary Question', 'Petition'] as const).includes(l.category as LegislativeRecord['category'])
+    ? l.category
+    : 'Bill';
+  const validStatus = (['Introduced', 'Pending', 'Passed', 'Assented', 'Withdrawn'] as const).includes(l.status as LegislativeRecord['status'])
+    ? l.status
+    : 'Pending';
+  return {
+    id: l.id,
+    title: cleanText(l.title, 'Legislative Record'),
+    category: validCat,
+    status: validStatus,
+    published_date: cleanText(l.date),
+    description: cleanText(l.description),
+    document_url: nullableText(l.documentUrl),
+    source: nullableText(l.source),
+    co_sponsors: Array.isArray(l.coSponsors) ? l.coSponsors : [],
+  };
+}
+
+export function mapRowToLegislative(r: Record<string, unknown>): LegislativeRecord {
+  return {
+    id: cleanText(r.id),
+    title: cleanText(r.title),
+    category: cleanText(r.category, 'Bill') as LegislativeRecord['category'],
+    status: cleanText(r.status, 'Pending') as LegislativeRecord['status'],
+    date: cleanText(r.published_date),
+    description: cleanText(r.description),
+    ...(r.document_url ? { documentUrl: cleanText(r.document_url) } : {}),
+    ...(r.source ? { source: cleanText(r.source) } : {}),
+    ...(Array.isArray(r.co_sponsors) ? { coSponsors: r.co_sponsors as string[] } : {}),
+  };
+}
+
+export function mapProgramToRow(p: EmpowermentProgram): Record<string, unknown> {
+  const validStatus = (['Active', 'Upcoming', 'Closed'] as const).includes(p.status) ? p.status : 'Active';
+  return {
+    id: p.id,
+    title: cleanText(p.title, 'Empowerment Program'),
+    category: cleanText(p.category, 'Grants'),
+    eligibility: cleanText(p.eligibility),
+    target_beneficiaries: cleanText(p.targetBeneficiaries),
+    start_date: cleanText(p.startDate),
+    deadline: cleanText(p.deadline),
+    status: validStatus,
+    is_published: p.isPublished !== false,
+    image_url: nullableText(p.imageUrl),
+    description: cleanText(p.description),
+    requirements: Array.isArray(p.requirements) ? p.requirements : [],
+    slots_available: typeof p.slotsAvailable === 'number' && p.slotsAvailable >= 0 ? p.slotsAvailable : null,
+    required_docs: Array.isArray(p.requiredDocs) ? p.requiredDocs : [],
+    stages: Array.isArray(p.stages) ? p.stages : [],
+    grant_package: nullableText(p.grantPackage),
+    require_passport_photo: Boolean(p.requirePassportPhoto),
+    submission_instructions: nullableText(p.submissionInstructions),
+  };
+}
+
+export function mapRowToProgram(r: Record<string, unknown>): EmpowermentProgram {
+  return {
+    id: cleanText(r.id),
+    title: cleanText(r.title),
+    category: cleanText(r.category, 'Skills Acquisition') as EmpowermentProgram['category'],
+    eligibility: cleanText(r.eligibility),
+    targetBeneficiaries: cleanText(r.target_beneficiaries),
+    startDate: cleanText(r.start_date),
+    deadline: cleanText(r.deadline),
+    status: cleanText(r.status, 'Active') as EmpowermentProgram['status'],
+    isPublished: r.is_published !== false,
+    ...(r.image_url ? { imageUrl: cleanText(r.image_url) } : {}),
+    description: cleanText(r.description),
+    requirements: Array.isArray(r.requirements) ? (r.requirements as string[]) : [],
+    ...(typeof r.slots_available === 'number' ? { slotsAvailable: r.slots_available } : {}),
+    ...(Array.isArray(r.required_docs) ? { requiredDocs: r.required_docs as string[] } : {}),
+    ...(Array.isArray(r.stages) ? { stages: r.stages as string[] } : {}),
+    ...(r.grant_package ? { grantPackage: cleanText(r.grant_package) } : {}),
+    ...(typeof r.require_passport_photo === 'boolean' ? { requirePassportPhoto: r.require_passport_photo } : {}),
+    ...(r.submission_instructions ? { submissionInstructions: cleanText(r.submission_instructions) } : {}),
+  };
+}
+
+export function mapNewsToRow(n: NewsArticle): Record<string, unknown> {
+  return {
+    id: n.id,
+    title: cleanText(n.title, 'News Update'),
+    excerpt: cleanText(n.excerpt),
+    content: cleanText(n.content),
+    category: cleanText(n.category, 'Constituency News'),
+    published_date: cleanText(n.date),
+    image_url: cleanText(n.imageUrl),
+    video_url: nullableText(n.videoUrl),
+    show_on_homepage: n.showOnHomepage !== false,
+    author: cleanText(n.author, 'Media Office'),
+    is_featured: Boolean(n.isFeatured),
+    tags: Array.isArray(n.tags) ? n.tags : [],
+  };
+}
+
+export function mapRowToNews(r: Record<string, unknown>): NewsArticle {
+  return {
+    id: cleanText(r.id),
+    title: cleanText(r.title),
+    excerpt: cleanText(r.excerpt),
+    content: cleanText(r.content),
+    category: cleanText(r.category, 'Constituency News') as NewsArticle['category'],
+    date: cleanText(r.published_date),
+    imageUrl: cleanText(r.image_url),
+    ...(r.video_url ? { videoUrl: cleanText(r.video_url) } : {}),
+    showOnHomepage: r.show_on_homepage !== false,
+    author: cleanText(r.author, 'Media Office'),
+    isFeatured: Boolean(r.is_featured),
+    tags: Array.isArray(r.tags) ? (r.tags as string[]) : [],
+  };
+}
+
+export function mapGalleryToRow(g: GalleryItem): Record<string, unknown> {
+  return {
+    id: g.id,
+    title: cleanText(g.title, 'Media Item'),
+    media_type: g.type === 'video' ? 'video' : 'photo',
+    category: cleanText(g.category, 'Projects'),
+    image_url: cleanText(g.imageUrl),
+    video_url: nullableText(g.videoUrl),
+    show_on_homepage: g.showOnHomepage !== false,
+    youtube_title: nullableText(g.youtubeTitle),
+    published_date: cleanText(g.date),
+    description: cleanText(g.description),
+  };
+}
+
+export function mapRowToGallery(r: Record<string, unknown>): GalleryItem {
+  return {
+    id: cleanText(r.id),
+    title: cleanText(r.title),
+    type: r.media_type === 'video' ? 'video' : 'photo',
+    category: cleanText(r.category, 'Projects') as GalleryItem['category'],
+    imageUrl: cleanText(r.image_url),
+    ...(r.video_url ? { videoUrl: cleanText(r.video_url) } : {}),
+    showOnHomepage: r.show_on_homepage !== false,
+    ...(r.youtube_title ? { youtubeTitle: cleanText(r.youtube_title) } : {}),
+    date: cleanText(r.published_date),
+    description: cleanText(r.description),
+  };
+}
+
+export function mapContactToRow(c: ContactSubmission): Record<string, unknown> {
+  const validStatus = (['Unread', 'In Progress', 'Resolved'] as const).includes(c.status) ? c.status : 'Unread';
+  return {
+    id: c.id,
+    name: cleanText(c.name, 'Constituent'),
+    email: cleanText(c.email),
+    phone: cleanText(c.phone),
+    category: cleanText(c.category, 'General Inquiry'),
+    message: cleanText(c.message, 'Constituent enquiry'),
+    submitted_date: cleanText(c.date),
+    status: validStatus,
+  };
+}
+
+export function mapRowToContact(r: Record<string, unknown>): ContactSubmission {
+  return {
+    id: cleanText(r.id),
+    name: cleanText(r.name),
+    email: cleanText(r.email),
+    phone: cleanText(r.phone),
+    category: cleanText(r.category, 'General Inquiry') as ContactSubmission['category'],
+    message: cleanText(r.message),
+    date: cleanText(r.submitted_date),
+    status: cleanText(r.status, 'Unread') as ContactSubmission['status'],
+  };
+}
+
+export function mapApplicationToRow(
+  a: ProgramApplication,
+  knownProgramIds?: Set<string>
+): Record<string, unknown> {
+  const rawProgId = nullableText(a.programId);
+  const safeProgId = rawProgId && (!knownProgramIds || knownProgramIds.has(rawProgId)) ? rawProgId : null;
+  return {
+    id: a.id,
+    reference_number: cleanText(a.referenceNumber || `DAN-EMP-${a.id}`),
+    program_id: safeProgId,
+    program_title: cleanText(a.programTitle, 'Empowerment Program'),
+    program_category: nullableText(a.programCategory),
+    applicant_name: cleanText(a.applicantName, 'Applicant'),
+    gender: nullableText(a.gender),
+    dob: nullableText(a.dob),
+    nin: nullableText(a.nin),
+    email: cleanText(a.email),
+    phone: cleanText(a.phone, 'N/A'),
+    alt_phone: nullableText(a.altPhone),
+    lga: nullableText(a.lga),
+    ward_or_town: cleanText(a.wardOrTown),
+    residential_address: nullableText(a.residentialAddress),
+    passport_photo_url: nullableText(a.passportPhoto),
+    award_grant_package: nullableText(a.awardGrantPackage),
+    highest_education: nullableText(a.highestEducation),
+    institution_name: nullableText(a.institutionName),
+    course_of_study: nullableText(a.courseOfStudy),
+    graduation_year: nullableText(a.graduationYear),
+    employment_status: nullableText(a.employmentStatus),
+    monthly_income: nullableText(a.monthlyIncome),
+    qualifications: cleanText(a.qualifications),
+    statement: cleanText(a.statement),
+    target_grant_use: nullableText(a.targetGrantUse),
+    has_received_previous_support: nullableText(a.hasReceivedPreviousSupport),
+    previous_support_details: nullableText(a.previousSupportDetails),
+    bank_name: nullableText(a.bankName),
+    account_number: nullableText(a.accountNumber),
+    account_name: nullableText(a.accountName),
+    documents: Array.isArray(a.documents) ? a.documents : [],
+    submitted_date: cleanText(a.date),
+    submission_time: nullableText(a.submissionTime),
+    status: cleanText(a.status, 'SUBMITTED'),
+    current_stage: nullableText(a.currentStage) || cleanText(a.status, 'SUBMITTED'),
+    timeline: Array.isArray(a.timeline) ? a.timeline : [],
+    public_feedback: nullableText(a.publicFeedback),
+    notes: nullableText(a.notes),
+    verified_by: nullableText(a.verifiedBy),
+  };
+}
+
+export function mapRowToApplication(r: Record<string, unknown>): ProgramApplication {
+  return {
+    id: cleanText(r.id),
+    referenceNumber: cleanText(r.reference_number),
+    programId: cleanText(r.program_id),
+    programTitle: cleanText(r.program_title),
+    ...(r.program_category ? { programCategory: cleanText(r.program_category) } : {}),
+    applicantName: cleanText(r.applicant_name),
+    ...(r.gender ? { gender: cleanText(r.gender) as ProgramApplication['gender'] } : {}),
+    ...(r.dob ? { dob: cleanText(r.dob) } : {}),
+    ...(r.nin ? { nin: cleanText(r.nin) } : {}),
+    email: cleanText(r.email),
+    phone: cleanText(r.phone),
+    ...(r.alt_phone ? { altPhone: cleanText(r.alt_phone) } : {}),
+    ...(r.lga ? { lga: cleanText(r.lga) as ProgramApplication['lga'] } : {}),
+    wardOrTown: cleanText(r.ward_or_town),
+    ...(r.residential_address ? { residentialAddress: cleanText(r.residential_address) } : {}),
+    ...(r.passport_photo_url ? { passportPhoto: cleanText(r.passport_photo_url) } : {}),
+    ...(r.award_grant_package ? { awardGrantPackage: cleanText(r.award_grant_package) } : {}),
+    ...(r.highest_education ? { highestEducation: cleanText(r.highest_education) } : {}),
+    ...(r.institution_name ? { institutionName: cleanText(r.institution_name) } : {}),
+    ...(r.course_of_study ? { courseOfStudy: cleanText(r.course_of_study) } : {}),
+    ...(r.graduation_year ? { graduationYear: cleanText(r.graduation_year) } : {}),
+    ...(r.employment_status ? { employmentStatus: cleanText(r.employment_status) } : {}),
+    ...(r.monthly_income ? { monthlyIncome: cleanText(r.monthly_income) } : {}),
+    qualifications: cleanText(r.qualifications),
+    statement: cleanText(r.statement),
+    ...(r.target_grant_use ? { targetGrantUse: cleanText(r.target_grant_use) } : {}),
+    ...(r.has_received_previous_support
+      ? { hasReceivedPreviousSupport: cleanText(r.has_received_previous_support) as ProgramApplication['hasReceivedPreviousSupport'] }
+      : {}),
+    ...(r.previous_support_details ? { previousSupportDetails: cleanText(r.previous_support_details) } : {}),
+    ...(r.bank_name ? { bankName: cleanText(r.bank_name) } : {}),
+    ...(r.account_number ? { accountNumber: cleanText(r.account_number) } : {}),
+    ...(r.account_name ? { accountName: cleanText(r.account_name) } : {}),
+    ...(Array.isArray(r.documents) ? { documents: r.documents as ProgramApplication['documents'] } : {}),
+    date: cleanText(r.submitted_date),
+    ...(r.submission_time ? { submissionTime: cleanText(r.submission_time) } : {}),
+    status: cleanText(r.status, 'SUBMITTED') as ProgramApplication['status'],
+    ...(r.current_stage ? { currentStage: cleanText(r.current_stage) as ProgramApplication['currentStage'] } : {}),
+    ...(Array.isArray(r.timeline) ? { timeline: r.timeline as ProgramApplication['timeline'] } : {}),
+    ...(r.public_feedback ? { publicFeedback: cleanText(r.public_feedback) } : {}),
+    ...(r.notes ? { notes: cleanText(r.notes) } : {}),
+    ...(r.verified_by ? { verifiedBy: cleanText(r.verified_by) } : {}),
+  };
+}
+
+export function mapPetitionToRow(p: ProgramApplication): Record<string, unknown> {
+  return {
+    id: p.id,
+    reference_number: cleanText(p.referenceNumber || `DAN-PET-${p.id}`),
+    program_title: cleanText(p.programTitle, 'Constituency Petition'),
+    program_category: nullableText(p.programCategory) || 'Constituency Petition',
+    applicant_name: cleanText(p.applicantName, 'Petitioner'),
+    email: cleanText(p.email),
+    phone: cleanText(p.phone, 'N/A'),
+    lga: nullableText(p.lga),
+    ward_or_town: cleanText(p.wardOrTown),
+    qualifications: nullableText(p.qualifications) || 'Community Request',
+    statement: cleanText(p.statement),
+    submitted_date: cleanText(p.date),
+    submission_time: nullableText(p.submissionTime),
+    status: cleanText(p.status, 'SUBMITTED'),
+    current_stage: nullableText(p.currentStage) || cleanText(p.status, 'SUBMITTED'),
+    timeline: Array.isArray(p.timeline) ? p.timeline : [],
+    public_feedback: nullableText(p.publicFeedback),
+    notes: nullableText(p.notes),
+    verified_by: nullableText(p.verifiedBy),
+  };
+}
+
+export function mapRowToPetition(r: Record<string, unknown>): ProgramApplication {
+  return {
+    id: cleanText(r.id),
+    referenceNumber: cleanText(r.reference_number),
+    programId: 'prog-ticket-1',
+    programTitle: cleanText(r.program_title),
+    programCategory: cleanText(r.program_category, 'Constituency Petition'),
+    applicantName: cleanText(r.applicant_name),
+    email: cleanText(r.email),
+    phone: cleanText(r.phone),
+    ...(r.lga ? { lga: cleanText(r.lga) as ProgramApplication['lga'] } : {}),
+    wardOrTown: cleanText(r.ward_or_town),
+    qualifications: cleanText(r.qualifications, 'Community Request'),
+    statement: cleanText(r.statement),
+    date: cleanText(r.submitted_date),
+    ...(r.submission_time ? { submissionTime: cleanText(r.submission_time) } : {}),
+    status: cleanText(r.status, 'SUBMITTED') as ProgramApplication['status'],
+    ...(r.current_stage ? { currentStage: cleanText(r.current_stage) as ProgramApplication['currentStage'] } : {}),
+    ...(Array.isArray(r.timeline) ? { timeline: r.timeline as ProgramApplication['timeline'] } : {}),
+    ...(r.public_feedback ? { publicFeedback: cleanText(r.public_feedback) } : {}),
+    ...(r.notes ? { notes: cleanText(r.notes) } : {}),
+    ...(r.verified_by ? { verifiedBy: cleanText(r.verified_by) } : {}),
+  };
+}
+
+export function mapTopicToRow(t: TownHallTopic): Record<string, unknown> {
+  const validStatus = (['Open', 'Under Review', 'Scheduled for Debate'] as const).includes(t.status) ? t.status : 'Open';
+  return {
+    id: t.id,
+    title: cleanText(t.title, 'Community Topic'),
+    category: cleanText(t.category, 'General'),
+    description: cleanText(t.description),
+    author: cleanText(t.author, 'Constituent'),
+    topic_date: cleanText(t.date),
+    votes: Math.max(0, Number(t.votes || 0)),
+    comments_count: Math.max(0, Number(t.commentsCount ?? (Array.isArray(t.comments) ? t.comments.length : 0))),
+    status: validStatus,
+  };
+}
+
+export function mapAdminUserToRow(u: StoredAdminUser): Record<string, unknown> {
+  return {
+    id: u.id,
+    email: u.email.trim().toLowerCase(),
+    full_name: cleanText(u.name, u.email),
+    admin_role: u.role,
+    status: u.status === 'Inactive' ? 'Inactive' : 'Active',
+    permissions: cleanText(u.permissions),
+    must_change_password: Boolean(u.mustChangePassword),
+    failed_attempts: Math.max(0, Number(u.failedAttempts || 0)),
+    locked_until: coerceIsoTimestamp(u.lockedUntil, false),
+    last_login_at: coerceIsoTimestamp(u.lastLoginAt, false),
+    password_updated_at: coerceIsoTimestamp(u.passwordUpdatedAt, false),
+    created_at: coerceIsoTimestamp(u.createdAt, true),
+    password_hash: u.passwordHash || null,
+    password_salt: u.salt || null,
+    rotated_env_fingerprint: u.rotatedEnvFingerprint || null,
+    recovery_code_hashes: Array.isArray(u.recoveryCodeHashes) ? u.recoveryCodeHashes : [],
+    recovery_failed_attempts: Math.max(0, Number(u.recoveryFailedAttempts || 0)),
+    recovery_locked_until: coerceIsoTimestamp(u.recoveryLockedUntil, false),
+  };
+}
+
+export function mapRowToAdminUser(r: Record<string, unknown>): StoredAdminUser {
+  return {
+    id: cleanText(r.id),
+    email: cleanText(r.email).toLowerCase(),
+    name: cleanText(r.full_name, cleanText(r.email)),
+    role: cleanText(r.admin_role, 'Content Manager') as StoredAdminUser['role'],
+    status: r.status === 'Inactive' ? 'Inactive' : 'Active',
+    permissions: cleanText(r.permissions),
+    passwordHash: r.password_hash ? cleanText(r.password_hash) : null,
+    salt: r.password_salt ? cleanText(r.password_salt) : null,
+    mustChangePassword: Boolean(r.must_change_password),
+    failedAttempts: Number(r.failed_attempts || 0),
+    lockedUntil: r.locked_until ? Date.parse(String(r.locked_until)) || null : null,
+    recoveryFailedAttempts: Number(r.recovery_failed_attempts || 0),
+    recoveryLockedUntil: r.recovery_locked_until ? Date.parse(String(r.recovery_locked_until)) || null : null,
+    lastLoginAt: r.last_login_at ? cleanText(r.last_login_at) : null,
+    passwordUpdatedAt: r.password_updated_at ? cleanText(r.password_updated_at) : null,
+    createdAt: cleanText(r.created_at, new Date().toISOString()),
+    rotatedEnvFingerprint: r.rotated_env_fingerprint ? cleanText(r.rotated_env_fingerprint) : null,
+    recoveryCodeHashes: Array.isArray(r.recovery_code_hashes)
+      ? (r.recovery_code_hashes as StoredAdminUser['recoveryCodeHashes'])
+      : [],
+  };
+}
+
+export function mapAgentToRow(
+  a: StoredAgentRecord,
+  knownElectionIds?: Set<string>
+): Record<string, unknown> {
+  const emailTrimmed = nullableText(a.email)?.toLowerCase() || null;
+  const authLoginEmail = emailTrimmed || `${a.id}@agents.danmajeyabo.local`;
+  const rawElecId = nullableText(a.electionId);
+  const safeElecId = rawElecId && (!knownElectionIds || knownElectionIds.has(rawElecId)) ? rawElecId : null;
+
+  return {
+    id: a.id,
+    election_id: safeElecId,
+    created_by_admin_id: null,
+    agent_name: cleanText(a.agentName, 'Polling Unit Agent'),
+    full_name: nullableText(a.fullName),
+    gender: a.gender === 'Male' || a.gender === 'Female' || a.gender === 'Other' ? a.gender : null,
+    phone: cleanText(a.phone),
+    email: emailTrimmed,
+    auth_login_email: authLoginEmail,
+    local_government: cleanText(a.localGovernment, 'Yabo'),
+    ward: cleanText(a.ward, 'Yabo Central Ward'),
+    polling_unit_name: cleanText(a.pollingUnitName, 'Polling Unit'),
+    polling_unit_code: cleanText(a.pollingUnitCode, a.id),
+    unique_token: cleanText(a.uniqueToken, a.id),
+    party_name: cleanText(a.partyName, 'APC'),
+    designation: cleanText(a.designation, 'Polling Unit Agent'),
+    date_of_birth: nullableText(a.dateOfBirth),
+    nin: nullableText(a.nin),
+    voters_card_number: nullableText(a.votersCardNumber),
+    residential_address: nullableText(a.residentialAddress),
+    emergency_contact: nullableText(a.emergencyContact),
+    passport_photo_url: nullableText(a.passportPhotoUrl),
+    status: cleanText(a.status, 'PENDING'),
+    id_card_status: cleanText(a.idCardStatus, 'NOT_ENROLLED'),
+    id_card_number: nullableText(a.idCardNumber),
+    id_card_submitted_at: coerceIsoTimestamp(a.idCardSubmittedAt, false),
+    id_card_reviewed_at: coerceIsoTimestamp(a.idCardReviewedAt, false),
+    id_card_reviewed_by: nullableText(a.idCardReviewedBy),
+    id_card_admin_notes: nullableText(a.idCardAdminNotes),
+    is_used: Boolean(a.isUsed),
+    activated_at: coerceIsoTimestamp(a.activatedAt, false),
+    password_updated_at: coerceIsoTimestamp(a.passwordUpdatedAt, false),
+    last_login_at: coerceIsoTimestamp(a.lastLoginAt, false),
+    created_at: coerceIsoTimestamp(a.createdAt, true),
+    password_hash: a.passwordHash || null,
+    password_salt: a.passwordSalt || null,
+    encrypted_password: a.encryptedPassword || null,
+    auth_user_id: nullableText(a.ownerUid),
+  };
+}
+
+export function mapRowToAgent(r: Record<string, unknown>): StoredAgentRecord {
+  const tok = cleanText(r.unique_token);
+  const wardStr = cleanText(r.ward);
+  return {
+    id: cleanText(r.id),
+    ...(r.election_id ? { electionId: cleanText(r.election_id) } : {}),
+    agentName: cleanText(r.agent_name),
+    ...(r.full_name ? { fullName: cleanText(r.full_name) } : {}),
+    ...(r.gender ? { gender: cleanText(r.gender) as 'Male' | 'Female' | 'Other' } : {}),
+    phone: cleanText(r.phone),
+    ...(r.email ? { email: cleanText(r.email) } : {}),
+    localGovernment: cleanText(r.local_government),
+    ward: wardStr,
+    wardName: wardStr,
+    pollingUnitName: cleanText(r.polling_unit_name),
+    pollingUnitCode: cleanText(r.polling_unit_code),
+    uniqueToken: tok,
+    token: tok,
+    password: '',
+    partyName: cleanText(r.party_name, 'APC'),
+    designation: cleanText(r.designation, 'Polling Unit Agent'),
+    ...(r.date_of_birth ? { dateOfBirth: cleanText(r.date_of_birth) } : {}),
+    ...(r.nin ? { nin: cleanText(r.nin) } : {}),
+    ...(r.voters_card_number ? { votersCardNumber: cleanText(r.voters_card_number) } : {}),
+    ...(r.residential_address ? { residentialAddress: cleanText(r.residential_address) } : {}),
+    ...(r.emergency_contact ? { emergencyContact: cleanText(r.emergency_contact) } : {}),
+    ...(r.passport_photo_url ? { passportPhotoUrl: cleanText(r.passport_photo_url) } : {}),
+    status: cleanText(r.status, 'PENDING') as StoredAgentRecord['status'],
+    idCardStatus: cleanText(r.id_card_status, 'NOT_ENROLLED') as StoredAgentRecord['idCardStatus'],
+    ...(r.id_card_number ? { idCardNumber: cleanText(r.id_card_number) } : {}),
+    ...(r.id_card_submitted_at ? { idCardSubmittedAt: cleanText(r.id_card_submitted_at) } : {}),
+    ...(r.id_card_reviewed_at ? { idCardReviewedAt: cleanText(r.id_card_reviewed_at) } : {}),
+    ...(r.id_card_reviewed_by ? { idCardReviewedBy: cleanText(r.id_card_reviewed_by) } : {}),
+    ...(r.id_card_admin_notes ? { idCardAdminNotes: cleanText(r.id_card_admin_notes) } : {}),
+    isUsed: Boolean(r.is_used),
+    ...(r.activated_at ? { activatedAt: cleanText(r.activated_at) } : {}),
+    ...(r.password_updated_at ? { passwordUpdatedAt: cleanText(r.password_updated_at) } : {}),
+    ...(r.last_login_at ? { lastLoginAt: cleanText(r.last_login_at) } : {}),
+    createdAt: cleanText(r.created_at, new Date().toISOString()),
+    ...(r.updated_at ? { updatedAt: cleanText(r.updated_at) } : {}),
+    ...(r.password_hash ? { passwordHash: cleanText(r.password_hash) } : {}),
+    ...(r.password_salt ? { passwordSalt: cleanText(r.password_salt) } : {}),
+    ...(r.encrypted_password ? { encryptedPassword: cleanText(r.encrypted_password) } : {}),
+    ...(r.auth_user_id ? { ownerUid: cleanText(r.auth_user_id) } : {}),
+  };
+}
+
+export function mapIdCardToRow(c: AgentIdCardRecord): Record<string, unknown> {
+  return {
+    id: c.id,
+    agent_id: c.agentId,
+    card_number: c.cardNumber,
+    full_name: cleanText(c.fullName, 'Agent'),
+    gender: cleanText(c.gender, 'Male'),
+    phone: cleanText(c.phone),
+    party_name: cleanText(c.partyName, 'APC'),
+    designation: cleanText(c.designation, 'Polling Unit Agent'),
+    local_government: cleanText(c.localGovernment, 'Yabo'),
+    ward: cleanText(c.ward, 'Yabo Central Ward'),
+    polling_unit_name: cleanText(c.pollingUnitName, 'Polling Unit'),
+    polling_unit_code: cleanText(c.pollingUnitCode, c.agentId),
+    passport_photo_url: cleanText(c.passportPhotoUrl),
+    verification_status: cleanText(c.verificationStatus, 'PENDING_APPROVAL'),
+    issue_date: coerceIsoDate(c.issueDate, 0),
+    expiry_date: coerceIsoDate(c.expiryDate, 730),
+    qr_verification_token: c.qrVerificationToken,
+    admin_notes: nullableText(c.adminNotes),
+    history: Array.isArray(c.history) ? c.history : [],
+    created_at: coerceIsoTimestamp(c.createdAt, true),
+  };
+}
+
+export function mapIdCardToVerificationRow(c: AgentIdCardRecord): Record<string, unknown> {
+  return {
+    token: c.qrVerificationToken,
+    card_number: c.cardNumber,
+    agent_display_name: cleanText(c.fullName, 'Agent'),
+    party_name: cleanText(c.partyName, 'APC'),
+    designation: cleanText(c.designation, 'Polling Unit Agent'),
+    local_government: cleanText(c.localGovernment, 'Yabo'),
+    ward: cleanText(c.ward, 'Yabo Central Ward'),
+    polling_unit_name: cleanText(c.pollingUnitName, 'Polling Unit'),
+    verification_status: cleanText(c.verificationStatus, 'PENDING_APPROVAL'),
+    issue_date: coerceIsoDate(c.issueDate, 0),
+    expiry_date: coerceIsoDate(c.expiryDate, 730),
+  };
+}
+
+export function mapRowToIdCard(r: Record<string, unknown>): AgentIdCardRecord {
+  return {
+    id: cleanText(r.id),
+    agentId: cleanText(r.agent_id),
+    cardNumber: cleanText(r.card_number),
+    fullName: cleanText(r.full_name),
+    gender: cleanText(r.gender, 'Male'),
+    phone: cleanText(r.phone),
+    partyName: cleanText(r.party_name, 'APC'),
+    designation: cleanText(r.designation, 'Polling Unit Agent'),
+    localGovernment: cleanText(r.local_government),
+    ward: cleanText(r.ward),
+    pollingUnitName: cleanText(r.polling_unit_name),
+    pollingUnitCode: cleanText(r.polling_unit_code),
+    passportPhotoUrl: cleanText(r.passport_photo_url),
+    verificationStatus: cleanText(r.verification_status, 'PENDING_APPROVAL') as AgentIdCardRecord['verificationStatus'],
+    issueDate: cleanText(r.issue_date),
+    expiryDate: cleanText(r.expiry_date),
+    qrVerificationToken: cleanText(r.qr_verification_token),
+    ...(r.admin_notes ? { adminNotes: cleanText(r.admin_notes) } : {}),
+    history: Array.isArray(r.history) ? (r.history as AgentIdCardRecord['history']) : [],
+    createdAt: cleanText(r.created_at, new Date().toISOString()),
+    updatedAt: cleanText(r.updated_at, new Date().toISOString()),
+  };
+}
+
+export function mapElectionReportToRow(
+  rep: Record<string, unknown>,
+  knownAgentIds?: Set<string>,
+  defaultElectionId = 'elec-2026-yabo-shagari'
+): Record<string, unknown> {
+  const rawAgentId = nullableText(rep.agentId);
+  const safeAgentId = rawAgentId && (!knownAgentIds || knownAgentIds.has(rawAgentId)) ? rawAgentId : null;
+  const totalRegistered = Math.max(0, Number(rep.totalRegisteredVoters || 0));
+  const totalAccredited = Math.min(totalRegistered, Math.max(0, Number(rep.totalAccreditedVoters || 0)));
+  const rejectedVotes = Math.max(0, Number(rep.rejectedVotes || 0));
+  const totalValid = Math.max(0, Number(rep.totalValidVotes || 0));
+
+  return {
+    id: cleanText(rep.id),
+    election_id: cleanText(rep.electionId, defaultElectionId),
+    agent_id: safeAgentId,
+    link_token: cleanText(rep.linkId, cleanText(rep.linkToken, cleanText(rep.id))),
+    agent_name: cleanText(rep.agentName, 'Agent'),
+    ward: cleanText(rep.ward),
+    local_government: cleanText(rep.localGovernment),
+    polling_unit_name: cleanText(rep.pollingUnitName),
+    polling_unit_code: cleanText(rep.pollingUnitCode),
+    phone: cleanText(rep.phone),
+    total_registered_voters: totalRegistered,
+    total_accredited_voters: totalAccredited,
+    total_valid_votes: totalValid,
+    rejected_votes: rejectedVotes,
+    danmaje_votes: Math.max(0, Number(rep.danmajeVotes || 0)),
+    danmaje_party_name: cleanText(rep.danmajePartyName, 'APC'),
+    opponent_votes: Math.max(0, Number(rep.opponentVotes || 0)),
+    opponent_party_name: cleanText(rep.opponentPartyName, 'PDP'),
+    other_party_votes: Math.max(0, Number(rep.otherPartyVotes || 0)),
+    other_party_name: cleanText(rep.otherPartyName, 'Other Parties'),
+    ec8a_photo_url: nullableText(rep.ec8aPhotoUrl),
+    evidence_verified_status: cleanText(rep.evidenceVerifiedStatus, 'PENDING'),
+    verification_status: cleanText(rep.verificationStatus, 'PENDING'),
+    notes: nullableText(rep.notes),
+    inquiry_details: nullableText(rep.inquiryDetails),
+    incidents_reported: nullableText(rep.incidentsReported),
+    audit_notes: nullableText(rep.auditNotes),
+    admin_response: nullableText(rep.adminResponse),
+    reviewed_by: nullableText((rep.adminRespondedBy || rep.reviewedBy) as string | undefined),
+    reviewed_at: coerceIsoTimestamp((rep.adminRespondedAt || rep.reviewedAt) as string | undefined, false),
+    submitted_at: coerceIsoTimestamp(rep.submittedAt as string | undefined, true),
+  };
+}
+
+export function mapRowToElectionReport(r: Record<string, unknown>): Record<string, unknown> {
+  const linkVal = cleanText(r.link_token);
+  return {
+    id: cleanText(r.id),
+    electionId: cleanText(r.election_id),
+    ...(r.agent_id ? { agentId: cleanText(r.agent_id) } : {}),
+    linkId: linkVal,
+    linkToken: linkVal,
+    agentName: cleanText(r.agent_name),
+    ward: cleanText(r.ward),
+    localGovernment: cleanText(r.local_government),
+    pollingUnitName: cleanText(r.polling_unit_name),
+    pollingUnitCode: cleanText(r.polling_unit_code),
+    phone: cleanText(r.phone),
+    totalRegisteredVoters: Number(r.total_registered_voters || 0),
+    totalAccreditedVoters: Number(r.total_accredited_voters || 0),
+    totalValidVotes: Number(r.total_valid_votes || 0),
+    rejectedVotes: Number(r.rejected_votes || 0),
+    danmajeVotes: Number(r.danmaje_votes || 0),
+    danmajePartyName: cleanText(r.danmaje_party_name, 'APC'),
+    opponentVotes: Number(r.opponent_votes || 0),
+    opponentPartyName: cleanText(r.opponent_party_name, 'PDP'),
+    otherPartyVotes: Number(r.other_party_votes || 0),
+    otherPartyName: cleanText(r.other_party_name, 'Other Parties'),
+    ...(r.ec8a_photo_url ? { ec8aPhotoUrl: cleanText(r.ec8a_photo_url) } : {}),
+    evidenceVerifiedStatus: cleanText(r.evidence_verified_status, 'PENDING'),
+    verificationStatus: cleanText(r.verification_status, 'PENDING'),
+    ...(r.notes ? { notes: cleanText(r.notes) } : {}),
+    ...(r.inquiry_details ? { inquiryDetails: cleanText(r.inquiry_details) } : {}),
+    ...(r.incidents_reported ? { incidentsReported: cleanText(r.incidents_reported) } : {}),
+    ...(r.audit_notes ? { auditNotes: cleanText(r.audit_notes) } : {}),
+    ...(r.admin_response ? { adminResponse: cleanText(r.admin_response) } : {}),
+    ...(r.reviewed_by ? { adminRespondedBy: cleanText(r.reviewed_by), reviewedBy: cleanText(r.reviewed_by) } : {}),
+    ...(r.reviewed_at ? { adminRespondedAt: cleanText(r.reviewed_at), reviewedAt: cleanText(r.reviewed_at) } : {}),
+    submittedAt: cleanText(r.submitted_at, cleanText(r.created_at)),
+  };
+}
+
+// ==================== HIGH-LEVEL SUPABASE WRITE OPERATIONS ====================
+
+export async function syncPortalSettingToSupabase(key: string, payload: unknown, updatedBy = 'admin'): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('portal_settings', {
+    key,
+    payload,
+    updated_by: updatedBy,
+  }, 'key');
+}
+
+export async function syncProjectToSupabase(project: Project): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('projects', mapProjectToRow(project));
+}
+
+export async function deleteProjectFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('projects', 'id', id);
+}
+
+export async function syncLegislativeToSupabase(item: LegislativeRecord): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('legislative_records', mapLegislativeToRow(item));
+}
+
+export async function deleteLegislativeFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('legislative_records', 'id', id);
+}
+
+export async function syncProgramToSupabase(item: EmpowermentProgram): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('empowerment_programs', mapProgramToRow(item));
+}
+
+export async function deleteProgramFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('empowerment_programs', 'id', id);
+}
+
+export async function syncNewsToSupabase(item: NewsArticle): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('news_articles', mapNewsToRow(item));
+}
+
+export async function deleteNewsFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('news_articles', 'id', id);
+}
+
+export async function syncGalleryToSupabase(item: GalleryItem): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('gallery_items', mapGalleryToRow(item));
+}
+
+export async function deleteGalleryFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('gallery_items', 'id', id);
+}
+
+export async function syncContactToSupabase(item: ContactSubmission): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('contact_submissions', mapContactToRow(item));
+}
+
+export async function deleteContactFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('contact_submissions', 'id', id);
+}
+
+export async function syncApplicationToSupabase(item: ProgramApplication): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('program_applications', mapApplicationToRow(item));
+}
+
+export async function deleteApplicationFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('program_applications', 'id', id);
+}
+
+export async function syncPetitionToSupabase(item: ProgramApplication): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('citizen_petitions', mapPetitionToRow(item));
+}
+
+export async function deletePetitionFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('citizen_petitions', 'id', id);
+}
+
+export async function syncDraftToSupabase(draft: {
+  draftKey: string;
+  programId: string;
+  step: number;
+  data: Record<string, unknown>;
+  savedAt: string;
+}): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('application_drafts', {
+    draft_key: draft.draftKey,
+    program_id: nullableText(draft.programId),
+    step: Math.max(1, Number(draft.step || 1)),
+    data: draft.data || {},
+  }, 'draft_key');
+}
+
+export async function deleteDraftFromSupabase(draftKey: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('application_drafts', 'draft_key', draftKey);
+}
+
+export async function syncTopicToSupabase(topic: TownHallTopic): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('town_hall_topics', mapTopicToRow(topic));
+  if (Array.isArray(topic.comments) && topic.comments.length > 0) {
+    await supabaseUpsert(
+      'town_hall_comments',
+      topic.comments.map((c) => ({
+        id: c.id,
+        topic_id: topic.id,
+        author: cleanText(c.author, 'Constituent'),
+        comment_text: cleanText(c.text, 'Comment'),
+        comment_date: cleanText(c.date),
+        is_verified_constituent: Boolean(c.isVerifiedConstituent),
+      }))
+    );
+  }
+}
+
+export async function deleteTopicFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('town_hall_topics', 'id', id);
+}
+
+export async function syncMediaEngagementToSupabase(item: MediaEngagementItem): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('media_engagement', {
+    media_id: item.mediaId,
+    views: Math.max(0, Number(item.views || 0)),
+    likes: Math.max(0, Number(item.likes || 0)),
+    comments_count: Array.isArray(item.comments) ? item.comments.length : 0,
+  }, 'media_id');
+
+  if (Array.isArray(item.comments) && item.comments.length > 0) {
+    await supabaseUpsert(
+      'media_comments',
+      item.comments.map((c) => ({
+        id: c.id,
+        media_id: item.mediaId,
+        author: cleanText(c.author, 'Constituent'),
+        ward: cleanText(c.ward),
+        comment_text: cleanText(c.text, 'Comment'),
+        display_date: cleanText(c.date),
+        likes: Math.max(0, Number(c.likes || 0)),
+      }))
+    );
+  }
+}
+
+export async function syncAnalyticsToSupabase(analytics: AnalyticsStateShape): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await syncPortalSettingToSupabase('analytics_meta', {
+    baselineDate: analytics.baselineDate,
+    totalPageViews: analytics.totalPageViews,
+    totalVisits: analytics.totalVisits,
+    uniqueVisitors: (analytics.uniqueVisitors || []).slice(-500),
+    topPages: analytics.topPages || {},
+    deviceCategories: analytics.deviceCategories || { desktop: 0, mobile: 0, tablet: 0 },
+    trafficSources: analytics.trafficSources || {},
+    recentActivity: (analytics.recentActivity || []).slice(0, 50),
+  }, 'analytics');
+
+  const dailyRows = Object.entries(analytics.dailyVisits || {})
+    .filter(([k]) => /^\d{4}-\d{2}-\d{2}$/.test(k))
+    .slice(-90)
+    .map(([dateKey, d]) => ({
+      date_key: dateKey,
+      views: Math.max(0, Number(d.views || 0)),
+      visits: Math.max(0, Number(d.visits || 0)),
+      device_desktop: Number(analytics.deviceCategories?.desktop || 0),
+      device_mobile: Number(analytics.deviceCategories?.mobile || 0),
+      device_tablet: Number(analytics.deviceCategories?.tablet || 0),
+      top_pages: analytics.topPages || {},
+      traffic_sources: analytics.trafficSources || {},
+    }));
+  if (dailyRows.length > 0) {
+    await supabaseUpsert('site_analytics_daily', dailyRows, 'date_key');
+  }
+
+  const latestEvent = analytics.recentActivity?.[0];
+  if (latestEvent) {
+    await supabaseUpsert('site_analytics_events', {
+      id: latestEvent.id,
+      path: cleanText(latestEvent.path, '/'),
+      title: cleanText(latestEvent.title),
+      device: normalizeDevice(latestEvent.device),
+      source: cleanText(latestEvent.source, 'Direct'),
+      visitor_id_short: cleanText(latestEvent.visitorIdShort),
+      created_at: coerceIsoTimestamp(latestEvent.timestamp, true),
+    });
+  }
+}
+
+export async function syncAdminUserToSupabase(u: StoredAdminUser): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('admin_users', mapAdminUserToRow(u));
+}
+
+export async function deleteAdminUserFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('admin_users', 'id', id);
+}
+
+export async function syncAuthAuditLogToSupabase(entry: AuthAuditLog): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('auth_audit_logs', {
+    id: entry.id,
+    actor_email: cleanText(entry.email, 'system'),
+    actor_role: cleanText(entry.role, 'System'),
+    action: cleanText(entry.action),
+    status: entry.status === 'WARNING' || entry.status === 'BLOCKED' ? entry.status : 'SUCCESS',
+    ip_address: nullableText(entry.ip),
+    details: cleanText(entry.details),
+    created_at: coerceIsoTimestamp(entry.timestamp, true),
+  });
+}
+
+export async function syncBlockedIpToSupabase(record: BlockedIpRecord): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('blocked_ips', {
+    ip_address: record.ip,
+    reason: cleanText(record.reason),
+    blocked_by: cleanText(record.blockedBy, 'admin'),
+    created_at: coerceIsoTimestamp(record.blockedAt, true),
+  }, 'ip_address');
+}
+
+export async function deleteBlockedIpFromSupabase(ip: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('blocked_ips', 'ip_address', ip);
+}
+
+// ==================== ELECTION WRITES ====================
+
+export async function syncElectionMasterToSupabase(state: ElectionDatabaseState): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  if (state.elections.length > 0) {
+    await supabaseUpsert('elections', state.elections.map((e) => ({
+      id: e.id,
+      title: e.title,
+      constituency: e.constituency,
+      election_type: e.electionType,
+      election_date: coerceIsoDate(e.electionDate, 0),
+      status: e.status,
+    })));
+  }
+  if (state.politicalParties.length > 0) {
+    await supabaseUpsert('political_parties', state.politicalParties.map((p) => ({
+      id: p.id,
+      code: p.code,
+      name: p.name,
+      color_hex: p.colorHex || '#103C2E',
+      logo_url: nullableText(p.logoUrl),
+    })));
+  }
+  if (state.candidates.length > 0) {
+    await supabaseUpsert('candidates', state.candidates.map((c) => ({
+      id: c.id,
+      election_id: c.electionId,
+      party_id: c.partyId,
+      party_code: c.partyCode,
+      full_name: c.fullName,
+      is_primary_candidate: Boolean(c.isPrimaryCandidate),
+    })));
+  }
+  if (state.lgas.length > 0) {
+    await supabaseUpsert('lgas', state.lgas.map((l) => ({
+      id: l.id,
+      name: l.name,
+      state: l.state || 'Sokoto',
+      code: l.code,
+    })));
+  }
+  if (state.wards.length > 0) {
+    await supabaseUpsert('wards', state.wards.map((w) => ({
+      id: w.id,
+      lga_id: w.lgaId,
+      lga_name: w.lgaName,
+      name: w.name,
+      code: w.code,
+    })));
+  }
+  if (state.pollingUnits.length > 0) {
+    await supabaseUpsert('polling_units', state.pollingUnits.map((pu) => ({
+      id: pu.id,
+      lga_id: pu.lgaId,
+      ward_id: pu.wardId,
+      lga_name: pu.lgaName,
+      ward_name: pu.wardName,
+      name: pu.name,
+      code: pu.code,
+      registered_voters: Math.max(0, Number(pu.registeredVoters || 0)),
+    })));
+  }
+}
+
+export async function syncAgentToSupabase(
+  agent: StoredAgentRecord,
+  assignment?: AgentAssignmentRecord
+): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('polling_unit_agents', mapAgentToRow(agent));
+  if (assignment) {
+    await supabaseUpsert('agent_assignments', {
+      id: assignment.id,
+      agent_id: assignment.agentId,
+      election_id: assignment.electionId,
+      lga_id: nullableText(assignment.lgaId),
+      ward_id: nullableText(assignment.wardId),
+      polling_unit_id: nullableText(assignment.pollingUnitId),
+      status: assignment.status || 'ACTIVE',
+    });
+  }
+}
+
+export async function deleteAgentFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('polling_unit_agents', 'id', id);
+}
+
+export async function syncAgentIdCardToSupabase(card: AgentIdCardRecord): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('agent_id_cards', mapIdCardToRow(card));
+  await supabaseUpsert('agent_card_verifications', mapIdCardToVerificationRow(card), 'token');
+}
+
+export async function syncElectionReportToSupabase(
+  report: Record<string, unknown>,
+  scores?: CandidateVoteScoreRecord[],
+  ec8aDoc?: Ec8aDocumentRecord
+): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('election_reports', mapElectionReportToRow(report));
+  if (Array.isArray(scores) && scores.length > 0) {
+    await supabaseUpsert(
+      'candidate_vote_scores',
+      scores.map((s) => ({
+        id: s.id,
+        report_id: s.reportId,
+        election_id: s.electionId,
+        candidate_id: s.candidateId,
+        party_code: s.partyCode,
+        votes: Math.max(0, Number(s.votes || 0)),
+      }))
+    );
+  }
+  if (ec8aDoc) {
+    await syncEc8aDocumentToSupabase(ec8aDoc);
+  }
+}
+
+export async function syncEc8aDocumentToSupabase(doc: Ec8aDocumentRecord): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('ec8a_documents', {
+    id: doc.id,
+    report_id: doc.reportId,
+    agent_id: nullableText(doc.agentId),
+    election_id: doc.electionId,
+    polling_unit_code: doc.pollingUnitCode,
+    polling_unit_name: doc.pollingUnitName,
+    ward: doc.ward,
+    local_government: doc.localGovernment,
+    file_url: doc.fileUrl,
+    storage_path: doc.storagePath,
+    sha256: doc.sha256,
+    verification_status: doc.verificationStatus,
+    review_notes: nullableText(doc.reviewNotes),
+    reviewed_by: nullableText(doc.reviewedBy),
+    reviewed_at: coerceIsoTimestamp(doc.reviewedAt, false),
+  });
+}
+
+export async function syncElectionIncidentToSupabase(inc: {
+  id: string;
+  agentId?: string;
+  pollingUnitCode: string;
+  pollingUnitName: string;
+  ward?: string;
+  localGovernment?: string;
+  category: string;
+  severity: string;
+  description: string;
+  status: string;
+  adminResponse?: string;
+  respondedBy?: string;
+  respondedAt?: string;
+  adminRespondedBy?: string;
+  adminRespondedAt?: string;
+  createdAt?: string;
+  submittedAt?: string;
+}): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('election_incidents', {
+    id: inc.id,
+    agent_id: nullableText(inc.agentId),
+    polling_unit_code: cleanText(inc.pollingUnitCode),
+    polling_unit_name: cleanText(inc.pollingUnitName),
+    ward: cleanText(inc.ward),
+    local_government: cleanText(inc.localGovernment),
+    category: cleanText(inc.category, 'Logistics'),
+    severity: (['Low', 'Medium', 'High', 'Critical'] as const).includes(inc.severity as 'Low' | 'Medium' | 'High' | 'Critical')
+      ? inc.severity
+      : 'Medium',
+    description: cleanText(inc.description, 'Incident report'),
+    status: (['OPEN', 'ACKNOWLEDGED', 'RESOLVED'] as const).includes(inc.status as 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED')
+      ? inc.status
+      : 'OPEN',
+    admin_response: nullableText(inc.adminResponse),
+    responded_by: nullableText(inc.adminRespondedBy || inc.respondedBy),
+    responded_at: coerceIsoTimestamp(inc.adminRespondedAt || inc.respondedAt, false),
+    created_at: coerceIsoTimestamp(inc.createdAt || inc.submittedAt, true),
+  });
+}
+
+export async function syncNotificationToSupabase(n: NotificationRecord): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('notifications', {
+    id: n.id,
+    recipient_id: n.recipientId,
+    recipient_role: n.recipientRole === 'ADMIN' ? 'ADMIN' : 'AGENT',
+    title: n.title,
+    message: n.message,
+    category: n.category || 'GENERAL',
+    is_read: Boolean(n.isRead),
+    created_at: coerceIsoTimestamp(n.createdAt, true),
+  });
+}
+
+export async function syncVerificationRecordToSupabase(v: VerificationRecordEntry): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('verification_records', {
+    id: v.id,
+    target_type: v.targetType,
+    target_id: v.targetId,
+    agent_id: nullableText(v.agentId),
+    decision: v.decision,
+    reviewer_email: v.reviewerEmail,
+    notes: cleanText(v.notes),
+    created_at: coerceIsoTimestamp(v.createdAt, true),
+  });
+}
+
+export async function syncElectionAuditLogToSupabase(a: ElectionAuditEntry): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('election_audit_logs', {
+    id: a.id,
+    actor_email: a.actorEmail,
+    actor_role: a.actorRole,
+    action: a.action,
+    entity_type: a.entityType,
+    entity_id: a.entityId,
+    status: a.status,
+    ip_address: nullableText(a.ip),
+    details: cleanText(a.details),
+    created_at: coerceIsoTimestamp(a.createdAt, true),
+  });
+}
+
+// ==================== BACKUPS IN POSTGRESQL ====================
+
+export async function saveBackupToSupabase(snapshot: {
+  id: string;
+  createdAt: string;
+  dateKey: string;
+  trigger: 'manual' | 'scheduled' | 'pre-restore';
+  createdBy: string;
+  sizeBytes: number;
+  sha256: string;
+  recordCounts: Record<string, number>;
+  data: Record<string, unknown>;
+}): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('portal_backups', {
+    id: snapshot.id,
+    date_key: coerceIsoDate(snapshot.dateKey, 0),
+    checksum: snapshot.sha256,
+    trigger_type: snapshot.trigger,
+    size_bytes: Math.max(0, Number(snapshot.sizeBytes || 0)),
+    record_counts: snapshot.recordCounts || {},
+    payload_json: snapshot.data || {},
+    created_by: cleanText(snapshot.createdBy, 'system'),
+    created_at: coerceIsoTimestamp(snapshot.createdAt, true),
+  });
+}
+
+export async function listBackupsFromSupabase(): Promise<Array<{
+  id: string;
+  createdAt: string;
+  dateKey: string;
+  trigger: 'manual' | 'scheduled' | 'pre-restore';
+  createdBy: string;
+  sizeBytes: number;
+  sha256: string;
+  recordCounts: Record<string, number>;
+}>> {
+  if (!isSupabaseDbReady()) return [];
+  const rows = await supabaseSelectAll<Record<string, unknown>>('portal_backups', 'order=created_at.desc');
+  return rows.map((r) => ({
+    id: cleanText(r.id),
+    createdAt: cleanText(r.created_at),
+    dateKey: cleanText(r.date_key),
+    trigger: cleanText(r.trigger_type, 'manual') as 'manual' | 'scheduled' | 'pre-restore',
+    createdBy: cleanText(r.created_by, 'system'),
+    sizeBytes: Number(r.size_bytes || 0),
+    sha256: cleanText(r.checksum),
+    recordCounts: (r.record_counts && typeof r.record_counts === 'object' ? r.record_counts : {}) as Record<string, number>,
+  }));
+}
+
+export async function getBackupFromSupabase(id: string): Promise<{
+  id: string;
+  createdAt: string;
+  dateKey: string;
+  trigger: 'manual' | 'scheduled' | 'pre-restore';
+  createdBy: string;
+  sizeBytes: number;
+  sha256: string;
+  recordCounts: Record<string, number>;
+  data: Record<string, unknown>;
+} | null> {
+  if (!isSupabaseDbReady()) return null;
+  const rows = await supabaseSelectAll<Record<string, unknown>>('portal_backups', `id=eq.${encodeURIComponent(id)}`);
+  if (rows.length === 0) return null;
+  const r = rows[0];
+  return {
+    id: cleanText(r.id),
+    createdAt: cleanText(r.created_at),
+    dateKey: cleanText(r.date_key),
+    trigger: cleanText(r.trigger_type, 'manual') as 'manual' | 'scheduled' | 'pre-restore',
+    createdBy: cleanText(r.created_by, 'system'),
+    sizeBytes: Number(r.size_bytes || 0),
+    sha256: cleanText(r.checksum),
+    recordCounts: (r.record_counts && typeof r.record_counts === 'object' ? r.record_counts : {}) as Record<string, number>,
+    data: (r.payload_json && typeof r.payload_json === 'object' ? r.payload_json : {}) as Record<string, unknown>,
+  };
+}
+
+export async function deleteBackupFromSupabase(id: string): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('portal_backups', 'id', id);
+}
+
+// ==================== FULL AUTHORITATIVE COLD-START HYDRATION ====================
+
+export async function loadFullPortalStateFromSupabase(): Promise<HydratedPortalState> {
+  const [
+    settingsRows,
+    projectRows,
+    legislativeRows,
+    programRows,
+    newsRows,
+    galleryRows,
+    contactRows,
+    applicationRows,
+    petitionRows,
+    draftRows,
+    topicRows,
+    topicCommentRows,
+    engagementRows,
+    mediaCommentRows,
+    analyticsDailyRows,
+    analyticsEventRows,
+  ] = await Promise.all([
+    supabaseSelectAll<Record<string, unknown>>('portal_settings'),
+    supabaseSelectAll<Record<string, unknown>>('projects', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('legislative_records', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('empowerment_programs', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('news_articles', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('gallery_items', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('contact_submissions', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('program_applications', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('citizen_petitions', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('application_drafts', 'order=updated_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('town_hall_topics', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('town_hall_comments', 'order=created_at.asc'),
+    supabaseSelectAll<Record<string, unknown>>('media_engagement'),
+    supabaseSelectAll<Record<string, unknown>>('media_comments', 'order=created_at.asc'),
+    supabaseSelectAll<Record<string, unknown>>('site_analytics_daily', 'order=date_key.desc'),
+    supabaseSelectAll<Record<string, unknown>>('site_analytics_events', 'order=created_at.desc'),
+  ]);
+
+  const settingsMap = new Map<string, Record<string, unknown>>();
+  for (const row of settingsRows) {
+    if (typeof row.key === 'string' && row.payload && typeof row.payload === 'object') {
+      settingsMap.set(row.key, row.payload as Record<string, unknown>);
+    }
+  }
+
+  const seededFlag = settingsMap.get('portal_seeded_v1')?.seeded === true;
+  const stats = settingsMap.get('stats') as PortalStatsPayload | undefined;
+  const translations = settingsMap.get('translations') as Partial<Translations> | undefined;
+  const analyticsMeta = settingsMap.get('analytics_meta');
+
+  const commentsByTopic = new Map<string, TownHallTopic['comments']>();
+  for (const c of topicCommentRows) {
+    const topicId = cleanText(c.topic_id);
+    if (!topicId) continue;
+    const list = commentsByTopic.get(topicId) || [];
+    list.push({
+      id: cleanText(c.id),
+      author: cleanText(c.author),
+      text: cleanText(c.comment_text),
+      date: cleanText(c.comment_date),
+      isVerifiedConstituent: Boolean(c.is_verified_constituent),
+    });
+    commentsByTopic.set(topicId, list);
+  }
+
+  const townHallTopics: TownHallTopic[] = topicRows.map((t) => {
+    const comments = commentsByTopic.get(cleanText(t.id)) || [];
+    return {
+      id: cleanText(t.id),
+      title: cleanText(t.title),
+      category: cleanText(t.category),
+      description: cleanText(t.description),
+      author: cleanText(t.author),
+      date: cleanText(t.topic_date),
+      votes: Number(t.votes || 0),
+      commentsCount: comments.length || Number(t.comments_count || 0),
+      status: cleanText(t.status, 'Open') as TownHallTopic['status'],
+      comments,
+    };
+  });
+
+  const mediaCommentsByMedia = new Map<string, MediaEngagementItem['comments']>();
+  for (const mc of mediaCommentRows) {
+    const mId = cleanText(mc.media_id);
+    if (!mId) continue;
+    const list = mediaCommentsByMedia.get(mId) || [];
+    list.push({
+      id: cleanText(mc.id),
+      author: cleanText(mc.author),
+      ward: cleanText(mc.ward),
+      text: cleanText(mc.comment_text),
+      date: cleanText(mc.display_date),
+      likes: Number(mc.likes || 0),
+    });
+    mediaCommentsByMedia.set(mId, list);
+  }
+
+  const mediaEngagement: Record<string, MediaEngagementItem> = {};
+  for (const me of engagementRows) {
+    const mId = cleanText(me.media_id);
+    if (!mId) continue;
+    mediaEngagement[mId] = {
+      mediaId: mId,
+      views: Number(me.views || 0),
+      likes: Number(me.likes || 0),
+      updatedAt: cleanText(me.updated_at, new Date().toISOString()),
+      comments: mediaCommentsByMedia.get(mId) || [],
+    };
+  }
+
+  const applicationDrafts: HydratedPortalState['applicationDrafts'] = {};
+  for (const d of draftRows) {
+    const k = cleanText(d.draft_key);
+    if (!k) continue;
+    applicationDrafts[k] = {
+      draftKey: k,
+      programId: cleanText(d.program_id),
+      step: Number(d.step || 1),
+      data: (d.data && typeof d.data === 'object' ? d.data : {}) as Record<string, unknown>,
+      savedAt: cleanText(d.updated_at, new Date().toISOString()),
+    };
+  }
+
+  let analytics: AnalyticsStateShape | undefined;
+  if (analyticsMeta || analyticsDailyRows.length > 0 || analyticsEventRows.length > 0) {
+    const dailyVisits: AnalyticsStateShape['dailyVisits'] = {};
+    for (const row of analyticsDailyRows) {
+      const dateKey = cleanText(row.date_key);
+      if (!dateKey) continue;
+      dailyVisits[dateKey] = {
+        date: dateKey,
+        views: Number(row.views || 0),
+        visits: Number(row.visits || 0),
+      };
+    }
+    analytics = {
+      baselineDate: cleanText(analyticsMeta?.baselineDate, new Date().toISOString()),
+      totalPageViews: Number(analyticsMeta?.totalPageViews || 0),
+      totalVisits: Number(analyticsMeta?.totalVisits || 0),
+      uniqueVisitors: Array.isArray(analyticsMeta?.uniqueVisitors) ? (analyticsMeta.uniqueVisitors as string[]) : [],
+      topPages: (analyticsMeta?.topPages && typeof analyticsMeta.topPages === 'object'
+        ? analyticsMeta.topPages
+        : {}) as AnalyticsStateShape['topPages'],
+      deviceCategories: (analyticsMeta?.deviceCategories && typeof analyticsMeta.deviceCategories === 'object'
+        ? analyticsMeta.deviceCategories
+        : { desktop: 0, mobile: 0, tablet: 0 }) as AnalyticsStateShape['deviceCategories'],
+      trafficSources: (analyticsMeta?.trafficSources && typeof analyticsMeta.trafficSources === 'object'
+        ? analyticsMeta.trafficSources
+        : {}) as Record<string, number>,
+      dailyVisits,
+      recentActivity:
+        analyticsEventRows.length > 0
+          ? analyticsEventRows.slice(0, 50).map((ev) => ({
+              id: cleanText(ev.id),
+              path: cleanText(ev.path),
+              title: cleanText(ev.title),
+              timestamp: cleanText(ev.created_at, new Date().toISOString()),
+              device: normalizeDevice(ev.device),
+              source: cleanText(ev.source, 'Direct'),
+              visitorIdShort: cleanText(ev.visitor_id_short),
+            }))
+          : Array.isArray(analyticsMeta?.recentActivity)
+            ? (analyticsMeta.recentActivity as AnalyticsStateShape['recentActivity'])
+            : [],
+    };
+  }
+
+  return {
+    seeded: seededFlag,
+    stats,
+    translations,
+    analytics,
+    projects: projectRows.map(mapRowToProject),
+    legislative: legislativeRows.map(mapRowToLegislative),
+    programs: programRows.map(mapRowToProgram),
+    news: newsRows.map(mapRowToNews),
+    gallery: galleryRows.map(mapRowToGallery),
+    contacts: contactRows.map(mapRowToContact),
+    applications: applicationRows.map(mapRowToApplication),
+    petitions: petitionRows.map(mapRowToPetition),
+    applicationDrafts,
+    townHallTopics,
+    mediaEngagement,
+  };
+}
+
+export async function pushInitialPortalStateToSupabase(state: {
+  stats: PortalStatsPayload;
+  translations: Translations;
+  projects: Project[];
+  legislative: LegislativeRecord[];
+  programs: EmpowermentProgram[];
+  news: NewsArticle[];
+  gallery: GalleryItem[];
+  contacts: ContactSubmission[];
+  applications: ProgramApplication[];
+  petitions: ProgramApplication[];
+  townHallTopics: TownHallTopic[];
+  mediaEngagement: Record<string, MediaEngagementItem>;
+  analytics: AnalyticsStateShape;
+}): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+
+  await syncPortalSettingToSupabase('stats', state.stats, 'seed');
+  await syncPortalSettingToSupabase('translations', state.translations, 'seed');
+
+  if (state.projects.length > 0) {
+    await supabaseUpsert('projects', state.projects.map(mapProjectToRow));
+  }
+  if (state.legislative.length > 0) {
+    await supabaseUpsert('legislative_records', state.legislative.map(mapLegislativeToRow));
+  }
+  if (state.programs.length > 0) {
+    await supabaseUpsert('empowerment_programs', state.programs.map(mapProgramToRow));
+  }
+  if (state.news.length > 0) {
+    await supabaseUpsert('news_articles', state.news.map(mapNewsToRow));
+  }
+  if (state.gallery.length > 0) {
+    await supabaseUpsert('gallery_items', state.gallery.map(mapGalleryToRow));
+  }
+  if (state.contacts.length > 0) {
+    await supabaseUpsert('contact_submissions', state.contacts.map(mapContactToRow));
+  }
+  const progIds = new Set(state.programs.map((p) => p.id));
+  if (state.applications.length > 0) {
+    await supabaseUpsert('program_applications', state.applications.map((a) => mapApplicationToRow(a, progIds)));
+  }
+  if (state.petitions.length > 0) {
+    await supabaseUpsert('citizen_petitions', state.petitions.map(mapPetitionToRow));
+  }
+  for (const t of state.townHallTopics) {
+    await syncTopicToSupabase(t);
+  }
+  for (const me of Object.values(state.mediaEngagement)) {
+    await syncMediaEngagementToSupabase(me);
+  }
+  await syncAnalyticsToSupabase(state.analytics);
+  await syncPortalSettingToSupabase('portal_seeded_v1', { seeded: true, seededAt: new Date().toISOString() }, 'seed');
+}
+
+export async function loadAuthStateFromSupabase(): Promise<HydratedAuthState> {
+  const [userRows, logRows, ipRows, settingsRows] = await Promise.all([
+    supabaseSelectAll<Record<string, unknown>>('admin_users'),
+    supabaseSelectAll<Record<string, unknown>>('auth_audit_logs', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('blocked_ips'),
+    supabaseSelectAll<Record<string, unknown>>('portal_settings', 'key=eq.security_state'),
+  ]);
+
+  const secPayload = (settingsRows[0]?.payload && typeof settingsRows[0].payload === 'object'
+    ? settingsRows[0].payload
+    : {}) as Record<string, unknown>;
+
+  return {
+    users: userRows.map(mapRowToAdminUser),
+    auditLogs: logRows.slice(0, 250).map((r) => ({
+      id: cleanText(r.id),
+      timestamp: cleanText(r.created_at, new Date().toISOString()),
+      email: cleanText(r.actor_email),
+      role: cleanText(r.actor_role),
+      action: cleanText(r.action),
+      status: cleanText(r.status, 'SUCCESS') as AuthAuditLog['status'],
+      ip: cleanText(r.ip_address, 'unknown'),
+      details: cleanText(r.details),
+    })),
+    blockedIps: ipRows.map((r) => ({
+      ip: cleanText(r.ip_address),
+      reason: cleanText(r.reason),
+      blockedAt: cleanText(r.created_at, new Date().toISOString()),
+      blockedBy: cleanText(r.blocked_by, 'admin'),
+    })),
+    bootstrapClaimed: Boolean(secPayload.bootstrapClaimed),
+    emergencyLockdown: Boolean(secPayload.emergencyLockdown),
+  };
+}
+
+export async function loadElectionStateFromSupabase(): Promise<Partial<ElectionDatabaseState>> {
+  const [
+    electionsRows,
+    partyRows,
+    candidateRows,
+    lgaRows,
+    wardRows,
+    puRows,
+    agentRows,
+    assignmentRows,
+    cardRows,
+    reportRows,
+    scoreRows,
+    ec8aRows,
+    incidentRows,
+    notifRows,
+    verifRows,
+    auditRows,
+  ] = await Promise.all([
+    supabaseSelectAll<Record<string, unknown>>('elections'),
+    supabaseSelectAll<Record<string, unknown>>('political_parties'),
+    supabaseSelectAll<Record<string, unknown>>('candidates'),
+    supabaseSelectAll<Record<string, unknown>>('lgas'),
+    supabaseSelectAll<Record<string, unknown>>('wards'),
+    supabaseSelectAll<Record<string, unknown>>('polling_units'),
+    supabaseSelectAll<Record<string, unknown>>('polling_unit_agents', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('agent_assignments'),
+    supabaseSelectAll<Record<string, unknown>>('agent_id_cards', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('election_reports', 'order=submitted_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('candidate_vote_scores'),
+    supabaseSelectAll<Record<string, unknown>>('ec8a_documents', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('election_incidents', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('notifications', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('verification_records', 'order=created_at.desc'),
+    supabaseSelectAll<Record<string, unknown>>('election_audit_logs', 'order=created_at.desc'),
+  ]);
+
+  return {
+    elections: electionsRows.map((r): ElectionRecord => ({
+      id: cleanText(r.id),
+      title: cleanText(r.title),
+      constituency: cleanText(r.constituency),
+      electionType: cleanText(r.election_type),
+      electionDate: cleanText(r.election_date),
+      status: cleanText(r.status, 'ACTIVE') as ElectionRecord['status'],
+      createdAt: cleanText(r.created_at),
+      updatedAt: cleanText(r.updated_at),
+    })),
+    politicalParties: partyRows.map((r): PoliticalPartyRecord => ({
+      id: cleanText(r.id),
+      code: cleanText(r.code),
+      name: cleanText(r.name),
+      colorHex: cleanText(r.color_hex, '#103C2E'),
+      ...(r.logo_url ? { logoUrl: cleanText(r.logo_url) } : {}),
+      createdAt: cleanText(r.created_at),
+      updatedAt: cleanText(r.updated_at),
+    })),
+    candidates: candidateRows.map((r): CandidateRecord => ({
+      id: cleanText(r.id),
+      electionId: cleanText(r.election_id),
+      partyId: cleanText(r.party_id),
+      partyCode: cleanText(r.party_code),
+      fullName: cleanText(r.full_name),
+      isPrimaryCandidate: Boolean(r.is_primary_candidate),
+      createdAt: cleanText(r.created_at),
+      updatedAt: cleanText(r.updated_at),
+    })),
+    lgas: lgaRows.map((r): LgaRecord => ({
+      id: cleanText(r.id),
+      name: cleanText(r.name),
+      state: cleanText(r.state, 'Sokoto'),
+      code: cleanText(r.code),
+      createdAt: cleanText(r.created_at),
+      updatedAt: cleanText(r.updated_at),
+    })),
+    wards: wardRows.map((r): WardRecord => ({
+      id: cleanText(r.id),
+      lgaId: cleanText(r.lga_id),
+      lgaName: cleanText(r.lga_name),
+      name: cleanText(r.name),
+      code: cleanText(r.code),
+      createdAt: cleanText(r.created_at),
+      updatedAt: cleanText(r.updated_at),
+    })),
+    pollingUnits: puRows.map((r): PollingUnitRecord => ({
+      id: cleanText(r.id),
+      lgaId: cleanText(r.lga_id),
+      wardId: cleanText(r.ward_id),
+      lgaName: cleanText(r.lga_name),
+      wardName: cleanText(r.ward_name),
+      name: cleanText(r.name),
+      code: cleanText(r.code),
+      registeredVoters: Number(r.registered_voters || 0),
+      createdAt: cleanText(r.created_at),
+      updatedAt: cleanText(r.updated_at),
+    })),
+    agents: agentRows.map(mapRowToAgent),
+    agentAssignments: assignmentRows.map((r): AgentAssignmentRecord => ({
+      id: cleanText(r.id),
+      agentId: cleanText(r.agent_id),
+      electionId: cleanText(r.election_id),
+      lgaId: cleanText(r.lga_id),
+      wardId: cleanText(r.ward_id),
+      pollingUnitId: cleanText(r.polling_unit_id),
+      status: cleanText(r.status, 'ACTIVE') as AgentAssignmentRecord['status'],
+      createdAt: cleanText(r.created_at),
+      updatedAt: cleanText(r.updated_at),
+    })),
+    agentIdCards: cardRows.map(mapRowToIdCard),
+    electionReports: reportRows.map(mapRowToElectionReport) as unknown as ElectionDatabaseState['electionReports'],
+    candidateVoteScores: scoreRows.map((r): CandidateVoteScoreRecord => ({
+      id: cleanText(r.id),
+      reportId: cleanText(r.report_id),
+      electionId: cleanText(r.election_id),
+      candidateId: cleanText(r.candidate_id),
+      partyCode: cleanText(r.party_code),
+      votes: Number(r.votes || 0),
+      createdAt: cleanText(r.created_at),
+      updatedAt: cleanText(r.updated_at),
+    })),
+    ec8aDocuments: ec8aRows.map((r): Ec8aDocumentRecord => ({
+      id: cleanText(r.id),
+      reportId: cleanText(r.report_id),
+      agentId: cleanText(r.agent_id),
+      electionId: cleanText(r.election_id),
+      pollingUnitCode: cleanText(r.polling_unit_code),
+      pollingUnitName: cleanText(r.polling_unit_name),
+      ward: cleanText(r.ward),
+      localGovernment: cleanText(r.local_government),
+      fileUrl: cleanText(r.file_url),
+      storagePath: cleanText(r.storage_path),
+      sha256: cleanText(r.sha256),
+      verificationStatus: cleanText(r.verification_status, 'PENDING_REVIEW') as Ec8aDocumentRecord['verificationStatus'],
+      ...(r.review_notes ? { reviewNotes: cleanText(r.review_notes) } : {}),
+      ...(r.reviewed_by ? { reviewedBy: cleanText(r.reviewed_by) } : {}),
+      ...(r.reviewed_at ? { reviewedAt: cleanText(r.reviewed_at) } : {}),
+      createdAt: cleanText(r.created_at),
+      updatedAt: cleanText(r.updated_at),
+    })),
+    electionIncidents: incidentRows.map((r) => ({
+      id: cleanText(r.id),
+      agentId: cleanText(r.agent_id),
+      linkId: cleanText(r.agent_id),
+      agentName: 'Polling Unit Agent',
+      pollingUnitCode: cleanText(r.polling_unit_code),
+      pollingUnitName: cleanText(r.polling_unit_name),
+      ward: cleanText(r.ward),
+      localGovernment: cleanText(r.local_government),
+      category: cleanText(r.category),
+      severity: cleanText(r.severity, 'Medium') as ElectionDatabaseState['electionIncidents'][number]['severity'],
+      description: cleanText(r.description),
+      status: cleanText(r.status, 'OPEN') as ElectionDatabaseState['electionIncidents'][number]['status'],
+      ...(r.admin_response ? { adminResponse: cleanText(r.admin_response) } : {}),
+      ...(r.responded_by ? { respondedBy: cleanText(r.responded_by), adminRespondedBy: cleanText(r.responded_by) } : {}),
+      ...(r.responded_at ? { respondedAt: cleanText(r.responded_at), adminRespondedAt: cleanText(r.responded_at) } : {}),
+      createdAt: cleanText(r.created_at),
+      submittedAt: cleanText(r.created_at),
+    })),
+    notifications: notifRows.map((r): NotificationRecord => ({
+      id: cleanText(r.id),
+      recipientId: cleanText(r.recipient_id),
+      recipientRole: (r.recipient_role === 'ADMIN' ? 'ADMIN' : 'AGENT'),
+      title: cleanText(r.title),
+      message: cleanText(r.message),
+      category: cleanText(r.category, 'GENERAL'),
+      isRead: Boolean(r.is_read),
+      createdAt: cleanText(r.created_at),
+      updatedAt: cleanText(r.updated_at),
+    })),
+    verificationRecords: verifRows.map((r): VerificationRecordEntry => ({
+      id: cleanText(r.id),
+      targetType: cleanText(r.target_type) as VerificationRecordEntry['targetType'],
+      targetId: cleanText(r.target_id),
+      agentId: cleanText(r.agent_id),
+      decision: cleanText(r.decision),
+      reviewerEmail: cleanText(r.reviewer_email),
+      notes: cleanText(r.notes),
+      createdAt: cleanText(r.created_at),
+    })),
+    auditLogs: auditRows.slice(0, 300).map((r): ElectionAuditEntry => ({
+      id: cleanText(r.id),
+      actorEmail: cleanText(r.actor_email),
+      actorRole: cleanText(r.actor_role),
+      action: cleanText(r.action),
+      entityType: cleanText(r.entity_type),
+      entityId: cleanText(r.entity_id),
+      status: cleanText(r.status, 'SUCCESS') as ElectionAuditEntry['status'],
+      ip: cleanText(r.ip_address),
+      details: cleanText(r.details),
+      createdAt: cleanText(r.created_at),
+    })),
+  };
+}
+
+export async function pushFullElectionStateToSupabase(state: ElectionDatabaseState): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await syncElectionMasterToSupabase(state);
+  const elecIds = new Set(state.elections.map((e) => e.id));
+  if (state.agents.length > 0) {
+    await supabaseUpsert('polling_unit_agents', state.agents.map((a) => mapAgentToRow(a, elecIds)));
+  }
+  if (state.agentAssignments.length > 0) {
+    await supabaseUpsert(
+      'agent_assignments',
+      state.agentAssignments.map((a) => ({
+        id: a.id,
+        agent_id: a.agentId,
+        election_id: a.electionId,
+        lga_id: nullableText(a.lgaId),
+        ward_id: nullableText(a.wardId),
+        polling_unit_id: nullableText(a.pollingUnitId),
+        status: a.status || 'ACTIVE',
+      }))
+    );
+  }
+  if (state.agentIdCards.length > 0) {
+    await supabaseUpsert('agent_id_cards', state.agentIdCards.map(mapIdCardToRow));
+    await supabaseUpsert(
+      'agent_card_verifications',
+      state.agentIdCards.map(mapIdCardToVerificationRow),
+      'token'
+    );
+  }
+  const agentIds = new Set(state.agents.map((a) => a.id));
+  const defaultElecId = state.elections[0]?.id || 'elec-2026-yabo-shagari';
+  if (state.electionReports.length > 0) {
+    await supabaseUpsert(
+      'election_reports',
+      state.electionReports.map((r) => mapElectionReportToRow(r as unknown as Record<string, unknown>, agentIds, defaultElecId))
+    );
+  }
+  if (state.candidateVoteScores.length > 0) {
+    await supabaseUpsert(
+      'candidate_vote_scores',
+      state.candidateVoteScores.map((s) => ({
+        id: s.id,
+        report_id: s.reportId,
+        election_id: s.electionId,
+        candidate_id: s.candidateId,
+        party_code: s.partyCode,
+        votes: Math.max(0, Number(s.votes || 0)),
+      }))
+    );
+  }
+  if (state.ec8aDocuments.length > 0) {
+    await supabaseUpsert(
+      'ec8a_documents',
+      state.ec8aDocuments.map((doc) => ({
+        id: doc.id,
+        report_id: doc.reportId,
+        agent_id: doc.agentId && agentIds.has(doc.agentId) ? doc.agentId : null,
+        election_id: elecIds.has(doc.electionId) ? doc.electionId : defaultElecId,
+        polling_unit_code: doc.pollingUnitCode,
+        polling_unit_name: doc.pollingUnitName,
+        ward: doc.ward,
+        local_government: doc.localGovernment,
+        file_url: doc.fileUrl,
+        storage_path: doc.storagePath,
+        sha256: doc.sha256,
+        verification_status: doc.verificationStatus,
+        review_notes: nullableText(doc.reviewNotes),
+        reviewed_by: nullableText(doc.reviewedBy),
+        reviewed_at: coerceIsoTimestamp(doc.reviewedAt, false),
+      }))
+    );
+  }
+  if (state.electionIncidents.length > 0) {
+    await supabaseUpsert(
+      'election_incidents',
+      state.electionIncidents.map((inc) => ({
+        id: inc.id,
+        agent_id: inc.agentId && agentIds.has(inc.agentId) ? inc.agentId : null,
+        polling_unit_code: cleanText(inc.pollingUnitCode),
+        polling_unit_name: cleanText(inc.pollingUnitName),
+        ward: cleanText(inc.ward),
+        local_government: cleanText(inc.localGovernment),
+        category: cleanText(inc.category, 'Logistics'),
+        severity: inc.severity || 'Medium',
+        description: cleanText(inc.description, 'Incident report'),
+        status: inc.status || 'OPEN',
+        admin_response: nullableText(inc.adminResponse),
+        responded_by: nullableText(inc.respondedBy),
+        responded_at: coerceIsoTimestamp(inc.respondedAt, false),
+        created_at: coerceIsoTimestamp(inc.createdAt, true),
+      }))
+    );
+  }
+  if (state.notifications.length > 0) {
+    await supabaseUpsert(
+      'notifications',
+      state.notifications.slice(0, 200).map((n) => ({
+        id: n.id,
+        recipient_id: n.recipientId,
+        recipient_role: n.recipientRole === 'ADMIN' ? 'ADMIN' : 'AGENT',
+        title: n.title,
+        message: n.message,
+        category: n.category || 'GENERAL',
+        is_read: Boolean(n.isRead),
+        created_at: coerceIsoTimestamp(n.createdAt, true),
+      }))
+    );
+  }
+  if (state.verificationRecords.length > 0) {
+    await supabaseUpsert(
+      'verification_records',
+      state.verificationRecords.slice(0, 200).map((v) => ({
+        id: v.id,
+        target_type: v.targetType,
+        target_id: v.targetId,
+        agent_id: v.agentId && agentIds.has(v.agentId) ? v.agentId : null,
+        decision: v.decision,
+        reviewer_email: v.reviewerEmail,
+        notes: cleanText(v.notes),
+        created_at: coerceIsoTimestamp(v.createdAt, true),
+      }))
+    );
+  }
+  if (state.auditLogs.length > 0) {
+    await supabaseUpsert(
+      'election_audit_logs',
+      state.auditLogs.slice(0, 200).map((a) => ({
+        id: a.id,
+        actor_email: a.actorEmail,
+        actor_role: a.actorRole,
+        action: a.action,
+        entity_type: a.entityType,
+        entity_id: a.entityId,
+        status: a.status,
+        ip_address: nullableText(a.ip),
+        details: cleanText(a.details),
+        created_at: coerceIsoTimestamp(a.createdAt, true),
+      }))
+    );
+  }
+}
+
+export async function isSupabaseHealthyForWrites(): Promise<boolean> {
+  return isSupabaseConfigured() && isSupabaseAdminConfigured();
+}

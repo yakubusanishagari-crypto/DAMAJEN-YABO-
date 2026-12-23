@@ -197,6 +197,8 @@ export interface PollingUnitAgentLink {
   token?: string;
   password: string;
   passwordUpdatedAt?: string;
+  activatedAt?: string;
+  lastLoginAt?: string;
   createdAt: string;
   updatedAt?: string;
   isUsed: boolean;
@@ -271,6 +273,9 @@ export interface AgentIncidentReport {
   adminResponse?: string;
   adminRespondedAt?: string;
   adminRespondedBy?: string;
+  respondedAt?: string;
+  respondedBy?: string;
+  createdAt?: string;
 }
 
 export interface SmsBroadcastRecord {

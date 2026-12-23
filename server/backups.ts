@@ -2,6 +2,13 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { storageBackend } from './storageBackend.ts';
+import {
+  deleteBackupFromSupabase,
+  getBackupFromSupabase,
+  isSupabaseDbReady,
+  listBackupsFromSupabase,
+  saveBackupToSupabase,
+} from './supabaseDb.ts';
 
 export interface BackupMetadata {
   id: string;
@@ -51,11 +58,11 @@ function getRecordCounts(data: Record<string, unknown>): BackupMetadata['recordC
   };
 }
 
-export function createBackupSnapshot(
+function buildSnapshot(
   storeSnapshot: Record<string, unknown>,
   trigger: BackupMetadata['trigger'],
   createdBy: string
-): BackupMetadata {
+): { full: StoredBackupSnapshot; finalSerialized: string; meta: BackupMetadata } {
   const cloned = JSON.parse(JSON.stringify(storeSnapshot)) as Record<string, unknown>;
   const now = new Date();
   const id = `bkp_${now.getTime().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
@@ -77,15 +84,49 @@ export function createBackupSnapshot(
   full.sizeBytes = Buffer.byteLength(serialized, 'utf-8');
   const finalSerialized = JSON.stringify(full, null, 2);
 
+  const { data: _omitted, ...meta } = full;
+  return { full, finalSerialized, meta };
+}
+
+export function createBackupSnapshot(
+  storeSnapshot: Record<string, unknown>,
+  trigger: BackupMetadata['trigger'],
+  createdBy: string
+): BackupMetadata {
+  const { full, finalSerialized, meta } = buildSnapshot(storeSnapshot, trigger, createdBy);
+
   const dir = getBackupsDir();
-  storageBackend.writeLocalAtomic(path.join(dir, `${id}.json`), finalSerialized, 0o600);
+  storageBackend.writeLocalAtomic(path.join(dir, `${full.id}.json`), finalSerialized, 0o600);
   if (storageBackend.isRemoteEnabled()) {
-    void storageBackend.enqueueRemotePut(`backups/${id}.json`, finalSerialized, 'application/json');
+    void storageBackend.enqueueRemotePut(`backups/${full.id}.json`, finalSerialized, 'application/json');
+  }
+  if (isSupabaseDbReady()) {
+    void saveBackupToSupabase(full).catch((err) => {
+      console.warn('Supabase portal_backups sync warning:', err instanceof Error ? err.message : err);
+    });
   }
 
   pruneOldBackups();
+  return meta;
+}
 
-  const { data: _omitted, ...meta } = full;
+export async function createBackupSnapshotAsync(
+  storeSnapshot: Record<string, unknown>,
+  trigger: BackupMetadata['trigger'],
+  createdBy: string
+): Promise<BackupMetadata> {
+  const { full, finalSerialized, meta } = buildSnapshot(storeSnapshot, trigger, createdBy);
+
+  const dir = getBackupsDir();
+  storageBackend.writeLocalAtomic(path.join(dir, `${full.id}.json`), finalSerialized, 0o600);
+  if (storageBackend.isRemoteEnabled()) {
+    void storageBackend.enqueueRemotePut(`backups/${full.id}.json`, finalSerialized, 'application/json');
+  }
+  if (isSupabaseDbReady()) {
+    await saveBackupToSupabase(full);
+  }
+
+  pruneOldBackups();
   return meta;
 }
 
@@ -141,6 +182,34 @@ export function listBackups(): BackupMetadata[] {
   }
 }
 
+export async function listBackupsAsync(): Promise<BackupMetadata[]> {
+  const local = listBackups();
+  if (!isSupabaseDbReady()) return local;
+  try {
+    const remote = await listBackupsFromSupabase();
+    const map = new Map<string, BackupMetadata>();
+    for (const item of local) map.set(item.id, item);
+    for (const r of remote) {
+      map.set(r.id, {
+        ...r,
+        recordCounts: {
+          projects: Number(r.recordCounts.projects || 0),
+          legislative: Number(r.recordCounts.legislative || 0),
+          programs: Number(r.recordCounts.programs || 0),
+          news: Number(r.recordCounts.news || 0),
+          gallery: Number(r.recordCounts.gallery || 0),
+          contacts: Number(r.recordCounts.contacts || 0),
+          applications: Number(r.recordCounts.applications || 0),
+          petitions: Number(r.recordCounts.petitions || 0),
+        },
+      });
+    }
+    return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch {
+    return local;
+  }
+}
+
 export function getVerifiedBackupById(id: string): {
   ok: boolean;
   error?: string;
@@ -169,15 +238,80 @@ export function getVerifiedBackupById(id: string): {
   }
 }
 
+export async function getVerifiedBackupByIdAsync(id: string): Promise<{
+  ok: boolean;
+  error?: string;
+  snapshot?: StoredBackupSnapshot;
+}> {
+  if (!/^bkp_[a-zA-Z0-9_-]{6,64}$/.test(id)) {
+    return { ok: false, error: 'Invalid backup identifier format.' };
+  }
+  const localCheck = getVerifiedBackupById(id);
+  if (localCheck.ok) return localCheck;
+  if (!isSupabaseDbReady()) return localCheck;
+
+  try {
+    const remote = await getBackupFromSupabase(id);
+    if (!remote || !remote.data || typeof remote.sha256 !== 'string') {
+      return { ok: false, error: 'Backup snapshot not found.' };
+    }
+    const recomputed = computeChecksum(remote.data);
+    if (recomputed !== remote.sha256) {
+      return { ok: false, error: 'Backup integrity check failed (SHA-256 mismatch).' };
+    }
+    const snapshot: StoredBackupSnapshot = {
+      ...remote,
+      recordCounts: {
+        projects: Number(remote.recordCounts.projects || 0),
+        legislative: Number(remote.recordCounts.legislative || 0),
+        programs: Number(remote.recordCounts.programs || 0),
+        news: Number(remote.recordCounts.news || 0),
+        gallery: Number(remote.recordCounts.gallery || 0),
+        contacts: Number(remote.recordCounts.contacts || 0),
+        applications: Number(remote.recordCounts.applications || 0),
+        petitions: Number(remote.recordCounts.petitions || 0),
+      },
+    };
+    return { ok: true, snapshot };
+  } catch {
+    return localCheck;
+  }
+}
+
 export function deleteBackupById(id: string): boolean {
   if (!/^bkp_[a-zA-Z0-9_-]{6,64}$/.test(id)) return false;
   const filePath = path.join(getBackupsDir(), `${id}.json`);
-  if (!fs.existsSync(filePath)) return false;
-  fs.unlinkSync(filePath);
+  const existedLocally = fs.existsSync(filePath);
+  if (existedLocally) {
+    fs.unlinkSync(filePath);
+  }
   if (storageBackend.isRemoteEnabled()) {
     void storageBackend.deleteObjectRemote(`backups/${id}.json`);
   }
-  return true;
+  if (isSupabaseDbReady()) {
+    void deleteBackupFromSupabase(id);
+  }
+  return existedLocally;
+}
+
+export async function deleteBackupByIdAsync(id: string): Promise<boolean> {
+  if (!/^bkp_[a-zA-Z0-9_-]{6,64}$/.test(id)) return false;
+  const filePath = path.join(getBackupsDir(), `${id}.json`);
+  let existed = fs.existsSync(filePath);
+  if (existed) {
+    fs.unlinkSync(filePath);
+  }
+  if (storageBackend.isRemoteEnabled()) {
+    void storageBackend.deleteObjectRemote(`backups/${id}.json`);
+  }
+  if (isSupabaseDbReady()) {
+    const existingRemote = await getBackupFromSupabase(id).catch(() => null);
+    if (existingRemote) {
+      existed = true;
+    }
+    await deleteBackupFromSupabase(id);
+  }
+  return existed;
 }
 
 export function ensureDailyBackup(getStoreFn: () => Record<string, unknown>): void {
@@ -191,3 +325,4 @@ export function ensureDailyBackup(getStoreFn: () => Record<string, unknown>): vo
     // Non-fatal in read-only runtimes
   }
 }
+

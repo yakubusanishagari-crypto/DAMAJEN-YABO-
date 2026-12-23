@@ -37,6 +37,16 @@ export const AdminGalleryTab: React.FC<Props> = ({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [videoUploadPercent, setVideoUploadPercent] = useState(0);
+  const [uploadProgressInfo, setUploadProgressInfo] = useState<{
+    kind: 'photo' | 'video';
+    fileName: string;
+    loaded: number;
+    total: number;
+    percent: number;
+    stage: string;
+  } | null>(null);
+  const [lastFailedUpload, setLastFailedUpload] = useState<{ kind: 'photo' | 'video'; file: File } | null>(null);
+  const uploadControllerRef = React.useRef<AbortController | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [isFetchingYtMeta, setIsFetchingYtMeta] = useState(false);
   const [detectedYtThumb, setDetectedYtThumb] = useState('');
@@ -89,51 +99,123 @@ export const AdminGalleryTab: React.FC<Props> = ({
     }
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const runPhotoUpload = async (file: File) => {
     setUploadError('');
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+    setLastFailedUpload(null);
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
     setUploadingPhoto(true);
+    setUploadProgressInfo({
+      kind: 'photo',
+      fileName: file.name,
+      loaded: 0,
+      total: file.size,
+      percent: 0,
+      stage: 'preparing'
+    });
     try {
       const uploaded = await prepareAndUploadImageFile(file, {
         visibility: 'public',
         category: 'admin-gallery',
-        useAdminAuth: true
+        useAdminAuth: true,
+        signal: controller.signal,
+        onProgress: (p) => {
+          setUploadProgressInfo({
+            kind: 'photo',
+            fileName: file.name,
+            loaded: p.loaded,
+            total: p.total,
+            percent: p.percentage,
+            stage: p.stage || 'uploading'
+          });
+        }
       });
       setNewMedia(prev => ({ ...prev, imageUrl: uploaded.url }));
+      setUploadProgressInfo(null);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Unable to upload photograph.');
+      setLastFailedUpload({ kind: 'photo', file });
+      setUploadError(
+        controller.signal.aborted
+          ? 'Photograph upload cancelled.'
+          : err instanceof Error
+          ? err.message
+          : 'Unable to upload photograph.'
+      );
+      setUploadProgressInfo(null);
     } finally {
+      uploadControllerRef.current = null;
       setUploadingPhoto(false);
     }
   };
 
-  const handleVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    setUploadError('');
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    await runPhotoUpload(file);
+  };
+
+  const runVideoUpload = async (file: File) => {
+    setUploadError('');
+    setLastFailedUpload(null);
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
     setUploadingVideo(true);
     setVideoUploadPercent(0);
+    setUploadProgressInfo({
+      kind: 'video',
+      fileName: file.name,
+      loaded: 0,
+      total: file.size,
+      percent: 0,
+      stage: 'preparing'
+    });
     try {
       const res = await uploadLargeFileToVault(file, {
         visibility: 'public',
         folder: 'Gallery & Videos',
         category: 'admin-gallery-video',
-        onProgress: (p) => setVideoUploadPercent(p.percent),
+        signal: controller.signal,
+        onProgress: (p) => {
+          setVideoUploadPercent(p.percent);
+          setUploadProgressInfo({
+            kind: 'video',
+            fileName: file.name,
+            loaded: p.uploadedBytes,
+            total: p.totalBytes || file.size,
+            percent: p.percent,
+            stage: p.stage || 'uploading'
+          });
+        }
       });
       setNewMedia(prev => ({
         ...prev,
         type: 'video',
         videoUrl: res.file.url,
-        title: prev.title.trim() ? prev.title : (res.file.originalName.replace(/\.[^.]+$/, '')),
+        title: prev.title.trim() ? prev.title : (res.file.originalName.replace(/\.[^.]+$/, ''))
       }));
+      setUploadProgressInfo(null);
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Unable to upload video file to vault.');
+      setLastFailedUpload({ kind: 'video', file });
+      setUploadError(
+        controller.signal.aborted
+          ? 'Video upload cancelled.'
+          : err instanceof Error
+          ? err.message
+          : 'Unable to upload video file to vault.'
+      );
+      setUploadProgressInfo(null);
     } finally {
+      uploadControllerRef.current = null;
       setUploadingVideo(false);
     }
+  };
+
+  const handleVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await runVideoUpload(file);
   };
 
   const resetForm = () => {
@@ -332,10 +414,53 @@ export const AdminGalleryTab: React.FC<Props> = ({
             </div>
           </div>
 
+          {uploadProgressInfo && (
+            <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-[#103C2E] truncate">
+                  {uploadProgressInfo.kind === 'video' ? 'Uploading video' : 'Uploading photograph'}: {uploadProgressInfo.fileName} ({uploadProgressInfo.stage})
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono text-[11px] text-emerald-900">
+                    {(uploadProgressInfo.loaded / (1024 * 1024)).toFixed(2)} / {(Math.max(1, uploadProgressInfo.total) / (1024 * 1024)).toFixed(2)} MB · {uploadProgressInfo.percent}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => uploadControllerRef.current?.abort()}
+                    className="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[11px] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+              <div className="h-1.5 w-full bg-emerald-200 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#103C2E] rounded-full transition-all"
+                  style={{ width: `${uploadProgressInfo.percent}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           {uploadError && (
-            <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3 rounded-xl text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{uploadError}</span>
+            <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3 rounded-xl text-xs flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{uploadError}</span>
+              </div>
+              {lastFailedUpload && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    lastFailedUpload.kind === 'video'
+                      ? void runVideoUpload(lastFailedUpload.file)
+                      : void runPhotoUpload(lastFailedUpload.file)
+                  }
+                  className="px-3 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
+                >
+                  Retry Upload
+                </button>
+              )}
             </div>
           )}
 

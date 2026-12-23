@@ -9,18 +9,12 @@ import {
   createAdminAgentApi,
   deleteAdminAgentApi,
   fetchAdminElectionOverviewApi,
-  rehydrateAdminElectionApi,
   resetAdminAgentPasswordApi,
   respondAdminIncidentApi,
   updateAdminAgentApi,
   verifyAdminReportApi
 } from '../utils/electionApi';
-import { mergeRecordsById, persistentStorage } from '../utils/persistentStorage';
-import {
-  fetchElectionOverviewFromFirestore,
-  getCloudAdminUser,
-  syncElectionOverviewToFirestore
-} from '../utils/firestoreService';
+import { persistentStorage } from '../utils/persistentStorage';
 
 interface Props {
   agents: PollingUnitAgentLink[];
@@ -84,92 +78,39 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const syncFromServer = useCallback(async (showFeedback = false) => {
     setSyncingServer(true);
     try {
-      const [overview, localSnap, cloudSnap] = await Promise.all([
+      const [overview, localSnap] = await Promise.all([
         fetchAdminElectionOverviewApi(),
         persistentStorage.loadElectionSnapshot().catch(() => null),
-        getCloudAdminUser()?.emailVerified ? fetchElectionOverviewFromFirestore().catch(() => null) : Promise.resolve(null),
       ]);
 
-      const serverAgentIds = new Set((overview.agents || []).map((a) => a.id));
-      const serverReportIds = new Set((overview.electionReports || []).map((r) => r.id));
-      const serverIncidentIds = new Set((overview.incidents || []).map((i) => i.id));
-
-      const localAgents = (localSnap?.agents || []) as PollingUnitAgentLink[];
-      const cloudAgents = (cloudSnap?.agents || []) as PollingUnitAgentLink[];
-      const combinedBackupAgents = mergeRecordsById(localAgents, cloudAgents);
-
-      const missingAgents = combinedBackupAgents.filter((a) => a.id && !serverAgentIds.has(a.id));
-      const agentsNeedingPwd = combinedBackupAgents.filter((a) => {
-        const srv = (overview.agents || []).find((s) => s.id === a.id);
-        if (!srv || !a.password) return false;
-        if (!srv.password) return true;
-        if (srv.password !== a.password) {
-          const backupTime = Date.parse(a.passwordUpdatedAt || a.updatedAt || '') || 0;
-          const srvTime = Date.parse(srv.passwordUpdatedAt || srv.updatedAt || '') || 0;
-          return backupTime >= srvTime;
-        }
-        return false;
-      });
-      const localReports = (localSnap?.electionReports || []) as ElectionReport[];
-      const cloudReports = (cloudSnap?.electionReports || []) as ElectionReport[];
-      const missingReports = mergeRecordsById(localReports, cloudReports).filter((r) => r.id && !serverReportIds.has(r.id));
-
-      const localIncidents = (localSnap?.incidents || []) as AgentIncidentReport[];
-      const cloudIncidents = (cloudSnap?.incidents || []) as AgentIncidentReport[];
-      const missingIncidents = mergeRecordsById(localIncidents, cloudIncidents).filter((i) => i.id && !serverIncidentIds.has(i.id));
-
-      let effectiveOverview: AdminElectionOverviewPayload = overview;
-      if (missingAgents.length > 0 || agentsNeedingPwd.length > 0 || missingReports.length > 0 || missingIncidents.length > 0) {
-        try {
-          const rehydrated = await rehydrateAdminElectionApi({
-            agents: [...missingAgents, ...agentsNeedingPwd],
-            electionReports: missingReports,
-            incidents: missingIncidents,
-            idCards: (localSnap?.idCards || cloudSnap?.idCards || []) as Array<Record<string, any>>,
-            ec8aDocuments: (localSnap?.ec8aDocuments || []) as Array<Record<string, any>>,
-          });
-          effectiveOverview = {
-            ...overview,
-            agents: rehydrated.agents,
-            electionReports: rehydrated.electionReports,
-            incidents: rehydrated.incidents,
-            idCards: rehydrated.idCards,
-            ec8aDocuments: rehydrated.ec8aDocuments,
-            analytics: rehydrated.analytics,
-          };
-        } catch {
-          // Non-fatal fallback: still merge locally below
-        }
+      const localPwdMap = new Map<string, string>();
+      for (const a of (localSnap?.agents || []) as PollingUnitAgentLink[]) {
+        if (a.id && a.password) localPwdMap.set(a.id, a.password);
       }
 
-      // Preserve any client-cached admin passwords if server could not decrypt (e.g. key rotation)
-      const mergedAgents = mergeRecordsById(effectiveOverview.agents || [], localAgents);
+      const authoritativeAgents: PollingUnitAgentLink[] = (overview.agents || []).map((a) => ({
+        ...a,
+        password: a.password || localPwdMap.get(a.id) || '',
+      }));
 
-      setOverviewSnapshot({ ...effectiveOverview, agents: mergedAgents });
-      setAgents(mergedAgents);
-      setElectionReports(effectiveOverview.electionReports || []);
-      setIncidents(effectiveOverview.incidents || []);
+      setOverviewSnapshot({ ...overview, agents: authoritativeAgents });
+      setAgents(authoritativeAgents);
+      setElectionReports(overview.electionReports || []);
+      setIncidents(overview.incidents || []);
 
       await persistentStorage.saveElectionSnapshot({
-        agents: mergedAgents,
-        electionReports: effectiveOverview.electionReports || [],
-        incidents: effectiveOverview.incidents || [],
-        idCards: effectiveOverview.idCards || [],
-        ec8aDocuments: effectiveOverview.ec8aDocuments || [],
-        master: effectiveOverview.master,
+        agents: authoritativeAgents,
+        electionReports: overview.electionReports || [],
+        incidents: overview.incidents || [],
+        idCards: overview.idCards || [],
+        ec8aDocuments: overview.ec8aDocuments || [],
+        master: overview.master,
       });
-
-      if (getCloudAdminUser()?.emailVerified) {
-        void syncElectionOverviewToFirestore({
-          ...effectiveOverview,
-          agents: mergedAgents,
-        }).catch(() => undefined);
-      }
 
       if (showFeedback) {
         setActionBanner({
           type: 'success',
-          text: `Live sync complete: ${mergedAgents.length} agents, ${(effectiveOverview.electionReports || []).length} reports, ${(effectiveOverview.incidents || []).length} incidents.`
+          text: `Live sync complete: ${authoritativeAgents.length} agents, ${(overview.electionReports || []).length} reports, ${(overview.incidents || []).length} incidents.`
         });
       }
     } catch (err: any) {
@@ -358,12 +299,6 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         agents: nextAgents,
         lastLocalMutationAt: new Date().toISOString(),
       });
-      if (getCloudAdminUser()?.emailVerified && overviewSnapshot) {
-        void syncElectionOverviewToFirestore({
-          ...overviewSnapshot,
-          agents: nextAgents,
-        }).catch(() => undefined);
-      }
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to provision agent credentials.' });
     } finally {
@@ -392,12 +327,6 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         agents: nextAgents,
         lastLocalMutationAt: new Date().toISOString(),
       });
-      if (getCloudAdminUser()?.emailVerified && overviewSnapshot) {
-        void syncElectionOverviewToFirestore({
-          ...overviewSnapshot,
-          agents: nextAgents,
-        }).catch(() => undefined);
-      }
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to reset agent password.' });
     } finally {
@@ -421,12 +350,6 @@ _Strictly Confidential • Assigned to ${agent.agentName}_`;
         agents: nextAgents,
         lastLocalMutationAt: new Date().toISOString(),
       });
-      if (getCloudAdminUser()?.emailVerified && overviewSnapshot) {
-        void syncElectionOverviewToFirestore({
-          ...overviewSnapshot,
-          agents: nextAgents,
-        }).catch(() => undefined);
-      }
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to update agent account status.' });
     }

@@ -3,6 +3,16 @@ import fs from 'fs';
 import path from 'path';
 import type { Request, Response, NextFunction } from 'express';
 import { storageBackend } from './storageBackend.ts';
+import {
+  deleteAdminUserFromSupabase,
+  deleteBlockedIpFromSupabase,
+  isSupabaseDbReady,
+  syncAdminUserToSupabase,
+  syncAuthAuditLogToSupabase,
+  syncBlockedIpToSupabase,
+  syncPortalSettingToSupabase,
+  type HydratedAuthState,
+} from './supabaseDb.ts';
 
 export const DEFAULT_ADMIN_EMAIL = 'yakubusanishagari@gmail.com';
 export const LEGACY_ADMIN_EMAIL = 'admin@danmayeyabo.gov.ng';
@@ -476,6 +486,7 @@ class AuthEngine {
   private state: PersistedAuthState;
   private sessions = new Map<string, AdminSession>();
   private rateLimits = new Map<string, number[]>();
+  private pendingSupabaseSyncs: Promise<void>[] = [];
 
   constructor() {
     this.state = this.loadState();
@@ -484,6 +495,69 @@ class AuthEngine {
         this.reloadState();
       }
     });
+  }
+
+  public isChiefAdminAccount(u: Pick<StoredAdminUser, 'id' | 'role'>): boolean {
+    return u.id === 'usr-1' || u.id === 'adm-chief-1' || u.role === 'Chief Administrator';
+  }
+
+  private enqueueSupabaseSync(op: Promise<void>): void {
+    if (!isSupabaseDbReady()) return;
+    this.pendingSupabaseSyncs.push(op);
+  }
+
+  public async flushSupabaseSyncs(): Promise<void> {
+    if (this.pendingSupabaseSyncs.length === 0) return;
+    const batch = this.pendingSupabaseSyncs.splice(0, this.pendingSupabaseSyncs.length);
+    await Promise.all(batch);
+  }
+
+  public async hydrateFromSupabase(remote: HydratedAuthState): Promise<void> {
+    // Merge remote admin_users with local defaults cleanly (prioritizing Chief Administrator first)
+    const remoteUsers = Array.isArray(remote.users) ? remote.users : [];
+    const byEmail = new Map<string, StoredAdminUser>();
+
+    for (const u of remoteUsers) {
+      byEmail.set(u.email.trim().toLowerCase(), u);
+    }
+
+    // Seed any baseline users not yet present in Supabase (non-destructive)
+    const missingInitial: StoredAdminUser[] = [];
+    for (const initUser of getInitialUsers()) {
+      const emailKey = initUser.email.trim().toLowerCase();
+      if (!byEmail.has(emailKey)) {
+        // Check if current in-memory user already set a password locally on first boot
+        const localMatch = this.state.users.find((lu) => lu.email.trim().toLowerCase() === emailKey);
+        const toAdd = localMatch || initUser;
+        byEmail.set(emailKey, toAdd);
+        missingInitial.push(toAdd);
+      } else {
+        // If DB row has null passwordHash (fresh migration seed) while local already rotated password, preserve non-empty credentials safely only if remote has null hash and local doesn't? No — PostgreSQL is authoritative once seeded!
+        const dbUser = byEmail.get(emailKey)!;
+        if (!dbUser.permissions) {
+          dbUser.permissions = rolePermissionsSummary(dbUser.role);
+        }
+      }
+    }
+
+    const mergedUsers = migrateLegacyUsers(Array.from(byEmail.values()));
+    // Sort Chief Administrator first so index 0 is deterministic
+    mergedUsers.sort((a, b) => (this.isChiefAdminAccount(a) ? -1 : this.isChiefAdminAccount(b) ? 1 : 0));
+
+    this.state = {
+      ...this.state,
+      users: mergedUsers,
+      auditLogs: remote.auditLogs.length > 0 ? remote.auditLogs : this.state.auditLogs,
+      blockedIps: remote.blockedIps,
+      bootstrapClaimed: remote.bootstrapClaimed || mergedUsers.some((u) => this.isChiefAdminAccount(u) && Boolean(u.passwordHash)),
+      emergencyLockdown: remote.emergencyLockdown,
+    };
+    this.saveState();
+
+    // Push any missing baseline accounts into PostgreSQL non-destructively
+    for (const mu of missingInitial) {
+      await syncAdminUserToSupabase(mu);
+    }
   }
 
   public reloadState(): void {
@@ -570,7 +644,7 @@ class AuthEngine {
 
   public getPrimaryAdmin(): StoredAdminUser {
     let chief =
-      this.state.users.find(u => u.id === 'usr-1') ||
+      this.state.users.find(u => u.id === 'usr-1' || u.id === 'adm-chief-1') ||
       this.state.users.find(u => u.role === 'Chief Administrator');
     if (!chief) {
       chief = getInitialUsers()[0];
@@ -649,6 +723,11 @@ class AuthEngine {
       this.state.auditLogs = this.state.auditLogs.slice(0, 250);
     }
     this.saveState();
+    this.enqueueSupabaseSync(
+      syncAuthAuditLogToSupabase(entry).catch((err) => {
+        console.warn('Supabase auth_audit_logs sync warning:', err instanceof Error ? err.message : err);
+      })
+    );
   }
 
   public toPublicUser(u: StoredAdminUser): PublicAdminUser {
@@ -662,7 +741,7 @@ class AuthEngine {
       status: u.status,
       permissions: u.permissions,
       mustChangePassword: u.mustChangePassword,
-      hasPassword: Boolean(u.passwordHash) || (u.id === 'usr-1' && Boolean(getEnvInitialPassword())),
+      hasPassword: Boolean(u.passwordHash) || (this.isChiefAdminAccount(u) && Boolean(getEnvInitialPassword())),
       isLocked,
       lockedUntil: isLocked ? u.lockedUntil : null,
       lastLoginAt: u.lastLoginAt,
@@ -727,6 +806,14 @@ class AuthEngine {
     chief.passwordUpdatedAt = new Date().toISOString();
     this.state.bootstrapClaimed = true;
     this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(chief));
+    this.enqueueSupabaseSync(
+      syncPortalSettingToSupabase(
+        'security_state',
+        { bootstrapClaimed: true, emergencyLockdown: Boolean(this.state.emergencyLockdown) },
+        chief.email
+      )
+    );
 
     this.logEvent(chief.email, chief.role, 'Initial Admin Account Provisioned', 'SUCCESS', ip, 'First-run initial password hashed and stored securely.');
     return { ok: true, status: 201, user: this.toPublicUser(chief) };
@@ -832,7 +919,7 @@ class AuthEngine {
     let forceMustChange = user.mustChangePassword;
     const envInitial = getEnvInitialPassword();
 
-    if (user.id === 'usr-1' && envInitial) {
+    if (this.isChiefAdminAccount(user) && envInitial) {
       const fp = getEnvFingerprint(envInitial);
       if (user.rotatedEnvFingerprint !== fp) {
         // Configured process.env secret overrides any prior fallback hash
@@ -848,7 +935,7 @@ class AuthEngine {
     // Otherwise check stored scrypt password hash
     if (!passwordMatches && user.passwordHash && user.salt) {
       // Only allow fallback hash if env secret is not actively overriding it
-      const envOverriding = user.id === 'usr-1' && this.isEnvSecretActiveForPrimary();
+      const envOverriding = this.isChiefAdminAccount(user) && this.isEnvSecretActiveForPrimary();
       if (!envOverriding) {
         passwordMatches = verifyPasswordHash(passwordInput, user.salt, user.passwordHash);
       }
@@ -859,6 +946,7 @@ class AuthEngine {
       if (user.failedAttempts >= MAX_FAILED_ATTEMPTS) {
         user.lockedUntil = now + LOCKOUT_DURATION_MS;
         this.saveState();
+        this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
         const remainingSeconds = Math.ceil(LOCKOUT_DURATION_MS / 1000);
         this.logEvent(user.email, user.role, 'Account Temporarily Locked', 'BLOCKED', ip, `Locked for 15 minutes after ${MAX_FAILED_ATTEMPTS} failed login attempts.`);
         return {
@@ -869,6 +957,7 @@ class AuthEngine {
         };
       }
       this.saveState();
+      this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
       const remaining = MAX_FAILED_ATTEMPTS - user.failedAttempts;
       this.logEvent(user.email, user.role, 'Failed Login Attempt', 'WARNING', ip, `Incorrect password (${remaining} attempts remaining before lockout).`);
       return {
@@ -885,6 +974,7 @@ class AuthEngine {
     user.lastLoginAt = new Date().toISOString();
     user.mustChangePassword = forceMustChange;
     this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
 
     const scope = forceMustChange ? 'PRE_CHANGE_ONLY' : 'FULL_ACCESS';
     const { token, session } = this.createSession(user, scope, Boolean(rememberMe), ip);
@@ -944,7 +1034,7 @@ class AuthEngine {
       return { ok: false, status: 400, error: 'Your new password must be different from your initial password.' };
     }
     const envInitial = getEnvInitialPassword();
-    if (user.id === 'usr-1' && envInitial && newPassword === envInitial) {
+    if (this.isChiefAdminAccount(user) && envInitial && newPassword === envInitial) {
       return { ok: false, status: 400, error: 'Your new password must be different from the initial environment password.' };
     }
 
@@ -971,13 +1061,14 @@ class AuthEngine {
     user.lockedUntil = null;
     user.passwordUpdatedAt = new Date().toISOString();
 
-    if (user.id === 'usr-1' && envInitial) {
+    if (this.isChiefAdminAccount(user) && envInitial) {
       user.rotatedEnvFingerprint = getEnvFingerprint(envInitial);
     }
 
     const { plaintextCodes, hashedRecords } = generateRecoveryCodes(6);
     user.recoveryCodeHashes = hashedRecords;
     this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
 
     // Revoke previous pre-change session and issue full-access session
     this.revokeUserSessions(user.id);
@@ -1038,6 +1129,7 @@ class AuthEngine {
     user.mustChangePassword = false;
     user.passwordUpdatedAt = new Date().toISOString();
     this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
 
     // Rotate active sessions on password change
     this.revokeUserSessions(user.id);
@@ -1124,11 +1216,12 @@ class AuthEngine {
     user.passwordUpdatedAt = new Date().toISOString();
 
     const envInitial = getEnvInitialPassword();
-    if (user.id === 'usr-1' && envInitial) {
+    if (this.isChiefAdminAccount(user) && envInitial) {
       user.rotatedEnvFingerprint = getEnvFingerprint(envInitial);
     }
 
     this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
     this.revokeUserSessions(user.id);
 
     this.logEvent(user.email, user.role, 'Password Reset via Recovery Code', 'SUCCESS', ip, 'Single-use recovery code verified and password updated.');
@@ -1141,6 +1234,7 @@ class AuthEngine {
     const { plaintextCodes, hashedRecords } = generateRecoveryCodes(6);
     user.recoveryCodeHashes = hashedRecords;
     this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
     this.logEvent(user.email, user.role, 'Backup Recovery Codes Regenerated', 'SUCCESS', ip, '6 new single-use recovery codes issued.');
     return plaintextCodes;
   }
@@ -1201,6 +1295,7 @@ class AuthEngine {
 
     this.state.users.push(newUser);
     this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(newUser));
     this.logEvent(actor.email, actor.role, 'Created Staff Administrator Account', 'SUCCESS', ip, `Provisioned ${email} as ${safeRole} (first-login password change enforced).`);
 
     return { ok: true, status: 201, user: this.toPublicUser(newUser) };
@@ -1215,10 +1310,11 @@ class AuthEngine {
     const target = this.state.users.find(u => u.id === targetId);
     if (!target) return { ok: false, status: 404, error: 'Administrator account not found.' };
 
-    if (target.id === 'usr-1' && updates.status === 'Inactive') {
+    const isPrimary = this.getPrimaryAdmin().id === target.id;
+    if (isPrimary && updates.status === 'Inactive') {
       return { ok: false, status: 400, error: 'Cannot deactivate the primary Chief Administrator account.' };
     }
-    if (target.id === 'usr-1' && updates.role && updates.role !== 'Chief Administrator') {
+    if (isPrimary && updates.role && updates.role !== 'Chief Administrator') {
       return { ok: false, status: 400, error: 'Cannot downgrade the primary Chief Administrator role.' };
     }
 
@@ -1238,6 +1334,7 @@ class AuthEngine {
     }
 
     this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(target));
     this.logEvent(actor.email, actor.role, 'Updated Administrator Access', 'SUCCESS', ip, `Modified ${target.email} (${target.role} / ${target.status}).`);
     return { ok: true, status: 200, user: this.toPublicUser(target) };
   }
@@ -1249,13 +1346,14 @@ class AuthEngine {
   ): { ok: boolean; status: number; error?: string } {
     const target = this.state.users.find(u => u.id === targetId);
     if (!target) return { ok: false, status: 404, error: 'Administrator account not found.' };
-    if (target.id === 'usr-1' || target.id === actor.userId) {
+    if (this.getPrimaryAdmin().id === target.id || target.id === actor.userId) {
       return { ok: false, status: 400, error: 'Cannot delete the primary Chief Administrator or your currently active account.' };
     }
 
     this.revokeUserSessions(target.id);
     this.state.users = this.state.users.filter(u => u.id !== targetId);
     this.saveState();
+    this.enqueueSupabaseSync(deleteAdminUserFromSupabase(targetId));
     this.logEvent(actor.email, actor.role, 'Revoked Administrator Account', 'WARNING', ip, `Deleted account ${target.email}.`);
     return { ok: true, status: 200 };
   }
@@ -1390,6 +1488,13 @@ class AuthEngine {
   ): { emergencyLockdown: boolean } {
     this.state.emergencyLockdown = Boolean(enabled);
     this.saveState();
+    this.enqueueSupabaseSync(
+      syncPortalSettingToSupabase(
+        'security_state',
+        { bootstrapClaimed: Boolean(this.state.bootstrapClaimed), emergencyLockdown: this.state.emergencyLockdown },
+        actor.email
+      )
+    );
     this.logEvent(
       actor.email,
       actor.role,
@@ -1434,6 +1539,7 @@ class AuthEngine {
     };
     this.state.blockedIps = [entry, ...list];
     this.saveState();
+    this.enqueueSupabaseSync(syncBlockedIpToSupabase(entry));
     this.logEvent(actor.email, actor.role, 'Firewall IP Blocked', 'BLOCKED', actorIp, `Blocked ${targetIp}: ${entry.reason}`);
     return { ok: true, status: 201, blockedIps: this.state.blockedIps };
   }
@@ -1450,6 +1556,7 @@ class AuthEngine {
       return { ok: false, status: 404, error: 'IP address was not found in the blocklist.' };
     }
     this.saveState();
+    this.enqueueSupabaseSync(deleteBlockedIpFromSupabase(norm));
     this.logEvent(actor.email, actor.role, 'Firewall IP Unblocked', 'SUCCESS', actorIp, `Removed ${norm} from active firewall blocklist.`);
     return { ok: true, status: 200, blockedIps: this.state.blockedIps };
   }

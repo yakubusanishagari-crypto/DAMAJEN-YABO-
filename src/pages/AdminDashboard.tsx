@@ -53,7 +53,7 @@ import {
 } from '../utils/adminAuth';
 import { AnalyticsStore, createZeroBaselineStore } from '../utils/analytics';
 import { sanitizeGalleryList } from '../utils/youtube';
-import { fetchAdminElectionOverviewApi, rehydrateAdminElectionApi } from '../utils/electionApi';
+import { fetchAdminElectionOverviewApi } from '../utils/electionApi';
 import {
   createAdminGallery,
   createAdminLegislative,
@@ -102,13 +102,8 @@ import { AdminEnquiriesTab } from '../components/admin/AdminEnquiriesTab';
 import { AdminTownHallTab } from '../components/admin/AdminTownHallTab';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import { DossierReviewModal } from '../components/admin/DossierReviewModal';
-import { mergeRecordsById, persistentStorage } from '../utils/persistentStorage';
-import {
-  fetchElectionOverviewFromFirestore,
-  getCloudAdminUser,
-  syncElectionOverviewToFirestore,
-  syncPortalBundleToFirestore
-} from '../utils/firestoreService';
+import { persistentStorage } from '../utils/persistentStorage';
+import { signOutSupabaseClient } from '../utils/supabaseStorageClient';
 
 export type { DashboardTab };
 
@@ -281,21 +276,8 @@ export const AdminDashboard: React.FC<Props> = ({
         translations: nextTranslations as unknown as Record<string, unknown>,
         lastLocalMutationAt: new Date().toISOString(),
       });
-
-      if (getCloudAdminUser()?.emailVerified) {
-        void syncPortalBundleToFirestore({
-          projects: nextProjects,
-          legislative: nextLegislative,
-          programs: nextPrograms,
-          news: nextNews,
-          gallery: nextGallery,
-          townHallTopics,
-          stats: nextStats,
-          translations: nextTranslations,
-        }).catch(() => undefined);
-      }
     },
-    [projects, legislative, programs, news, gallery, townHallTopics, stats, translations]
+    [projects, legislative, programs, news, gallery, stats, translations]
   );
 
   // Server-Synced Analytics State
@@ -460,83 +442,33 @@ export const AdminDashboard: React.FC<Props> = ({
 
       if (getAllowedTabsForRole(user.role).includes('election')) {
         try {
-          const [electionData, localSnap, cloudSnap] = await Promise.all([
+          const [electionData, localSnap] = await Promise.all([
             fetchAdminElectionOverviewApi(),
             persistentStorage.loadElectionSnapshot().catch(() => null),
-            getCloudAdminUser()?.emailVerified ? fetchElectionOverviewFromFirestore().catch(() => null) : Promise.resolve(null),
           ]);
 
-          const localAgents = (localSnap?.agents || []) as PollingUnitAgentLink[];
-          const cloudAgents = (cloudSnap?.agents || []) as PollingUnitAgentLink[];
-          const combinedAgents = mergeRecordsById(localAgents, cloudAgents);
-          const srvAgentIds = new Set((electionData.agents || []).map(a => a.id));
-          const missingAgents = combinedAgents.filter(a => a.id && !srvAgentIds.has(a.id));
-          const agentsNeedingPwd = combinedAgents.filter(a => {
-            const srv = (electionData.agents || []).find(s => s.id === a.id);
-            if (!srv || !a.password) return false;
-            if (!srv.password) return true;
-            if (srv.password !== a.password) {
-              const backupTime = Date.parse(a.passwordUpdatedAt || a.updatedAt || '') || 0;
-              const srvTime = Date.parse(srv.passwordUpdatedAt || srv.updatedAt || '') || 0;
-              return backupTime >= srvTime;
-            }
-            return false;
-          });
-
-          const localReports = (localSnap?.electionReports || []) as ElectionReport[];
-          const cloudReports = (cloudSnap?.electionReports || []) as ElectionReport[];
-          const srvReportIds = new Set((electionData.electionReports || []).map(r => r.id));
-          const missingReports = mergeRecordsById(localReports, cloudReports).filter(r => r.id && !srvReportIds.has(r.id));
-
-          const localIncidents = (localSnap?.incidents || []) as Array<Record<string, any> & { id: string }>;
-          const cloudIncidents = (cloudSnap?.incidents || []) as Array<Record<string, any> & { id: string }>;
-          const srvIncidentIds = new Set((electionData.incidents || []).map(i => i.id));
-          const missingIncidents = mergeRecordsById(localIncidents, cloudIncidents).filter(i => i.id && !srvIncidentIds.has(i.id));
-
-          let effective = electionData;
-          if (missingAgents.length > 0 || agentsNeedingPwd.length > 0 || missingReports.length > 0 || missingIncidents.length > 0) {
-            try {
-              const rehydrated = await rehydrateAdminElectionApi({
-                agents: [...missingAgents, ...agentsNeedingPwd],
-                electionReports: missingReports,
-                incidents: missingIncidents,
-                idCards: (localSnap?.idCards || cloudSnap?.idCards || []) as Array<Record<string, any>>,
-                ec8aDocuments: (localSnap?.ec8aDocuments || []) as Array<Record<string, any>>,
-              });
-              effective = {
-                ...electionData,
-                agents: rehydrated.agents,
-                electionReports: rehydrated.electionReports,
-                incidents: rehydrated.incidents,
-                idCards: rehydrated.idCards,
-                ec8aDocuments: rehydrated.ec8aDocuments,
-                analytics: rehydrated.analytics,
-              };
-            } catch {
-              // Continue with server payload + local merge
-            }
+          const localPwdMap = new Map<string, string>();
+          for (const a of (localSnap?.agents || []) as PollingUnitAgentLink[]) {
+            if (a.id && a.password) localPwdMap.set(a.id, a.password);
           }
 
-          const mergedAgents = mergeRecordsById(effective.agents || [], localAgents);
-          setAgents(mergedAgents);
-          setElectionReports(effective.electionReports || []);
-          setOpenElectionIncidents((effective.incidents || []).filter(i => i.status === 'OPEN').length);
+          const authoritativeAgents: PollingUnitAgentLink[] = (electionData.agents || []).map((a) => ({
+            ...a,
+            password: a.password || localPwdMap.get(a.id) || '',
+          }));
+
+          setAgents(authoritativeAgents);
+          setElectionReports(electionData.electionReports || []);
+          setOpenElectionIncidents((electionData.incidents || []).filter(i => i.status === 'OPEN').length);
 
           await persistentStorage.saveElectionSnapshot({
-            agents: mergedAgents,
-            electionReports: effective.electionReports || [],
-            incidents: effective.incidents || [],
-            idCards: effective.idCards || [],
-            ec8aDocuments: effective.ec8aDocuments || [],
-            master: effective.master,
+            agents: authoritativeAgents,
+            electionReports: electionData.electionReports || [],
+            incidents: electionData.incidents || [],
+            idCards: electionData.idCards || [],
+            ec8aDocuments: electionData.ec8aDocuments || [],
+            master: electionData.master,
           });
-
-          if (getCloudAdminUser()?.emailVerified) {
-            void syncElectionOverviewToFirestore({
-              ...effective,
-              agents: mergedAgents,
-            }).catch(() => undefined);
-          }
         } catch {
           const cachedElection = await persistentStorage.loadElectionSnapshot().catch(() => null);
           if (cachedElection) {
@@ -558,6 +490,7 @@ export const AdminDashboard: React.FC<Props> = ({
     try {
       await adminFetch('/api/admin/auth/logout', { method: 'POST' });
     } catch {}
+    void signOutSupabaseClient();
     setInMemoryAuthToken(null);
     setAuthenticatedUser(null);
     setSessionInfo(null);
@@ -1502,6 +1435,7 @@ export const AdminDashboard: React.FC<Props> = ({
               usersLoading={usersLoading}
               serverAuditLogs={serverAuditLogs}
               onRefreshSecurityData={fetchServerSecurityData}
+              onWorkspaceRefresh={() => syncRoleScopedWorkspace(authenticatedUser)}
               onLogLocalActivity={recordLocalActivity}
               portalBundle={{
                 projects,

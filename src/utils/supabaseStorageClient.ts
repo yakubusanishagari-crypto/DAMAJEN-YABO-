@@ -138,19 +138,25 @@ async function requestServerSignedUploadUrl(params: {
   visibility: 'public' | 'private';
   upsert?: boolean;
   authBearer?: string | null;
+  agentToken?: string | null;
 }): Promise<{ signedUrl: string; token: string } | null> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'DanmajeAdminClient',
+  };
+  if (params.authBearer) {
+    headers.Authorization = `Bearer ${params.authBearer}`;
+  } else if (params.agentToken) {
+    headers.Authorization = `Bearer ${params.agentToken}`;
+    headers['X-Agent-Session'] = params.agentToken;
+  }
+
+  let res: Response;
   try {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'DanmajeAdminClient',
-    };
-    if (params.authBearer) {
-      headers.Authorization = `Bearer ${params.authBearer}`;
-    }
-    const res = await fetch('/api/uploads/supabase-sign', {
+    res = await fetch('/api/uploads/supabase-sign', {
       method: 'POST',
       headers,
-      credentials: 'include',
+      credentials: 'same-origin',
       body: JSON.stringify({
         bucket: params.bucket,
         storagePath: params.storagePath,
@@ -160,13 +166,18 @@ async function requestServerSignedUploadUrl(params: {
         upsert: Boolean(params.upsert),
       }),
     });
-    if (!res.ok) return null;
-    const json = (await res.json()) as { signedUrl?: string; token?: string };
-    if (!json.signedUrl) return null;
-    return { signedUrl: json.signedUrl, token: json.token || '' };
   } catch {
     return null;
   }
+
+  if (res.status === 401 || res.status === 403 || res.status === 503) {
+    const errBody = await res.json().catch(() => ({} as { error?: string }));
+    throw new Error(errBody.error || `Upload authorization rejected (HTTP ${res.status}).`);
+  }
+  if (!res.ok) return null;
+  const json = (await res.json()) as { signedUrl?: string; token?: string };
+  if (!json.signedUrl) return null;
+  return { signedUrl: json.signedUrl, token: json.token || '' };
 }
 
 function xhrUploadSingleDirect(params: {
@@ -225,14 +236,7 @@ function xhrUploadSingleDirect(params: {
       reject(new Error('Upload cancelled.'));
     };
 
-    if (params.useFormData) {
-      const fd = new FormData();
-      fd.append('cacheControl', '3600');
-      fd.append('', params.file);
-      xhr.send(fd);
-    } else {
-      xhr.send(params.file);
-    }
+    xhr.send(params.file);
   });
 }
 
@@ -419,7 +423,8 @@ async function tusResumableUpload(params: {
 export async function verifySupabaseObjectClient(
   bucket: string,
   storagePath: string,
-  authBearer?: string | null
+  authBearer?: string | null,
+  agentToken?: string | null
 ): Promise<boolean> {
   const cfg = getClientSupabaseConfig();
   if (!cfg.isConfigured) return false;
@@ -433,26 +438,33 @@ export async function verifySupabaseObjectClient(
       if (res.ok) return true;
     }
 
-    const activeToken = (await getActiveSupabaseAccessToken()) || cfg.anonKey;
-    const infoRes = await fetch(`${cfg.url}/storage/v1/object/info/${bucket}/${encoded}`, {
-      method: 'GET',
-      headers: {
-        apikey: cfg.anonKey,
-        Authorization: `Bearer ${activeToken}`,
-      },
-    });
-    if (infoRes.ok) return true;
+    const activeToken = await getActiveSupabaseAccessToken();
+    if (activeToken) {
+      const infoRes = await fetch(`${cfg.url}/storage/v1/object/info/${bucket}/${encoded}`, {
+        method: 'GET',
+        headers: {
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${activeToken}`,
+        },
+      });
+      if (infoRes.ok) return true;
+    }
   } catch {
     // Fallback to backend server verification (uses service_role key cleanly)
   }
 
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (authBearer) headers.Authorization = `Bearer ${authBearer}`;
+    if (authBearer) {
+      headers.Authorization = `Bearer ${authBearer}`;
+    } else if (agentToken) {
+      headers.Authorization = `Bearer ${agentToken}`;
+      headers['X-Agent-Session'] = agentToken;
+    }
     const res = await fetch('/api/uploads/supabase-verify', {
       method: 'POST',
       headers,
-      credentials: 'include',
+      credentials: 'same-origin',
       body: JSON.stringify({ bucket, storagePath }),
     });
     if (!res.ok) return false;
@@ -464,8 +476,9 @@ export async function verifySupabaseObjectClient(
 }
 
 export async function uploadFileDirectToSupabaseStorage(
-  file: File,
+  file: Blob & { name?: string },
   options: {
+    fileName?: string;
     bucketName?: string;
     folder?: string;
     scopePrefix?: 'admin' | 'citizens' | 'agents';
@@ -474,6 +487,7 @@ export async function uploadFileDirectToSupabaseStorage(
     existingBucket?: string;
     existingPath?: string;
     authBearer?: string | null;
+    agentToken?: string | null;
     preferResumable?: boolean;
     onProgress?: (progress: SupabaseUploadProgress) => void;
     signal?: AbortSignal;
@@ -492,10 +506,12 @@ export async function uploadFileDirectToSupabaseStorage(
     options.bucketName ||
     (visibility === 'private' ? 'media-vault' : 'portal-public-media');
 
-  const sanitizedName = (file.name || 'upload')
-    .replace(/[^a-zA-Z0-9._-]/g, '_')
-    .replace(/\.{2,}/g, '.')
-    .slice(0, 120) || 'upload';
+  const rawFileName = options.fileName || file.name || 'upload';
+  const sanitizedName =
+    rawFileName
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .replace(/\.{2,}/g, '.')
+      .slice(0, 120) || 'upload';
 
   const cleanFolder = (options.folder || 'general')
     .replace(/[^a-zA-Z0-9/_-]/g, '-')
@@ -553,6 +569,7 @@ export async function uploadFileDirectToSupabaseStorage(
       visibility,
       upsert: true,
       authBearer: options.authBearer,
+      agentToken: options.agentToken,
     });
 
     if (signed?.signedUrl) {
@@ -561,7 +578,6 @@ export async function uploadFileDirectToSupabaseStorage(
         url: signed.signedUrl,
         method: 'PUT',
         file,
-        useFormData: true,
         headers: {
           'x-upsert': 'true',
         },
@@ -631,10 +647,17 @@ export async function uploadFileDirectToSupabaseStorage(
     uploadMethod,
   });
 
-  const verifiedInBucket =
-    bucket === 'portal-public-media'
-      ? await verifySupabaseObjectClient(bucket, objectPath, options.authBearer)
-      : true;
+  const verifiedInBucket = await verifySupabaseObjectClient(
+    bucket,
+    objectPath,
+    options.authBearer,
+    options.agentToken
+  );
+  if (!verifiedInBucket) {
+    throw new Error(
+      `File upload finished transferring, but verification in Supabase bucket "${bucket}" failed. Confirm bucket and storage RLS policies.`
+    );
+  }
 
   const encodedPath = encodeObjectPath(objectPath);
   const publicUrl = `${cfg.url}/storage/v1/object/public/${bucket}/${encodedPath}`;
@@ -658,6 +681,100 @@ export async function uploadFileDirectToSupabaseStorage(
     sha256,
     verifiedInBucket,
     uploadMethod,
+  };
+}
+
+export async function uploadValidatedFileDirectToSupabase(
+  file: Blob & { name?: string },
+  options: {
+    fileName: string;
+    mimeType: string;
+    visibility?: 'public' | 'private';
+    category?: string;
+    folder?: string;
+    scopePrefix?: 'admin' | 'citizens' | 'agents';
+    agentId?: string;
+    authBearer?: string | null;
+    agentToken?: string | null;
+    signal?: AbortSignal;
+    onProgress?: (progress: SupabaseUploadProgress) => void;
+  }
+): Promise<{
+  id: string;
+  url: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  visibility: 'public' | 'private';
+  cloudUrl: string;
+  cloudPath: string;
+  storageBucket: string;
+  syncedToServer: boolean;
+}> {
+  const visibility = options.visibility || 'private';
+  const uploaded = await uploadFileDirectToSupabaseStorage(file, {
+    fileName: options.fileName,
+    visibility,
+    folder: options.folder || options.category || 'general',
+    scopePrefix: options.scopePrefix || (options.authBearer ? 'admin' : options.agentToken ? 'agents' : 'citizens'),
+    agentId: options.agentId,
+    authBearer: options.authBearer,
+    agentToken: options.agentToken,
+    signal: options.signal,
+    onProgress: options.onProgress,
+  });
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'DanmajeAdminClient',
+  };
+  if (options.authBearer) {
+    headers.Authorization = `Bearer ${options.authBearer}`;
+  } else if (options.agentToken) {
+    headers.Authorization = `Bearer ${options.agentToken}`;
+    headers['X-Agent-Session'] = options.agentToken;
+  }
+
+  const regRes = await fetch('/api/uploads/register-supabase', {
+    method: 'POST',
+    headers,
+    credentials: 'same-origin',
+    signal: options.signal,
+    body: JSON.stringify({
+      fileName: options.fileName,
+      mimeType: options.mimeType || uploaded.mimeType,
+      sizeBytes: uploaded.sizeBytes,
+      sha256: uploaded.sha256,
+      visibility,
+      category: options.category || 'general',
+      folder: options.folder || 'General Archive',
+      bucket: uploaded.bucket,
+      storageBucket: uploaded.bucket,
+      storagePath: uploaded.path,
+      cloudPath: uploaded.path,
+      cloudUrl: uploaded.publicUrl,
+      agentId: options.agentId,
+    }),
+  });
+
+  const regData = await regRes.json().catch(() => ({}));
+  if (!regRes.ok) {
+    throw new Error((regData as { error?: string })?.error || `Failed to save upload record in PostgreSQL (HTTP ${regRes.status}).`);
+  }
+
+  return {
+    id: String(regData.id),
+    url: String(regData.url || `/api/files/${regData.id}`),
+    originalName: String(regData.originalName || options.fileName),
+    mimeType: String(regData.mimeType || options.mimeType || uploaded.mimeType),
+    sizeBytes: Number(regData.sizeBytes || uploaded.sizeBytes),
+    sha256: String(regData.sha256 || uploaded.sha256),
+    visibility,
+    cloudUrl: String(regData.cloudUrl || uploaded.publicUrl),
+    cloudPath: String(regData.cloudPath || uploaded.path),
+    storageBucket: uploaded.bucket,
+    syncedToServer: true,
   };
 }
 

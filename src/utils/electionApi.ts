@@ -1,6 +1,13 @@
 import { AgentIncidentReport, ElectionReport, PollingUnitAgentLink } from '../types';
 import { adminFetch } from './adminAuth';
 import { dataUrlToBlob, persistentStorage } from './persistentStorage';
+import { getClientSupabaseConfig } from '../supabase';
+import {
+  applySupabaseBackendSession,
+  signOutSupabaseClient,
+  uploadFileDirectToSupabaseStorage,
+  type SupabaseUploadProgress,
+} from './supabaseStorageClient';
 
 export interface ElectionMasterCatalog {
   elections: Array<{
@@ -64,6 +71,7 @@ export interface AgentNotificationItem {
 export interface AgentSessionPayload {
   agentToken?: string;
   assignedToken?: string;
+  supabaseSession?: { accessToken?: string; refreshToken?: string } | null;
   agent: PollingUnitAgentLink;
   reports: ElectionReport[];
   incidents: AgentIncidentReport[];
@@ -184,7 +192,7 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
 // ==================== PUBLIC & AGENT API FUNCTIONS ====================
 
 export async function fetchElectionMasterApi(): Promise<ElectionMasterCatalog> {
-  const res = await fetch('/api/election/master', { credentials: 'same-origin' });
+  const res = await fetch('/api/election/master', { credentials: 'same-origin', cache: 'no-store' });
   return parseJsonOrThrow<ElectionMasterCatalog>(res);
 }
 
@@ -239,6 +247,7 @@ export async function registerAgentApi(payload: {
   });
   const data = await parseJsonOrThrow<AgentSessionPayload>(res);
   if (data.agentToken) setAgentSessionToken(data.agentToken);
+  if (data.supabaseSession) void applySupabaseBackendSession(data.supabaseSession);
   return data;
 }
 
@@ -251,6 +260,7 @@ export async function loginAgentApi(identifier: string, password: string): Promi
   });
   const data = await parseJsonOrThrow<AgentSessionPayload>(res);
   if (data.agentToken) setAgentSessionToken(data.agentToken);
+  if (data.supabaseSession) void applySupabaseBackendSession(data.supabaseSession);
   return data;
 }
 
@@ -259,27 +269,80 @@ export async function logoutAgentApi(): Promise<void> {
     await agentFetch('/api/agents/logout', { method: 'POST' });
   } finally {
     setAgentSessionToken(null);
+    void signOutSupabaseClient();
   }
 }
 
 export async function fetchAgentSessionApi(): Promise<AgentSessionPayload> {
-  const res = await agentFetch('/api/agents/session');
-  return parseJsonOrThrow<AgentSessionPayload>(res);
+  const res = await agentFetch('/api/agents/session', { cache: 'no-store' });
+  const data = await parseJsonOrThrow<AgentSessionPayload>(res);
+  if (data.supabaseSession) void applySupabaseBackendSession(data.supabaseSession);
+  return data;
 }
 
 export async function uploadAgentPassportApi(payload: {
   fileName: string;
   mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
-  dataBase64: string;
+  dataBase64?: string;
+  blob?: Blob;
+  agentId?: string;
+  signal?: AbortSignal;
+  onProgress?: (progress: SupabaseUploadProgress) => void;
 }): Promise<{ id: string; url: string; sha256: string }> {
+  const rawBlob = payload.blob || (payload.dataBase64 ? dataUrlToBlob(payload.dataBase64, payload.mimeType) : null);
+  const supaCfg = getClientSupabaseConfig();
+
+  let requestBody: Record<string, unknown>;
+  if (supaCfg.isConfigured && rawBlob) {
+    const supaRes = await uploadFileDirectToSupabaseStorage(rawBlob, {
+      fileName: payload.fileName,
+      visibility: 'private',
+      folder: 'passports',
+      scopePrefix: 'agents',
+      agentId: payload.agentId || 'agent',
+      agentToken: getAgentSessionToken(),
+      signal: payload.signal,
+      onProgress: payload.onProgress,
+    });
+    requestBody = {
+      fileName: payload.fileName,
+      mimeType: payload.mimeType,
+      sizeBytes: supaRes.sizeBytes,
+      sha256: supaRes.sha256,
+      storagePath: supaRes.path,
+      cloudDownloadUrl: supaRes.publicUrl,
+    };
+  } else {
+    payload.onProgress?.({
+      loaded: 0,
+      total: rawBlob?.size || 1,
+      percentage: 15,
+      stage: 'uploading',
+      uploadMethod: 'direct-xhr',
+    });
+    requestBody = {
+      fileName: payload.fileName,
+      mimeType: payload.mimeType,
+      dataBase64: payload.dataBase64,
+    };
+  }
+
   const res = await agentFetch('/api/agents/upload-passport', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    signal: payload.signal,
+    body: JSON.stringify(requestBody),
   });
   const result = await parseJsonOrThrow<{ id: string; url: string; sha256: string }>(res);
-  try {
-    const blob = dataUrlToBlob(payload.dataBase64, payload.mimeType);
-    if (blob && result.id) {
+  payload.onProgress?.({
+    loaded: rawBlob?.size || 1,
+    total: rawBlob?.size || 1,
+    percentage: 100,
+    stage: 'registering',
+    uploadMethod: supaCfg.isConfigured ? 'signed-xhr' : 'direct-xhr',
+  });
+
+  if (rawBlob && result.id) {
+    try {
       await persistentStorage.saveVaultAsset(
         {
           id: result.id,
@@ -287,22 +350,24 @@ export async function uploadAgentPassportApi(payload: {
           originalName: payload.fileName || 'agent_passport.jpg',
           mimeType: payload.mimeType,
           assetKind: 'image',
-          sizeBytes: blob.size,
+          sizeBytes: rawBlob.size,
           sha256: result.sha256,
           blobHash: result.sha256,
           visibility: 'private',
           category: 'agent-passport',
           folder: 'Election & Agents',
+          ...(typeof requestBody.cloudDownloadUrl === 'string' ? { cloudUrl: requestBody.cloudDownloadUrl } : {}),
+          ...(typeof requestBody.storagePath === 'string' ? { cloudPath: requestBody.storagePath } : {}),
           syncedToServer: true,
           blobAvailable: true,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         },
-        blob
+        rawBlob
       );
+    } catch {
+      // Optional offline cache
     }
-  } catch {
-    // Non-fatal client mirror error
   }
   return result;
 }
@@ -378,45 +443,110 @@ export async function submitAgentReportApi(payload: {
 export async function uploadEc8aEvidenceApi(payload: {
   fileName: string;
   mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
-  dataBase64: string;
+  dataBase64?: string;
+  blob?: Blob;
+  agentId?: string;
   reportId?: string;
   storagePath?: string;
   cloudDownloadUrl?: string;
+  signal?: AbortSignal;
+  onProgress?: (progress: SupabaseUploadProgress) => void;
 }): Promise<{ document: Record<string, any>; report: ElectionReport; upload: Record<string, any> }> {
+  const rawBlob = payload.blob || (payload.dataBase64 ? dataUrlToBlob(payload.dataBase64, payload.mimeType) : null);
+  const supaCfg = getClientSupabaseConfig();
+
+  let storagePath = payload.storagePath;
+  let cloudDownloadUrl = payload.cloudDownloadUrl;
+  let sizeBytes = rawBlob?.size;
+  let sha256: string | undefined;
+
+  if (supaCfg.isConfigured && rawBlob && (!storagePath || !cloudDownloadUrl)) {
+    const supaRes = await uploadFileDirectToSupabaseStorage(rawBlob, {
+      fileName: payload.fileName,
+      visibility: 'private',
+      folder: 'ec8a',
+      scopePrefix: 'agents',
+      agentId: payload.agentId || 'agent',
+      agentToken: getAgentSessionToken(),
+      signal: payload.signal,
+      onProgress: payload.onProgress,
+    });
+    storagePath = supaRes.path;
+    cloudDownloadUrl = supaRes.publicUrl;
+    sizeBytes = supaRes.sizeBytes;
+    sha256 = supaRes.sha256;
+  } else {
+    payload.onProgress?.({
+      loaded: 0,
+      total: rawBlob?.size || 1,
+      percentage: 15,
+      stage: 'uploading',
+      uploadMethod: 'direct-xhr',
+    });
+  }
+
+  const requestBody: Record<string, unknown> =
+    storagePath && cloudDownloadUrl
+      ? {
+          fileName: payload.fileName,
+          mimeType: payload.mimeType,
+          sizeBytes,
+          sha256,
+          reportId: payload.reportId,
+          storagePath,
+          cloudDownloadUrl,
+        }
+      : {
+          fileName: payload.fileName,
+          mimeType: payload.mimeType,
+          dataBase64: payload.dataBase64,
+          reportId: payload.reportId,
+        };
+
   const res = await agentFetch('/api/agents/ec8a/upload', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    signal: payload.signal,
+    body: JSON.stringify(requestBody),
   });
   const result = await parseJsonOrThrow<{ document: Record<string, any>; report: ElectionReport; upload: Record<string, any> }>(res);
-  try {
-    const blob = dataUrlToBlob(payload.dataBase64, payload.mimeType);
-    const uplId = String(result.upload?.id || '');
-    if (blob && uplId) {
-      await persistentStorage.saveVaultAsset(
-        {
-          id: uplId,
-          url: String(result.upload?.url || `/api/files/${uplId}`),
-          originalName: payload.fileName || 'ec8a_sheet.jpg',
-          mimeType: payload.mimeType,
-          assetKind: 'image',
-          sizeBytes: blob.size,
-          sha256: String(result.upload?.sha256 || ''),
-          blobHash: String(result.upload?.sha256 || ''),
-          visibility: 'private',
-          category: 'ec8a-evidence',
-          folder: 'Election & Agents',
-          ...(payload.cloudDownloadUrl ? { cloudUrl: payload.cloudDownloadUrl } : {}),
-          ...(payload.storagePath ? { cloudPath: payload.storagePath } : {}),
-          syncedToServer: true,
-          blobAvailable: true,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-        blob
-      );
+  payload.onProgress?.({
+    loaded: rawBlob?.size || 1,
+    total: rawBlob?.size || 1,
+    percentage: 100,
+    stage: 'registering',
+    uploadMethod: supaCfg.isConfigured ? 'signed-xhr' : 'direct-xhr',
+  });
+
+  if (rawBlob) {
+    try {
+      const uplId = String(result.upload?.id || '');
+      if (uplId) {
+        await persistentStorage.saveVaultAsset(
+          {
+            id: uplId,
+            url: String(result.upload?.url || `/api/files/${uplId}`),
+            originalName: payload.fileName || 'ec8a_sheet.jpg',
+            mimeType: payload.mimeType,
+            assetKind: 'image',
+            sizeBytes: rawBlob.size,
+            sha256: String(result.upload?.sha256 || sha256 || ''),
+            blobHash: String(result.upload?.sha256 || sha256 || ''),
+            visibility: 'private',
+            category: 'ec8a-evidence',
+            folder: 'Election & Agents',
+            ...(cloudDownloadUrl ? { cloudUrl: cloudDownloadUrl } : {}),
+            ...(storagePath ? { cloudPath: storagePath } : {}),
+            syncedToServer: true,
+            blobAvailable: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+          rawBlob
+        );
+      }
+    } catch {
+      // Optional offline cache
     }
-  } catch {
-    // Non-fatal client mirror error
   }
   return result;
 }
@@ -443,7 +573,7 @@ export async function markAgentNotificationReadApi(notificationId: string): Prom
 // ==================== ADMIN ELECTION API FUNCTIONS ====================
 
 export async function fetchAdminElectionOverviewApi(): Promise<AdminElectionOverviewPayload> {
-  const res = await adminFetch('/api/admin/election/overview');
+  const res = await adminFetch('/api/admin/election/overview', { cache: 'no-store' });
   return parseJsonOrThrow<AdminElectionOverviewPayload>(res);
 }
 

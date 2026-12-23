@@ -115,11 +115,23 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [submittingEnrollment, setSubmittingEnrollment] = useState(false);
   const [photoProcessing, setPhotoProcessing] = useState(false);
+  const [photoProgress, setPhotoProgress] = useState<{
+    loaded: number;
+    total: number;
+    percentage: number;
+    stage: string;
+  } | null>(null);
+  const [lastFailedPassport, setLastFailedPassport] = useState<{
+    fileName: string;
+    blob: Blob | null;
+    dataUrl: string;
+  } | null>(null);
   const [downloadingImage, setDownloadingImage] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const photoUploadControllerRef = useRef<AbortController | null>(null);
 
   const enrollmentStatus = agent.idCardStatus || 'NOT_ENROLLED';
   const showEnrollmentForm =
@@ -133,6 +145,51 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
   const issueDate = agent.idCardReviewedAt || agent.createdAt || '18 Oct 2026';
   const expiryDate = '31 Dec 2027';
   const verificationUrl = `${window.location.origin}/?verify_agent=${encodeURIComponent(agent.id)}&token=${encodeURIComponent(agent.token || agent.uniqueToken)}`;
+
+  const executePassportUpload = async (params: { fileName: string; blob: Blob | null; dataUrl: string }) => {
+    setFormError(null);
+    setLastFailedPassport(null);
+    const controller = new AbortController();
+    photoUploadControllerRef.current = controller;
+    setPhotoProcessing(true);
+    setPhotoProgress({
+      loaded: 0,
+      total: params.blob?.size || params.dataUrl.length || 1,
+      percentage: 0,
+      stage: 'preparing'
+    });
+    try {
+      const uploaded = await uploadAgentPassportApi({
+        fileName: params.fileName,
+        mimeType: 'image/jpeg',
+        blob: params.blob || undefined,
+        dataBase64: params.dataUrl,
+        agentId: agent.id,
+        signal: controller.signal,
+        onProgress: (p) => {
+          setPhotoProgress({
+            loaded: p.loaded,
+            total: p.total || params.blob?.size || 1,
+            percentage: p.percentage,
+            stage: p.stage || 'uploading'
+          });
+        }
+      });
+      setPassportPhotoUrl(uploaded.url);
+      setPhotoProgress(null);
+    } catch (err: any) {
+      setLastFailedPassport(params);
+      setPhotoProgress(null);
+      setFormError(
+        controller.signal.aborted
+          ? 'Passport photograph upload cancelled.'
+          : err?.message || 'Unable to upload passport photograph to secure storage.'
+      );
+    } finally {
+      photoUploadControllerRef.current = null;
+      setPhotoProcessing(false);
+    }
+  };
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormError(null);
@@ -154,37 +211,34 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
     reader.onload = (ev) => {
       const img = new Image();
       img.onload = async () => {
-        try {
-          const canvas = document.createElement('canvas');
-          const targetW = 320;
-          const targetH = 380;
-          canvas.width = targetW;
-          canvas.height = targetH;
-          const ctx = canvas.getContext('2d');
-          let dataUrl = ev.target?.result as string;
-          if (ctx) {
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, targetW, targetH);
-            const scale = Math.max(targetW / img.width, targetH / img.height);
-            const drawW = img.width * scale;
-            const drawH = img.height * scale;
-            const dx = (targetW - drawW) / 2;
-            const dy = (targetH - drawH) / 2;
-            ctx.drawImage(img, dx, dy, drawW, drawH);
-            dataUrl = canvas.toDataURL('image/jpeg', 0.86);
-          }
-
-          const uploaded = await uploadAgentPassportApi({
-            fileName: `passport-${Date.now()}.jpg`,
-            mimeType: 'image/jpeg',
-            dataBase64: dataUrl,
-          });
-          setPassportPhotoUrl(uploaded.url);
-        } catch (err: any) {
-          setFormError(err?.message || 'Unable to upload passport photograph to secure storage.');
-        } finally {
-          setPhotoProcessing(false);
+        const canvas = document.createElement('canvas');
+        const targetW = 320;
+        const targetH = 380;
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        let dataUrl = ev.target?.result as string;
+        let outBlob: Blob | null = file;
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, targetW, targetH);
+          const scale = Math.max(targetW / img.width, targetH / img.height);
+          const drawW = img.width * scale;
+          const drawH = img.height * scale;
+          const dx = (targetW - drawW) / 2;
+          const dy = (targetH - drawH) / 2;
+          ctx.drawImage(img, dx, dy, drawW, drawH);
+          dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+          outBlob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.86)
+          );
         }
+
+        await executePassportUpload({
+          fileName: `passport-${Date.now()}.jpg`,
+          blob: outBlob || file,
+          dataUrl
+        });
       };
       img.onerror = () => {
         setPhotoProcessing(false);
@@ -672,9 +726,20 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
           )}
 
           {formError && (
-            <div className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-2xl text-xs flex items-center gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>{formError}</span>
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 p-4 rounded-2xl text-xs flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{formError}</span>
+              </div>
+              {lastFailedPassport && !photoProcessing && (
+                <button
+                  type="button"
+                  onClick={() => void executePassportUpload(lastFailedPassport)}
+                  className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
+                >
+                  Retry Upload
+                </button>
+              )}
             </div>
           )}
 
@@ -744,6 +809,31 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
                     <span>Take Selfie</span>
                   </button>
                 </div>
+
+                {photoProgress && (
+                  <div className="bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl text-xs space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#103C2E]">
+                        Uploading passport ({photoProgress.stage})
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-[11px] text-emerald-900">
+                          {Math.round(photoProgress.loaded / 1024)} / {Math.max(1, Math.round(photoProgress.total / 1024))} KB · {photoProgress.percentage}%
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => photoUploadControllerRef.current?.abort()}
+                          className="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[11px] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-full bg-emerald-200 rounded-full overflow-hidden">
+                      <div className="h-full bg-[#103C2E] rounded-full transition-all" style={{ width: `${photoProgress.percentage}%` }} />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
