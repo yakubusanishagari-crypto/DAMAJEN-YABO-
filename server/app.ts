@@ -95,6 +95,7 @@ import {
 import { electionStore, mountElectionRoutes } from './election.ts';
 import { verifyFirebaseIdToken } from './firebaseToken.ts';
 import { getSupabaseStatusSummary } from './supabaseClient.ts';
+import { createSupabaseSignedUploadUrl, verifySupabaseObjectExists } from './supabaseStorage.ts';
 
 function getAppStorePath(): string {
   return storageBackend.getStoreFilePath('app-store.json');
@@ -1806,6 +1807,39 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   });
 
   // ==================== HARDENED MEDIA & DOCUMENT UPLOAD ROUTES ====================
+
+  app.post('/api/uploads/supabase-sign', async (req, res) => {
+    const { bucket, storagePath, upsert } = req.body || {};
+    if (!bucket || !storagePath) {
+      return res.status(400).json({ error: 'bucket and storagePath are required.' });
+    }
+    try {
+      const signed = await createSupabaseSignedUploadUrl({
+        bucketName: String(bucket),
+        storagePath: String(storagePath),
+        upsert: Boolean(upsert),
+      });
+      if (!signed) {
+        return res.status(500).json({ error: 'Failed to create Supabase signed upload URL.' });
+      }
+      return res.json(signed);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Failed to sign upload URL.' });
+    }
+  });
+
+  app.post('/api/uploads/supabase-verify', async (req, res) => {
+    const { bucket, storagePath } = req.body || {};
+    if (!bucket || !storagePath) {
+      return res.status(400).json({ error: 'bucket and storagePath are required.' });
+    }
+    try {
+      const result = await verifySupabaseObjectExists(String(bucket), String(storagePath));
+      return res.json(result);
+    } catch {
+      return res.json({ exists: false });
+    }
+  });
 
   app.post('/api/uploads', requirePublicWritesOpen, async (req, res) => {
     const ip = authEngine.getClientIp(req);

@@ -12,7 +12,7 @@
       "mustChangePassword": false,
       "failedAttempts": 0,
       "lockedUntil": null,
-      "lastLoginAt": "2026-12-22T17:15:45.564Z",
+      "lastLoginAt": "2026-12-23T05:36:25.996Z",
       "passwordUpdatedAt": "2026-12-16T21:42:57.167Z",
       "createdAt": "2026-12-16T21:32:51.038Z",
       "rotatedEnvFingerprint": null,
@@ -54,6 +54,226 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "aud-1798004187793-ad2a6c",
+      "timestamp": "2026-12-23T05:36:27.793Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxzp9qbk_c84c4e85823c (private-committee-brief.pdf)."
+    },
+    {
+      "id": "aud-1798004187746-10cf3c",
+      "timestamp": "2026-12-23T05:36:27.746Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxzp9q9o_5d09ec76af83 (townhall-speech-copy.mp4)."
+    },
+    {
+      "id": "aud-1798004187736-06d7ab",
+      "timestamp": "2026-12-23T05:36:27.736Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxzp9q93_dc7c4d57b2cb (townhall-keynote-final.mp4)."
+    },
+    {
+      "id": "aud-1798004187730-f7ec4b",
+      "timestamp": "2026-12-23T05:36:27.730Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Metadata Updated",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Updated metadata for townhall-keynote-final.mp4 (folder: Gallery & Videos, visibility: public, pinned: false)."
+    },
+    {
+      "id": "aud-1798004187711-ff724f",
+      "timestamp": "2026-12-23T05:36:27.711Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Committed",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Stored townhall-speech-copy.mp4 (2520 bytes, News & Press) [deduplicated]."
+    },
+    {
+      "id": "aud-1798004187697-7d091f",
+      "timestamp": "2026-12-23T05:36:27.698Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Metadata Updated",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Updated metadata for townhall-speech.mp4 (folder: Gallery & Videos, visibility: public, pinned: true)."
+    },
+    {
+      "id": "aud-1798004187690-09cbdb",
+      "timestamp": "2026-12-23T05:36:27.691Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Committed",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Stored townhall-speech.mp4 (2520 bytes, Gallery & Videos)."
+    },
+    {
+      "id": "aud-1798004187661-668dd7",
+      "timestamp": "2026-12-23T05:36:27.661Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxzp9pie_dce0c8b745b2 (gallery-photo.JPG)."
+    },
+    {
+      "id": "aud-1798004187003-7f42ad",
+      "timestamp": "2026-12-23T05:36:27.003Z",
+      "email": "Public Upload",
+      "role": "Citizen",
+      "action": "Invalid Upload File Signature Blocked",
+      "status": "BLOCKED",
+      "ip": "127.0.0.1",
+      "details": "Rejected fake-image.jpg claiming image/jpeg due to magic-byte mismatch."
+    },
+    {
+      "id": "aud-1798004185999-abe3e3",
+      "timestamp": "2026-12-23T05:36:25.999Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798004185890-282d8a",
+      "timestamp": "2026-12-23T05:36:25.890Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1797969423011-6cd54c",
+      "timestamp": "2026-12-22T19:57:03.011Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxz4kln5_b292a22d6189 (private-committee-brief.pdf)."
+    },
+    {
+      "id": "aud-1797969422968-8ed6aa",
+      "timestamp": "2026-12-22T19:57:02.969Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxz4kllg_560390dd4639 (townhall-speech-copy.mp4)."
+    },
+    {
+      "id": "aud-1797969422955-e35e56",
+      "timestamp": "2026-12-22T19:57:02.955Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxz4klku_ea89fd82edc6 (townhall-keynote-final.mp4)."
+    },
+    {
+      "id": "aud-1797969422950-ff98d7",
+      "timestamp": "2026-12-22T19:57:02.950Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Metadata Updated",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Updated metadata for townhall-keynote-final.mp4 (folder: Gallery & Videos, visibility: public, pinned: false)."
+    },
+    {
+      "id": "aud-1797969422935-f9438f",
+      "timestamp": "2026-12-22T19:57:02.935Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Committed",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Stored townhall-speech-copy.mp4 (2520 bytes, News & Press) [deduplicated]."
+    },
+    {
+      "id": "aud-1797969422921-8a14ed",
+      "timestamp": "2026-12-22T19:57:02.921Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Metadata Updated",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Updated metadata for townhall-speech.mp4 (folder: Gallery & Videos, visibility: public, pinned: true)."
+    },
+    {
+      "id": "aud-1797969422912-70cb88",
+      "timestamp": "2026-12-22T19:57:02.912Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Vault Asset Committed",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Stored townhall-speech.mp4 (2520 bytes, Gallery & Videos)."
+    },
+    {
+      "id": "aud-1797969422869-452e91",
+      "timestamp": "2026-12-22T19:57:02.869Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Stored Media Permanently Deleted",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Permanently deleted stored file upl_mxz4kkop_e94aa5dc2d8f (gallery-photo.JPG)."
+    },
+    {
+      "id": "aud-1797969422227-c53b59",
+      "timestamp": "2026-12-22T19:57:02.227Z",
+      "email": "Public Upload",
+      "role": "Citizen",
+      "action": "Invalid Upload File Signature Blocked",
+      "status": "BLOCKED",
+      "ip": "127.0.0.1",
+      "details": "Rejected fake-image.jpg claiming image/jpeg due to magic-byte mismatch."
+    },
+    {
+      "id": "aud-1797969421051-aef59a",
+      "timestamp": "2026-12-22T19:57:01.051Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1797969420945-cff7db",
+      "timestamp": "2026-12-22T19:57:00.945Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
     {
       "id": "aud-1797959747391-d50548",
       "timestamp": "2026-12-22T17:15:47.391Z",
@@ -1943,293 +2163,34 @@
       "status": "WARNING",
       "ip": "127.0.0.1",
       "details": "Permanently deleted stored file upl_mxxqe7l4_93ae0c74a743 (townhall-speech-copy.mp4)."
-    },
-    {
-      "id": "aud-1797885144059-e4cd05",
-      "timestamp": "2026-12-21T20:32:24.060Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Permanently deleted stored file upl_mxxqe7kn_a60520661da3 (townhall-keynote-final.mp4)."
-    },
-    {
-      "id": "aud-1797885144055-46e2b7",
-      "timestamp": "2026-12-21T20:32:24.055Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Updated metadata for townhall-keynote-final.mp4 (folder: Gallery & Videos, visibility: public, pinned: false)."
-    },
-    {
-      "id": "aud-1797885144042-2b004a",
-      "timestamp": "2026-12-21T20:32:24.042Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Committed",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Stored townhall-speech-copy.mp4 (2520 bytes, News & Press) [deduplicated]."
-    },
-    {
-      "id": "aud-1797885144030-63860a",
-      "timestamp": "2026-12-21T20:32:24.030Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Updated metadata for townhall-speech.mp4 (folder: Gallery & Videos, visibility: public, pinned: true)."
-    },
-    {
-      "id": "aud-1797885144024-8cc5ec",
-      "timestamp": "2026-12-21T20:32:24.024Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Committed",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Stored townhall-speech.mp4 (2520 bytes, Gallery & Videos)."
-    },
-    {
-      "id": "aud-1797885143997-e3de5a",
-      "timestamp": "2026-12-21T20:32:23.997Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Permanently deleted stored file upl_mxxqe6ou_e2c454dd7ed3 (gallery-photo.JPG)."
-    },
-    {
-      "id": "aud-1797885143352-79f56e",
-      "timestamp": "2026-12-21T20:32:23.352Z",
-      "email": "Public Upload",
-      "role": "Citizen",
-      "action": "Invalid Upload File Signature Blocked",
-      "status": "BLOCKED",
-      "ip": "127.0.0.1",
-      "details": "Rejected fake-image.jpg claiming image/jpeg due to magic-byte mismatch."
-    },
-    {
-      "id": "aud-1797885142228-87bd3f",
-      "timestamp": "2026-12-21T20:32:22.228Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1797885142131-78faac",
-      "timestamp": "2026-12-21T20:32:22.131Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1797861208011-c8d6ca",
-      "timestamp": "2026-12-21T13:53:28.011Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Permanently deleted stored file upl_mxxc56ej_e3f91e989af7 (townhall-speech-copy.mp4)."
-    },
-    {
-      "id": "aud-1797861208000-96dad5",
-      "timestamp": "2026-12-21T13:53:28.000Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Permanently deleted stored file upl_mxxc56e3_e780e9af5b1c (townhall-keynote-final.mp4)."
-    },
-    {
-      "id": "aud-1797861207995-757d6a",
-      "timestamp": "2026-12-21T13:53:27.995Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Updated metadata for townhall-keynote-final.mp4 (folder: Gallery & Videos, visibility: public, pinned: false)."
-    },
-    {
-      "id": "aud-1797861207981-c37707",
-      "timestamp": "2026-12-21T13:53:27.981Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Committed",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Stored townhall-speech-copy.mp4 (2520 bytes, News & Press) [deduplicated]."
-    },
-    {
-      "id": "aud-1797861207969-a10971",
-      "timestamp": "2026-12-21T13:53:27.970Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Updated metadata for townhall-speech.mp4 (folder: Gallery & Videos, visibility: public, pinned: true)."
-    },
-    {
-      "id": "aud-1797861207964-a8eaaf",
-      "timestamp": "2026-12-21T13:53:27.964Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Committed",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Stored townhall-speech.mp4 (2520 bytes, Gallery & Videos)."
-    },
-    {
-      "id": "aud-1797861207926-0e3d1d",
-      "timestamp": "2026-12-21T13:53:27.926Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Permanently deleted stored file upl_mxxc55mf_1a901d6cc118 (gallery-photo.JPG)."
-    },
-    {
-      "id": "aud-1797861207251-06438b",
-      "timestamp": "2026-12-21T13:53:27.251Z",
-      "email": "Public Upload",
-      "role": "Citizen",
-      "action": "Invalid Upload File Signature Blocked",
-      "status": "BLOCKED",
-      "ip": "127.0.0.1",
-      "details": "Rejected fake-image.jpg claiming image/jpeg due to magic-byte mismatch."
-    },
-    {
-      "id": "aud-1797861206194-5d4313",
-      "timestamp": "2026-12-21T13:53:26.194Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1797861206091-c1e49c",
-      "timestamp": "2026-12-21T13:53:26.091Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1797846986936-1561f1",
-      "timestamp": "2026-12-21T09:56:26.936Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Permanently deleted stored file upl_mxx3odcv_57f2f45e1093 (townhall-speech-copy.mp4)."
-    },
-    {
-      "id": "aud-1797846986930-84358f",
-      "timestamp": "2026-12-21T09:56:26.930Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Permanently deleted stored file upl_mxx3odcd_1971bf36acee (townhall-keynote-final.mp4)."
-    },
-    {
-      "id": "aud-1797846986926-329b9b",
-      "timestamp": "2026-12-21T09:56:26.926Z",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Updated metadata for townhall-keynote-final.mp4 (folder: Gallery & Videos, visibility: public, pinned: false)."
     }
   ],
   "bootstrapClaimed": true,
   "sessionSecret": "9090ce0c00cc78232c5f647631af6d8f82477c49ba4e309510ecd85254a37472",
   "sessions": [
     {
-      "id": "f329fae96c56d3a9d8be0692eb75c48f279365b4386d119753f55f0be960b887",
-      "userId": "usr-1",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "scope": "FULL_ACCESS",
-      "rememberMe": true,
-      "createdAt": 1797888760773,
-      "lastActivityAt": 1797888760773,
-      "expiresAt": 1798493560773,
-      "idleTimeoutMs": 86400000,
-      "ip": "serverless-rehydrated"
-    },
-    {
-      "id": "cd49db797a0aac17a3a64f0b58ef6f2230b30a08c942c0853f26aa5972967b30",
+      "id": "647bfe5cac317280f42ac782557284ebb4cf687e51bc6137d075ba6b02bf610a",
       "userId": "usr-1",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "scope": "FULL_ACCESS",
       "rememberMe": false,
-      "createdAt": 1797959373156,
-      "lastActivityAt": 1797959373156,
-      "expiresAt": 1797988173156,
+      "createdAt": 1798004185889,
+      "lastActivityAt": 1798004185889,
+      "expiresAt": 1798032985889,
       "idleTimeoutMs": 1800000,
       "ip": "127.0.0.1"
     },
     {
-      "id": "bdfc70b1480e78355a40c96821c26a2aa81c485ded1e8fba04021078462b4bac",
+      "id": "6b369afb3ce597054d1bfd1d9f34afe71dae23399693d54dcbef8c9f0e9a12f8",
       "userId": "usr-1",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "scope": "FULL_ACCESS",
       "rememberMe": false,
-      "createdAt": 1797959373273,
-      "lastActivityAt": 1797959375534,
-      "expiresAt": 1797988173273,
-      "idleTimeoutMs": 1800000,
-      "ip": "127.0.0.1"
-    },
-    {
-      "id": "590d1fa77f7f67596ff59dd882d94e0b5e960d6d1f8a5e585f6053ba7aceca40",
-      "userId": "usr-1",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "scope": "FULL_ACCESS",
-      "rememberMe": false,
-      "createdAt": 1797959745459,
-      "lastActivityAt": 1797959745459,
-      "expiresAt": 1797988545459,
-      "idleTimeoutMs": 1800000,
-      "ip": "127.0.0.1"
-    },
-    {
-      "id": "1f3cdc6a444dd03f8f790b3b3dd085c675e055933a84d304774583191342ef06",
-      "userId": "usr-1",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "scope": "FULL_ACCESS",
-      "rememberMe": false,
-      "createdAt": 1797959745566,
-      "lastActivityAt": 1797959747390,
-      "expiresAt": 1797988545566,
+      "createdAt": 1798004185998,
+      "lastActivityAt": 1798004187791,
+      "expiresAt": 1798032985998,
       "idleTimeoutMs": 1800000,
       "ip": "127.0.0.1"
     }

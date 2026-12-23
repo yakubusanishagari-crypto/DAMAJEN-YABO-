@@ -322,6 +322,8 @@ export function isTrustedCloudMediaUrl(rawUrl: string | undefined | null): boole
     if (parsed.protocol !== 'https:') return false;
     const host = parsed.hostname.toLowerCase();
     return (
+      host.endsWith('.supabase.co') ||
+      host.endsWith('.supabase.in') ||
       host === 'firebasestorage.googleapis.com' ||
       host === 'storage.googleapis.com' ||
       host.endsWith('.public.blob.vercel-storage.com')
