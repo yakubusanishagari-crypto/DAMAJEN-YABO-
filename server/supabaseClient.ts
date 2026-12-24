@@ -65,9 +65,22 @@ export function getSupabaseStatusSummary(): SupabaseStatusSummary {
   };
 }
 
+const DEFAULT_SUPABASE_TIMEOUT_MS = 8000;
+
+function withSupabaseTimeout(existing?: AbortSignal | null, timeoutMs = DEFAULT_SUPABASE_TIMEOUT_MS): AbortSignal {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    if (existing && typeof AbortSignal.any === 'function') {
+      return AbortSignal.any([existing, timeoutSignal]);
+    }
+    return existing || timeoutSignal;
+  }
+  return existing as AbortSignal;
+}
+
 export async function supabaseRestRequest(
   pathAndQuery: string,
-  options: RequestInit & { useServiceRole?: boolean; accessToken?: string } = {}
+  options: RequestInit & { useServiceRole?: boolean; accessToken?: string; timeoutMs?: number } = {}
 ): Promise<Response> {
   const cfg = getSupabaseEnvConfig();
   if (!cfg.url) {
@@ -93,13 +106,19 @@ export async function supabaseRestRequest(
     headers.set('Content-Type', 'application/json');
   }
 
-  const { useServiceRole, accessToken: _tok, ...fetchInit } = options;
+  const { useServiceRole, accessToken: _tok, timeoutMs, ...fetchInit } = options;
   if (useServiceRole && cfg.serviceRoleKey) {
-    headers.set('Prefer', 'return=representation');
+    const existingPrefer = headers.get('Prefer');
+    if (!existingPrefer) {
+      headers.set('Prefer', 'return=representation');
+    } else if (!existingPrefer.includes('return=')) {
+      headers.set('Prefer', `${existingPrefer},return=representation`);
+    }
   }
   return fetch(`${cfg.url}${cleanPath}`, {
     ...fetchInit,
     headers,
+    signal: withSupabaseTimeout(fetchInit.signal, timeoutMs ?? DEFAULT_SUPABASE_TIMEOUT_MS),
   });
 }
 
@@ -117,6 +136,7 @@ export async function supabaseAuthSignInPassword(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ email, password }),
+      signal: withSupabaseTimeout(undefined, 5000),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -156,6 +176,7 @@ export async function supabaseAdminEnsureAuthUser(params: {
           apikey: cfg.serviceRoleKey,
           Authorization: `Bearer ${cfg.serviceRoleKey}`,
         },
+        signal: withSupabaseTimeout(undefined, 5000),
       }
     );
     let existingId: string | null = null;
@@ -181,6 +202,7 @@ export async function supabaseAdminEnsureAuthUser(params: {
             portal_role: params.role || 'ADMIN',
           },
         }),
+        signal: withSupabaseTimeout(undefined, 5000),
       });
       return { id: existingId, email: cleanEmail };
     }
@@ -201,6 +223,7 @@ export async function supabaseAdminEnsureAuthUser(params: {
           portal_role: params.role || 'ADMIN',
         },
       }),
+      signal: withSupabaseTimeout(undefined, 5000),
     });
     if (!createRes.ok) return null;
     const created = (await createRes.json()) as { id?: string; email?: string };
@@ -209,6 +232,193 @@ export async function supabaseAdminEnsureAuthUser(params: {
   } catch {
     return null;
   }
+}
+
+export type SupabaseSqlOperation = 'SELECT' | 'UPSERT' | 'UPDATE' | 'DELETE';
+
+export interface SupabaseFailureDetail {
+  table: string;
+  operation: SupabaseSqlOperation;
+  status: number;
+  code: string | null;
+  message: string;
+  details: string | null;
+  hint: string | null;
+}
+
+export class SupabaseOperationError extends Error {
+  public readonly table: string;
+  public readonly operation: SupabaseSqlOperation;
+  public readonly status: number;
+  public readonly code: string | null;
+  public readonly pgMessage: string;
+  public readonly details: string | null;
+  public readonly hint: string | null;
+  public readonly rawBody: string;
+
+  constructor(params: {
+    table: string;
+    operation: SupabaseSqlOperation;
+    status: number;
+    code?: string | null;
+    pgMessage: string;
+    details?: string | null;
+    hint?: string | null;
+    rawBody?: string;
+  }) {
+    const codeTag = params.code ? `, code ${params.code}` : '';
+    const hintPart = params.hint ? ` [Hint: ${params.hint}]` : '';
+    const detailsPart = params.details ? ` (${params.details})` : '';
+    super(`Supabase ${params.operation} ${params.table} failed (${params.status}${codeTag}): ${params.pgMessage}${detailsPart}${hintPart}`);
+    this.name = 'SupabaseOperationError';
+    this.table = params.table;
+    this.operation = params.operation;
+    this.status = params.status;
+    this.code = params.code ?? null;
+    this.pgMessage = params.pgMessage;
+    this.details = params.details ?? null;
+    this.hint = params.hint ?? null;
+    this.rawBody = params.rawBody ?? '';
+  }
+
+  public toDetail(): SupabaseFailureDetail {
+    return {
+      table: this.table,
+      operation: this.operation,
+      status: this.status,
+      code: this.code,
+      message: this.pgMessage || this.message,
+      details: this.details,
+      hint: this.hint,
+    };
+  }
+}
+
+export function extractSupabaseFailureDetail(
+  err: unknown,
+  fallbackTable: string,
+  fallbackOperation: SupabaseSqlOperation
+): SupabaseFailureDetail {
+  if (err instanceof SupabaseOperationError) {
+    return err.toDetail();
+  }
+  const msg = err instanceof Error ? err.message : String(err || 'Unknown database error');
+  return {
+    table: fallbackTable,
+    operation: fallbackOperation,
+    status: 500,
+    code: null,
+    message: msg,
+    details: null,
+    hint: null,
+  };
+}
+
+export interface PersistenceErrorRecord {
+  id: string;
+  timestamp: string;
+  operation: string;
+  table: string;
+  recordId?: string;
+  status?: number;
+  code?: string | null;
+  message: string;
+  hint?: string | null;
+  details?: string | null;
+}
+
+const MAX_PERSISTENCE_ERRORS = 100;
+const recentPersistenceErrors: PersistenceErrorRecord[] = [];
+
+export function recordPersistenceError(params: {
+  operation: string;
+  table: string;
+  recordId?: string;
+  status?: number;
+  code?: string | null;
+  message: string;
+  hint?: string | null;
+  details?: string | null;
+}): void {
+  const maxLen = params.operation === 'COLD_HYDRATE' ? 4000 : 1000;
+  const safeMessage = String(params.message || 'Unknown persistence error')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .slice(0, maxLen);
+  recentPersistenceErrors.unshift({
+    id: `perr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: new Date().toISOString(),
+    operation: String(params.operation || 'UNKNOWN').slice(0, 48),
+    table: String(params.table || 'unknown').slice(0, 80),
+    ...(params.recordId ? { recordId: String(params.recordId).slice(0, 120) } : {}),
+    ...(params.status !== undefined ? { status: params.status } : {}),
+    ...(params.code !== undefined ? { code: params.code } : {}),
+    message: safeMessage,
+    ...(params.hint ? { hint: String(params.hint).slice(0, 300) } : {}),
+    ...(params.details ? { details: String(params.details).slice(0, 300) } : {}),
+  });
+  if (recentPersistenceErrors.length > MAX_PERSISTENCE_ERRORS) {
+    recentPersistenceErrors.length = MAX_PERSISTENCE_ERRORS;
+  }
+}
+
+export function getRecentPersistenceErrors(): PersistenceErrorRecord[] {
+  return [...recentPersistenceErrors];
+}
+
+function buildSupabaseOperationError(
+  table: string,
+  operation: SupabaseSqlOperation,
+  status: number,
+  rawBody: string
+): SupabaseOperationError {
+  let code: string | null = null;
+  let pgMessage = rawBody || `HTTP ${status}`;
+  let details: string | null = null;
+  let hint: string | null = null;
+  try {
+    const parsed = JSON.parse(rawBody) as {
+      code?: unknown;
+      message?: unknown;
+      details?: unknown;
+      hint?: unknown;
+      error?: unknown;
+    };
+    if (parsed && typeof parsed === 'object') {
+      if (parsed.code !== undefined && parsed.code !== null) code = String(parsed.code);
+      if (typeof parsed.message === 'string' && parsed.message.trim()) {
+        pgMessage = parsed.message.trim();
+      } else if (typeof parsed.error === 'string' && parsed.error.trim()) {
+        pgMessage = parsed.error.trim();
+      }
+      if (parsed.details !== undefined && parsed.details !== null && String(parsed.details).trim()) {
+        details = String(parsed.details).trim();
+      }
+      if (parsed.hint !== undefined && parsed.hint !== null && String(parsed.hint).trim()) {
+        hint = String(parsed.hint).trim();
+      }
+    }
+  } catch {
+    // Non-JSON response body
+  }
+  recordPersistenceError({
+    operation,
+    table,
+    status,
+    code,
+    message: pgMessage,
+    hint,
+    details,
+  });
+  return new SupabaseOperationError({
+    table,
+    operation,
+    status,
+    code,
+    pgMessage,
+    details,
+    hint,
+    rawBody,
+  });
 }
 
 export async function supabaseSelectAll<T = Record<string, unknown>>(
@@ -233,7 +443,7 @@ export async function supabaseSelectAll<T = Record<string, unknown>>(
     );
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Supabase SELECT ${table} failed (${res.status}): ${errText}`);
+      throw buildSupabaseOperationError(table, 'SELECT', res.status, errText);
     }
     const batch = (await res.json()) as T[];
     if (!Array.isArray(batch)) break;
@@ -271,9 +481,74 @@ export async function supabaseUpsert(
     );
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      throw new Error(`Supabase UPSERT ${table} failed (${res.status}): ${errText}`);
+      throw buildSupabaseOperationError(table, 'UPSERT', res.status, errText);
     }
   }
+}
+
+/**
+ * Inserts rows only when the conflict key does not already exist in PostgreSQL
+ * (`Prefer: resolution=ignore-duplicates`). Used for cold-start seeding so
+ * initialization never overwrites existing production records.
+ */
+export async function supabaseInsertIfMissing(
+  table: string,
+  rows: Record<string, unknown> | Record<string, unknown>[],
+  onConflict = 'id'
+): Promise<void> {
+  if (!isSupabaseAdminConfigured()) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for authoritative PostgreSQL writes.');
+  }
+  const list = Array.isArray(rows) ? rows : [rows];
+  if (list.length === 0) return;
+
+  const chunkSize = 200;
+  for (let i = 0; i < list.length; i += chunkSize) {
+    const chunk = list.slice(i, i + chunkSize);
+    const res = await supabaseRestRequest(
+      `/rest/v1/${table}?on_conflict=${encodeURIComponent(onConflict)}`,
+      {
+        method: 'POST',
+        headers: {
+          Prefer: 'resolution=ignore-duplicates,return=minimal',
+        },
+        body: JSON.stringify(chunk),
+        useServiceRole: true,
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw buildSupabaseOperationError(table, 'UPSERT', res.status, errText);
+    }
+  }
+}
+
+export async function supabasePatchEq<T = Record<string, unknown>>(
+  table: string,
+  column: string,
+  value: string,
+  patch: Record<string, unknown>
+): Promise<T[]> {
+  if (!isSupabaseAdminConfigured()) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for authoritative PostgreSQL updates.');
+  }
+  const res = await supabaseRestRequest(
+    `/rest/v1/${table}?${encodeURIComponent(column)}=eq.${encodeURIComponent(value)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        Prefer: 'return=representation',
+      },
+      body: JSON.stringify(patch),
+      useServiceRole: true,
+    }
+  );
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw buildSupabaseOperationError(table, 'UPDATE', res.status, errText);
+  }
+  const data = await res.json().catch(() => []);
+  return Array.isArray(data) ? (data as T[]) : [];
 }
 
 export async function supabaseDeleteEq(
@@ -293,7 +568,97 @@ export async function supabaseDeleteEq(
   );
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`Supabase DELETE ${table} failed (${res.status}): ${errText}`);
+    throw buildSupabaseOperationError(table, 'DELETE', res.status, errText);
+  }
+}
+
+export interface TableProbeResult {
+  table: string;
+  ok: boolean;
+  rowCount: number | null;
+  latencyMs: number;
+  status: number;
+  code?: string | null;
+  message?: string;
+  hint?: string | null;
+}
+
+export async function supabaseProbeTable(table: string): Promise<TableProbeResult> {
+  const start = Date.now();
+  if (!isSupabaseAdminConfigured()) {
+    return {
+      table,
+      ok: false,
+      rowCount: null,
+      latencyMs: Date.now() - start,
+      status: 500,
+      message: 'SUPABASE_SERVICE_ROLE_KEY is not configured on the server.',
+    };
+  }
+  try {
+    const res = await supabaseRestRequest(`/rest/v1/${table}?select=*&limit=1`, {
+      method: 'GET',
+      headers: {
+        Prefer: 'count=exact',
+      },
+      useServiceRole: true,
+    });
+    const latencyMs = Date.now() - start;
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      const opErr = buildSupabaseOperationError(table, 'SELECT', res.status, errText);
+      return {
+        table,
+        ok: false,
+        rowCount: null,
+        latencyMs,
+        status: res.status,
+        code: opErr.code,
+        message: opErr.pgMessage,
+        hint: opErr.hint,
+      };
+    }
+
+    let rowCount: number | null = null;
+    const contentRange = res.headers.get('content-range');
+    if (contentRange) {
+      const slashIdx = contentRange.lastIndexOf('/');
+      if (slashIdx >= 0) {
+        const totalStr = contentRange.slice(slashIdx + 1).trim();
+        if (totalStr !== '*' && /^\d+$/.test(totalStr)) {
+          rowCount = Number.parseInt(totalStr, 10);
+        }
+      }
+    }
+
+    if (rowCount === null) {
+      const allRows = await supabaseSelectAll<Record<string, unknown>>(table);
+      rowCount = allRows.length;
+    }
+
+    return {
+      table,
+      ok: true,
+      rowCount,
+      latencyMs: Date.now() - start,
+      status: res.status,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Network error probing table.';
+    recordPersistenceError({
+      operation: 'PROBE',
+      table,
+      status: 500,
+      message: msg,
+    });
+    return {
+      table,
+      ok: false,
+      rowCount: null,
+      latencyMs: Date.now() - start,
+      status: 500,
+      message: msg,
+    };
   }
 }
 
@@ -312,7 +677,11 @@ export async function supabasePingDatabase(): Promise<{
     });
     if (!dbRes.ok) {
       const text = await dbRes.text().catch(() => '');
-      return { reachable: false, error: `PostgreSQL REST HTTP ${dbRes.status}: ${text.slice(0, 180)}` };
+      const opErr = buildSupabaseOperationError('portal_settings', 'SELECT', dbRes.status, text);
+      return {
+        reachable: false,
+        error: opErr.message,
+      };
     }
     let bucketsCount: number | undefined;
     if (isSupabaseAdminConfigured()) {
@@ -333,4 +702,5 @@ export async function supabasePingDatabase(): Promise<{
     };
   }
 }
+
 

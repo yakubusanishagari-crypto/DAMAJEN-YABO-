@@ -7,6 +7,7 @@ import { PersistentImg } from '../PersistentMedia';
 
 interface Props {
   projects: Project[];
+  serverError?: string | null;
   onCreateProject: (project: Omit<Project, 'id'>) => Promise<boolean>;
   onUpdateProject: (project: Project) => Promise<boolean>;
   onDeleteProject: (id: string) => Promise<void>;
@@ -17,6 +18,7 @@ const DEFAULT_PROJECT_IMAGE =
 
 export const AdminProjectsTab: React.FC<Props> = ({
   projects,
+  serverError,
   onCreateProject,
   onUpdateProject,
   onDeleteProject
@@ -25,6 +27,7 @@ export const AdminProjectsTab: React.FC<Props> = ({
   const [projectSearch, setProjectSearch] = useState('');
   const [projectCategoryFilter, setProjectCategoryFilter] = useState('ALL');
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
     fileName: string;
@@ -113,15 +116,37 @@ export const AdminProjectsTab: React.FC<Props> = ({
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
+    const cleanTitle = newProj.title.trim();
+    const cleanLocation = newProj.location.trim();
+    if (cleanTitle.length < 2) {
+      setFormError('Project Title is required and must be at least 2 characters.');
+      return;
+    }
+    if (cleanLocation.length < 2) {
+      setFormError('Project Location is required and must be at least 2 characters.');
+      return;
+    }
+
     setSaving(true);
     const today = new Date().toISOString().split('T')[0];
+    const cleanImages = (newProj.images || []).map(img => img.trim()).filter(Boolean);
     const ok = await onCreateProject({
       ...newProj,
-      startDate: today,
+      title: cleanTitle,
+      location: cleanLocation,
+      description: newProj.description.trim(),
+      year: newProj.year.trim() || undefined,
+      expenditure: newProj.expenditure.trim() || undefined,
+      completionDate: newProj.completionDate?.trim() || undefined,
+      currency: newProj.currency?.trim() || '₦',
+      images: cleanImages.length > 0 ? cleanImages : [DEFAULT_PROJECT_IMAGE],
+      startDate: newProj.startDate?.trim() || today,
       date: today
     });
     setSaving(false);
     if (ok) {
+      setFormError('');
       setShowAddProj(false);
       setNewProj({
         title: '',
@@ -143,10 +168,39 @@ export const AdminProjectsTab: React.FC<Props> = ({
   const handleUpdateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProject) return;
+    setFormError('');
+    const cleanTitle = (editingProject.title || '').trim();
+    const cleanLocation = (editingProject.location || '').trim();
+    if (cleanTitle.length < 2) {
+      setFormError('Project Title is required and must be at least 2 characters.');
+      return;
+    }
+    if (cleanLocation.length < 2) {
+      setFormError('Project Location is required and must be at least 2 characters.');
+      return;
+    }
+
     setSaving(true);
-    const ok = await onUpdateProject(editingProject);
+    const today = new Date().toISOString().split('T')[0];
+    const cleanImages = (editingProject.images || []).map(img => (typeof img === 'string' ? img.trim() : '')).filter(Boolean);
+    const ok = await onUpdateProject({
+      ...editingProject,
+      title: cleanTitle,
+      location: cleanLocation,
+      description: (editingProject.description || '').trim(),
+      startDate: (editingProject.startDate || '').trim() || today,
+      date: (editingProject.date || '').trim() || today,
+      completionDate: editingProject.completionDate?.trim() || undefined,
+      budgetNotes: editingProject.budgetNotes?.trim() || undefined,
+      expenditure: editingProject.expenditure?.trim() || undefined,
+      year: editingProject.year?.trim() || undefined,
+      currency: editingProject.currency?.trim() || undefined,
+      contractor: editingProject.contractor?.trim() || undefined,
+      images: cleanImages,
+    });
     setSaving(false);
     if (ok) {
+      setFormError('');
       setEditingProject(null);
     }
   };
@@ -209,6 +263,7 @@ export const AdminProjectsTab: React.FC<Props> = ({
               <option value="Ongoing">Ongoing</option>
               <option value="Completed">Completed</option>
               <option value="Proposed">Proposed</option>
+              <option value="Suspended">Suspended</option>
             </select>
           </div>
 
@@ -223,7 +278,9 @@ export const AdminProjectsTab: React.FC<Props> = ({
               <option value="Roads & Infrastructure">Roads &amp; Infrastructure</option>
               <option value="Healthcare">Healthcare</option>
               <option value="Youth Development">Youth Development</option>
+              <option value="Women Empowerment">Women Empowerment</option>
               <option value="Agriculture">Agriculture</option>
+              <option value="Community Facilities">Community Facilities</option>
             </select>
             <input
               type="text"
@@ -341,10 +398,17 @@ export const AdminProjectsTab: React.FC<Props> = ({
             )}
           </div>
 
+          {(formError || serverError) && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{formError || serverError}</span>
+            </div>
+          )}
+
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setShowAddProj(false)}
+              onClick={() => { setFormError(''); setShowAddProj(false); }}
               className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-bold uppercase cursor-pointer"
             >
               Cancel
@@ -403,6 +467,7 @@ export const AdminProjectsTab: React.FC<Props> = ({
                 <option value="Ongoing">Ongoing</option>
                 <option value="Completed">Completed</option>
                 <option value="Proposed">Proposed</option>
+                <option value="Suspended">Suspended</option>
               </select>
             </div>
           </div>
@@ -420,7 +485,9 @@ export const AdminProjectsTab: React.FC<Props> = ({
                 <option value="Roads & Infrastructure">Roads &amp; Infrastructure</option>
                 <option value="Healthcare">Healthcare</option>
                 <option value="Youth Development">Youth Development</option>
+                <option value="Women Empowerment">Women Empowerment</option>
                 <option value="Agriculture">Agriculture</option>
+                <option value="Community Facilities">Community Facilities</option>
               </select>
             </div>
             <div className="space-y-1">
@@ -528,10 +595,17 @@ export const AdminProjectsTab: React.FC<Props> = ({
             />
           </div>
 
+          {(formError || serverError) && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{formError || serverError}</span>
+            </div>
+          )}
+
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setEditingProject(null)}
+              onClick={() => { setFormError(''); setEditingProject(null); }}
               className="px-5 py-2.5 bg-stone-200 hover:bg-stone-300 rounded-xl text-xs font-bold uppercase cursor-pointer"
             >
               Cancel

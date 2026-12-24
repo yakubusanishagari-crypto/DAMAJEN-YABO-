@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { AlertCircle, Edit, HardDrive, Play, Plus, RefreshCw, Save, Star, Trash2, Upload } from 'lucide-react';
 import { GalleryItem } from '../../types';
-import { prepareAndUploadImageFile, uploadLargeFileToVault } from '../../utils/apiSync';
+import {
+  prepareAndUploadImageFile,
+  uploadLargeFileToVault,
+  retryDirectCloudAssetRegistration,
+  SupabaseMetadataSyncError,
+  type PreservedStageAUpload,
+} from '../../utils/apiSync';
 import { AdminMediaStorageVault } from './AdminMediaStorageVault';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 import { PersistentImg } from '../PersistentMedia';
@@ -45,7 +51,11 @@ export const AdminGalleryTab: React.FC<Props> = ({
     percent: number;
     stage: string;
   } | null>(null);
-  const [lastFailedUpload, setLastFailedUpload] = useState<{ kind: 'photo' | 'video'; file: File } | null>(null);
+  const [lastFailedUpload, setLastFailedUpload] = useState<{
+    kind: 'photo' | 'video';
+    file: File;
+    preservedStageA?: PreservedStageAUpload;
+  } | null>(null);
   const uploadControllerRef = React.useRef<AbortController | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [isFetchingYtMeta, setIsFetchingYtMeta] = useState(false);
@@ -133,13 +143,49 @@ export const AdminGalleryTab: React.FC<Props> = ({
       setNewMedia(prev => ({ ...prev, imageUrl: uploaded.url }));
       setUploadProgressInfo(null);
     } catch (err) {
-      setLastFailedUpload({ kind: 'photo', file });
+      const preservedStageA = err instanceof SupabaseMetadataSyncError ? err.stageA : undefined;
+      setLastFailedUpload({ kind: 'photo', file, preservedStageA });
       setUploadError(
         controller.signal.aborted
           ? 'Photograph upload cancelled.'
           : err instanceof Error
           ? err.message
           : 'Unable to upload photograph.'
+      );
+      setUploadProgressInfo(null);
+    } finally {
+      uploadControllerRef.current = null;
+      setUploadingPhoto(false);
+    }
+  };
+
+  const retryMetadataSync = async (preservedStageA: PreservedStageAUpload, file: File) => {
+    setUploadError('');
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
+    setUploadingPhoto(true);
+    setUploadProgressInfo({
+      kind: 'photo',
+      fileName: file.name,
+      loaded: file.size,
+      total: file.size,
+      percent: 95,
+      stage: 'registering'
+    });
+    try {
+      const registered = await retryDirectCloudAssetRegistration(preservedStageA, controller.signal);
+      setNewMedia(prev => ({ ...prev, imageUrl: registered.url }));
+      setLastFailedUpload(null);
+      setUploadProgressInfo(null);
+    } catch (err) {
+      const nextStageA = err instanceof SupabaseMetadataSyncError ? err.stageA : preservedStageA;
+      setLastFailedUpload({ kind: 'photo', file, preservedStageA: nextStageA });
+      setUploadError(
+        controller.signal.aborted
+          ? 'Metadata sync cancelled.'
+          : err instanceof Error
+          ? err.message
+          : 'Failed to save cloud asset metadata.'
       );
       setUploadProgressInfo(null);
     } finally {
@@ -452,13 +498,15 @@ export const AdminGalleryTab: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() =>
-                    lastFailedUpload.kind === 'video'
+                    lastFailedUpload.preservedStageA
+                      ? void retryMetadataSync(lastFailedUpload.preservedStageA, lastFailedUpload.file)
+                      : lastFailedUpload.kind === 'video'
                       ? void runVideoUpload(lastFailedUpload.file)
                       : void runPhotoUpload(lastFailedUpload.file)
                   }
                   className="px-3 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
                 >
-                  Retry Upload
+                  {lastFailedUpload.preservedStageA ? 'Retry Metadata Sync' : 'Retry Upload'}
                 </button>
               )}
             </div>

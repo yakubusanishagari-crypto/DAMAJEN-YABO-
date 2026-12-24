@@ -725,55 +725,126 @@ export async function uploadValidatedFileDirectToSupabase(
     onProgress: options.onProgress,
   });
 
+  const stageA: PreservedStageAUpload = {
+    fileName: options.fileName,
+    mimeType: options.mimeType || uploaded.mimeType,
+    sizeBytes: uploaded.sizeBytes,
+    sha256: uploaded.sha256,
+    visibility,
+    category: options.category || 'general',
+    folder: options.folder || 'General Archive',
+    bucket: uploaded.bucket,
+    storageBucket: uploaded.bucket,
+    storagePath: uploaded.path,
+    cloudPath: uploaded.path,
+    cloudUrl: uploaded.publicUrl,
+    agentId: options.agentId,
+    authBearer: options.authBearer,
+    agentToken: options.agentToken,
+  };
+
+  return await registerDirectSupabaseMetadata(stageA, options.signal);
+}
+
+export interface PreservedStageAUpload {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  visibility: 'public' | 'private';
+  category: string;
+  folder: string;
+  bucket: string;
+  storageBucket: string;
+  storagePath: string;
+  cloudPath: string;
+  cloudUrl: string;
+  agentId?: string;
+  authBearer?: string | null;
+  agentToken?: string | null;
+}
+
+export class SupabaseMetadataSyncError extends Error {
+  public stageA: PreservedStageAUpload;
+  public httpStatus?: number;
+  public errorDetails?: string;
+
+  constructor(message: string, stageA: PreservedStageAUpload, httpStatus?: number, errorDetails?: string) {
+    super(message);
+    this.name = 'SupabaseMetadataSyncError';
+    this.stageA = stageA;
+    this.httpStatus = httpStatus;
+    this.errorDetails = errorDetails;
+  }
+}
+
+export async function registerDirectSupabaseMetadata(
+  stageA: PreservedStageAUpload,
+  signal?: AbortSignal
+): Promise<{
+  id: string;
+  url: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  visibility: 'public' | 'private';
+  cloudUrl: string;
+  cloudPath: string;
+  storageBucket: string;
+  syncedToServer: boolean;
+}> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Requested-With': 'DanmajeAdminClient',
   };
-  if (options.authBearer) {
-    headers.Authorization = `Bearer ${options.authBearer}`;
-  } else if (options.agentToken) {
-    headers.Authorization = `Bearer ${options.agentToken}`;
-    headers['X-Agent-Session'] = options.agentToken;
+  if (stageA.authBearer) {
+    headers.Authorization = `Bearer ${stageA.authBearer}`;
+  } else if (stageA.agentToken) {
+    headers.Authorization = `Bearer ${stageA.agentToken}`;
+    headers['X-Agent-Session'] = stageA.agentToken;
   }
 
   const regRes = await fetch('/api/uploads/register-supabase', {
     method: 'POST',
     headers,
     credentials: 'same-origin',
-    signal: options.signal,
+    signal,
     body: JSON.stringify({
-      fileName: options.fileName,
-      mimeType: options.mimeType || uploaded.mimeType,
-      sizeBytes: uploaded.sizeBytes,
-      sha256: uploaded.sha256,
-      visibility,
-      category: options.category || 'general',
-      folder: options.folder || 'General Archive',
-      bucket: uploaded.bucket,
-      storageBucket: uploaded.bucket,
-      storagePath: uploaded.path,
-      cloudPath: uploaded.path,
-      cloudUrl: uploaded.publicUrl,
-      agentId: options.agentId,
+      fileName: stageA.fileName,
+      mimeType: stageA.mimeType,
+      sizeBytes: stageA.sizeBytes,
+      sha256: stageA.sha256,
+      visibility: stageA.visibility,
+      category: stageA.category,
+      folder: stageA.folder,
+      bucket: stageA.bucket,
+      storageBucket: stageA.storageBucket,
+      storagePath: stageA.storagePath,
+      cloudPath: stageA.cloudPath,
+      cloudUrl: stageA.cloudUrl,
+      agentId: stageA.agentId,
     }),
   });
 
   const regData = await regRes.json().catch(() => ({}));
   if (!regRes.ok) {
-    throw new Error((regData as { error?: string })?.error || `Failed to save upload record in PostgreSQL (HTTP ${regRes.status}).`);
+    const rawMsg = (regData as { error?: string })?.error;
+    const msg = rawMsg || `Failed to save upload record in PostgreSQL (HTTP ${regRes.status}).`;
+    throw new SupabaseMetadataSyncError(msg, stageA, regRes.status, rawMsg);
   }
 
   return {
     id: String(regData.id),
     url: String(regData.url || `/api/files/${regData.id}`),
-    originalName: String(regData.originalName || options.fileName),
-    mimeType: String(regData.mimeType || options.mimeType || uploaded.mimeType),
-    sizeBytes: Number(regData.sizeBytes || uploaded.sizeBytes),
-    sha256: String(regData.sha256 || uploaded.sha256),
-    visibility,
-    cloudUrl: String(regData.cloudUrl || uploaded.publicUrl),
-    cloudPath: String(regData.cloudPath || uploaded.path),
-    storageBucket: uploaded.bucket,
+    originalName: String(regData.originalName || stageA.fileName),
+    mimeType: String(regData.mimeType || stageA.mimeType),
+    sizeBytes: Number(regData.sizeBytes || stageA.sizeBytes),
+    sha256: String(regData.sha256 || stageA.sha256),
+    visibility: stageA.visibility,
+    cloudUrl: String(regData.cloudUrl || stageA.cloudUrl),
+    cloudPath: String(regData.cloudPath || stageA.storagePath),
+    storageBucket: stageA.bucket,
     syncedToServer: true,
   };
 }

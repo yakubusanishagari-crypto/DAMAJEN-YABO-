@@ -15,6 +15,7 @@ import { ProtectedImage } from './ProtectedImage';
 import {
   AgentNotificationItem,
   ElectionMasterCatalog,
+  SecondarySyncFailure,
   fetchAgentSessionApi,
   fetchElectionMasterApi,
   getAgentSessionToken,
@@ -22,6 +23,7 @@ import {
   logoutAgentApi,
   markAgentNotificationReadApi,
   registerAgentApi,
+  retryAgentReportSecondarySyncApi,
   setAgentSessionToken,
   submitAgentIncidentApi,
   submitAgentReportApi
@@ -93,6 +95,9 @@ export const AgentElectionPortal: React.FC<Props> = ({
   });
 
   const [submittedSuccess, setSubmittedSuccess] = useState(false);
+  const [submittedReportId, setSubmittedReportId] = useState<string | null>(null);
+  const [secondarySyncFailures, setSecondarySyncFailures] = useState<SecondarySyncFailure[]>([]);
+  const [retryingSecondarySync, setRetryingSecondarySync] = useState(false);
   const [submittingReport, setSubmittingReport] = useState(false);
   const [submittingIncident, setSubmittingIncident] = useState(false);
   const [agentTab, setAgentTab] = useState<string>('dashboard');
@@ -312,18 +317,25 @@ export const AgentElectionPortal: React.FC<Props> = ({
       return;
     }
 
+    const rejectedCount = isNaN(rejected) ? 0 : rejected;
+    if (valid + rejectedCount > acc) {
+      setError('Total Valid Votes plus Rejected Votes cannot exceed Total Accredited Voters.');
+      return;
+    }
+
     if (danmaje + opponent + otherVotes > valid) {
       setError('Candidate and party votes combined cannot exceed the total valid votes cast.');
       return;
     }
 
     setSubmittingReport(true);
+    setSecondarySyncFailures([]);
     try {
       const result = await submitAgentReportApi({
         totalRegisteredVoters: reg,
         totalAccreditedVoters: acc,
         totalValidVotes: valid,
-        rejectedVotes: isNaN(rejected) ? 0 : rejected,
+        rejectedVotes: rejectedCount,
         danmajeVotes: danmaje,
         danmajePartyName: formData.danmajeParty || 'APC',
         opponentVotes: opponent,
@@ -346,11 +358,42 @@ export const AgentElectionPortal: React.FC<Props> = ({
       if (result.agent) {
         setVerifiedAgentLink(result.agent);
       }
+      setError('');
+      setSubmittedReportId(result.report.id);
+      setSecondarySyncFailures(Array.isArray(result.secondaryFailures) ? result.secondaryFailures : []);
       setSubmittedSuccess(true);
     } catch (err: any) {
       setError(err?.message || 'Unable to transmit election report to server.');
     } finally {
       setSubmittingReport(false);
+    }
+  };
+
+  const handleRetrySecondarySync = async () => {
+    if (!submittedReportId || retryingSecondarySync) return;
+    setRetryingSecondarySync(true);
+    try {
+      const result = await retryAgentReportSecondarySyncApi(submittedReportId);
+      setElectionReports(prev => {
+        const idx = prev.findIndex(r => r.id === result.report.id);
+        return idx >= 0 ? prev.map((r, i) => (i === idx ? result.report : r)) : [result.report, ...prev];
+      });
+      if (result.agent) {
+        setVerifiedAgentLink(result.agent);
+      }
+      setSecondarySyncFailures(Array.isArray(result.secondaryFailures) ? result.secondaryFailures : []);
+    } catch (err: any) {
+      setSecondarySyncFailures([
+        {
+          table: 'secondary_sync',
+          operation: 'UPSERT',
+          status: 500,
+          code: null,
+          message: err?.message || 'Secondary retry failed.',
+        },
+      ]);
+    } finally {
+      setRetryingSecondarySync(false);
     }
   };
 
@@ -471,20 +514,63 @@ export const AgentElectionPortal: React.FC<Props> = ({
         {/* Main Content Box */}
         <div className="bg-white rounded-3xl shadow-xl border border-stone-200 p-6 sm:p-8">
           
-          {/* STATE 1: RESULT SUBMITTED SUCCESSFULLY */}
+          {/* STATE 1: PRIMARY SUBMISSION SAVED (FULL SUCCESS OR PARTIAL SECONDARY SYNC WARNING) */}
           {submittedSuccess ? (
             <div className="text-center space-y-5 py-6">
-              <div className="w-16 h-16 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto shadow-sm">
-                <CheckCircle2 className="w-10 h-10" />
+              <div
+                className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto shadow-sm ${
+                  secondarySyncFailures.length > 0
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'bg-emerald-100 text-emerald-700'
+                }`}
+              >
+                {secondarySyncFailures.length > 0 ? (
+                  <AlertTriangle className="w-10 h-10" />
+                ) : (
+                  <CheckCircle2 className="w-10 h-10" />
+                )}
               </div>
               <div className="space-y-1">
                 <h2 className="font-['Manrope'] font-extrabold text-2xl text-[#103C2E]">
-                  ELECTION REPORT TRANSMITTED!
+                  {secondarySyncFailures.length > 0
+                    ? 'ELECTION REPORT SAVED (SYNC WARNING)'
+                    : 'ELECTION REPORT TRANSMITTED!'}
                 </h2>
                 <p className="text-xs text-stone-600">
-                  Your polling unit scores have been signed, verified, and officially compiled into Hon. Umar Yusuf's central constituency election command dashboard.
+                  {secondarySyncFailures.length > 0
+                    ? 'Your polling unit election report was successfully saved to the primary database, but a secondary follow-up record failed to sync.'
+                    : "Your polling unit scores have been signed, verified, and officially compiled into Hon. Umar Yusuf's central constituency election command dashboard."}
                 </p>
               </div>
+
+              {secondarySyncFailures.length > 0 && (
+                <div className="bg-amber-50 border border-amber-300 text-amber-950 p-4 rounded-2xl text-left text-xs space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong className="uppercase text-[11px] font-black text-amber-900">
+                      Primary Record Saved • Secondary Sync Issue Detected
+                    </strong>
+                    <button
+                      type="button"
+                      disabled={retryingSecondarySync}
+                      onClick={() => void handleRetrySecondarySync()}
+                      className="px-3 py-1.5 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white rounded-lg font-bold text-[11px] uppercase cursor-pointer"
+                    >
+                      {retryingSecondarySync ? 'Retrying Sync...' : 'Retry Secondary Sync'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-amber-900">
+                    Do not resubmit a duplicate application. Use Retry Secondary Sync to complete these pending operations:
+                  </p>
+                  <ul className="space-y-1 font-mono text-[11px] bg-white/80 p-2.5 rounded-xl border border-amber-200">
+                    {secondarySyncFailures.map((f, idx) => (
+                      <li key={`${f.table}-${idx}`}>
+                        <strong>{f.table}</strong> ({f.operation}, HTTP {f.status}
+                        {f.code ? `, ${f.code}` : ''}): {f.message}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div className="bg-stone-50 p-5 rounded-2xl border border-stone-200 text-left space-y-2.5 text-xs">
                 <div className="flex justify-between">

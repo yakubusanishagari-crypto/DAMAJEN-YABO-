@@ -1,4 +1,4 @@
-import { PollingUnitAgentLink } from '../types';
+import type { PollingUnitAgentLink } from '../types.ts';
 
 export const INITIAL_AGENTS: PollingUnitAgentLink[] = [
   {

@@ -15,6 +15,9 @@ import { getClientSupabaseConfig } from '../supabase';
 import {
   uploadFileDirectToSupabaseStorage,
   uploadValidatedFileDirectToSupabase,
+  registerDirectSupabaseMetadata,
+  SupabaseMetadataSyncError,
+  type PreservedStageAUpload,
   type SupabaseUploadProgress,
 } from './supabaseStorageClient';
 import {
@@ -23,6 +26,8 @@ import {
   persistentStorage,
   type PersistentVaultRecord,
 } from './persistentStorage';
+
+export { SupabaseMetadataSyncError, type PreservedStageAUpload };
 
 export interface PortalStatsPayload {
   projectsCount: string;
@@ -483,6 +488,7 @@ export interface UploadedMediaResponse {
   visibility: 'public' | 'private';
   cloudUrl?: string;
   cloudPath?: string;
+  storageBucket?: string;
   syncedToServer?: boolean;
 }
 
@@ -832,6 +838,26 @@ export async function prepareAndUploadImageFile(
   return {
     ...uploaded,
     previewDataUrl: optimized.dataUrl,
+  };
+}
+
+export async function retryDirectCloudAssetRegistration(
+  stageA: PreservedStageAUpload,
+  signal?: AbortSignal
+): Promise<UploadedMediaResponse> {
+  const registered = await registerDirectSupabaseMetadata(stageA, signal);
+  return {
+    id: registered.id,
+    url: registered.url,
+    originalName: registered.originalName,
+    mimeType: registered.mimeType,
+    sizeBytes: registered.sizeBytes,
+    sha256: registered.sha256,
+    visibility: registered.visibility,
+    cloudUrl: registered.cloudUrl,
+    cloudPath: registered.cloudPath,
+    storageBucket: registered.storageBucket,
+    syncedToServer: true,
   };
 }
 

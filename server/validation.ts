@@ -144,46 +144,214 @@ export const statsUpdateSchema = z.object({
   wardsCount: z.string().trim().min(1).max(32),
 });
 
+const optionalNullableText = (max: number, label = 'Field') =>
+  z.preprocess(
+    (v) => {
+      if (v === null || v === undefined) return undefined;
+      const s = typeof v === 'string' ? v.trim() : String(v).trim();
+      return s;
+    },
+    z.string().max(max, `${label} must not exceed ${max.toLocaleString()} characters.`).optional()
+  );
+
+const nullableEmptyAsUndefinedText = (max: number, label = 'Field') =>
+  z.preprocess(
+    (v) => {
+      if (v === null || v === undefined) return undefined;
+      const s = typeof v === 'string' ? v.trim() : String(v).trim();
+      return s.length > 0 ? s : undefined;
+    },
+    z.string().max(max, `${label} must not exceed ${max.toLocaleString()} characters.`).optional()
+  );
+
+const nullableDefaultEmptyText = (max: number, label = 'Field') =>
+  z.preprocess(
+    (v) => (v === null || v === undefined ? '' : typeof v === 'string' ? v.trim() : String(v).trim()),
+    z.string().max(max, `${label} must not exceed ${max.toLocaleString()} characters.`)
+  );
+
+const updateNullableEmptyText = (max: number, label = 'Field') =>
+  z.preprocess(
+    (v) => {
+      if (v === undefined) return undefined;
+      if (v === null) return '';
+      return typeof v === 'string' ? v.trim() : String(v).trim();
+    },
+    z.string().max(max, `${label} must not exceed ${max.toLocaleString()} characters.`).optional()
+  );
+
+const PROJECT_CATEGORIES = [
+  'Roads & Infrastructure',
+  'Education',
+  'Healthcare',
+  'Water & Sanitation',
+  'Youth Development',
+  'Women Empowerment',
+  'Agriculture',
+  'Community Facilities',
+] as const;
+
+const PROJECT_STATUSES = ['Proposed', 'Ongoing', 'Completed', 'Suspended'] as const;
+
+const projectBaseShape = {
+  title: z
+    .string({ message: 'Project Title is required.' })
+    .trim()
+    .min(2, 'Project Title must be at least 2 characters.')
+    .max(200, 'Project Title must not exceed 200 characters.'),
+  category: z.enum(PROJECT_CATEGORIES, { message: 'Please select a valid project category.' }),
+  location: z
+    .string({ message: 'Project Location is required.' })
+    .trim()
+    .min(2, 'Project Location must be at least 2 characters.')
+    .max(160, 'Project Location must not exceed 160 characters.'),
+  status: z.enum(PROJECT_STATUSES, { message: 'Please select a valid project status.' }),
+  description: nullableDefaultEmptyText(5000, 'Project Description'),
+  startDate: nullableDefaultEmptyText(40, 'Start Date'),
+  completionDate: optionalNullableText(40, 'Completion Date'),
+  budgetNotes: optionalNullableText(500, 'Budget Notes'),
+  expenditure: optionalNullableText(100, 'Expenditure'),
+  year: optionalNullableText(16, 'Execution Year'),
+  currency: optionalNullableText(16, 'Currency'),
+  contractor: optionalNullableText(160, 'Contractor'),
+  images: z.preprocess(
+    (v) =>
+      Array.isArray(v)
+        ? v.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim())
+        : [],
+    z.array(z.string().max(2000, 'Project image URL is too long.')).max(20, 'Maximum 20 project images allowed.')
+  ),
+  updates: z.preprocess((v) => (Array.isArray(v) ? v : []), z.array(z.any()).max(40)),
+  date: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() ? v.trim() : new Date().toISOString().split('T')[0]),
+    z.string().max(40, 'Project Date must not exceed 40 characters.')
+  ),
+  isFeatured: z.boolean().nullish().transform((v) => (v === null ? undefined : v)),
+};
+
+const projectUpdateShape = {
+  title: projectBaseShape.title,
+  category: projectBaseShape.category,
+  location: projectBaseShape.location,
+  status: projectBaseShape.status,
+  description: updateNullableEmptyText(5000, 'Project Description'),
+  startDate: updateNullableEmptyText(40, 'Start Date'),
+  completionDate: optionalNullableText(40, 'Completion Date'),
+  budgetNotes: optionalNullableText(500, 'Budget Notes'),
+  expenditure: optionalNullableText(100, 'Expenditure'),
+  year: optionalNullableText(16, 'Execution Year'),
+  currency: optionalNullableText(16, 'Currency'),
+  contractor: optionalNullableText(160, 'Contractor'),
+  images: z.preprocess(
+    (v) =>
+      v === undefined
+        ? undefined
+        : Array.isArray(v)
+        ? v.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim())
+        : [],
+    z.array(z.string().max(2000, 'Project image URL is too long.')).max(20, 'Maximum 20 project images allowed.').optional()
+  ),
+  updates: z.preprocess(
+    (v) => (v === undefined ? undefined : Array.isArray(v) ? v : []),
+    z.array(z.any()).max(40).optional()
+  ),
+  date: z.preprocess(
+    (v) => (v === undefined ? undefined : typeof v === 'string' && v.trim() ? v.trim() : new Date().toISOString().split('T')[0]),
+    z.string().max(40, 'Project Date must not exceed 40 characters.').optional()
+  ),
+  isFeatured: projectBaseShape.isFeatured,
+};
+
 export const projectSchema = z.object({
-  title: z.string().trim().min(2).max(200),
-  category: z.enum([
-    'Roads & Infrastructure',
-    'Education',
-    'Healthcare',
-    'Water & Sanitation',
-    'Youth Development',
-    'Women Empowerment',
-    'Agriculture',
-    'Community Facilities',
-  ]),
-  location: z.string().trim().min(2).max(160),
-  status: z.enum(['Proposed', 'Ongoing', 'Completed', 'Suspended']),
-  description: z.string().trim().min(5).max(5000),
-  startDate: z.string().trim().max(40).optional().default(''),
-  completionDate: z.string().trim().max(40).optional(),
-  budgetNotes: z.string().trim().max(500).optional(),
-  expenditure: z.string().trim().max(100).optional(),
-  year: z.string().trim().max(16).optional(),
-  currency: z.string().trim().max(16).optional(),
-  contractor: z.string().trim().max(160).optional(),
-  images: z.array(z.string().max(1000)).max(20).optional().default([]),
-  updates: z.array(z.any()).max(40).optional().default([]),
-  date: z.string().trim().max(40).optional().default(() => new Date().toISOString().split('T')[0]),
-  isFeatured: z.boolean().optional(),
+  ...projectBaseShape,
+  description: projectBaseShape.description.optional().default(''),
+  startDate: projectBaseShape.startDate.optional().default(''),
+  images: projectBaseShape.images.optional().default([]),
+  updates: projectBaseShape.updates.optional().default([]),
+  date: projectBaseShape.date.optional().default(() => new Date().toISOString().split('T')[0]),
 });
 
+const NEWS_CATEGORIES = ['Press Release', 'Constituency News', 'Legislative Update', 'Speech', 'Event'] as const;
+
+const newsBaseShape = {
+  title: z
+    .string({ message: 'Article Headline is required.' })
+    .trim()
+    .min(2, 'Article Headline must be at least 2 characters.')
+    .max(240, 'Article Headline must not exceed 240 characters.'),
+  excerpt: z
+    .string({ message: 'Short Excerpt / Kicker is required.' })
+    .trim()
+    .min(2, 'Short Excerpt / Kicker must be at least 2 characters.')
+    .max(600, 'Short Excerpt / Kicker must not exceed 600 characters.'),
+  content: z
+    .string({ message: 'Full Article Content is required.' })
+    .trim()
+    .min(1, 'Full Article Content is required.')
+    .max(20000, 'Full Article Content must not exceed 20,000 characters.'),
+  category: z.enum(NEWS_CATEGORIES, { message: 'Please select a valid news category.' }),
+  date: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim().length >= 4 ? v.trim() : new Date().toISOString().split('T')[0]),
+    z.string().min(4, 'Publication Date is invalid.').max(40, 'Publication Date must not exceed 40 characters.')
+  ),
+  imageUrl: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim().length > 0 ? v.trim() : '/official_logo.png'),
+    z.string().max(2000, 'Featured Image URL must not exceed 2,000 characters.')
+  ),
+  videoUrl: nullableEmptyAsUndefinedText(2000, 'Video URL'),
+  showOnHomepage: z.boolean().nullish().transform((v) => (v === null ? undefined : v)),
+  author: z
+    .string({ message: 'Author / Office is required.' })
+    .trim()
+    .min(2, 'Author / Office must be at least 2 characters.')
+    .max(120, 'Author / Office must not exceed 120 characters.'),
+  isFeatured: z.boolean().nullish().transform((v) => (v === null ? undefined : v)),
+  tags: z.preprocess(
+    (v) =>
+      Array.isArray(v)
+        ? v
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            .map((t) => t.trim().slice(0, 40))
+        : [],
+    z.array(z.string().max(40)).max(20)
+  ),
+};
+
+const newsUpdateShape = {
+  title: newsBaseShape.title,
+  excerpt: newsBaseShape.excerpt,
+  content: newsBaseShape.content,
+  category: newsBaseShape.category,
+  date: z.preprocess(
+    (v) => (v === undefined ? undefined : typeof v === 'string' && v.trim().length >= 4 ? v.trim() : new Date().toISOString().split('T')[0]),
+    z.string().min(4, 'Publication Date is invalid.').max(40, 'Publication Date must not exceed 40 characters.').optional()
+  ),
+  imageUrl: z.preprocess(
+    (v) => (v === undefined ? undefined : typeof v === 'string' && v.trim().length > 0 ? v.trim() : '/official_logo.png'),
+    z.string().max(2000, 'Featured Image URL must not exceed 2,000 characters.').optional()
+  ),
+  videoUrl: newsBaseShape.videoUrl,
+  showOnHomepage: newsBaseShape.showOnHomepage,
+  author: newsBaseShape.author,
+  isFeatured: newsBaseShape.isFeatured,
+  tags: z.preprocess(
+    (v) =>
+      v === undefined
+        ? undefined
+        : Array.isArray(v)
+        ? v
+            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            .map((t) => t.trim().slice(0, 40))
+        : [],
+    z.array(z.string().max(40)).max(20).optional()
+  ),
+};
+
 export const newsSchema = z.object({
-  title: z.string().trim().min(2).max(240),
-  excerpt: z.string().trim().min(2).max(600),
-  content: z.string().trim().min(5).max(20000),
-  category: z.enum(['Press Release', 'Constituency News', 'Legislative Update', 'Speech', 'Event']),
-  date: z.string().trim().min(4).max(40),
-  imageUrl: z.string().trim().max(1000).optional().default('/official_logo.png'),
-  videoUrl: z.string().trim().max(1000).optional(),
-  showOnHomepage: z.boolean().optional(),
-  author: z.string().trim().min(2).max(120),
-  isFeatured: z.boolean().optional(),
-  tags: z.array(z.string().trim().max(40)).max(20).optional().default([]),
+  ...newsBaseShape,
+  date: newsBaseShape.date.optional().default(() => new Date().toISOString().split('T')[0]),
+  imageUrl: newsBaseShape.imageUrl.optional().default('/official_logo.png'),
+  tags: newsBaseShape.tags.optional().default([]),
 });
 
 export const ALLOWED_UPLOAD_MIME_TYPES = [
@@ -515,8 +683,52 @@ export function sanitizeFileName(raw: string): string {
   return cleaned.slice(0, 120) || 'upload';
 }
 
+const ZOD_FIELD_LABELS: Record<string, string> = {
+  title: 'Title',
+  location: 'Location',
+  category: 'Category',
+  status: 'Status',
+  description: 'Description',
+  startDate: 'Start Date',
+  completionDate: 'Completion Date',
+  budgetNotes: 'Budget Notes',
+  expenditure: 'Expenditure',
+  year: 'Execution Year',
+  currency: 'Currency',
+  contractor: 'Contractor',
+  images: 'Images',
+  excerpt: 'Short Excerpt / Kicker',
+  content: 'Article Content',
+  author: 'Author / Office',
+  date: 'Date',
+  imageUrl: 'Featured Image URL',
+  videoUrl: 'Video URL',
+  tags: 'Tags',
+  eligibility: 'Eligibility',
+  targetBeneficiaries: 'Target Beneficiaries',
+  fileName: 'File Name',
+  storagePath: 'Storage Path',
+  storageBucket: 'Storage Bucket',
+  cloudUrl: 'Cloud URL',
+};
+
 export function formatZodError(err: z.ZodError): string {
-  return err.issues.map((issue) => issue.message).slice(0, 3).join(' ');
+  return err.issues
+    .slice(0, 3)
+    .map((issue) => {
+      const rawKey = issue.path.length > 0 ? String(issue.path[0]) : '';
+      const label =
+        ZOD_FIELD_LABELS[rawKey] ||
+        (rawKey ? rawKey.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()) : '');
+      const msg = issue.message;
+      if (!label) return msg;
+      const lowerMsg = msg.toLowerCase();
+      if (lowerMsg.includes(label.toLowerCase()) || lowerMsg.includes(rawKey.toLowerCase())) {
+        return msg;
+      }
+      return `${label}: ${msg}`;
+    })
+    .join(' ');
 }
 
 // ==================== ELECTION & AGENT VALIDATION SCHEMAS ====================
@@ -680,18 +892,18 @@ export const mediaCommentSchema = optionalHoneypot.extend({
 });
 
 export const legislativeSchema = z.object({
-  title: z.string().trim().min(2).max(240),
+  title: z.string().trim().min(2, 'Legislative Title must be at least 2 characters.').max(240),
   category: z.enum(['Bill', 'Motion', 'Committee', 'Parliamentary Question', 'Petition']),
   status: z.enum(['Introduced', 'Pending', 'Passed', 'Assented', 'Withdrawn']),
-  date: z.string().trim().min(4).max(40),
-  description: z.string().trim().min(5).max(5000),
+  date: z.string().trim().min(4, 'Legislative Date is required.').max(40),
+  description: z.string().trim().min(2, 'Legislative Description must be at least 2 characters.').max(5000),
   documentUrl: cleanText(1000).optional(),
   source: cleanText(240).optional(),
   coSponsors: z.array(cleanText(120)).max(30).optional(),
 });
 
 export const programSchema = z.object({
-  title: z.string().trim().min(2).max(240),
+  title: z.string().trim().min(2, 'Programme Title must be at least 2 characters.').max(240),
   category: z.enum([
     'Skills Acquisition',
     'Youth Development',
@@ -700,14 +912,14 @@ export const programSchema = z.object({
     'Small Business Grant',
     'Agricultural Support',
   ]),
-  eligibility: z.string().trim().min(2).max(1000),
-  targetBeneficiaries: z.string().trim().min(2).max(500),
+  eligibility: z.string().trim().min(2, 'Eligibility criteria must be at least 2 characters.').max(1000),
+  targetBeneficiaries: z.string().trim().min(2, 'Target Beneficiaries must be at least 2 characters.').max(500),
   startDate: cleanText(40),
   deadline: cleanText(40),
   status: z.enum(['Active', 'Upcoming', 'Closed']),
   isPublished: z.boolean().optional(),
   imageUrl: cleanText(1000).optional(),
-  description: z.string().trim().min(5).max(5000),
+  description: z.string().trim().min(2, 'Programme Description must be at least 2 characters.').max(5000),
   requirements: z.array(cleanText(300)).max(25).optional().default([]),
   slotsAvailable: z.coerce.number().int().min(0).max(100000).optional(),
   requiredDocs: z.array(cleanText(200)).max(20).optional(),
@@ -718,7 +930,7 @@ export const programSchema = z.object({
 });
 
 export const gallerySchema = z.object({
-  title: z.string().trim().min(2).max(240),
+  title: z.string().trim().min(2, 'Media Title must be at least 2 characters.').max(240),
   type: z.enum(['photo', 'video']).optional(),
   category: z.enum([
     'Projects',
@@ -728,18 +940,18 @@ export const gallerySchema = z.object({
     'Town Halls',
     'Interviews & Debates',
   ]),
-  imageUrl: z.string().trim().min(1).max(1000),
+  imageUrl: z.string().trim().min(1, 'Media Image URL is required.').max(1000),
   videoUrl: cleanText(1000).optional(),
   showOnHomepage: z.boolean().optional(),
   youtubeTitle: cleanText(240).optional(),
   date: cleanText(40),
-  description: z.string().trim().min(2).max(3000),
+  description: z.string().trim().min(1, 'Media Caption / Description is required.').max(3000),
 });
 
-export const projectUpdateSchema = projectSchema.partial();
+export const projectUpdateSchema = z.object(projectUpdateShape).partial();
 export const legislativeUpdateSchema = legislativeSchema.partial();
 export const programUpdateSchema = programSchema.partial();
-export const newsUpdateSchema = newsSchema.partial();
+export const newsUpdateSchema = z.object(newsUpdateShape).partial();
 export const galleryUpdateSchema = gallerySchema.partial();
 
 export const contactUpdateSchema = z.object({

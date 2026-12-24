@@ -1,9 +1,12 @@
 import { Readable } from 'stream';
 import {
+  SupabaseOperationError,
   getSupabaseEnvConfig,
   isSupabaseAdminConfigured,
   isSupabaseConfigured,
+  recordPersistenceError,
   supabaseRestRequest,
+  supabaseSelectAll,
 } from './supabaseClient.ts';
 
 function encodeStoragePath(storagePath: string): string {
@@ -387,17 +390,60 @@ export async function deleteFileFromSupabaseStorage(bucketName: string, storageP
 
 export async function listSupabaseVaultAssets(): Promise<Array<Record<string, unknown>>> {
   if (!isSupabaseAdminConfigured()) return [];
-  try {
-    const res = await supabaseRestRequest('/rest/v1/media_vault_assets?select=*&order=created_at.desc', {
+  return supabaseSelectAll<Record<string, unknown>>('media_vault_assets', 'order=created_at.desc');
+}
+
+export async function getSupabaseVaultAssetById(id: string): Promise<Record<string, unknown> | null> {
+  if (!isSupabaseAdminConfigured() || !id) return null;
+  const res = await supabaseRestRequest(
+    `/rest/v1/media_vault_assets?select=*&id=eq.${encodeURIComponent(id)}&limit=1`,
+    {
       method: 'GET',
       useServiceRole: true,
+    }
+  );
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    let code: string | null = null;
+    let pgMessage = errText || `HTTP ${res.status}`;
+    let hint: string | null = null;
+    try {
+      const parsed = JSON.parse(errText) as { code?: string; message?: string; hint?: string };
+      code = parsed.code ?? null;
+      if (parsed.message) pgMessage = parsed.message;
+      if (parsed.hint) hint = parsed.hint;
+    } catch {}
+    recordPersistenceError({
+      operation: 'SELECT',
+      table: 'media_vault_assets',
+      recordId: id,
+      status: res.status,
+      code,
+      message: pgMessage,
+      hint,
     });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data) ? (data as Array<Record<string, unknown>>) : [];
-  } catch {
-    return [];
+    throw new SupabaseOperationError({
+      table: 'media_vault_assets',
+      operation: 'SELECT',
+      status: res.status,
+      code,
+      pgMessage,
+      hint,
+      rawBody: errText,
+    });
   }
+  const rows = (await res.json().catch(() => [])) as Array<Record<string, unknown>>;
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+}
+
+export interface SupabaseVaultUpsertResult {
+  ok: boolean;
+  status?: number;
+  code?: string;
+  message?: string;
+  details?: string | null;
+  hint?: string | null;
+  rawText?: string;
 }
 
 export async function upsertSupabaseVaultAsset(asset: {
@@ -420,45 +466,150 @@ export async function upsertSupabaseVaultAsset(asset: {
   uploadedBy?: string;
   ownerAgentId?: string;
   createdAt?: string;
-}): Promise<boolean> {
-  if (!isSupabaseConfigured()) return false;
-  try {
+}): Promise<SupabaseVaultUpsertResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, message: 'Supabase is not configured on this server.' };
+  }
+
+  const validKinds = ['image', 'video', 'audio', 'document', 'archive'] as const;
+  let kind = String(asset.assetKind || '').toLowerCase();
+  if (!validKinds.includes(kind as any)) {
+    const lowerMime = String(asset.mimeType || '').toLowerCase();
+    if (lowerMime.startsWith('image/')) kind = 'image';
+    else if (lowerMime.startsWith('video/')) kind = 'video';
+    else if (lowerMime.startsWith('audio/')) kind = 'audio';
+    else if (lowerMime.includes('zip') || lowerMime.includes('tar') || lowerMime.includes('compressed')) kind = 'archive';
+    else kind = 'document';
+  }
+
+  const defaultBucket = asset.visibility === 'public' ? 'portal-public-media' : 'media-vault';
+  const resolvedBucket = asset.storageBucket || defaultBucket;
+
+  const buildPayload = (ownerAgentId: string | null) => ({
+    id: String(asset.id),
+    original_name: String(asset.originalName || 'file').slice(0, 200),
+    mime_type: String(asset.mimeType || 'application/octet-stream').slice(0, 160),
+    asset_kind: kind,
+    size_bytes: Math.max(0, Math.round(Number(asset.sizeBytes) || 0)),
+    sha256: String(asset.sha256 || '0000000000000000000000000000000000000000000000000000000000000000'),
+    blob_hash: String(asset.blobHash || asset.sha256 || '0000000000000000000000000000000000000000000000000000000000000000'),
+    visibility: asset.visibility === 'public' ? 'public' : 'private',
+    category: String(asset.category || 'general').slice(0, 64),
+    folder: String(asset.folder || 'General Archive').slice(0, 64),
+    tags: Array.isArray(asset.tags) ? asset.tags : [],
+    notes: asset.notes ? String(asset.notes).slice(0, 500) : null,
+    pinned: Boolean(asset.pinned),
+    storage_bucket: resolvedBucket,
+    storage_path: asset.storagePath ? String(asset.storagePath).slice(0, 300) : null,
+    cloud_url: asset.cloudUrl ? String(asset.cloudUrl).slice(0, 1200) : null,
+    uploaded_by: asset.uploadedBy ? String(asset.uploadedBy).slice(0, 120) : 'system',
+    owner_agent_id: ownerAgentId,
+    ...(asset.createdAt ? { created_at: asset.createdAt } : {}),
+  });
+
+  const rawOwnerId = asset.ownerAgentId && String(asset.ownerAgentId).trim() ? String(asset.ownerAgentId).trim() : null;
+
+  async function executePostgrestUpsert(
+    payload: Record<string, unknown>,
+    useServiceRole: boolean
+  ): Promise<{ res: Response; text: string; data?: any }> {
     const res = await supabaseRestRequest('/rest/v1/media_vault_assets?on_conflict=id', {
       method: 'POST',
       headers: {
-        Prefer: 'resolution=merge-duplicates',
+        Prefer: 'resolution=merge-duplicates,return=representation',
       },
-      body: JSON.stringify({
-        id: asset.id,
-        original_name: asset.originalName,
-        mime_type: asset.mimeType,
-        asset_kind: asset.assetKind,
-        size_bytes: asset.sizeBytes,
-        sha256: asset.sha256,
-        blob_hash: asset.blobHash || asset.sha256,
-        visibility: asset.visibility,
-        category: asset.category,
-        folder: asset.folder,
-        tags: Array.isArray(asset.tags) ? asset.tags : [],
-        notes: asset.notes || null,
-        pinned: Boolean(asset.pinned),
-        storage_bucket: asset.storageBucket,
-        storage_path: asset.storagePath,
-        cloud_url: asset.cloudUrl,
-        uploaded_by: asset.uploadedBy || 'system',
-        owner_agent_id: asset.ownerAgentId || null,
-        ...(asset.createdAt ? { created_at: asset.createdAt } : {}),
-      }),
-      useServiceRole: true,
+      body: JSON.stringify(payload),
+      useServiceRole,
     });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => '');
-      console.warn(`Supabase media_vault_assets upsert failed (${res.status}):`, txt);
-      return false;
+    const text = await res.text().catch(() => '');
+    let data: any = null;
+    try {
+      data = JSON.parse(text);
+    } catch {}
+    return { res, text, data };
+  }
+
+  if (!isSupabaseAdminConfigured()) {
+    const msg = 'SUPABASE_SERVICE_ROLE_KEY is required for media_vault_assets writes.';
+    recordPersistenceError({
+      operation: 'UPSERT',
+      table: 'media_vault_assets',
+      recordId: asset.id,
+      status: 500,
+      message: msg,
+    });
+    return { ok: false, status: 500, message: msg };
+  }
+
+  try {
+    let payload = buildPayload(rawOwnerId);
+    let attempt = await executePostgrestUpsert(payload, true);
+
+    // If foreign key constraint on owner_agent_id fails (23503), retry with owner_agent_id = null
+    if (!attempt.res.ok && (attempt.data?.code === '23503' || attempt.text.includes('violates foreign key constraint'))) {
+      console.warn(`Supabase media_vault_assets FK violation on owner_agent_id (${rawOwnerId}). Retrying with null owner_agent_id.`);
+      payload = buildPayload(null);
+      attempt = await executePostgrestUpsert(payload, true);
     }
-    return true;
-  } catch {
-    return false;
+
+    // If conflict error (409) occurs on duplicate merge, fallback to PATCH by id with service_role
+    if (!attempt.res.ok && attempt.res.status === 409) {
+      console.warn(`Supabase media_vault_assets 409 conflict. Attempting PATCH update fallback.`);
+      const patchRes = await supabaseRestRequest(`/rest/v1/media_vault_assets?id=eq.${encodeURIComponent(asset.id)}`, {
+        method: 'PATCH',
+        headers: {
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify(payload),
+        useServiceRole: true,
+      });
+      if (patchRes.ok) {
+        return { ok: true, status: patchRes.status };
+      }
+    }
+
+    if (!attempt.res.ok) {
+      const errObj = attempt.data || {};
+      const errMessage = errObj.message ? String(errObj.message) : attempt.text || 'PostgREST upsert failed.';
+      const errCode = errObj.code ? String(errObj.code) : undefined;
+      const errDetails = errObj.details ? String(errObj.details) : null;
+      const errHint = errObj.hint ? String(errObj.hint) : null;
+      console.warn(`Supabase media_vault_assets upsert failed (${attempt.res.status}):`, attempt.text);
+      recordPersistenceError({
+        operation: 'UPSERT',
+        table: 'media_vault_assets',
+        recordId: asset.id,
+        status: attempt.res.status,
+        code: errCode ?? null,
+        message: errMessage,
+        details: errDetails,
+        hint: errHint,
+      });
+      return {
+        ok: false,
+        status: attempt.res.status,
+        code: errCode,
+        message: errMessage,
+        details: errDetails,
+        hint: errHint,
+        rawText: attempt.text,
+      };
+    }
+
+    return { ok: true, status: attempt.res.status };
+  } catch (err: any) {
+    const errMessage = err instanceof Error ? err.message : 'Network error during media_vault_assets write.';
+    recordPersistenceError({
+      operation: 'UPSERT',
+      table: 'media_vault_assets',
+      recordId: asset.id,
+      status: 500,
+      message: errMessage,
+    });
+    return {
+      ok: false,
+      message: errMessage,
+    };
   }
 }
 

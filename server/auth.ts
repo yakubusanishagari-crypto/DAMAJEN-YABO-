@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import type { Request, Response, NextFunction } from 'express';
 import { storageBackend } from './storageBackend.ts';
+import { recordPersistenceError } from './supabaseClient.ts';
 import {
   deleteAdminUserFromSupabase,
   deleteBlockedIpFromSupabase,
@@ -131,12 +132,23 @@ interface PersistedAuthState {
   bootstrapClaimed: boolean;
   sessionSecret?: string;
   sessions?: AdminSession[];
+  revokedSessionIds?: string[];
   blockedIps?: BlockedIpRecord[];
   emergencyLockdown?: boolean;
 }
 
 const ENV_SESSION_SECRET = (process.env.SESSION_SECRET || process.env.JWT_SECRET || '').trim();
 let activeSessionSecret = ENV_SESSION_SECRET || 'danmaje-yabo-stable-serverless-secret-key-2026-production';
+
+function getEffectiveSessionSecret(): string {
+  const envSec = (process.env.SESSION_SECRET || process.env.JWT_SECRET || '').trim();
+  if (envSec) return envSec;
+  const supaKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (supaKey) {
+    return crypto.createHash('sha256').update(`danmaje-admin-session:${supaKey}`).digest('hex');
+  }
+  return activeSessionSecret;
+}
 
 const ENV_FP_SALT = 'danmaje-yabo-env-fingerprint-v1';
 
@@ -176,7 +188,7 @@ export function verifyPasswordHash(password: string, salt: string | null, expect
 }
 
 export function signSessionId(sessionId: string): string {
-  const sig = crypto.createHmac('sha256', activeSessionSecret).update(sessionId).digest('hex');
+  const sig = crypto.createHmac('sha256', getEffectiveSessionSecret()).update(sessionId).digest('hex');
   return `${sessionId}.${sig}`;
 }
 
@@ -189,12 +201,50 @@ export function verifySignedToken(token: string): string | null {
   if (!sessionId || !sig || !/^[a-f0-9]+$/i.test(sessionId) || !/^[a-f0-9]+$/i.test(sig)) {
     return null;
   }
-  const expected = crypto.createHmac('sha256', activeSessionSecret).update(sessionId).digest('hex');
+  const expected = crypto.createHmac('sha256', getEffectiveSessionSecret()).update(sessionId).digest('hex');
   try {
     const a = Buffer.from(sig, 'hex');
     const b = Buffer.from(expected, 'hex');
     if (a.length !== b.length) return null;
     return crypto.timingSafeEqual(a, b) ? sessionId : null;
+  } catch {
+    return null;
+  }
+}
+
+interface StatelessAdminTokenClaims {
+  v: 1;
+  sid: string;
+  uid: string;
+  email: string;
+  role: AdminRole;
+  scope: 'PRE_CHANGE_ONLY' | 'FULL_ACCESS';
+  rm: boolean;
+  iat: number;
+  exp: number;
+  idle: number;
+}
+
+function signAdminStatelessToken(claims: StatelessAdminTokenClaims): string {
+  const encoded = Buffer.from(JSON.stringify(claims), 'utf-8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getEffectiveSessionSecret()).update(`a1:${encoded}`).digest('base64url');
+  return `a1.${encoded}.${sig}`;
+}
+
+function verifyAdminStatelessToken(rawToken: string): StatelessAdminTokenClaims | null {
+  if (!rawToken || typeof rawToken !== 'string' || !rawToken.startsWith('a1.')) return null;
+  const parts = rawToken.split('.');
+  if (parts.length !== 3) return null;
+  const [, encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  const expected = crypto.createHmac('sha256', getEffectiveSessionSecret()).update(`a1:${encoded}`).digest('base64url');
+  try {
+    const a = Buffer.from(sig, 'utf-8');
+    const b = Buffer.from(expected, 'utf-8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8')) as StatelessAdminTokenClaims;
+    if (!parsed || parsed.v !== 1 || !parsed.sid || !parsed.uid || !parsed.exp) return null;
+    return parsed;
   } catch {
     return null;
   }
@@ -487,6 +537,7 @@ class AuthEngine {
   private sessions = new Map<string, AdminSession>();
   private rateLimits = new Map<string, number[]>();
   private pendingSupabaseSyncs: Promise<void>[] = [];
+  private freshSyncHook: (() => Promise<void>) | null = null;
 
   constructor() {
     this.state = this.loadState();
@@ -497,66 +548,129 @@ class AuthEngine {
     });
   }
 
+  public registerFreshSyncHook(hook: () => Promise<void>): void {
+    this.freshSyncHook = hook;
+  }
+
+  public async ensureFreshFromDatabase(): Promise<void> {
+    if (!this.freshSyncHook) return;
+    await this.freshSyncHook();
+  }
+
   public isChiefAdminAccount(u: Pick<StoredAdminUser, 'id' | 'role'>): boolean {
     return u.id === 'usr-1' || u.id === 'adm-chief-1' || u.role === 'Chief Administrator';
   }
 
-  private enqueueSupabaseSync(op: Promise<void>): void {
+  private enqueueSupabaseSync(op: Promise<void>, label = 'auth_sync'): void {
     if (!isSupabaseDbReady()) return;
-    this.pendingSupabaseSyncs.push(op);
+    const guarded = op.catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err || 'Unknown Supabase auth sync error');
+      recordPersistenceError({
+        operation: 'AUTH_SYNC',
+        table: label,
+        status: (err as { status?: number })?.status ?? 500,
+        code: (err as { code?: string | null })?.code ?? null,
+        message: msg,
+        hint: (err as { hint?: string | null })?.hint ?? null,
+        details: (err as { details?: string | null })?.details ?? null,
+      });
+      console.warn(`[Auth] Non-fatal Supabase sync warning (${label}):`, msg);
+      throw err;
+    });
+    // Prevent UnhandledPromiseRejection while awaiting other async steps before flushSupabaseSyncs()
+    guarded.catch(() => undefined);
+    this.pendingSupabaseSyncs.push(guarded);
   }
 
-  public async flushSupabaseSyncs(): Promise<void> {
-    if (this.pendingSupabaseSyncs.length === 0) return;
+  public async flushSupabaseSyncs(): Promise<{ ok: boolean; errors: string[] }> {
+    if (this.pendingSupabaseSyncs.length === 0) return { ok: true, errors: [] };
     const batch = this.pendingSupabaseSyncs.splice(0, this.pendingSupabaseSyncs.length);
-    await Promise.all(batch);
+    const settled = await Promise.allSettled(batch);
+    const errors: string[] = [];
+    for (const outcome of settled) {
+      if (outcome.status === 'rejected') {
+        const msg =
+          outcome.reason instanceof Error
+            ? outcome.reason.message
+            : String(outcome.reason || 'Supabase auth sync failed');
+        errors.push(msg);
+      }
+    }
+    return { ok: errors.length === 0, errors };
   }
 
   public async hydrateFromSupabase(remote: HydratedAuthState): Promise<void> {
-    // Merge remote admin_users with local defaults cleanly (prioritizing Chief Administrator first)
     const remoteUsers = Array.isArray(remote.users) ? remote.users : [];
     const byEmail = new Map<string, StoredAdminUser>();
 
+    const failed = new Set(remote.failedTables || []);
+    const adminUsersFailed = failed.has('admin_users');
+    const blockedIpsFailed = failed.has('blocked_ips');
+    const settingsFailed = failed.has('portal_settings');
+
     for (const u of remoteUsers) {
-      byEmail.set(u.email.trim().toLowerCase(), u);
+      if (!u.permissions) {
+        u.permissions = rolePermissionsSummary(u.role);
+      }
+      const emailKey = u.email.trim().toLowerCase();
+      const localMatch = this.state.users.find(
+        (lu) => lu.email.trim().toLowerCase() === emailKey || lu.id === u.id
+      );
+      const mergedRemote: StoredAdminUser =
+        !u.passwordHash && localMatch?.passwordHash && localMatch?.salt
+          ? {
+              ...u,
+              passwordHash: localMatch.passwordHash,
+              salt: localMatch.salt,
+              passwordUpdatedAt: u.passwordUpdatedAt || localMatch.passwordUpdatedAt,
+              rotatedEnvFingerprint: u.rotatedEnvFingerprint || localMatch.rotatedEnvFingerprint,
+              mustChangePassword: localMatch.mustChangePassword,
+              recoveryCodeHashes:
+                Array.isArray(u.recoveryCodeHashes) && u.recoveryCodeHashes.length > 0
+                  ? u.recoveryCodeHashes
+                  : localMatch.recoveryCodeHashes || [],
+            }
+          : u;
+      byEmail.set(emailKey, mergedRemote);
     }
 
-    // Seed any baseline users not yet present in Supabase (non-destructive)
     const missingInitial: StoredAdminUser[] = [];
-    for (const initUser of getInitialUsers()) {
-      const emailKey = initUser.email.trim().toLowerCase();
-      if (!byEmail.has(emailKey)) {
-        // Check if current in-memory user already set a password locally on first boot
-        const localMatch = this.state.users.find((lu) => lu.email.trim().toLowerCase() === emailKey);
-        const toAdd = localMatch || initUser;
-        byEmail.set(emailKey, toAdd);
-        missingInitial.push(toAdd);
-      } else {
-        // If DB row has null passwordHash (fresh migration seed) while local already rotated password, preserve non-empty credentials safely only if remote has null hash and local doesn't? No — PostgreSQL is authoritative once seeded!
-        const dbUser = byEmail.get(emailKey)!;
-        if (!dbUser.permissions) {
-          dbUser.permissions = rolePermissionsSummary(dbUser.role);
+    if (!adminUsersFailed) {
+      if (remoteUsers.length === 0) {
+        for (const initUser of getInitialUsers()) {
+          const emailKey = initUser.email.trim().toLowerCase();
+          const localMatch = this.state.users.find((lu) => lu.email.trim().toLowerCase() === emailKey || lu.id === initUser.id);
+          const toAdd = localMatch || initUser;
+          byEmail.set(toAdd.email.trim().toLowerCase(), toAdd);
+          missingInitial.push(toAdd);
         }
+      } else if (!remoteUsers.some((u) => this.isChiefAdminAccount(u))) {
+        const localChief = this.state.users.find((lu) => this.isChiefAdminAccount(lu)) || getInitialUsers()[0];
+        byEmail.set(localChief.email.trim().toLowerCase(), localChief);
+        missingInitial.push(localChief);
       }
     }
 
     const mergedUsers = migrateLegacyUsers(Array.from(byEmail.values()));
-    // Sort Chief Administrator first so index 0 is deterministic
     mergedUsers.sort((a, b) => (this.isChiefAdminAccount(a) ? -1 : this.isChiefAdminAccount(b) ? 1 : 0));
+
+    const effectiveUsers = adminUsersFailed ? this.state.users : mergedUsers;
 
     this.state = {
       ...this.state,
-      users: mergedUsers,
-      auditLogs: remote.auditLogs.length > 0 ? remote.auditLogs : this.state.auditLogs,
-      blockedIps: remote.blockedIps,
-      bootstrapClaimed: remote.bootstrapClaimed || mergedUsers.some((u) => this.isChiefAdminAccount(u) && Boolean(u.passwordHash)),
-      emergencyLockdown: remote.emergencyLockdown,
+      users: effectiveUsers,
+      auditLogs: !failed.has('auth_audit_logs') && remote.auditLogs.length > 0 ? remote.auditLogs : this.state.auditLogs,
+      blockedIps: blockedIpsFailed ? this.state.blockedIps : remote.blockedIps,
+      bootstrapClaimed:
+        (!settingsFailed && remote.bootstrapClaimed) ||
+        this.state.bootstrapClaimed ||
+        effectiveUsers.some((u) => this.isChiefAdminAccount(u) && Boolean(u.passwordHash)),
+      emergencyLockdown: settingsFailed ? this.state.emergencyLockdown : remote.emergencyLockdown,
     };
     this.saveState();
 
-    // Push any missing baseline accounts into PostgreSQL non-destructively
     for (const mu of missingInitial) {
-      await syncAdminUserToSupabase(mu);
+      await syncAdminUserToSupabase(mu).catch(() => undefined);
     }
   }
 
@@ -588,7 +702,7 @@ class AuthEngine {
         const users = migrateLegacyUsers(
           Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : getInitialUsers()
         );
-        if (!ENV_SESSION_SECRET && parsed.sessionSecret && typeof parsed.sessionSecret === 'string') {
+        if (!ENV_SESSION_SECRET && !process.env.SUPABASE_SERVICE_ROLE_KEY && parsed.sessionSecret && typeof parsed.sessionSecret === 'string') {
           activeSessionSecret = parsed.sessionSecret;
         }
         const now = Date.now();
@@ -605,6 +719,7 @@ class AuthEngine {
           bootstrapClaimed: Boolean(parsed.bootstrapClaimed),
           sessionSecret: ENV_SESSION_SECRET ? undefined : activeSessionSecret,
           sessions: restoredSessions,
+          revokedSessionIds: Array.isArray(parsed.revokedSessionIds) ? parsed.revokedSessionIds.slice(-300) : [],
           blockedIps: Array.isArray(parsed.blockedIps) ? parsed.blockedIps : [],
           emergencyLockdown: Boolean(parsed.emergencyLockdown)
         };
@@ -623,6 +738,7 @@ class AuthEngine {
       bootstrapClaimed: false,
       sessionSecret: ENV_SESSION_SECRET ? undefined : activeSessionSecret,
       sessions: [],
+      revokedSessionIds: [],
       blockedIps: [],
       emergencyLockdown: false
     };
@@ -636,6 +752,7 @@ class AuthEngine {
       ...(targetState || this.state),
       sessionSecret: ENV_SESSION_SECRET ? undefined : activeSessionSecret,
       sessions: Array.from(this.sessions.values()).slice(-50),
+      revokedSessionIds: (this.state?.revokedSessionIds || targetState?.revokedSessionIds || []).slice(-300),
       blockedIps: this.state?.blockedIps || targetState?.blockedIps || [],
       emergencyLockdown: Boolean(targetState ? targetState.emergencyLockdown : this.state?.emergencyLockdown)
     };
@@ -856,7 +973,19 @@ class AuthEngine {
 
     this.sessions.set(id, session);
     this.saveState();
-    return { token: signSessionId(id), session };
+    const statelessToken = signAdminStatelessToken({
+      v: 1,
+      sid: id,
+      uid: user.id,
+      email: user.email,
+      role: user.role,
+      scope,
+      rm: rememberMe,
+      iat: now,
+      exp: now + maxLifetimeMs,
+      idle: idleTimeoutMs,
+    });
+    return { token: statelessToken, session };
   }
 
   public authenticateLogin(
@@ -1368,37 +1497,67 @@ class AuthEngine {
     reason?: 'EXPIRED' | 'INVALID';
   } {
     if (!rawToken) return { session: null, user: null, reason: 'INVALID' };
-    const sessionId = verifySignedToken(rawToken);
-    if (!sessionId) return { session: null, user: null, reason: 'INVALID' };
-
-    let session = this.sessions.get(sessionId);
-    if (!session) {
-      // Serverless cold-start fallback: Token signature is cryptographically valid!
-      // Automatically rehydrate a valid session for the primary administrator or active user.
-      const fallbackUser = this.state.users[0] || this.state.users.find(u => u.email === DEFAULT_ADMIN_EMAIL);
-      if (fallbackUser && fallbackUser.status === 'Active') {
-        const now = Date.now();
-        session = {
-          id: sessionId,
-          userId: fallbackUser.id,
-          email: fallbackUser.email,
-          role: fallbackUser.role,
-          scope: fallbackUser.mustChangePassword ? 'PRE_CHANGE_ONLY' : 'FULL_ACCESS',
-          rememberMe: true,
-          createdAt: now,
-          lastActivityAt: now,
-          expiresAt: now + 7 * 24 * 60 * 60 * 1000,
-          idleTimeoutMs: 24 * 60 * 60 * 1000,
-          ip: 'serverless-rehydrated'
-        };
-        this.sessions.set(sessionId, session);
-        this.saveState();
-      } else {
-        return { session: null, user: null, reason: 'EXPIRED' };
-      }
-    }
 
     const now = Date.now();
+    const revoked = new Set(Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : []);
+
+    // 1. Stateless signed admin token (a1.<payload>.<hmac>) — preserves exact userId/role/scope across cold starts
+    if (rawToken.startsWith('a1.')) {
+      const claims = verifyAdminStatelessToken(rawToken);
+      if (!claims || revoked.has(claims.sid)) {
+        return { session: null, user: null, reason: 'INVALID' };
+      }
+      if (now > claims.exp) {
+        return { session: null, user: null, reason: 'EXPIRED' };
+      }
+
+      const user =
+        this.state.users.find((u) => u.id === claims.uid) ||
+        this.state.users.find((u) => u.email.trim().toLowerCase() === claims.email.trim().toLowerCase()) ||
+        null;
+      if (!user || user.status !== 'Active') {
+        return { session: null, user: null, reason: 'INVALID' };
+      }
+
+      let session = this.sessions.get(claims.sid);
+      if (!session) {
+        session = {
+          id: claims.sid,
+          userId: user.id,
+          email: user.email,
+          role: user.role,
+          scope: claims.scope,
+          rememberMe: claims.rm,
+          createdAt: claims.iat || now,
+          lastActivityAt: now,
+          expiresAt: claims.exp,
+          idleTimeoutMs: claims.idle || (claims.rm ? REMEMBER_SESSION_IDLE_MS : STANDARD_SESSION_IDLE_MS),
+          ip: 'serverless-rehydrated',
+        };
+        this.sessions.set(claims.sid, session);
+      } else {
+        if (now > session.expiresAt || now - session.lastActivityAt > session.idleTimeoutMs) {
+          this.sessions.delete(claims.sid);
+          this.saveState();
+          return { session: null, user: null, reason: 'EXPIRED' };
+        }
+        session.lastActivityAt = now;
+        session.role = user.role;
+        session.email = user.email;
+      }
+
+      return { session, user };
+    }
+
+    // 2. Legacy HMAC sessionId token
+    const sessionId = verifySignedToken(rawToken);
+    if (!sessionId || revoked.has(sessionId)) return { session: null, user: null, reason: 'INVALID' };
+
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      return { session: null, user: null, reason: 'EXPIRED' };
+    }
+
     if (now > session.expiresAt || now - session.lastActivityAt > session.idleTimeoutMs) {
       this.sessions.delete(sessionId);
       this.saveState();
@@ -1418,12 +1577,23 @@ class AuthEngine {
 
   public revokeSession(rawToken: string | null, ip?: string): void {
     if (!rawToken) return;
-    const sessionId = verifySignedToken(rawToken);
+    let sessionId: string | null = null;
+    if (rawToken.startsWith('a1.')) {
+      sessionId = verifyAdminStatelessToken(rawToken)?.sid || null;
+    } else {
+      sessionId = verifySignedToken(rawToken);
+    }
     if (!sessionId) return;
+    const revoked = Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : [];
+    if (!revoked.includes(sessionId)) {
+      this.state.revokedSessionIds = [...revoked.slice(-299), sessionId];
+    }
     const ses = this.sessions.get(sessionId);
     if (ses) {
       this.sessions.delete(sessionId);
       this.logEvent(ses.email, ses.role, 'Administrator Logged Out', 'SUCCESS', ip || ses.ip, 'Session explicitly terminated.');
+    } else {
+      this.saveState();
     }
   }
 
@@ -1815,7 +1985,7 @@ export function extractAuthFromRequest(req: Request): {
  * By default requires FULL_ACCESS (blocks PRE_CHANGE_ONLY tokens until password is changed).
  */
 export function requireAdminAuth(options: { allowPreChange?: boolean; allowedRoles?: AdminRole[] } = {}) {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const { token, source } = extractAuthFromRequest(req);
     if (!token || !source) {
       return res.status(401).json({ error: 'Authentication required. Please sign in.' });
@@ -1826,6 +1996,8 @@ export function requireAdminAuth(options: { allowPreChange?: boolean; allowedRol
     if (source === 'cookie' && isMutation && !isSameOriginOrCustomHeader(req)) {
       return res.status(403).json({ error: 'Cross-site request blocked by CSRF protection.' });
     }
+
+    await authEngine.ensureFreshFromDatabase().catch(() => undefined);
 
     const { session, user, reason } = authEngine.resolveSessionFromToken(token);
     if (!session || !user) {

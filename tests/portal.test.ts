@@ -16,6 +16,7 @@ const VALID_1X1_PNG_BASE64 =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 const APP_STORE_FILE = path.join(process.cwd(), 'data', 'app-store.json');
+const AUTH_STORE_FILE = path.join(process.cwd(), 'data', 'auth-store.json');
 const ELECTION_STORE_FILE = path.join(process.cwd(), 'data', 'election-store.json');
 const UPLOAD_INDEX_FILE = path.join(process.cwd(), 'data', 'uploads', 'index.json');
 const UPLOADS_DIR = path.join(process.cwd(), 'data', 'uploads');
@@ -28,6 +29,8 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
 
   let initialAppStoreExisted = false;
   let initialAppStoreContent = '';
+  let initialAuthStoreExisted = false;
+  let initialAuthStoreContent = '';
   let initialElectionStoreExisted = false;
   let initialElectionStoreContent = '';
   let initialUploadKeys = new Set<string>();
@@ -48,6 +51,11 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
     initialAppStoreExisted = fs.existsSync(APP_STORE_FILE);
     if (initialAppStoreExisted) {
       initialAppStoreContent = fs.readFileSync(APP_STORE_FILE, 'utf-8');
+    }
+
+    initialAuthStoreExisted = fs.existsSync(AUTH_STORE_FILE);
+    if (initialAuthStoreExisted) {
+      initialAuthStoreContent = fs.readFileSync(AUTH_STORE_FILE, 'utf-8');
     }
 
     initialElectionStoreExisted = fs.existsSync(ELECTION_STORE_FILE);
@@ -90,6 +98,13 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
       fs.writeFileSync(APP_STORE_FILE, initialAppStoreContent, 'utf-8');
     } else if (fs.existsSync(APP_STORE_FILE)) {
       fs.unlinkSync(APP_STORE_FILE);
+    }
+
+    if (initialAuthStoreExisted) {
+      fs.writeFileSync(AUTH_STORE_FILE, initialAuthStoreContent, 'utf-8');
+      authEngine.reloadState();
+    } else if (fs.existsSync(AUTH_STORE_FILE)) {
+      fs.unlinkSync(AUTH_STORE_FILE);
     }
 
     if (initialElectionStoreExisted) {

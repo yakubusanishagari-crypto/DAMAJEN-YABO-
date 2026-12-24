@@ -7,6 +7,7 @@ import { PersistentImg } from '../PersistentMedia';
 
 interface Props {
   news: NewsArticle[];
+  serverError?: string | null;
   onCreateNews: (article: Omit<NewsArticle, 'id'>) => Promise<boolean>;
   onUpdateNews: (article: NewsArticle) => Promise<boolean>;
   onDeleteNews: (id: string) => Promise<void>;
@@ -15,8 +16,30 @@ interface Props {
 const DEFAULT_NEWS_IMAGE =
   'https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000';
 
+function validateNewsInputs(fields: {
+  title?: string;
+  excerpt?: string;
+  author?: string;
+  content?: string;
+}): string | null {
+  if ((fields.title || '').trim().length < 2) {
+    return 'Article Headline is required and must be at least 2 characters.';
+  }
+  if ((fields.excerpt || '').trim().length < 2) {
+    return 'Short Excerpt / Kicker is required and must be at least 2 characters.';
+  }
+  if ((fields.author || '').trim().length < 2) {
+    return 'Author / Office is required and must be at least 2 characters.';
+  }
+  if ((fields.content || '').trim().length < 1) {
+    return 'Full Article Content is required.';
+  }
+  return null;
+}
+
 export const AdminNewsTab: React.FC<Props> = ({
   news,
+  serverError,
   onCreateNews,
   onUpdateNews,
   onDeleteNews
@@ -27,6 +50,7 @@ export const AdminNewsTab: React.FC<Props> = ({
   const [newsHomepageFilter, setNewsHomepageFilter] = useState('ALL');
   const [editingNews, setEditingNews] = useState<NewsArticle | null>(null);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
     fileName: string;
@@ -112,24 +136,35 @@ export const AdminNewsTab: React.FC<Props> = ({
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError('');
+    const validationError = validateNewsInputs(newNews);
+    if (validationError) {
+      setFormError(validationError);
+      return;
+    }
+
     setSaving(true);
-    let finalImageUrl = newNews.imageUrl;
-    if (newNews.videoUrl) {
-      const match = newNews.videoUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([\w-]{11})/);
+    let finalImageUrl = newNews.imageUrl.trim();
+    const cleanVideoUrl = newNews.videoUrl.trim();
+    if (cleanVideoUrl && (!finalImageUrl || finalImageUrl === DEFAULT_NEWS_IMAGE)) {
+      const match = cleanVideoUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([\w-]{11})/);
       if (match) {
         finalImageUrl = `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg`;
       }
     }
+    if (!finalImageUrl) {
+      finalImageUrl = '/official_logo.png';
+    }
 
     const ok = await onCreateNews({
-      title: newNews.title,
+      title: newNews.title.trim(),
       category: newNews.category,
       date: new Date().toISOString().split('T')[0],
-      author: newNews.author,
-      excerpt: newNews.excerpt,
-      content: newNews.content,
+      author: newNews.author.trim(),
+      excerpt: newNews.excerpt.trim(),
+      content: newNews.content.trim(),
       imageUrl: finalImageUrl,
-      videoUrl: newNews.videoUrl ? newNews.videoUrl.trim() : undefined,
+      videoUrl: cleanVideoUrl || undefined,
       showOnHomepage: newNews.showOnHomepage,
       isFeatured: false,
       tags: newNews.tagsString.split(',').map(t => t.trim()).filter(Boolean)
@@ -137,6 +172,7 @@ export const AdminNewsTab: React.FC<Props> = ({
     setSaving(false);
 
     if (ok) {
+      setFormError('');
       setShowAddNews(false);
       setNewNews({
         title: '',
@@ -155,10 +191,46 @@ export const AdminNewsTab: React.FC<Props> = ({
   const handleUpdateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingNews) return;
+    setFormError('');
+    const cleanAuthor = (editingNews.author || '').trim() || 'Office of the Media Assistant';
+    const validationError = validateNewsInputs({
+      ...editingNews,
+      author: cleanAuthor,
+    });
+    if (validationError) {
+      setFormError(validationError);
+      return;
+    }
+
     setSaving(true);
-    const ok = await onUpdateNews(editingNews);
+    let finalImageUrl = (editingNews.imageUrl || '').trim();
+    const cleanVideoUrl = (editingNews.videoUrl || '').trim();
+    if (cleanVideoUrl && (!finalImageUrl || finalImageUrl === DEFAULT_NEWS_IMAGE)) {
+      const match = cleanVideoUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([\w-]{11})/);
+      if (match) {
+        finalImageUrl = `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg`;
+      }
+    }
+    if (!finalImageUrl) {
+      finalImageUrl = '/official_logo.png';
+    }
+
+    const ok = await onUpdateNews({
+      ...editingNews,
+      title: editingNews.title.trim(),
+      author: cleanAuthor,
+      excerpt: editingNews.excerpt.trim(),
+      content: editingNews.content.trim(),
+      date: (editingNews.date || '').trim() || new Date().toISOString().split('T')[0],
+      imageUrl: finalImageUrl,
+      videoUrl: cleanVideoUrl || undefined,
+      tags: Array.isArray(editingNews.tags)
+        ? editingNews.tags.map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean)
+        : [],
+    });
     setSaving(false);
     if (ok) {
+      setFormError('');
       setEditingNews(null);
     }
   };
@@ -175,7 +247,11 @@ export const AdminNewsTab: React.FC<Props> = ({
           </p>
         </div>
         <button
-          onClick={() => setShowAddNews(!showAddNews)}
+          onClick={() => {
+            setFormError('');
+            setEditingNews(null);
+            setShowAddNews(!showAddNews);
+          }}
           className="bg-[#103C2E] hover:bg-[#09291F] text-white px-6 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 shadow cursor-pointer transition uppercase shrink-0"
         >
           <Plus className="w-4 h-4 text-[#C6A15B]" />
@@ -414,6 +490,13 @@ export const AdminNewsTab: React.FC<Props> = ({
             </div>
           </div>
 
+          {(formError || serverError) && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{formError || serverError}</span>
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pt-2">
             <label className="flex items-center gap-2 text-xs font-bold text-[#103C2E] cursor-pointer">
               <input
@@ -428,7 +511,10 @@ export const AdminNewsTab: React.FC<Props> = ({
             <div className="flex gap-3">
               <button
                 type="button"
-                onClick={() => setShowAddNews(false)}
+                onClick={() => {
+                  setFormError('');
+                  setShowAddNews(false);
+                }}
                 className="px-5 py-2.5 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-bold uppercase cursor-pointer"
               >
                 Cancel
@@ -453,14 +539,21 @@ export const AdminNewsTab: React.FC<Props> = ({
             <h4 className="font-['Manrope'] font-bold text-[#103C2E] text-base uppercase">
               EDIT NEWS ARTICLE: {editingNews.title}
             </h4>
-            <button type="button" onClick={() => setEditingNews(null)} className="text-stone-400 hover:text-stone-700 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => {
+                setFormError('');
+                setEditingNews(null);
+              }}
+              className="text-stone-400 hover:text-stone-700 cursor-pointer"
+            >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2 space-y-1">
-              <label className="text-xs font-bold text-[#103C2E] uppercase">Headline</label>
+              <label className="text-xs font-bold text-[#103C2E] uppercase">Headline *</label>
               <input
                 type="text"
                 required
@@ -470,7 +563,7 @@ export const AdminNewsTab: React.FC<Props> = ({
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-bold text-[#103C2E] uppercase">Category</label>
+              <label className="text-xs font-bold text-[#103C2E] uppercase">Category *</label>
               <select
                 value={editingNews.category}
                 onChange={(e) => setEditingNews({ ...editingNews, category: e.target.value as NewsArticle['category'] })}
@@ -485,19 +578,31 @@ export const AdminNewsTab: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-xs font-bold text-[#103C2E] uppercase">Excerpt</label>
-            <input
-              type="text"
-              required
-              value={editingNews.excerpt}
-              onChange={(e) => setEditingNews({ ...editingNews, excerpt: e.target.value })}
-              className="w-full px-4 py-2.5 bg-white border border-stone-300 rounded-xl text-xs sm:text-sm"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-[#103C2E] uppercase">Author / Office *</label>
+              <input
+                type="text"
+                required
+                value={editingNews.author || ''}
+                onChange={(e) => setEditingNews({ ...editingNews, author: e.target.value })}
+                className="w-full px-4 py-2.5 bg-white border border-stone-300 rounded-xl text-xs sm:text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2 space-y-1">
+              <label className="text-xs font-bold text-[#103C2E] uppercase">Excerpt *</label>
+              <input
+                type="text"
+                required
+                value={editingNews.excerpt}
+                onChange={(e) => setEditingNews({ ...editingNews, excerpt: e.target.value })}
+                className="w-full px-4 py-2.5 bg-white border border-stone-300 rounded-xl text-xs sm:text-sm"
+              />
+            </div>
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-bold text-[#103C2E] uppercase">Full Content</label>
+            <label className="text-xs font-bold text-[#103C2E] uppercase">Full Content *</label>
             <textarea
               rows={5}
               required
@@ -507,85 +612,119 @@ export const AdminNewsTab: React.FC<Props> = ({
             ></textarea>
           </div>
 
-          <div className="bg-white p-4 rounded-2xl border border-stone-300 space-y-2.5">
-            <label className="text-xs font-bold text-[#103C2E] block uppercase">Update Featured Image</label>
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition">
-                <Upload className="w-3.5 h-3.5 text-[#C6A15B]" />
-                <span>{uploadingPhoto ? 'Uploading...' : 'Upload New Image'}</span>
-                <input type="file" accept="image/*" disabled={uploadingPhoto} onChange={(e) => void handleNewsImageUpload(e, true)} className="hidden" />
-              </label>
-              <button
-                type="button"
-                onClick={() => setVaultOpenFor('edit')}
-                className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
-              >
-                <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
-                <span>Choose from Vault</span>
-              </button>
-              {editingNews.imageUrl && (
-                <PersistentImg
-                  src={editingNews.imageUrl}
-                  alt={editingNews.title}
-                  fallbackSrc={DEFAULT_NEWS_IMAGE}
-                  className="w-16 h-11 rounded-lg object-cover border border-stone-300"
-                />
-              )}
-            </div>
-            {uploadProgress && (
-              <div className="bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl text-xs space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-[#103C2E] truncate">
-                    {uploadProgress.fileName} ({uploadProgress.stage})
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-[11px] text-emerald-900">
-                      {Math.round(uploadProgress.loaded / 1024)} / {Math.max(1, Math.round(uploadProgress.total / 1024))} KB · {uploadProgress.percent}%
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => uploadControllerRef.current?.abort()}
-                      className="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[11px] cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-                <div className="h-1.5 w-full bg-emerald-200 rounded-full overflow-hidden">
-                  <div className="h-full bg-[#103C2E] rounded-full transition-all" style={{ width: `${uploadProgress.percent}%` }} />
-                </div>
-              </div>
-            )}
-            {uploadError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2 rounded-xl text-xs flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{uploadError}</span>
-                </div>
-                {lastFailedPhoto && (
-                  <button
-                    type="button"
-                    onClick={() => void runNewsImageUpload(lastFailedPhoto.file, lastFailedPhoto.isEdit)}
-                    className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
-                  >
-                    Retry
-                  </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-white p-4 rounded-2xl border border-stone-300">
+            <div className="space-y-2.5">
+              <label className="text-xs font-bold text-[#103C2E] block uppercase">Update Featured Image</label>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow transition">
+                  <Upload className="w-3.5 h-3.5 text-[#C6A15B]" />
+                  <span>{uploadingPhoto ? 'Uploading...' : 'Upload New Image'}</span>
+                  <input type="file" accept="image/*" disabled={uploadingPhoto} onChange={(e) => void handleNewsImageUpload(e, true)} className="hidden" />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setVaultOpenFor('edit')}
+                  className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
+                  <span>Choose from Vault</span>
+                </button>
+                {editingNews.imageUrl && (
+                  <PersistentImg
+                    src={editingNews.imageUrl}
+                    alt={editingNews.title}
+                    fallbackSrc={DEFAULT_NEWS_IMAGE}
+                    className="w-16 h-11 rounded-lg object-cover border border-stone-300"
+                  />
                 )}
               </div>
-            )}
-            <input
-              type="text"
-              placeholder="/api/files/... or external image URL"
-              value={editingNews.imageUrl || ''}
-              onChange={(e) => setEditingNews({ ...editingNews, imageUrl: e.target.value })}
-              className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs font-mono"
-            />
+              {uploadProgress && (
+                <div className="bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#103C2E] truncate">
+                      {uploadProgress.fileName} ({uploadProgress.stage})
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono text-[11px] text-emerald-900">
+                        {Math.round(uploadProgress.loaded / 1024)} / {Math.max(1, Math.round(uploadProgress.total / 1024))} KB · {uploadProgress.percent}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => uploadControllerRef.current?.abort()}
+                        className="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[11px] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                  <div className="h-1.5 w-full bg-emerald-200 rounded-full overflow-hidden">
+                    <div className="h-full bg-[#103C2E] rounded-full transition-all" style={{ width: `${uploadProgress.percent}%` }} />
+                  </div>
+                </div>
+              )}
+              {uploadError && (
+                <div className="bg-rose-50 border border-rose-200 text-rose-700 p-2 rounded-xl text-xs flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{uploadError}</span>
+                  </div>
+                  {lastFailedPhoto && (
+                    <button
+                      type="button"
+                      onClick={() => void runNewsImageUpload(lastFailedPhoto.file, lastFailedPhoto.isEdit)}
+                      className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
+                    >
+                      Retry
+                    </button>
+                  )}
+                </div>
+              )}
+              <input
+                type="text"
+                placeholder="/api/files/... or external image URL"
+                value={editingNews.imageUrl || ''}
+                onChange={(e) => setEditingNews({ ...editingNews, imageUrl: e.target.value })}
+                className="w-full px-3 py-2 bg-stone-50 border border-stone-300 rounded-xl text-xs font-mono"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-[#103C2E] block uppercase">
+                Optional Embedded YouTube Video URL
+              </label>
+              <input
+                type="text"
+                placeholder="https://www.youtube.com/watch?v=... or youtu.be/..."
+                value={editingNews.videoUrl || ''}
+                onChange={(e) => setEditingNews({ ...editingNews, videoUrl: e.target.value })}
+                className="w-full px-4 py-2.5 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm"
+              />
+              <label className="flex items-center gap-2 text-xs font-bold text-[#103C2E] cursor-pointer pt-2">
+                <input
+                  type="checkbox"
+                  checked={editingNews.showOnHomepage !== false}
+                  onChange={(e) => setEditingNews({ ...editingNews, showOnHomepage: e.target.checked })}
+                  className="w-4 h-4 rounded text-[#103C2E] focus:ring-[#103C2E]"
+                />
+                <span>Feature on Homepage Latest News Section</span>
+              </label>
+            </div>
           </div>
+
+          {(formError || serverError) && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{formError || serverError}</span>
+            </div>
+          )}
 
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setEditingNews(null)}
+              onClick={() => {
+                setFormError('');
+                setEditingNews(null);
+              }}
               className="px-5 py-2.5 bg-stone-200 hover:bg-stone-300 rounded-xl text-xs font-bold uppercase cursor-pointer"
             >
               Cancel
@@ -672,7 +811,11 @@ export const AdminNewsTab: React.FC<Props> = ({
                     </td>
                     <td className="p-4 text-right space-x-2 shrink-0 whitespace-nowrap">
                       <button
-                        onClick={() => setEditingNews(n)}
+                        onClick={() => {
+                          setFormError('');
+                          setShowAddNews(false);
+                          setEditingNews(n);
+                        }}
                         className="inline-flex items-center gap-1 bg-emerald-50 hover:bg-[#103C2E] text-[#103C2E] hover:text-white px-3 py-1.5 rounded-xl border border-emerald-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                         title="Edit Article"
                       >

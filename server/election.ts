@@ -16,7 +16,6 @@ import {
   encryptAdminSecret,
   hashPassword,
   requireAdminAuth,
-  signSessionId,
   signStatelessPayload,
   verifyPasswordHash,
   verifySignedToken,
@@ -26,23 +25,29 @@ import {
 import { buildAgentIdCardPdf, buildElectionAnalyticsPdf } from './pdfGenerator.ts';
 import { storageBackend } from './storageBackend.ts';
 import {
+  extractSupabaseFailureDetail,
   isSupabaseConfigured,
   supabaseAdminEnsureAuthUser,
   supabaseAuthSignInPassword,
+  type SupabaseFailureDetail,
 } from './supabaseClient.ts';
 import {
   deleteAgentFromSupabase,
   isSupabaseDbReady,
+  loadElectionStateFromSupabase,
   pushFullElectionStateToSupabase,
   syncAgentIdCardToSupabase,
   syncAgentToSupabase,
+  syncCandidateVoteScoresToSupabase,
   syncEc8aDocumentToSupabase,
   syncElectionAuditLogToSupabase,
   syncElectionIncidentToSupabase,
   syncElectionMasterToSupabase,
   syncElectionReportToSupabase,
   syncNotificationToSupabase,
+  syncPrimaryElectionReportToSupabase,
   syncVerificationRecordToSupabase,
+  updateAgentSubmissionStatusInSupabase,
 } from './supabaseDb.ts';
 import { loadStoredUpload, registerCloudBackedUpload, saveValidatedUpload } from './uploads.ts';
 import {
@@ -680,32 +685,50 @@ export class ElectionBackendStore {
 
   public enqueueSupabaseSync(op: Promise<void>): void {
     if (!isSupabaseDbReady()) return;
+    op.catch(() => undefined);
     this.pendingSupabaseSyncs.push(op);
   }
 
   public async flushSupabaseSyncs(): Promise<void> {
     if (this.pendingSupabaseSyncs.length === 0) return;
     const batch = this.pendingSupabaseSyncs.splice(0, this.pendingSupabaseSyncs.length);
-    await Promise.all(batch);
+    const settled = await Promise.allSettled(batch);
+    for (const outcome of settled) {
+      if (outcome.status === 'rejected') {
+        console.warn(
+          '[Election] Non-fatal Supabase background sync warning:',
+          outcome.reason instanceof Error ? outcome.reason.message : outcome.reason
+        );
+      }
+    }
   }
 
-  public async hydrateFromSupabase(remote: Partial<ElectionDatabaseState>): Promise<void> {
+  public async hydrateFromSupabase(
+    remote: Partial<ElectionDatabaseState> & { failedTables?: string[] }
+  ): Promise<void> {
+    const failedTables = remote.failedTables || [];
     const hasSeededMaster =
-      Array.isArray(remote.elections) &&
-      remote.elections.length > 0 &&
-      Array.isArray(remote.lgas) &&
-      remote.lgas.length > 0;
+      (Array.isArray(remote.agents) && remote.agents.length > 0) ||
+      (Array.isArray(remote.electionReports) && remote.electionReports.length > 0) ||
+      (Array.isArray(remote.elections) &&
+        remote.elections.length > 0 &&
+        Array.isArray(remote.lgas) &&
+        remote.lgas.length > 0);
 
-    if (!hasSeededMaster) {
-      await pushFullElectionStateToSupabase(this.state);
+    if (!hasSeededMaster && failedTables.length === 0) {
+      await pushFullElectionStateToSupabase(this.state, { onlyInsertMissing: true });
       return;
     }
 
+    const failedSet = new Set(failedTables);
     const seed = createInitialSeedState();
     const agentsList = Array.isArray(remote.agents) ? remote.agents : [];
     const cardsList = Array.isArray(remote.agentIdCards) ? remote.agentIdCards : [];
     const cardsByAgentId = new Map(cardsList.map((c) => [c.agentId, c]));
-    const agentsById = new Map(agentsList.map((a) => [a.id, a]));
+    const agentsById = new Map(
+      (failedSet.has('polling_unit_agents') ? this.state.agents : agentsList).map((a) => [a.id, a])
+    );
+    const existingIncidentsById = new Map(this.state.electionIncidents.map((inc) => [inc.id, inc]));
 
     const enrichedAgents: StoredAgentRecord[] = agentsList.map((ag) => {
       const card = cardsByAgentId.get(ag.id);
@@ -719,32 +742,85 @@ export class ElectionBackendStore {
 
     const enrichedIncidents: AgentIncidentReport[] = (remote.electionIncidents || []).map((inc) => {
       const ag = agentsById.get(inc.agentId);
+      const existingInc = existingIncidentsById.get(inc.id);
+      const resolvedLinkId =
+        ag?.token ||
+        ag?.uniqueToken ||
+        (inc.linkId && inc.linkId !== inc.agentId ? inc.linkId : '') ||
+        existingInc?.linkId ||
+        inc.agentId ||
+        '';
+      const resolvedAgentName =
+        ag?.fullName ||
+        ag?.agentName ||
+        (inc.agentName && inc.agentName !== 'Polling Unit Agent' ? inc.agentName : '') ||
+        existingInc?.agentName ||
+        'Polling Unit Agent';
       return {
         ...inc,
-        linkId: inc.linkId || ag?.token || ag?.uniqueToken || inc.agentId || '',
-        agentName: inc.agentName || ag?.fullName || ag?.agentName || 'Polling Unit Agent',
+        linkId: resolvedLinkId,
+        agentName: resolvedAgentName,
         submittedAt: inc.submittedAt || inc.createdAt || new Date().toISOString(),
       };
     });
 
+    const mergeById = <T extends { id: string }>(localList: T[], remoteList: T[]): T[] => {
+      const map = new Map<string, T>();
+      for (const item of remoteList) map.set(item.id, item);
+      for (const item of localList) {
+        if (!map.has(item.id)) {
+          map.set(item.id, item);
+        }
+      }
+      return Array.from(map.values());
+    };
+
     this.state = {
       ...this.state,
-      elections: remote.elections && remote.elections.length > 0 ? remote.elections : seed.elections,
-      politicalParties: remote.politicalParties && remote.politicalParties.length > 0 ? remote.politicalParties : seed.politicalParties,
-      candidates: remote.candidates && remote.candidates.length > 0 ? remote.candidates : seed.candidates,
-      lgas: remote.lgas && remote.lgas.length > 0 ? remote.lgas : seed.lgas,
-      wards: remote.wards && remote.wards.length > 0 ? remote.wards : seed.wards,
-      pollingUnits: remote.pollingUnits && remote.pollingUnits.length > 0 ? remote.pollingUnits : seed.pollingUnits,
-      agents: enrichedAgents,
-      agentAssignments: Array.isArray(remote.agentAssignments) ? remote.agentAssignments : [],
-      agentIdCards: cardsList,
-      electionReports: Array.isArray(remote.electionReports) ? remote.electionReports : [],
-      candidateVoteScores: Array.isArray(remote.candidateVoteScores) ? remote.candidateVoteScores : [],
-      ec8aDocuments: Array.isArray(remote.ec8aDocuments) ? remote.ec8aDocuments : [],
-      electionIncidents: enrichedIncidents,
-      notifications: Array.isArray(remote.notifications) ? remote.notifications : [],
-      verificationRecords: Array.isArray(remote.verificationRecords) ? remote.verificationRecords : [],
-      auditLogs: Array.isArray(remote.auditLogs) ? remote.auditLogs : [],
+      elections: failedSet.has('elections')
+        ? this.state.elections
+        : remote.elections && remote.elections.length > 0
+          ? remote.elections
+          : seed.elections,
+      politicalParties: failedSet.has('political_parties')
+        ? this.state.politicalParties
+        : remote.politicalParties && remote.politicalParties.length > 0
+          ? remote.politicalParties
+          : seed.politicalParties,
+      candidates: failedSet.has('candidates')
+        ? this.state.candidates
+        : remote.candidates && remote.candidates.length > 0
+          ? remote.candidates
+          : seed.candidates,
+      lgas: failedSet.has('lgas')
+        ? this.state.lgas
+        : remote.lgas && remote.lgas.length > 0
+          ? remote.lgas
+          : seed.lgas,
+      wards: failedSet.has('wards')
+        ? this.state.wards
+        : remote.wards && remote.wards.length > 0
+          ? remote.wards
+          : seed.wards,
+      pollingUnits: failedSet.has('polling_units')
+        ? this.state.pollingUnits
+        : remote.pollingUnits && remote.pollingUnits.length > 0
+          ? remote.pollingUnits
+          : seed.pollingUnits,
+      agents: failedSet.has('polling_unit_agents') ? this.state.agents : mergeById(this.state.agents, enrichedAgents),
+      agentAssignments: failedSet.has('agent_assignments')
+        ? this.state.agentAssignments
+        : remote.agentAssignments && remote.agentAssignments.length > 0
+          ? remote.agentAssignments
+          : seed.agentAssignments,
+      agentIdCards: failedSet.has('agent_id_cards') ? this.state.agentIdCards : mergeById(this.state.agentIdCards, cardsList),
+      electionReports: failedSet.has('election_reports') ? this.state.electionReports : mergeById(this.state.electionReports, remote.electionReports || []),
+      candidateVoteScores: failedSet.has('candidate_vote_scores') ? this.state.candidateVoteScores : mergeById(this.state.candidateVoteScores, remote.candidateVoteScores || []),
+      ec8aDocuments: failedSet.has('ec8a_documents') ? this.state.ec8aDocuments : mergeById(this.state.ec8aDocuments, remote.ec8aDocuments || []),
+      electionIncidents: failedSet.has('election_incidents') ? this.state.electionIncidents : mergeById(this.state.electionIncidents, enrichedIncidents),
+      notifications: failedSet.has('notifications') ? this.state.notifications : mergeById(this.state.notifications, remote.notifications || []),
+      verificationRecords: failedSet.has('verification_records') ? this.state.verificationRecords : mergeById(this.state.verificationRecords, remote.verificationRecords || []),
+      auditLogs: failedSet.has('election_audit_logs') ? this.state.auditLogs : mergeById(this.state.auditLogs, remote.auditLogs || []),
     };
     this.saveState();
   }
@@ -831,6 +907,7 @@ export class ElectionBackendStore {
     status?: 'SUCCESS' | 'WARNING' | 'BLOCKED';
     ip?: string;
     details: string;
+    skipSupabaseEnqueue?: boolean;
   }) {
     const entry: ElectionAuditEntry = {
       id: `eaud_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
@@ -849,11 +926,13 @@ export class ElectionBackendStore {
       this.state.auditLogs = this.state.auditLogs.slice(0, 500);
     }
     this.saveState();
-    this.enqueueSupabaseSync(
-      syncElectionAuditLogToSupabase(entry).catch((err) => {
-        console.warn('Supabase election_audit_logs sync warning:', err instanceof Error ? err.message : err);
-      })
-    );
+    if (!params.skipSupabaseEnqueue) {
+      this.enqueueSupabaseSync(
+        syncElectionAuditLogToSupabase(entry).catch((err) => {
+          console.warn('Supabase election_audit_logs sync warning:', err instanceof Error ? err.message : err);
+        })
+      );
+    }
     return entry;
   }
 
@@ -863,6 +942,7 @@ export class ElectionBackendStore {
     title: string;
     message: string;
     category: string;
+    skipSupabaseEnqueue?: boolean;
   }) {
     const nowIso = new Date().toISOString();
     const note: NotificationRecord = {
@@ -881,11 +961,13 @@ export class ElectionBackendStore {
       this.state.notifications = this.state.notifications.slice(0, 600);
     }
     this.saveState();
-    this.enqueueSupabaseSync(
-      syncNotificationToSupabase(note).catch((err) => {
-        console.warn('Supabase notifications sync warning:', err instanceof Error ? err.message : err);
-      })
-    );
+    if (!params.skipSupabaseEnqueue) {
+      this.enqueueSupabaseSync(
+        syncNotificationToSupabase(note).catch((err) => {
+          console.warn('Supabase notifications sync warning:', err instanceof Error ? err.message : err);
+        })
+      );
+    }
     return note;
   }
 
@@ -1077,7 +1159,25 @@ export const electionStore = new ElectionBackendStore();
 
 // ==================== EXPRESS ROUTES ====================
 
+let inFlightElectionRefresh: Promise<void> | null = null;
+
+export async function ensureElectionFreshFromSupabase(): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  if (!inFlightElectionRefresh) {
+    inFlightElectionRefresh = (async () => {
+      try {
+        const remote = await loadElectionStateFromSupabase();
+        await electionStore.hydrateFromSupabase(remote);
+      } finally {
+        inFlightElectionRefresh = null;
+      }
+    })();
+  }
+  await inFlightElectionRefresh;
+}
+
 async function requireAgentAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+  await ensureElectionFreshFromSupabase().catch(() => undefined);
   let resolved = electionStore.resolveAgentSession(req);
   if ((!resolved.session || !resolved.agent) && storageBackend.isRemoteEnabled()) {
     await storageBackend.refreshStateNow('election-store.json').catch(() => false);
@@ -1124,7 +1224,8 @@ export function mountElectionRoutes(app: express.Application) {
   type AgentReq = express.Request & { agentRecord?: StoredAgentRecord };
 
   // 1. Public Master Catalog (Elections, Parties, Candidates, LGAs, Wards, Polling Units, Non-PII Assigned PU Tokens)
-  app.get('/api/election/master', (_req, res) => {
+  app.get('/api/election/master', async (_req, res) => {
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
     return res.json({
       elections: electionStore.state.elections,
       politicalParties: electionStore.state.politicalParties,
@@ -1147,12 +1248,13 @@ export function mountElectionRoutes(app: express.Application) {
   });
 
   // 2. Public Zero-PII QR Agent Verification Endpoint
-  app.get('/api/agents/verify-qr', (req, res) => {
+  app.get('/api/agents/verify-qr', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'qr-verify', 60, 5 * 60 * 1000);
     if (!rate.allowed) {
       return res.status(429).json({ error: 'Too many verification requests. Please wait a moment.' });
     }
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
 
     const idParam = String(req.query.id || '').trim();
     const tokenParam = String(req.query.token || '').trim();
@@ -1224,6 +1326,7 @@ export function mountElectionRoutes(app: express.Application) {
       });
     }
 
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
     if (storageBackend.isRemoteEnabled()) {
       await storageBackend.refreshStateNow('election-store.json').catch(() => false);
     }
@@ -1357,6 +1460,7 @@ export function mountElectionRoutes(app: express.Application) {
       return res.status(400).json({ error: formatZodError(parsed.error) });
     }
 
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
     if (storageBackend.isRemoteEnabled()) {
       await storageBackend.refreshStateNow('election-store.json').catch(() => false);
     }
@@ -1736,6 +1840,10 @@ export function mountElectionRoutes(app: express.Application) {
 
   // 8. Official CR80 Agent ID Card PDF Download (Authenticated Agent OR Admin)
   app.get('/api/agents/id-card/pdf', async (req, res) => {
+    await Promise.all([
+      authEngine.ensureFreshFromDatabase().catch(() => undefined),
+      ensureElectionFreshFromSupabase().catch(() => undefined),
+    ]);
     const adminCheck = authEngine.resolveSessionFromToken(
       typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')
         ? req.headers.authorization.slice(7).trim()
@@ -1823,7 +1931,7 @@ export function mountElectionRoutes(app: express.Application) {
     return res.send(pdf);
   });
 
-  // 9. Polling Unit Election Report Submission (Anti-Duplicate & Server Math Validation)
+  // 9. Polling Unit Election Report Submission (Two-Stage Primary Commit + Secondary Sync & Duplicate Prevention)
   app.post('/api/agents/reports', requireAgentAuth, async (req, res) => {
     const agent = (req as AgentReq).agentRecord!;
     const ip = authEngine.getClientIp(req);
@@ -1841,6 +1949,11 @@ export function mountElectionRoutes(app: express.Application) {
     if (d.totalAccreditedVoters > d.totalRegisteredVoters) {
       return res.status(400).json({ error: 'Accredited voters cannot exceed total registered voters.' });
     }
+    if (d.totalValidVotes + d.rejectedVotes > d.totalAccreditedVoters) {
+      return res.status(400).json({
+        error: 'Total Valid Votes plus Rejected Votes cannot exceed Total Accredited Voters.',
+      });
+    }
     if (d.danmajeVotes + d.opponentVotes + d.otherPartyVotes > d.totalValidVotes) {
       return res.status(400).json({
         error: 'Sum of candidate votes (Danmaje + Opponent + Other Parties) cannot exceed Total Valid Votes.',
@@ -1851,9 +1964,15 @@ export function mountElectionRoutes(app: express.Application) {
     const nowDisplay = new Date().toLocaleString();
     const nowIso = new Date().toISOString();
 
-    const existingIdx = electionStore.state.electionReports.findIndex(
-      (r) => r.linkId === effectiveToken || r.linkId === agent.id
-    );
+    const existingIdx = electionStore.state.electionReports.findIndex((r) => {
+      const repAgentId = (r as unknown as { agentId?: string }).agentId;
+      return (
+        r.linkId === effectiveToken ||
+        r.linkId === agent.id ||
+        (repAgentId && repAgentId === agent.id) ||
+        (agent.pollingUnitCode && r.pollingUnitCode === agent.pollingUnitCode && r.linkId === effectiveToken)
+      );
+    });
     const existingReport = existingIdx >= 0 ? electionStore.state.electionReports[existingIdx] : undefined;
     const reportId = existingReport?.id || `rep_${Date.now().toString(36)}`;
 
@@ -1887,103 +2006,172 @@ export function mountElectionRoutes(app: express.Application) {
       submittedAt: nowDisplay,
     };
 
+    const scoreRecords: CandidateVoteScoreRecord[] = [
+      {
+        id: `score-${reportId}-danmaje`,
+        reportId,
+        electionId: d.electionId,
+        candidateId: 'cand-danmaje',
+        partyCode: d.danmajePartyName,
+        votes: d.danmajeVotes,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: `score-${reportId}-opponent`,
+        reportId,
+        electionId: d.electionId,
+        candidateId: 'cand-opponent',
+        partyCode: d.opponentPartyName,
+        votes: d.opponentVotes,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: `score-${reportId}-others`,
+        reportId,
+        electionId: d.electionId,
+        candidateId: 'cand-others',
+        partyCode: 'OTHERS',
+        votes: d.otherPartyVotes,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ];
+
+    const knownAgentIds = new Set(electionStore.state.agents.map((a) => a.id));
+    const knownElectionIds = new Set(electionStore.state.elections.map((e) => e.id));
+
+    // STAGE 1: Commit primary record (election_reports) BEFORE mutating persistent local state
+    try {
+      await syncPrimaryElectionReportToSupabase(
+        { ...(report as unknown as Record<string, unknown>), agentId: agent.id, electionId: d.electionId },
+        {
+          knownAgentIds,
+          knownElectionIds,
+          masterState: electionStore.state,
+          agentRecord: agent,
+        }
+      );
+    } catch (err) {
+      const failure = extractSupabaseFailureDetail(err, 'election_reports', 'UPSERT');
+      return res.status(500).json({
+        primarySaved: false,
+        error: failure.message,
+        failure,
+      });
+    }
+
+    // Primary write confirmed -> commit local state atomically
     if (existingIdx >= 0) {
       electionStore.state.electionReports[existingIdx] = report;
     } else {
       electionStore.state.electionReports.unshift(report);
     }
 
-    try {
-      const scoreRecords: CandidateVoteScoreRecord[] = [
-        {
-          id: `score-${reportId}-danmaje`,
-          reportId,
-          electionId: d.electionId,
-          candidateId: 'cand-danmaje',
-          partyCode: d.danmajePartyName,
-          votes: d.danmajeVotes,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        },
-        {
-          id: `score-${reportId}-opponent`,
-          reportId,
-          electionId: d.electionId,
-          candidateId: 'cand-opponent',
-          partyCode: d.opponentPartyName,
-          votes: d.opponentVotes,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        },
-        {
-          id: `score-${reportId}-others`,
-          reportId,
-          electionId: d.electionId,
-          candidateId: 'cand-others',
-          partyCode: 'OTHERS',
-          votes: d.otherPartyVotes,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        },
-      ];
+    electionStore.state.candidateVoteScores = [
+      ...electionStore.state.candidateVoteScores.filter((s) => s.reportId !== reportId),
+      ...scoreRecords,
+    ];
 
-      // Update normalized candidate_vote_scores collection
-      electionStore.state.candidateVoteScores = [
-        ...electionStore.state.candidateVoteScores.filter((s) => s.reportId !== reportId),
-        ...scoreRecords,
-      ];
-
-      // Mark agent assignment status as SUBMITTED unless already VERIFIED
-      const agIdx = electionStore.state.agents.findIndex((a) => a.id === agent.id);
-      if (agIdx >= 0) {
-        electionStore.state.agents[agIdx] = {
-          ...electionStore.state.agents[agIdx],
-          isUsed: true,
-          status: electionStore.state.agents[agIdx].status === 'VERIFIED' ? 'VERIFIED' : 'SUBMITTED',
-          updatedAt: nowIso,
-        };
-      }
-
-      electionStore.saveState();
-      electionStore.pushNotification({
-        recipientId: 'admin',
-        recipientRole: 'ADMIN',
-        title: 'Polling Unit Result Transmitted',
-        message: `${agent.pollingUnitName} (${agent.ward}) transmitted tallies: Danmaje ${d.danmajeVotes} vs Opponent ${d.opponentVotes}.`,
-        category: 'RESULT_SUBMISSION',
-      });
-      electionStore.logAudit({
-        actorEmail: effectiveToken,
-        actorRole: 'Agent',
-        action: existingReport ? 'Election Report Updated' : 'Election Report Submitted',
-        entityType: 'election_report',
-        entityId: reportId,
-        status: 'SUCCESS',
-        ip,
-        details: `PU ${agent.pollingUnitCode}: Valid=${d.totalValidVotes}, Danmaje=${d.danmajeVotes}, Opp=${d.opponentVotes}.`,
-      });
-
-      await syncElectionReportToSupabase(
-        { ...(report as unknown as Record<string, unknown>), agentId: agent.id, electionId: d.electionId },
-        scoreRecords
-      );
-      if (agIdx >= 0) {
-        await syncAgentToSupabase(electionStore.state.agents[agIdx]);
-      }
-      await electionStore.flushSupabaseSyncs();
-      await storageBackend.flushPendingWrites();
-      return res.status(existingReport ? 200 : 201).json({
-        report,
-        agent: agIdx >= 0 ? electionStore.sanitizeAgentForClient(electionStore.state.agents[agIdx]) : undefined,
-      });
-    } catch (err) {
-      return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to save election report to PostgreSQL.',
-      });
+    const agIdx = electionStore.state.agents.findIndex((a) => a.id === agent.id);
+    let updatedAgent: StoredAgentRecord | undefined;
+    if (agIdx >= 0) {
+      updatedAgent = {
+        ...electionStore.state.agents[agIdx],
+        isUsed: true,
+        status: electionStore.state.agents[agIdx].status === 'VERIFIED' ? 'VERIFIED' : 'SUBMITTED',
+        updatedAt: nowIso,
+      };
+      electionStore.state.agents[agIdx] = updatedAgent;
     }
+
+    const note = electionStore.pushNotification({
+      recipientId: 'admin',
+      recipientRole: 'ADMIN',
+      title: 'Polling Unit Result Transmitted',
+      message: `${agent.pollingUnitName} (${agent.ward}) transmitted tallies: Danmaje ${d.danmajeVotes} vs Opponent ${d.opponentVotes}.`,
+      category: 'RESULT_SUBMISSION',
+      skipSupabaseEnqueue: true,
+    });
+    const auditEntry = electionStore.logAudit({
+      actorEmail: effectiveToken,
+      actorRole: 'Agent',
+      action: existingReport ? 'Election Report Updated' : 'Election Report Submitted',
+      entityType: 'election_report',
+      entityId: reportId,
+      status: 'SUCCESS',
+      ip,
+      details: `PU ${agent.pollingUnitCode}: Valid=${d.totalValidVotes}, Danmaje=${d.danmajeVotes}, Opp=${d.opponentVotes}.`,
+      skipSupabaseEnqueue: true,
+    });
+
+    electionStore.saveState();
+    await storageBackend.flushPendingWrites();
+
+    // STAGE 2: Secondary database operations (each isolated so primary save is never masked as failed)
+    const secondaryFailures: SupabaseFailureDetail[] = [];
+
+    if (isSupabaseDbReady()) {
+      try {
+        await syncCandidateVoteScoresToSupabase(scoreRecords, electionStore.state);
+      } catch (err) {
+        const detail = extractSupabaseFailureDetail(err, 'candidate_vote_scores', 'UPSERT');
+        secondaryFailures.push(detail);
+        console.warn('Secondary Supabase sync failed (candidate_vote_scores):', detail);
+      }
+
+      if (updatedAgent) {
+        try {
+          await updateAgentSubmissionStatusInSupabase(updatedAgent, knownElectionIds);
+        } catch (err) {
+          const detail = extractSupabaseFailureDetail(err, 'polling_unit_agents', 'UPDATE');
+          secondaryFailures.push(detail);
+          console.warn('Secondary Supabase sync failed (polling_unit_agents):', detail);
+        }
+      }
+
+      try {
+        await syncNotificationToSupabase(note);
+      } catch (err) {
+        const detail = extractSupabaseFailureDetail(err, 'notifications', 'UPSERT');
+        secondaryFailures.push(detail);
+        console.warn('Secondary Supabase sync failed (notifications):', detail);
+      }
+
+      try {
+        await syncElectionAuditLogToSupabase(auditEntry);
+      } catch (err) {
+        const detail = extractSupabaseFailureDetail(err, 'election_audit_logs', 'UPSERT');
+        secondaryFailures.push(detail);
+        console.warn('Secondary Supabase sync failed (election_audit_logs):', detail);
+      }
+
+      try {
+        await electionStore.flushSupabaseSyncs();
+      } catch (err) {
+        const detail = extractSupabaseFailureDetail(err, 'supabase_background_sync', 'UPSERT');
+        secondaryFailures.push(detail);
+      }
+    }
+
+    return res.status(existingReport ? 200 : 201).json({
+      primarySaved: true,
+      secondarySyncStatus: secondaryFailures.length > 0 ? 'partial_failure' : 'synced',
+      secondaryFailures,
+      ...(secondaryFailures.length > 0
+        ? {
+            warning: `Application report saved (${report.id}), but ${secondaryFailures.length} secondary database operation(s) failed: ${secondaryFailures
+              .map((f) => `${f.table} (${f.status}${f.code ? `/${f.code}` : ''})`)
+              .join(', ')}.`,
+          }
+        : {}),
+      report,
+      agent: updatedAgent ? electionStore.sanitizeAgentForClient(updatedAgent) : undefined,
+    });
   });
 
-  // 10. Direct INEC Form EC8A Camera Upload & Binding (supports base64 or direct Supabase cloud object)
+  // 10. Direct INEC Form EC8A Camera Upload & Binding (Two-Stage Primary Commit + Duplicate Prevention)
   app.post('/api/agents/ec8a/upload', requireAgentAuth, async (req, res) => {
     const agent = (req as AgentReq).agentRecord!;
     const ip = authEngine.getClientIp(req);
@@ -2054,6 +2242,7 @@ export function mountElectionRoutes(app: express.Application) {
       await storageBackend.flushPendingWrites();
     } catch (err) {
       return res.status(500).json({
+        primarySaved: false,
         error: err instanceof Error ? err.message : 'Unable to store Form EC8A photograph on server.',
       });
     }
@@ -2061,47 +2250,58 @@ export function mountElectionRoutes(app: express.Application) {
     const effectiveToken = agent.token || agent.uniqueToken || agent.id;
     const nowDisplay = new Date().toLocaleString();
     const nowIso = new Date().toISOString();
-    const existingIdx = electionStore.state.electionReports.findIndex(
-      (r) => r.linkId === effectiveToken || r.linkId === agent.id || (parsed.data.reportId && r.id === parsed.data.reportId)
-    );
+    const existingIdx = electionStore.state.electionReports.findIndex((r) => {
+      const repAgentId = (r as unknown as { agentId?: string }).agentId;
+      return (
+        r.linkId === effectiveToken ||
+        r.linkId === agent.id ||
+        (repAgentId && repAgentId === agent.id) ||
+        (parsed.data.reportId && r.id === parsed.data.reportId)
+      );
+    });
 
     const fileUrl = saved.url;
-    let linkedReport: ElectionReport;
-    if (existingIdx >= 0) {
-      linkedReport = {
-        ...electionStore.state.electionReports[existingIdx],
-        ec8aPhotoUrl: fileUrl,
-        evidenceVerifiedStatus: 'PENDING_REVIEW',
-      };
-      electionStore.state.electionReports[existingIdx] = linkedReport;
-    } else {
-      linkedReport = {
-        id: `rep_${Date.now().toString(36)}`,
-        linkId: effectiveToken,
-        agentName: agent.fullName || agent.agentName,
-        ward: agent.ward || agent.wardName || 'Constituency Ward',
-        localGovernment: agent.localGovernment || 'Yabo',
-        pollingUnitName: agent.pollingUnitName,
-        pollingUnitCode: agent.pollingUnitCode || '01/05/00/000',
-        phone: agent.phone,
-        totalRegisteredVoters: 0,
-        totalAccreditedVoters: 0,
-        totalValidVotes: 0,
-        rejectedVotes: 0,
-        danmajeVotes: 0,
-        opponentVotes: 0,
-        otherPartyVotes: 0,
-        notes: 'Form EC8A result sheet uploaded via Camera Capture (tally pending agent submission).',
-        submittedAt: nowDisplay,
-        ec8aPhotoUrl: fileUrl,
-        evidenceVerifiedStatus: 'PENDING_REVIEW',
-        verificationStatus: 'PENDING',
-      };
-      electionStore.state.electionReports.unshift(linkedReport);
-    }
+    const linkedReport: ElectionReport =
+      existingIdx >= 0
+        ? {
+            ...electionStore.state.electionReports[existingIdx],
+            ec8aPhotoUrl: fileUrl,
+            evidenceVerifiedStatus: 'PENDING_REVIEW',
+          }
+        : {
+            id: `rep_${Date.now().toString(36)}`,
+            linkId: effectiveToken,
+            agentName: agent.fullName || agent.agentName,
+            ward: agent.ward || agent.wardName || 'Constituency Ward',
+            localGovernment: agent.localGovernment || 'Yabo',
+            pollingUnitName: agent.pollingUnitName,
+            pollingUnitCode: agent.pollingUnitCode || '01/05/00/000',
+            phone: agent.phone,
+            totalRegisteredVoters: 0,
+            totalAccreditedVoters: 0,
+            totalValidVotes: 0,
+            rejectedVotes: 0,
+            danmajeVotes: 0,
+            opponentVotes: 0,
+            otherPartyVotes: 0,
+            notes: 'Form EC8A result sheet uploaded via Camera Capture (tally pending agent submission).',
+            submittedAt: nowDisplay,
+            ec8aPhotoUrl: fileUrl,
+            evidenceVerifiedStatus: 'PENDING_REVIEW',
+            verificationStatus: 'PENDING',
+          };
+
+    // Reuse matching EC8A document entry on retry (prevent duplicate ec8a_documents rows)
+    const existingEc8aIdx = electionStore.state.ec8aDocuments.findIndex(
+      (doc) =>
+        doc.reportId === linkedReport.id &&
+        (doc.sha256 === saved.sha256 ||
+          doc.storagePath === (parsed.data.storagePath || saved.url))
+    );
+    const existingEc8a = existingEc8aIdx >= 0 ? electionStore.state.ec8aDocuments[existingEc8aIdx] : undefined;
 
     const ec8aDoc: Ec8aDocumentRecord = {
-      id: `ec8a_${Date.now().toString(36)}`,
+      id: existingEc8a?.id || `ec8a_${Date.now().toString(36)}`,
       reportId: linkedReport.id,
       agentId: agent.id,
       electionId: 'elec-2026-yabo-shagari',
@@ -2113,49 +2313,208 @@ export function mountElectionRoutes(app: express.Application) {
       storagePath: parsed.data.storagePath || saved.url,
       sha256: saved.sha256,
       verificationStatus: 'PENDING_REVIEW',
-      createdAt: nowIso,
+      createdAt: existingEc8a?.createdAt || nowIso,
       updatedAt: nowIso,
     };
 
-    electionStore.state.ec8aDocuments.unshift(ec8aDoc);
-    electionStore.saveState();
+    const knownAgentIds = new Set(electionStore.state.agents.map((a) => a.id));
+    const knownElectionIds = new Set(electionStore.state.elections.map((e) => e.id));
 
-    electionStore.pushNotification({
+    // STAGE 1: Commit primary report record (election_reports) BEFORE mutating local state
+    try {
+      await syncPrimaryElectionReportToSupabase(
+        { ...(linkedReport as unknown as Record<string, unknown>), agentId: agent.id },
+        {
+          knownAgentIds,
+          knownElectionIds,
+          masterState: electionStore.state,
+          agentRecord: agent,
+        }
+      );
+    } catch (err) {
+      const failure = extractSupabaseFailureDetail(err, 'election_reports', 'UPSERT');
+      return res.status(500).json({
+        primarySaved: false,
+        error: failure.message,
+        failure,
+      });
+    }
+
+    // Primary write confirmed -> commit local state without creating duplicates
+    if (existingIdx >= 0) {
+      electionStore.state.electionReports[existingIdx] = linkedReport;
+    } else {
+      electionStore.state.electionReports.unshift(linkedReport);
+    }
+
+    if (existingEc8aIdx >= 0) {
+      electionStore.state.ec8aDocuments[existingEc8aIdx] = ec8aDoc;
+    } else {
+      electionStore.state.ec8aDocuments.unshift(ec8aDoc);
+    }
+
+    const note = electionStore.pushNotification({
       recipientId: 'admin',
       recipientRole: 'ADMIN',
       title: 'Form EC8A Photograph Uploaded',
       message: `${linkedReport.pollingUnitName} (${linkedReport.pollingUnitCode}) uploaded signed Form EC8A evidence for review.`,
       category: 'EC8A_UPLOAD',
+      skipSupabaseEnqueue: true,
     });
-    electionStore.logAudit({
+    const auditEntry = electionStore.logAudit({
       actorEmail: effectiveToken,
       actorRole: 'Agent',
-      action: 'Form EC8A Evidence Uploaded',
+      action: existingEc8a ? 'Form EC8A Evidence Re-synced' : 'Form EC8A Evidence Uploaded',
       entityType: 'ec8a_document',
       entityId: ec8aDoc.id,
       status: 'SUCCESS',
       ip,
       details: `Bound Form EC8A (${saved.sha256.slice(0, 12)}...) to Report ${linkedReport.id}.`,
+      skipSupabaseEnqueue: true,
     });
 
-    try {
-      await syncElectionReportToSupabase(
-        { ...(linkedReport as unknown as Record<string, unknown>), agentId: agent.id },
-        undefined,
-        ec8aDoc
-      );
-      await electionStore.flushSupabaseSyncs();
-    } catch (err) {
-      return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to save Form EC8A record to PostgreSQL.',
-      });
+    electionStore.saveState();
+    await storageBackend.flushPendingWrites();
+
+    // STAGE 2: Secondary database operations (ec8a_documents, notifications, election_audit_logs)
+    const secondaryFailures: SupabaseFailureDetail[] = [];
+
+    if (isSupabaseDbReady()) {
+      try {
+        await syncEc8aDocumentToSupabase(ec8aDoc, {
+          masterState: electionStore.state,
+          agentRecord: agent,
+          knownElectionIds,
+        });
+      } catch (err) {
+        const detail = extractSupabaseFailureDetail(err, 'ec8a_documents', 'UPSERT');
+        secondaryFailures.push(detail);
+        console.warn('Secondary Supabase sync failed (ec8a_documents):', detail);
+      }
+
+      try {
+        await syncNotificationToSupabase(note);
+      } catch (err) {
+        const detail = extractSupabaseFailureDetail(err, 'notifications', 'UPSERT');
+        secondaryFailures.push(detail);
+        console.warn('Secondary Supabase sync failed (notifications):', detail);
+      }
+
+      try {
+        await syncElectionAuditLogToSupabase(auditEntry);
+      } catch (err) {
+        const detail = extractSupabaseFailureDetail(err, 'election_audit_logs', 'UPSERT');
+        secondaryFailures.push(detail);
+        console.warn('Secondary Supabase sync failed (election_audit_logs):', detail);
+      }
+
+      try {
+        await electionStore.flushSupabaseSyncs();
+      } catch (err) {
+        const detail = extractSupabaseFailureDetail(err, 'supabase_background_sync', 'UPSERT');
+        secondaryFailures.push(detail);
+      }
     }
 
-    await storageBackend.flushPendingWrites();
-    return res.status(201).json({
+    return res.status(existingEc8a ? 200 : 201).json({
+      primarySaved: true,
+      secondarySyncStatus: secondaryFailures.length > 0 ? 'partial_failure' : 'synced',
+      secondaryFailures,
+      ...(secondaryFailures.length > 0
+        ? {
+            warning: `Form EC8A report saved (${linkedReport.id}), but ${secondaryFailures.length} secondary database operation(s) failed: ${secondaryFailures
+              .map((f) => `${f.table} (${f.status}${f.code ? `/${f.code}` : ''})`)
+              .join(', ')}.`,
+          }
+        : {}),
       document: ec8aDoc,
       report: linkedReport,
       upload: saved,
+    });
+  });
+
+  // 10b. Idempotent Secondary Sync Retry (never creates duplicate reports or EC8A rows)
+  app.post('/api/agents/reports/:reportId/retry-sync', requireAgentAuth, async (req, res) => {
+    const agent = (req as AgentReq).agentRecord!;
+    const reportId = String(req.params.reportId || '').trim();
+    const effectiveToken = agent.token || agent.uniqueToken || agent.id;
+
+    const report = electionStore.state.electionReports.find((r) => r.id === reportId);
+    if (!report) {
+      return res.status(404).json({ primarySaved: false, error: 'Submitted election report not found.' });
+    }
+    const repAgentId = (report as unknown as { agentId?: string }).agentId;
+    if (report.linkId !== effectiveToken && report.linkId !== agent.id && repAgentId !== agent.id) {
+      return res.status(403).json({ primarySaved: false, error: 'Access denied for this election report.' });
+    }
+
+    const knownAgentIds = new Set(electionStore.state.agents.map((a) => a.id));
+    const knownElectionIds = new Set(electionStore.state.elections.map((e) => e.id));
+
+    try {
+      await syncPrimaryElectionReportToSupabase(
+        { ...(report as unknown as Record<string, unknown>), agentId: agent.id },
+        { knownAgentIds, knownElectionIds, masterState: electionStore.state, agentRecord: agent }
+      );
+    } catch (err) {
+      const failure = extractSupabaseFailureDetail(err, 'election_reports', 'UPSERT');
+      return res.status(500).json({ primarySaved: false, error: failure.message, failure });
+    }
+
+    agent.isUsed = true;
+    const agIdx = electionStore.state.agents.findIndex((a) => a.id === agent.id);
+    if (agIdx >= 0) {
+      electionStore.state.agents[agIdx].isUsed = true;
+    }
+
+    const secondaryFailures: SupabaseFailureDetail[] = [];
+    const scores = electionStore.state.candidateVoteScores.filter((s) => s.reportId === report.id);
+    const linkedDocs = electionStore.state.ec8aDocuments.filter((d) => d.reportId === report.id);
+    const latestAgent = electionStore.state.agents.find((a) => a.id === agent.id) || agent;
+    latestAgent.isUsed = true;
+
+    if (isSupabaseDbReady()) {
+      if (scores.length > 0) {
+        try {
+          await syncCandidateVoteScoresToSupabase(scores, electionStore.state);
+        } catch (err) {
+          secondaryFailures.push(extractSupabaseFailureDetail(err, 'candidate_vote_scores', 'UPSERT'));
+        }
+      }
+
+      try {
+        await updateAgentSubmissionStatusInSupabase(latestAgent, knownElectionIds);
+      } catch (err) {
+        secondaryFailures.push(extractSupabaseFailureDetail(err, 'polling_unit_agents', 'UPDATE'));
+      }
+
+      for (const doc of linkedDocs) {
+        try {
+          await syncEc8aDocumentToSupabase(doc, {
+            masterState: electionStore.state,
+            agentRecord: latestAgent,
+            knownElectionIds,
+          });
+        } catch (err) {
+          secondaryFailures.push(extractSupabaseFailureDetail(err, 'ec8a_documents', 'UPSERT'));
+        }
+      }
+    }
+
+    return res.status(200).json({
+      primarySaved: true,
+      secondarySyncStatus: secondaryFailures.length > 0 ? 'partial_failure' : 'synced',
+      secondaryFailures,
+      ...(secondaryFailures.length > 0
+        ? {
+            warning: `Primary report confirmed saved (${report.id}), but ${secondaryFailures.length} secondary sync operation(s) still failed: ${secondaryFailures
+              .map((f) => `${f.table} (${f.status}${f.code ? `/${f.code}` : ''})`)
+              .join(', ')}.`,
+          }
+        : {}),
+      report,
+      agent: electionStore.sanitizeAgentForClient(latestAgent),
+      ...(linkedDocs[0] ? { document: linkedDocs[0] } : {}),
     });
   });
 
@@ -2241,6 +2600,7 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/election/overview',
     requireAdminAuth(),
     async (_req, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       if (storageBackend.isRemoteEnabled()) {
         await storageBackend.refreshStateNow('election-store.json').catch(() => false);
       }
@@ -2275,6 +2635,7 @@ export function mountElectionRoutes(app: express.Application) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const parsed = adminCreateAgentSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
@@ -2372,6 +2733,7 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/agents/:id/reset-password',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.id);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
 
@@ -2439,6 +2801,7 @@ export function mountElectionRoutes(app: express.Application) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
 
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       if (storageBackend.isRemoteEnabled()) {
         await storageBackend.refreshStateNow('election-store.json').catch(() => false);
       }
@@ -2590,7 +2953,7 @@ export function mountElectionRoutes(app: express.Application) {
           ip: authEngine.getClientIp(req),
           details: `Merged ${restoredAgents} agents, ${restoredReports} reports, ${restoredIncidents} incidents, ${restoredCards} cards, ${restoredEc8a} EC8A docs.`,
         });
-        await pushFullElectionStateToSupabase(electionStore.state).catch((err) => {
+        await pushFullElectionStateToSupabase(electionStore.state, { onlyInsertMissing: true }).catch((err) => {
           console.warn('Supabase election rehydrate sync warning:', err instanceof Error ? err.message : err);
         });
         await electionStore.flushSupabaseSyncs();
@@ -2622,6 +2985,7 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/agents/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.id);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const existing = electionStore.state.agents[idx];
@@ -2679,6 +3043,7 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/agents/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const before = electionStore.state.agents.length;
       electionStore.state.agents = electionStore.state.agents.filter((a) => a.id !== req.params.id);
       if (electionStore.state.agents.length === before) {
@@ -2716,6 +3081,7 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/id-cards/:agentId/approve',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.agentId);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const agent = electionStore.state.agents[idx];
@@ -2834,6 +3200,7 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/id-cards/:agentId/reject',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.agentId);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const agent = electionStore.state.agents[idx];
@@ -2920,6 +3287,7 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/id-cards/:agentId/revoke',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.agentId);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const agent = electionStore.state.agents[idx];
@@ -3006,6 +3374,7 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/id-cards/bulk-issue',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const nowDisplay = new Date().toLocaleString();
       const nowIso = new Date().toISOString();
       let issuedCount = 0;
@@ -3096,6 +3465,7 @@ export function mountElectionRoutes(app: express.Application) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
 
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const idx = electionStore.state.electionReports.findIndex((r) => r.id === req.params.id);
       if (idx === -1) return res.status(404).json({ error: 'Election report not found.' });
 
@@ -3178,6 +3548,7 @@ export function mountElectionRoutes(app: express.Application) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
 
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const idx = electionStore.state.electionReports.findIndex((r) => r.id === req.params.reportId);
       if (idx === -1) return res.status(404).json({ error: 'Report with EC8A evidence not found.' });
 
@@ -3280,6 +3651,7 @@ export function mountElectionRoutes(app: express.Application) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
 
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const idx = electionStore.state.electionIncidents.findIndex((i) => i.id === req.params.id);
       if (idx === -1) return res.status(404).json({ error: 'Incident not found.' });
 
@@ -3333,7 +3705,8 @@ export function mountElectionRoutes(app: express.Application) {
 
   // ==================== AUTOMATED SERVER EXPORTS (CSV, EXCEL, PDF) ====================
 
-  app.get('/api/admin/election/export/csv', requireAdminAuth(), (req: AuthenticatedRequest, res) => {
+  app.get('/api/admin/election/export/csv', requireAdminAuth(), async (req: AuthenticatedRequest, res) => {
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
     const summary = electionStore.computeAnalyticsSummary();
     const headers = [
       'Report ID', 'Polling Unit Name', 'PU Code', 'Ward', 'LGA',
@@ -3376,7 +3749,8 @@ export function mountElectionRoutes(app: express.Application) {
     return res.send(csv);
   });
 
-  app.get('/api/admin/election/export/excel', requireAdminAuth(), (req: AuthenticatedRequest, res) => {
+  app.get('/api/admin/election/export/excel', requireAdminAuth(), async (req: AuthenticatedRequest, res) => {
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
     const summary = electionStore.computeAnalyticsSummary();
     const xmlEscape = (v: unknown) =>
       String(v ?? '')
@@ -3454,7 +3828,8 @@ export function mountElectionRoutes(app: express.Application) {
     return res.send(workbookXml);
   });
 
-  app.get('/api/admin/election/export/pdf', requireAdminAuth(), (req: AuthenticatedRequest, res) => {
+  app.get('/api/admin/election/export/pdf', requireAdminAuth(), async (req: AuthenticatedRequest, res) => {
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
     const summary = electionStore.computeAnalyticsSummary();
     const pdf = buildElectionAnalyticsPdf({
       generatedAt: new Date().toLocaleString(),
@@ -3502,7 +3877,8 @@ export function mountElectionRoutes(app: express.Application) {
     return res.send(pdf);
   });
 
-  app.get('/api/admin/id-cards/export/csv', requireAdminAuth(), (_req, res) => {
+  app.get('/api/admin/id-cards/export/csv', requireAdminAuth(), async (_req, res) => {
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
     const headers = [
       'ID Card Number', 'Full Name', 'Gender', 'Phone', 'LGA', 'Ward',
       'Polling Unit', 'PU Code', 'Party', 'Designation', 'ID Enrollment Status',
@@ -3533,7 +3909,8 @@ export function mountElectionRoutes(app: express.Application) {
     return res.send(csv);
   });
 
-  app.get('/api/admin/election/audit-logs', requireAdminAuth(), (_req, res) => {
+  app.get('/api/admin/election/audit-logs', requireAdminAuth(), async (_req, res) => {
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
     return res.json({
       auditLogs: electionStore.state.auditLogs,
       verificationRecords: electionStore.state.verificationRecords,
@@ -3544,6 +3921,7 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/election/master',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
     async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
       const entity = String(req.body?.entity || '').trim();
       const record = req.body?.record;
       if (!record || typeof record !== 'object') {

@@ -1,7 +1,11 @@
 import React, { useState, useRef } from 'react';
-import { Camera, Upload, RefreshCw, CheckCircle2, AlertCircle, FileCheck } from 'lucide-react';
+import { Camera, Upload, RefreshCw, CheckCircle2, AlertCircle, AlertTriangle, FileCheck } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport } from '../../types';
-import { uploadEc8aEvidenceApi } from '../../utils/electionApi';
+import {
+  SecondarySyncFailure,
+  retryAgentReportSecondarySyncApi,
+  uploadEc8aEvidenceApi,
+} from '../../utils/electionApi';
 
 interface Props {
   agent: PollingUnitAgentLink;
@@ -22,6 +26,9 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
     stage: string;
   } | null>(null);
   const [successMsg, setSuccessMsg] = useState(false);
+  const [savedReportId, setSavedReportId] = useState<string | null>(null);
+  const [secondaryFailures, setSecondaryFailures] = useState<SecondarySyncFailure[]>([]);
+  const [retryingSecondary, setRetryingSecondary] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -101,6 +108,7 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
   const handleSaveEvidence = async () => {
     if (!capturedImage && !capturedBlob) return;
     setErrorMsg(null);
+    setSecondaryFailures([]);
     const controller = new AbortController();
     uploadControllerRef.current = controller;
     setSubmitting(true);
@@ -142,6 +150,8 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
         : [serverReport, ...electionReports];
 
       setElectionReports(nextReports);
+      setSavedReportId(serverReport.id);
+      setSecondaryFailures(Array.isArray(result.secondaryFailures) ? result.secondaryFailures : []);
       setUploadProgress(null);
       setSuccessMsg(true);
     } catch (err: any) {
@@ -154,6 +164,33 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
     } finally {
       uploadControllerRef.current = null;
       setSubmitting(false);
+    }
+  };
+
+  const handleRetrySecondarySync = async () => {
+    if (!savedReportId || retryingSecondary) return;
+    setRetryingSecondary(true);
+    try {
+      const result = await retryAgentReportSecondarySyncApi(savedReportId);
+      const serverReport = result.report;
+      setElectionReports((prev) =>
+        prev.some((r) => r.id === serverReport.id)
+          ? prev.map((r) => (r.id === serverReport.id ? serverReport : r))
+          : [serverReport, ...prev]
+      );
+      setSecondaryFailures(Array.isArray(result.secondaryFailures) ? result.secondaryFailures : []);
+    } catch (err: any) {
+      setSecondaryFailures([
+        {
+          table: 'secondary_sync',
+          operation: 'UPSERT',
+          status: 500,
+          code: null,
+          message: err?.message || 'Secondary sync retry failed.',
+        },
+      ]);
+    } finally {
+      setRetryingSecondary(false);
     }
   };
 
@@ -172,23 +209,74 @@ export const ResultSheetCameraCapture: React.FC<Props> = ({ agent, electionRepor
       </div>
 
       {successMsg ? (
-        <div className="bg-emerald-50 border border-emerald-200 p-6 rounded-2xl text-center space-y-4">
-          <div className="w-14 h-14 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-8 h-8" />
+        <div
+          className={`p-6 rounded-2xl text-center space-y-4 border ${
+            secondaryFailures.length > 0
+              ? 'bg-amber-50 border-amber-300'
+              : 'bg-emerald-50 border-emerald-200'
+          }`}
+        >
+          <div
+            className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto ${
+              secondaryFailures.length > 0
+                ? 'bg-amber-100 text-amber-700'
+                : 'bg-emerald-100 text-emerald-700'
+            }`}
+          >
+            {secondaryFailures.length > 0 ? (
+              <AlertTriangle className="w-8 h-8" />
+            ) : (
+              <CheckCircle2 className="w-8 h-8" />
+            )}
           </div>
           <div className="space-y-1">
             <h3 className="font-['Manrope'] font-bold text-lg text-emerald-900">
-              Form EC8A Result Sheet Successfully Uploaded!
+              {secondaryFailures.length > 0
+                ? 'Form EC8A Saved (Secondary Sync Warning)'
+                : 'Form EC8A Result Sheet Successfully Uploaded!'}
             </h3>
             <p className="text-xs text-stone-600">
-              Your photographic evidence has been cryptographically verified, stored securely, and linked to Polling Unit:{' '}
-              <strong>{agent.pollingUnitName}</strong> for Chief Reviewer audit.
+              {secondaryFailures.length > 0 ? (
+                <>
+                  Your Form EC8A photo and primary report for <strong>{agent.pollingUnitName}</strong> were saved, but a
+                  secondary follow-up record failed to sync.
+                </>
+              ) : (
+                <>
+                  Your photographic evidence has been cryptographically verified, stored securely, and linked to Polling Unit:{' '}
+                  <strong>{agent.pollingUnitName}</strong> for Chief Reviewer audit.
+                </>
+              )}
             </p>
           </div>
+          {secondaryFailures.length > 0 && (
+            <div className="bg-white/90 border border-amber-200 rounded-xl p-3 text-left text-xs space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong className="text-amber-900 text-[11px] uppercase">Pending Secondary Sync Items</strong>
+                <button
+                  type="button"
+                  disabled={retryingSecondary}
+                  onClick={() => void handleRetrySecondarySync()}
+                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-3 py-1.5 rounded-lg font-bold text-[11px] uppercase cursor-pointer"
+                >
+                  {retryingSecondary ? 'Retrying Sync...' : 'Retry Secondary Sync'}
+                </button>
+              </div>
+              <ul className="space-y-1 font-mono text-[11px] text-amber-950">
+                {secondaryFailures.map((f, idx) => (
+                  <li key={`${f.table}-${idx}`}>
+                    <strong>{f.table}</strong> ({f.operation}, HTTP {f.status}
+                    {f.code ? `, ${f.code}` : ''}): {f.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <button
             type="button"
             onClick={() => {
               setSuccessMsg(false);
+              setSecondaryFailures([]);
               setCapturedImage(null);
             }}
             className="bg-[#103C2E] text-white px-6 py-2.5 rounded-xl font-bold text-xs uppercase cursor-pointer"

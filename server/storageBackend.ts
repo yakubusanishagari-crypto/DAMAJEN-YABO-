@@ -132,7 +132,11 @@ function encodeS3Path(keyPath: string): string {
 }
 
 class S3CompatibleClient {
-  constructor(private readonly cfg: S3Config) {}
+  private readonly cfg: S3Config;
+
+  constructor(cfg: S3Config) {
+    this.cfg = cfg;
+  }
 
   private buildUrlAndHost(key: string): { url: URL; canonicalUri: string; hostHeader: string } {
     const cleanKey = key.replace(/^\/+/, '');
@@ -295,8 +299,11 @@ class S3CompatibleClient {
 
 class VercelBlobClient {
   private urlCache = new Map<string, string>();
+  private readonly cfg: VercelBlobConfig;
 
-  constructor(private readonly cfg: VercelBlobConfig) {}
+  constructor(cfg: VercelBlobConfig) {
+    this.cfg = cfg;
+  }
 
   private fullPath(key: string): string {
     const clean = key.replace(/^\/+/, '');

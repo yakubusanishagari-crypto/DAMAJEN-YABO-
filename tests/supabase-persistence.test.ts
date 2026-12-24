@@ -45,6 +45,8 @@ interface MockSupabaseState {
   tables: Map<string, Map<string, Record<string, unknown>>>;
   storageObjects: Map<string, { buffer: Buffer; contentType: string }>;
   authUsers: Map<string, { id: string; email: string; password: string; user_metadata: Record<string, unknown> }>;
+  failWrites: Map<string, { status: number; code: string; message: string; details?: string | null; hint?: string | null }>;
+  failReads: Map<string, { status: number; code: string; message: string; details?: string | null; hint?: string | null }>;
 }
 
 function createMockSupabaseServer(state: MockSupabaseState): http.Server {
@@ -256,6 +258,15 @@ function createMockSupabaseServer(state: MockSupabaseState): http.Server {
         const tableMap = state.tables.get(table)!;
 
         if (method === 'GET') {
+          const readErr = state.failReads.get(table);
+          if (readErr) {
+            return sendJson(readErr.status, {
+              code: readErr.code,
+              message: readErr.message,
+              details: readErr.details ?? null,
+              hint: readErr.hint ?? null,
+            });
+          }
           let rows = Array.from(tableMap.values());
           for (const [k, v] of fullUrl.searchParams.entries()) {
             if (['select', 'order', 'limit', 'offset', 'on_conflict'].includes(k)) continue;
@@ -282,6 +293,17 @@ function createMockSupabaseServer(state: MockSupabaseState): http.Server {
         }
 
         if (method === 'POST') {
+          const injected = state.failWrites.get(`POST:${table}`) ?? state.failWrites.get(table);
+          if (injected) {
+            return sendJson(injected.status, {
+              code: injected.code,
+              message: injected.message,
+              details: injected.details ?? null,
+              hint: injected.hint ?? null,
+            });
+          }
+          const preferHeader = String(req.headers.prefer || '').toLowerCase();
+          const ignoreDuplicates = preferHeader.includes('resolution=ignore-duplicates');
           const conflictCol = fullUrl.searchParams.get('on_conflict') || defaultConflictColumn(table);
           const raw = JSON.parse(bodyBuf.toString('utf-8') || '[]');
           const items = (Array.isArray(raw) ? raw : [raw]) as Record<string, unknown>[];
@@ -289,6 +311,9 @@ function createMockSupabaseServer(state: MockSupabaseState): http.Server {
           for (const row of items) {
             const key = String(row[conflictCol] ?? crypto.randomUUID());
             const existing = tableMap.get(key);
+            if (ignoreDuplicates && existing) {
+              continue;
+            }
             tableMap.set(key, {
               ...(existing || {}),
               ...row,
@@ -297,6 +322,40 @@ function createMockSupabaseServer(state: MockSupabaseState): http.Server {
             });
           }
           return sendJson(201, items);
+        }
+
+        if (method === 'PATCH') {
+          const injected = state.failWrites.get(`PATCH:${table}`) ?? state.failWrites.get(table);
+          if (injected) {
+            return sendJson(injected.status, {
+              code: injected.code,
+              message: injected.message,
+              details: injected.details ?? null,
+              hint: injected.hint ?? null,
+            });
+          }
+          const patch = JSON.parse(bodyBuf.toString('utf-8') || '{}') as Record<string, unknown>;
+          const filters: Array<[string, string]> = [];
+          for (const [k, v] of fullUrl.searchParams.entries()) {
+            if (v.startsWith('eq.')) {
+              filters.push([k, v.slice(3)]);
+            }
+          }
+          const nowIso = new Date().toISOString();
+          const updatedRows: Record<string, unknown>[] = [];
+          for (const [rowKey, rowVal] of tableMap.entries()) {
+            const matches = filters.every(([k, expected]) => String(rowVal[k] ?? '') === expected);
+            if (matches) {
+              const next = {
+                ...rowVal,
+                ...patch,
+                updated_at: nowIso,
+              };
+              tableMap.set(rowKey, next);
+              updatedRows.push(next);
+            }
+          }
+          return sendJson(200, updatedRows);
         }
 
         if (method === 'DELETE') {
@@ -327,6 +386,8 @@ describe('Supabase PostgreSQL, Auth & Storage End-to-End Persistence Suite', () 
     tables: new Map(),
     storageObjects: new Map(),
     authUsers: new Map(),
+    failWrites: new Map(),
+    failReads: new Map(),
   };
 
   let mockSupaServer: http.Server;
@@ -817,7 +878,16 @@ describe('Supabase PostgreSQL, Auth & Storage End-to-End Persistence Suite', () 
       }),
     });
     assert.strictEqual(reportRes.status, 201);
-    agentReportId = ((await reportRes.json()) as { report: { id: string } }).report.id;
+    const reportBody = (await reportRes.json()) as {
+      primarySaved: boolean;
+      secondarySyncStatus: string;
+      secondaryFailures: unknown[];
+      report: { id: string };
+    };
+    assert.strictEqual(reportBody.primarySaved, true);
+    assert.strictEqual(reportBody.secondarySyncStatus, 'synced');
+    assert.strictEqual(reportBody.secondaryFailures.length, 0);
+    agentReportId = reportBody.report.id;
 
     const ec8aStoragePath = `agents/${agentId}/ec8a_sheet.png`;
     const ec8aSignRes = await fetch(`${app1Url}/api/uploads/supabase-sign`, {
@@ -851,7 +921,15 @@ describe('Supabase PostgreSQL, Auth & Storage End-to-End Persistence Suite', () 
       }),
     });
     assert.strictEqual(ec8aRegRes.status, 201);
-    const ec8aRegData = (await ec8aRegRes.json()) as { report: { ec8aPhotoUrl: string } };
+    const ec8aRegData = (await ec8aRegRes.json()) as {
+      primarySaved: boolean;
+      secondarySyncStatus: string;
+      secondaryFailures: unknown[];
+      report: { ec8aPhotoUrl: string };
+    };
+    assert.strictEqual(ec8aRegData.primarySaved, true);
+    assert.strictEqual(ec8aRegData.secondarySyncStatus, 'synced');
+    assert.strictEqual(ec8aRegData.secondaryFailures.length, 0);
     agentEc8aUrl = ec8aRegData.report.ec8aPhotoUrl;
 
     const reviewRes = await fetch(`${app1Url}/api/admin/ec8a/${encodeURIComponent(agentReportId)}/review`, {
@@ -866,7 +944,7 @@ describe('Supabase PostgreSQL, Auth & Storage End-to-End Persistence Suite', () 
     );
   });
 
-  test('6. PostgreSQL portal_backups snapshot creation & verified restore survive mutations', async () => {
+  test('6. PostgreSQL portal_backups snapshot creation & safe non-destructive restore reconcile records', async () => {
     const bkpRes = await fetch(`${app1Url}/api/admin/backups`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -876,32 +954,56 @@ describe('Supabase PostgreSQL, Auth & Storage End-to-End Persistence Suite', () 
     createdBackupId = bkpMeta.id;
     assert.strictEqual(supaState.tables.get('portal_backups')?.has(createdBackupId), true);
 
-    // Mutate state after backup
-    const tempProjRes = await fetch(`${app1Url}/api/projects`, {
+    // Add a newer valid project after backup
+    const newerProjRes = await fetch(`${app1Url}/api/projects`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({
-        title: 'Temporary Project Before Restore',
+        title: 'Newer Production Project After Snapshot',
         category: 'Education',
         location: 'Yabo',
         status: 'Proposed',
         year: '2026',
-        description: 'Should be rolled back when snapshot restores.',
+        description: 'Must be preserved during default non-destructive restore.',
       }),
     });
-    assert.strictEqual(tempProjRes.status, 201);
-    const tempProj = (await tempProjRes.json()) as { id: string };
+    assert.strictEqual(newerProjRes.status, 201);
+    const newerProj = (await newerProjRes.json()) as { id: string };
 
-    // Restore snapshot
-    const restoreRes = await fetch(`${app1Url}/api/admin/backups/${encodeURIComponent(createdBackupId)}/restore`, {
+    // Default restore uses safe non-destructive reconciliation (NEVER deletes newer records!)
+    const safeRestoreRes = await fetch(`${app1Url}/api/admin/backups/${encodeURIComponent(createdBackupId)}/restore`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken}` },
     });
-    assert.strictEqual(restoreRes.status, 200);
+    assert.strictEqual(safeRestoreRes.status, 200);
+    const safeRestoreBody = (await safeRestoreRes.json()) as {
+      reconcileMode: string;
+      preservedCounts: Record<string, number>;
+    };
+    assert.strictEqual(safeRestoreBody.reconcileMode, 'merge_safe');
+    assert.ok((safeRestoreBody.preservedCounts.projects || 0) >= 1);
 
-    const projectsAfter = (await (await fetch(`${app1Url}/api/projects`)).json()) as Array<{ id: string }>;
-    assert.strictEqual(projectsAfter.some((p) => p.id === createdProjectId), true);
-    assert.strictEqual(projectsAfter.some((p) => p.id === tempProj.id), false);
+    const projectsAfterSafe = (await (await fetch(`${app1Url}/api/projects`)).json()) as Array<{ id: string }>;
+    assert.strictEqual(projectsAfterSafe.some((p) => p.id === createdProjectId), true);
+    assert.strictEqual(projectsAfterSafe.some((p) => p.id === newerProj.id), true);
+
+    // Destructive pruning ONLY happens when explicitly authorized with exact confirmation phrase
+    const exactRestoreRes = await fetch(`${app1Url}/api/admin/backups/${encodeURIComponent(createdBackupId)}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        reconcileMode: 'replace_exact',
+        confirmDestructivePurge: true,
+        confirmationPhrase: 'PURGE RECORDS NOT IN SNAPSHOT',
+      }),
+    });
+    assert.strictEqual(exactRestoreRes.status, 200);
+    const exactRestoreBody = (await exactRestoreRes.json()) as { reconcileMode: string };
+    assert.strictEqual(exactRestoreBody.reconcileMode, 'replace_exact');
+
+    const projectsAfterExact = (await (await fetch(`${app1Url}/api/projects`)).json()) as Array<{ id: string }>;
+    assert.strictEqual(projectsAfterExact.some((p) => p.id === createdProjectId), true);
+    assert.strictEqual(projectsAfterExact.some((p) => p.id === newerProj.id), false);
   });
 
   test('7. Simulated Vercel Cold-Start Redeploy (full local wipe) recovers all DB records, statuses & Storage files', async () => {
@@ -1014,5 +1116,848 @@ describe('Supabase PostgreSQL, Auth & Storage End-to-End Persistence Suite', () 
     assert.strictEqual(backupsRes.status, 200);
     const backupsPayload = (await backupsRes.json()) as { backups: Array<{ id: string }> };
     assert.ok(backupsPayload.backups.some((b) => b.id === createdBackupId));
+  });
+
+  test('8. Projects & News validation, create/edit with images & empty/short fields, and persistence across refresh', async () => {
+    const loginRes = await fetch(`${app2Url}/api/admin/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'yakubusanishagari@gmail.com',
+        password: 'Shagari234#',
+      }),
+    });
+    assert.strictEqual(loginRes.status, 200);
+    const token = ((await loginRes.json()) as { token: string }).token;
+
+    // Upload an image to register for Project & News
+    const projImgPath = 'public/projects/proj_test_photo.png';
+    supaState.storageObjects.set(`portal-public-media/${projImgPath}`, {
+      contentType: 'image/png',
+      buffer: PNG_BYTES,
+    });
+    const regImgRes = await fetch(`${app2Url}/api/uploads/register-supabase`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        fileName: 'proj_test_photo.png',
+        mimeType: 'image/png',
+        sizeBytes: PNG_BYTES.length,
+        sha256: sha256Hex(PNG_BYTES),
+        visibility: 'public',
+        category: 'admin-project',
+        storageBucket: 'portal-public-media',
+        storagePath: projImgPath,
+        cloudUrl: `${MOCK_SUPABASE_ORIGIN}/storage/v1/object/public/portal-public-media/${projImgPath}`,
+      }),
+    });
+    assert.strictEqual(regImgRes.status, 201);
+    const uploadedImgUrl = ((await regImgRes.json()) as { url: string }).url;
+    assert.ok(uploadedImgUrl.startsWith('/api/files/'));
+
+    // 8a. Create Project with empty description, null optional fields, and uploaded image
+    const createProjEmptyDesc = await fetch(`${app2Url}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Yabo Solar Water Point',
+        category: 'Water & Sanitation',
+        location: 'Yabo Ward',
+        status: 'Ongoing',
+        description: '',
+        year: null,
+        expenditure: null,
+        completionDate: null,
+        contractor: null,
+        images: [uploadedImgUrl],
+      }),
+    });
+    assert.strictEqual(createProjEmptyDesc.status, 201);
+    const savedProj = (await createProjEmptyDesc.json()) as {
+      id: string;
+      title: string;
+      description: string;
+      images: string[];
+    };
+    assert.strictEqual(savedProj.description, '');
+    assert.deepStrictEqual(savedProj.images, [uploadedImgUrl]);
+
+    // 8b. Create Project with 4-char description (previously rejected by >=5 rule)
+    const createProjShortDesc = await fetch(`${app2Url}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Shagari Clinic Borehole',
+        category: 'Healthcare',
+        location: 'Shagari',
+        status: 'Completed',
+        description: 'Done',
+        images: [uploadedImgUrl],
+      }),
+    });
+    assert.strictEqual(createProjShortDesc.status, 201);
+
+    // 8c. Partial Edit Project preserves existing images and description
+    const partialProjUpdate = await fetch(`${app2Url}/api/projects/${encodeURIComponent(savedProj.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Yabo Solar Water Point Phase II',
+      }),
+    });
+    assert.strictEqual(partialProjUpdate.status, 200);
+    const partiallyUpdatedProj = (await partialProjUpdate.json()) as {
+      title: string;
+      images: string[];
+      description: string;
+    };
+    assert.strictEqual(partiallyUpdatedProj.title, 'Yabo Solar Water Point Phase II');
+    assert.deepStrictEqual(partiallyUpdatedProj.images, [uploadedImgUrl]);
+
+    // 8d. Full Edit Project with short description and updated image
+    const fullProjUpdate = await fetch(`${app2Url}/api/projects/${encodeURIComponent(savedProj.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Yabo Solar Water Point Phase II',
+        category: 'Water & Sanitation',
+        location: 'Yabo Central',
+        status: 'Completed',
+        description: 'Live',
+        year: '2026',
+        expenditure: '₦12,000,000',
+        images: [uploadedImgUrl],
+      }),
+    });
+    assert.strictEqual(fullProjUpdate.status, 200);
+    assert.strictEqual(
+      supaState.tables.get('projects')?.get(savedProj.id)?.description,
+      'Live'
+    );
+
+    // 8e. Invalid Project returns field-specific error (no generic >=5 chars Zod message)
+    const badProjRes = await fetch(`${app2Url}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'X',
+        category: 'Education',
+        location: 'Y',
+        status: 'Ongoing',
+      }),
+    });
+    assert.strictEqual(badProjRes.status, 400);
+    const badProjErr = ((await badProjRes.json()) as { error: string }).error;
+    assert.ok(badProjErr.includes('Project Title'));
+    assert.ok(!badProjErr.includes('expected string to have >=5 characters'));
+
+    // 8f. Create News article with short content (<5 chars), null videoUrl, and uploaded image
+    const createNewsRes = await fetch(`${app2Url}/api/news`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Town Hall Summary',
+        category: 'Constituency News',
+        author: 'Media Office',
+        excerpt: 'Brief update from Yabo',
+        content: 'Live',
+        imageUrl: uploadedImgUrl,
+        videoUrl: null,
+        showOnHomepage: true,
+        tags: ['Yabo'],
+      }),
+    });
+    assert.strictEqual(createNewsRes.status, 201);
+    const savedNews = (await createNewsRes.json()) as {
+      id: string;
+      content: string;
+      imageUrl: string;
+    };
+    assert.strictEqual(savedNews.content, 'Live');
+    assert.strictEqual(savedNews.imageUrl, uploadedImgUrl);
+
+    // 8g. Partial + Full Edit News article
+    const partialNewsUpdate = await fetch(`${app2Url}/api/news/${encodeURIComponent(savedNews.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Town Hall Summary Updated',
+      }),
+    });
+    assert.strictEqual(partialNewsUpdate.status, 200);
+    const partiallyUpdatedNews = (await partialNewsUpdate.json()) as {
+      title: string;
+      imageUrl: string;
+      content: string;
+    };
+    assert.strictEqual(partiallyUpdatedNews.title, 'Town Hall Summary Updated');
+    assert.strictEqual(partiallyUpdatedNews.imageUrl, uploadedImgUrl);
+    assert.strictEqual(partiallyUpdatedNews.content, 'Live');
+
+    const fullNewsUpdate = await fetch(`${app2Url}/api/news/${encodeURIComponent(savedNews.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Town Hall Summary Final',
+        category: 'Press Release',
+        author: 'Office of the Media Assistant',
+        excerpt: 'Official brief from Shagari',
+        content: 'Ok',
+        imageUrl: uploadedImgUrl,
+        videoUrl: '',
+        showOnHomepage: true,
+        tags: ['Shagari'],
+      }),
+    });
+    assert.strictEqual(fullNewsUpdate.status, 200);
+    assert.strictEqual(
+      supaState.tables.get('news_articles')?.get(savedNews.id)?.title,
+      'Town Hall Summary Final'
+    );
+
+    // 8h. Invalid News returns field-specific error (no generic >=5 chars Zod message)
+    const badNewsRes = await fetch(`${app2Url}/api/news`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        title: 'Valid Headline',
+        category: 'Press Release',
+        author: 'Media Office',
+        excerpt: 'A',
+        content: '   ',
+      }),
+    });
+    assert.strictEqual(badNewsRes.status, 400);
+    const badNewsErr = ((await badNewsRes.json()) as { error: string }).error;
+    assert.ok(badNewsErr.includes('Short Excerpt') || badNewsErr.includes('Full Article Content'));
+    assert.ok(!badNewsErr.includes('expected string to have >=5 characters'));
+
+    // 8i. Verify persistence via fresh rehydration / page refresh simulation
+    const tmpDir3 = fs.mkdtempSync(path.join(os.tmpdir(), 'danmaje-supa-t3-'));
+    await new Promise<void>((resolve) => app2Server.close(() => resolve()));
+    process.env.PERSISTENT_DATA_DIR = tmpDir3;
+    storageBackend.resetHydrationStateForTests();
+    resetVaultInitFlagForTests();
+    authEngine.reloadState();
+    electionStore.reloadState();
+
+    const app3 = createApiApp({ disableAutoBackup: true });
+    const app3Server = await new Promise<http.Server>((resolve) => {
+      const s = app3.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = app3Server.address();
+      assert(addr && typeof addr === 'object');
+      const app3Url = `http://127.0.0.1:${addr.port}`;
+
+      const projectsAfter = (await (await fetch(`${app3Url}/api/projects`)).json()) as Array<{
+        id: string;
+        title: string;
+        description: string;
+        images: string[];
+      }>;
+      const persistedProj = projectsAfter.find((p) => p.id === savedProj.id);
+      assert.ok(persistedProj);
+      assert.strictEqual(persistedProj.title, 'Yabo Solar Water Point Phase II');
+      assert.strictEqual(persistedProj.description, 'Live');
+      assert.deepStrictEqual(persistedProj.images, [uploadedImgUrl]);
+
+      const newsAfter = (await (await fetch(`${app3Url}/api/news`)).json()) as Array<{
+        id: string;
+        title: string;
+        content: string;
+        imageUrl: string;
+      }>;
+      const persistedNews = newsAfter.find((n) => n.id === savedNews.id);
+      assert.ok(persistedNews);
+      assert.strictEqual(persistedNews.title, 'Town Hall Summary Final');
+      assert.strictEqual(persistedNews.content, 'Ok');
+      assert.strictEqual(persistedNews.imageUrl, uploadedImgUrl);
+    } finally {
+      await new Promise<void>((resolve) => app3Server.close(() => resolve()));
+      fs.rmSync(tmpDir3, { recursive: true, force: true });
+    }
+  });
+
+  test('9. EC8A Election Form & Evidence two-stage sync: secondary failure isolation, non-duplicating retry-sync & primary failure rollback', async () => {
+    const tmpDir4 = fs.mkdtempSync(path.join(os.tmpdir(), 'danmaje-supa-t4-'));
+    process.env.PERSISTENT_DATA_DIR = tmpDir4;
+    storageBackend.resetHydrationStateForTests();
+    resetVaultInitFlagForTests();
+    authEngine.reloadState();
+    electionStore.reloadState();
+
+    const app4 = createApiApp({ disableAutoBackup: true });
+    const app4Server = await new Promise<http.Server>((resolve) => {
+      const s = app4.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const addr = app4Server.address();
+      assert(addr && typeof addr === 'object');
+      const app4Url = `http://127.0.0.1:${addr.port}`;
+
+      // 9a. Register Agent B for secondary partial-failure + retry verification
+      const regBRes = await fetch(`${app4Url}/api/agents/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Bello Musa EC8A Retry',
+          gender: 'Male',
+          phone: '+2348091112233',
+          email: 'bello.ec8a@danmayeyabo.gov.ng',
+          localGovernment: 'Shagari',
+          ward: 'Shagari Central Ward',
+          pollingUnitName: 'Shagari Polling Unit 019',
+          pollingUnitCode: '02/04/01/019',
+          partyName: 'APC',
+          designation: 'Polling Unit Agent',
+          password: 'AgentPassword2026!',
+          residentialAddress: 'Shagari Central',
+        }),
+      });
+      assert.strictEqual(regBRes.status, 201);
+      const regB = (await regBRes.json()) as { agentToken: string; agent: { id: string } };
+      const agentBSession = regB.agentToken;
+      const agentBId = regB.agent.id;
+
+      // Inject 403/42501 on secondary tables while primary election_reports succeeds
+      supaState.failWrites.set('candidate_vote_scores', {
+        status: 403,
+        code: '42501',
+        message: 'permission denied for table candidate_vote_scores',
+        hint: 'GRANT SELECT, INSERT, UPDATE ON public.candidate_vote_scores TO service_role;',
+      });
+      supaState.failWrites.set('polling_unit_agents', {
+        status: 403,
+        code: '42501',
+        message: 'permission denied for table polling_unit_agents',
+        hint: 'GRANT SELECT, INSERT, UPDATE ON public.polling_unit_agents TO service_role;',
+      });
+
+      const reportBRes = await fetch(`${app4Url}/api/agents/reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Session': agentBSession },
+        body: JSON.stringify({
+          totalRegisteredVoters: 500,
+          totalAccreditedVoters: 380,
+          totalValidVotes: 360,
+          rejectedVotes: 20,
+          danmajeVotes: 240,
+          danmajePartyName: 'APC',
+          opponentVotes: 100,
+          opponentPartyName: 'PDP',
+          otherPartyVotes: 20,
+          otherPartyName: 'NNPP',
+        }),
+      });
+      assert.strictEqual(reportBRes.status, 201);
+      const reportBBody = (await reportBRes.json()) as {
+        primarySaved: boolean;
+        secondarySyncStatus: string;
+        secondaryFailures: Array<{ table: string; operation: string; status: number; code: string | null }>;
+        report: { id: string };
+      };
+      assert.strictEqual(reportBBody.primarySaved, true);
+      assert.strictEqual(reportBBody.secondarySyncStatus, 'partial_failure');
+      assert.ok(reportBBody.secondaryFailures.some((f) => f.table === 'candidate_vote_scores' && f.status === 403 && f.code === '42501'));
+      assert.ok(reportBBody.secondaryFailures.some((f) => f.table === 'polling_unit_agents' && f.status === 403 && f.code === '42501'));
+      assert.strictEqual(supaState.tables.get('election_reports')?.has(reportBBody.report.id), true);
+
+      // Resubmitting should update the existing report idempotently and NEVER create a duplicate report
+      const dupRes = await fetch(`${app4Url}/api/agents/reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Session': agentBSession },
+        body: JSON.stringify({
+          totalRegisteredVoters: 500,
+          totalAccreditedVoters: 380,
+          totalValidVotes: 360,
+          rejectedVotes: 20,
+          danmajeVotes: 240,
+          danmajePartyName: 'APC',
+          opponentVotes: 100,
+          opponentPartyName: 'PDP',
+          otherPartyVotes: 20,
+          otherPartyName: 'NNPP',
+        }),
+      });
+      assert.strictEqual(dupRes.status, 200);
+      const dupBody = (await dupRes.json()) as { primarySaved: boolean; report: { id: string } };
+      assert.strictEqual(dupBody.primarySaved, true);
+      assert.strictEqual(dupBody.report.id, reportBBody.report.id);
+      const matchingReports = Array.from(supaState.tables.get('election_reports')?.values() || []).filter(
+        (row) => row.polling_unit_code === '02/04/01/019'
+      );
+      assert.strictEqual(matchingReports.length, 1);
+
+      // Clear secondary errors & run non-duplicating retry-sync
+      supaState.failWrites.delete('candidate_vote_scores');
+      supaState.failWrites.delete('PATCH:polling_unit_agents');
+      supaState.failWrites.delete('polling_unit_agents');
+
+      const retryReportSyncRes = await fetch(
+        `${app4Url}/api/agents/reports/${encodeURIComponent(reportBBody.report.id)}/retry-sync`,
+        {
+          method: 'POST',
+          headers: { 'X-Agent-Session': agentBSession },
+        }
+      );
+      assert.strictEqual(retryReportSyncRes.status, 200);
+      const retryReportBody = (await retryReportSyncRes.json()) as {
+        primarySaved: boolean;
+        secondarySyncStatus: string;
+        secondaryFailures: unknown[];
+      };
+      assert.strictEqual(retryReportBody.primarySaved, true);
+      assert.strictEqual(retryReportBody.secondarySyncStatus, 'synced');
+      assert.strictEqual(retryReportBody.secondaryFailures.length, 0);
+      assert.strictEqual(supaState.tables.get('polling_unit_agents')?.get(agentBId)?.is_used, true);
+
+      // 9b. EC8A camera upload where ec8a_documents fails, primary election_reports.ec8a_photo_url succeeds
+      const ec8aPathB = `agents/${agentBId}/ec8a_retry_sheet.png`;
+      supaState.storageObjects.set(`media-vault/${ec8aPathB}`, {
+        contentType: 'image/png',
+        buffer: PNG_BYTES,
+      });
+      supaState.failWrites.set('ec8a_documents', {
+        status: 403,
+        code: '42501',
+        message: 'permission denied for table ec8a_documents',
+      });
+
+      const ec8aBRes = await fetch(`${app4Url}/api/agents/ec8a/upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Session': agentBSession },
+        body: JSON.stringify({
+          fileName: 'ec8a_retry_sheet.png',
+          mimeType: 'image/png',
+          sizeBytes: PNG_BYTES.length,
+          sha256: sha256Hex(PNG_BYTES),
+          reportId: reportBBody.report.id,
+          storagePath: ec8aPathB,
+          cloudDownloadUrl: `${MOCK_SUPABASE_ORIGIN}/storage/v1/object/media-vault/${ec8aPathB}`,
+        }),
+      });
+      assert.strictEqual(ec8aBRes.status, 201);
+      const ec8aBBody = (await ec8aBRes.json()) as {
+        primarySaved: boolean;
+        secondarySyncStatus: string;
+        secondaryFailures: Array<{ table: string; status: number; code: string | null }>;
+        document: { id: string };
+      };
+      assert.strictEqual(ec8aBBody.primarySaved, true);
+      assert.strictEqual(ec8aBBody.secondarySyncStatus, 'partial_failure');
+      assert.ok(ec8aBBody.secondaryFailures.some((f) => f.table === 'ec8a_documents' && f.status === 403 && f.code === '42501'));
+      assert.ok(supaState.tables.get('election_reports')?.get(reportBBody.report.id)?.ec8a_photo_url);
+
+      // Re-uploading the same evidence or retrying sync creates ZERO duplicate ec8a_documents records
+      const ec8aDupRetryRes = await fetch(`${app4Url}/api/agents/ec8a/upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Session': agentBSession },
+        body: JSON.stringify({
+          fileName: 'ec8a_retry_sheet.png',
+          mimeType: 'image/png',
+          sizeBytes: PNG_BYTES.length,
+          sha256: sha256Hex(PNG_BYTES),
+          reportId: reportBBody.report.id,
+          storagePath: ec8aPathB,
+          cloudDownloadUrl: `${MOCK_SUPABASE_ORIGIN}/storage/v1/object/media-vault/${ec8aPathB}`,
+        }),
+      });
+      assert.strictEqual(ec8aDupRetryRes.status, 200);
+      const ec8aDupBody = (await ec8aDupRetryRes.json()) as { document: { id: string } };
+      assert.strictEqual(ec8aDupBody.document.id, ec8aBBody.document.id);
+      assert.strictEqual(
+        electionStore.state.ec8aDocuments.filter((d) => d.reportId === reportBBody.report.id).length,
+        1
+      );
+
+      supaState.failWrites.delete('ec8a_documents');
+      const retryEc8aSyncRes = await fetch(
+        `${app4Url}/api/agents/reports/${encodeURIComponent(reportBBody.report.id)}/retry-sync`,
+        {
+          method: 'POST',
+          headers: { 'X-Agent-Session': agentBSession },
+        }
+      );
+      assert.strictEqual(retryEc8aSyncRes.status, 200);
+      const retryEc8aBody = (await retryEc8aSyncRes.json()) as {
+        primarySaved: boolean;
+        secondarySyncStatus: string;
+        secondaryFailures: unknown[];
+      };
+      assert.strictEqual(retryEc8aBody.primarySaved, true);
+      assert.strictEqual(retryEc8aBody.secondarySyncStatus, 'synced');
+      assert.strictEqual(retryEc8aBody.secondaryFailures.length, 0);
+      assert.strictEqual(supaState.tables.get('ec8a_documents')?.has(ec8aBBody.document.id), true);
+
+      // 9c. Complete primary failure on election_reports -> returns 500 with primarySaved: false and leaves NO ghost local report
+      const regCRes = await fetch(`${app4Url}/api/agents/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Sani Umar Primary Fail',
+          gender: 'Male',
+          phone: '+2348094445566',
+          email: 'sani.fail@danmayeyabo.gov.ng',
+          localGovernment: 'Yabo',
+          ward: 'Bingaje Ward',
+          pollingUnitName: 'Bingaje Polling Unit 003',
+          pollingUnitCode: '01/03/01/003',
+          partyName: 'APC',
+          designation: 'Polling Unit Agent',
+          password: 'AgentPassword2026!',
+          residentialAddress: 'Bingaje Yabo',
+        }),
+      });
+      assert.strictEqual(regCRes.status, 201);
+      const regC = (await regCRes.json()) as { agentToken: string };
+      const agentCSession = regC.agentToken;
+
+      supaState.failWrites.set('election_reports', {
+        status: 403,
+        code: '42501',
+        message: 'permission denied for table election_reports',
+      });
+
+      const failPrimaryRes = await fetch(`${app4Url}/api/agents/reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Session': agentCSession },
+        body: JSON.stringify({
+          totalRegisteredVoters: 400,
+          totalAccreditedVoters: 300,
+          totalValidVotes: 290,
+          rejectedVotes: 10,
+          danmajeVotes: 200,
+          danmajePartyName: 'APC',
+          opponentVotes: 70,
+          opponentPartyName: 'PDP',
+          otherPartyVotes: 20,
+          otherPartyName: 'NNPP',
+        }),
+      });
+      assert.strictEqual(failPrimaryRes.status, 500);
+      const failPrimaryBody = (await failPrimaryRes.json()) as {
+        primarySaved: boolean;
+        failure?: { table: string; status: number; code: string | null };
+      };
+      assert.strictEqual(failPrimaryBody.primarySaved, false);
+      assert.strictEqual(failPrimaryBody.failure?.table, 'election_reports');
+      assert.strictEqual(failPrimaryBody.failure?.status, 403);
+      assert.strictEqual(failPrimaryBody.failure?.code, '42501');
+
+      const sessionCRes = await fetch(`${app4Url}/api/agents/session`, {
+        headers: { 'X-Agent-Session': agentCSession },
+      });
+      assert.strictEqual(sessionCRes.status, 200);
+      const sessionC = (await sessionCRes.json()) as {
+        agent: { isUsed: boolean };
+        reports: unknown[];
+      };
+      assert.strictEqual(sessionC.agent.isUsed, false);
+      assert.strictEqual(sessionC.reports.length, 0);
+    } finally {
+      supaState.failWrites.clear();
+      await new Promise<void>((resolve) => app4Server.close(() => resolve()));
+      fs.rmSync(tmpDir4, { recursive: true, force: true });
+    }
+  });
+
+  test('10. Admin Login returns HTTP 200 (valid) and HTTP 401 (invalid), NEVER HTTP 502/crash, when Supabase admin_users sync fails (403/42501)', async () => {
+    const tmpDir5 = fs.mkdtempSync(path.join(os.tmpdir(), 'danmaje-supa-t5-'));
+    process.env.PERSISTENT_DATA_DIR = tmpDir5;
+    storageBackend.resetHydrationStateForTests();
+    resetVaultInitFlagForTests();
+    authEngine.reloadState();
+    electionStore.reloadState();
+
+    // Ensure valid admin account exists in auth-store before injecting Supabase 403/42501 failures
+    const seedApp = createApiApp({ disableAutoBackup: true });
+    const seedServer = await new Promise<http.Server>((resolve) => {
+      const s = seedApp.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = seedServer.address();
+      assert(addr && typeof addr === 'object');
+      const url5 = `http://127.0.0.1:${addr.port}`;
+
+      // Inject exact live production permission denied error on admin_users & auth_audit_logs
+      supaState.failWrites.set('admin_users', {
+        status: 403,
+        code: '42501',
+        message: 'permission denied for table admin_users',
+        hint: 'GRANT SELECT, INSERT, UPDATE ON public.admin_users TO service_role;',
+      });
+      supaState.failWrites.set('auth_audit_logs', {
+        status: 403,
+        code: '42501',
+        message: 'permission denied for table auth_audit_logs',
+        hint: 'GRANT SELECT, INSERT ON public.auth_audit_logs TO service_role;',
+      });
+
+      // Invalid credentials -> MUST return HTTP 401 (not 502)
+      const badLoginRes = await fetch(`${url5}/api/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'yakubusanishagari@gmail.com',
+          password: 'DefinitelyWrongPassword!',
+          rememberMe: false,
+        }),
+      });
+      assert.strictEqual(badLoginRes.status, 401);
+      const badBody = (await badLoginRes.json()) as { error?: string };
+      assert.ok(badBody.error);
+
+      // Valid credentials -> MUST return HTTP 200 with a1. stateless session token (not 502!)
+      const goodLoginRes = await fetch(`${url5}/api/admin/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'yakubusanishagari@gmail.com',
+          password: 'Shagari234#',
+          rememberMe: true,
+        }),
+      });
+      assert.strictEqual(goodLoginRes.status, 200);
+      const goodBody = (await goodLoginRes.json()) as {
+        token: string;
+        user: { email: string; role: string };
+        cloudSyncWarning?: string;
+      };
+      assert.ok(goodBody.token.startsWith('a1.'));
+      assert.strictEqual(goodBody.user.email, 'yakubusanishagari@gmail.com');
+      assert.strictEqual(goodBody.user.role, 'Chief Administrator');
+      assert.ok(goodBody.cloudSyncWarning);
+      assert.ok(!JSON.stringify(goodBody).includes('service_role'));
+      assert.ok(!JSON.stringify(goodBody).includes('Shagari234#'));
+
+      // Page refresh verification (/api/admin/auth/session) stays authenticated
+      const setCookieHeader = goodLoginRes.headers.get('set-cookie') || '';
+      assert.ok(setCookieHeader.includes('danmaje_admin_ses='));
+      const sessionRes = await fetch(`${url5}/api/admin/auth/session`, {
+        headers: { Authorization: `Bearer ${goodBody.token}` },
+      });
+      assert.strictEqual(sessionRes.status, 200);
+      const sessionBody = (await sessionRes.json()) as { authenticated: boolean; user?: { email: string } };
+      assert.strictEqual(sessionBody.authenticated, true);
+      assert.strictEqual(sessionBody.user?.email, 'yakubusanishagari@gmail.com');
+
+      // Protected admin route stays accessible
+      const secRes = await fetch(`${url5}/api/admin/security/overview`, {
+        headers: { Authorization: `Bearer ${goodBody.token}` },
+      });
+      assert.strictEqual(secRes.status, 200);
+    } finally {
+      supaState.failWrites.clear();
+      await new Promise<void>((resolve) => seedServer.close(() => resolve()));
+      fs.rmSync(tmpDir5, { recursive: true, force: true });
+    }
+  });
+
+  test('11. Cold-start hydration with missing portal_seeded_v1 never overwrites existing Supabase stats or records', async () => {
+    const tmpDir6 = fs.mkdtempSync(path.join(os.tmpdir(), 'danmaje-supa-noseed-'));
+    process.env.PERSISTENT_DATA_DIR = tmpDir6;
+    storageBackend.resetHydrationStateForTests();
+    resetVaultInitFlagForTests();
+    authEngine.reloadState();
+    electionStore.reloadState();
+
+    const settingsTable = supaState.tables.get('portal_settings')!;
+    const prevMarker = settingsTable.get('portal_seeded_v1');
+    const prevStats = settingsTable.get('stats');
+    settingsTable.delete('portal_seeded_v1');
+    settingsTable.set('stats', {
+      key: 'stats',
+      payload: {
+        projectsCount: '999+',
+        billsCount: '88+',
+        citizensCount: '50,000+',
+        wardsCount: '22',
+      },
+      updated_by: 'production-admin',
+    });
+
+    const projectsBefore = supaState.tables.get('projects')!.size;
+    const newsBefore = supaState.tables.get('news_articles')!.size;
+
+    const coldApp = createApiApp({ disableAutoBackup: true });
+    const coldServer = await new Promise<http.Server>((resolve) => {
+      const s = coldApp.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = coldServer.address();
+      assert(addr && typeof addr === 'object');
+      const url6 = `http://127.0.0.1:${addr.port}`;
+
+      const statsRes = await fetch(`${url6}/api/stats`);
+      assert.strictEqual(statsRes.status, 200);
+      const statsBody = (await statsRes.json()) as { projectsCount: string; citizensCount: string };
+      assert.strictEqual(statsBody.projectsCount, '999+');
+      assert.strictEqual(statsBody.citizensCount, '50,000+');
+
+      // Marker must be repaired without wiping existing stats or changing counts
+      assert.ok(settingsTable.get('portal_seeded_v1'));
+      assert.strictEqual((settingsTable.get('stats')?.payload as { projectsCount?: string })?.projectsCount, '999+');
+      assert.strictEqual(supaState.tables.get('projects')!.size, projectsBefore);
+      assert.strictEqual(supaState.tables.get('news_articles')!.size, newsBefore);
+    } finally {
+      if (prevMarker) settingsTable.set('portal_seeded_v1', prevMarker);
+      if (prevStats) settingsTable.set('stats', prevStats);
+      await new Promise<void>((resolve) => coldServer.close(() => resolve()));
+      fs.rmSync(tmpDir6, { recursive: true, force: true });
+    }
+  });
+
+  test('12. Partial 403/42501 denials on application_drafts and portal_settings isolate errors without wiping allowed tables or truncating ping details', async () => {
+    const tmpDir7 = fs.mkdtempSync(path.join(os.tmpdir(), 'danmaje-supa-partial403-'));
+    process.env.PERSISTENT_DATA_DIR = tmpDir7;
+    storageBackend.resetHydrationStateForTests();
+    resetVaultInitFlagForTests();
+    authEngine.reloadState();
+    electionStore.reloadState();
+
+    const uniqueHint =
+      'Grant SELECT, INSERT, UPDATE on public.portal_settings to service_role via migration 0007_least_privilege_service_role_audit.sql without disabling RLS.';
+    supaState.failReads.set('application_drafts', {
+      status: 403,
+      code: '42501',
+      message: 'permission denied for table application_drafts',
+      hint: 'Grant SELECT, INSERT, UPDATE on public.application_drafts to service_role.',
+    });
+    supaState.failReads.set('portal_settings', {
+      status: 403,
+      code: '42501',
+      message: 'permission denied for table portal_settings',
+      hint: uniqueHint,
+    });
+
+    const partialApp = createApiApp({ disableAutoBackup: true });
+    const partialServer = await new Promise<http.Server>((resolve) => {
+      const s = partialApp.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = partialServer.address();
+      assert(addr && typeof addr === 'object');
+      const url7 = `http://127.0.0.1:${addr.port}`;
+
+      const expectedProjectCount = supaState.tables.get('projects')!.size;
+      assert.ok(expectedProjectCount > 0, 'Precondition: mock projects table must have records');
+
+      const projectsRes = await fetch(`${url7}/api/projects`);
+      assert.strictEqual(projectsRes.status, 200);
+      const projectsBody = (await projectsRes.json()) as Array<{ id: string }>;
+      assert.strictEqual(projectsBody.length, expectedProjectCount);
+
+      const healthRes = await fetch(`${url7}/api/health`);
+      assert.strictEqual(healthRes.status, 200);
+      const healthBody = (await healthRes.json()) as {
+        supabase?: {
+          hydrated?: boolean;
+          lastHydrationError?: string | null;
+          livePing?: { reachable?: boolean; error?: string };
+        };
+      };
+
+      assert.strictEqual(healthBody.supabase?.hydrated, false);
+      const hydrationErr = healthBody.supabase?.lastHydrationError || '';
+      assert.match(hydrationErr, /^2 table\(s\) denied\/failed during hydration:/);
+      assert.match(hydrationErr, /application_drafts: HTTP 403 code=42501/);
+      assert.match(hydrationErr, /portal_settings: HTTP 403 code=42501/);
+
+      assert.strictEqual(healthBody.supabase?.livePing?.reachable, false);
+      const pingErr = healthBody.supabase?.livePing?.error || '';
+      assert.match(pingErr, /42501/);
+      assert.match(pingErr, /permission denied for table portal_settings/);
+      assert.ok(pingErr.includes('0007_least_privilege_service_role_audit.sql'), `Expected untruncated hint in ping error, got: ${pingErr}`);
+
+      // Verify cross-table preservation: if polling_unit_agents fails while election_incidents succeeds,
+      // existing incident agentName and linkId must not be overwritten by placeholder values.
+      const prevIncidents = [...electionStore.state.electionIncidents];
+      electionStore.state.electionIncidents = [
+        {
+          id: 'inc_preserve_check',
+          agentId: 'ag_missing_remote',
+          linkId: 'tok_real_agent_link',
+          agentName: 'Mallam Bello Yabo',
+          pollingUnitCode: 'SO-YB-001',
+          pollingUnitName: 'Primary School Yabo',
+          ward: 'Yabo A',
+          localGovernment: 'Yabo',
+          category: 'Logistics',
+          severity: 'Medium',
+          description: 'Original incident description',
+          status: 'OPEN',
+          submittedAt: new Date().toISOString(),
+        },
+      ];
+      try {
+        await electionStore.hydrateFromSupabase({
+          failedTables: ['polling_unit_agents'],
+          electionIncidents: [
+            {
+              id: 'inc_preserve_check',
+              agentId: 'ag_missing_remote',
+              linkId: 'ag_missing_remote',
+              agentName: 'Polling Unit Agent',
+              pollingUnitCode: 'SO-YB-001',
+              pollingUnitName: 'Primary School Yabo',
+              ward: 'Yabo A',
+              localGovernment: 'Yabo',
+              category: 'Logistics',
+              severity: 'Medium',
+              description: 'Original incident description',
+              status: 'OPEN',
+              submittedAt: new Date().toISOString(),
+            },
+          ],
+        });
+        const preserved = electionStore.state.electionIncidents.find((i) => i.id === 'inc_preserve_check');
+        assert.strictEqual(preserved?.agentName, 'Mallam Bello Yabo');
+        assert.strictEqual(preserved?.linkId, 'tok_real_agent_link');
+      } finally {
+        electionStore.state.electionIncidents = prevIncidents;
+      }
+
+      // Verify remote admin_users row with null password_hash/salt never wipes valid local credentials
+      await authEngine.hydrateFromSupabase({
+        users: [
+          {
+            id: 'adm-chief-1',
+            email: 'yakubusanishagari@gmail.com',
+            name: 'Chief Portal Administrator',
+            role: 'Chief Administrator',
+            status: 'Active',
+            permissions: 'ALL',
+            passwordHash: null,
+            salt: null,
+            mustChangePassword: false,
+            failedAttempts: 0,
+            lockedUntil: null,
+            lastLoginAt: null,
+            passwordUpdatedAt: null,
+            createdAt: new Date().toISOString(),
+            recoveryCodeHashes: [],
+          },
+        ],
+        auditLogs: [],
+        blockedIps: [],
+        bootstrapClaimed: true,
+        emergencyLockdown: false,
+        failedTables: [],
+        failedDetails: [],
+      });
+      const loginAfterNullRemote = authEngine.authenticateLogin(
+        'yakubusanishagari@gmail.com',
+        'Shagari234#',
+        false,
+        '127.0.0.1'
+      );
+      assert.strictEqual(loginAfterNullRemote.ok, true);
+    } finally {
+      supaState.failReads.clear();
+      await new Promise<void>((resolve) => partialServer.close(() => resolve()));
+      fs.rmSync(tmpDir7, { recursive: true, force: true });
+    }
   });
 });

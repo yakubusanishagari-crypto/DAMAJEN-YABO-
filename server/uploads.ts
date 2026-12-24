@@ -6,15 +6,16 @@ import { isTrustedCloudMediaUrl, sanitizeFileName, verifyMagicBytes } from './va
 import { electionStore } from './election.ts';
 import { storageBackend, type StorageBackendHealth } from './storageBackend.ts';
 import {
-  getSupabaseEnvConfig,
   isSupabaseAdminConfigured,
   isSupabaseConfigured,
+  recordPersistenceError,
 } from './supabaseClient.ts';
 import {
   buildCanonicalSupabaseStorageLocation,
   deleteFileFromSupabaseStorage,
   deleteSupabaseVaultAssetRow,
   downloadSupabaseObjectBuffer,
+  getSupabaseVaultAssetById,
   listSupabaseVaultAssets,
   uploadFileToSupabaseStorageStrict,
   upsertSupabaseVaultAsset,
@@ -160,6 +161,32 @@ function normalizeRecord(item: Partial<StoredUploadMetadata>): StoredUploadMetad
 function stripInlinePayload(meta: StoredUploadMetadata): StoredUploadMetadata {
   const { dataBase64: _omit, ...clean } = meta;
   return clean;
+}
+
+export function mapSupabaseVaultRowToMetadata(r: Record<string, unknown>): StoredUploadMetadata {
+  const id = String(r.id || '');
+  return normalizeRecord({
+    id,
+    originalName: String(r.original_name || 'file'),
+    mimeType: String(r.mime_type || 'application/octet-stream'),
+    assetKind: String(r.asset_kind || 'document') as AssetKind,
+    sizeBytes: Number(r.size_bytes || 0),
+    sha256: String(r.sha256 || ''),
+    blobHash: r.blob_hash ? String(r.blob_hash) : String(r.sha256 || ''),
+    visibility: r.visibility === 'public' ? 'public' : 'private',
+    category: String(r.category || 'general'),
+    folder: String(r.folder || 'General Archive'),
+    tags: Array.isArray(r.tags) ? (r.tags as string[]) : [],
+    notes: r.notes ? String(r.notes) : undefined,
+    pinned: Boolean(r.pinned),
+    uploadedBy: r.uploaded_by ? String(r.uploaded_by) : undefined,
+    ownerAgentId: r.owner_agent_id ? String(r.owner_agent_id) : undefined,
+    storageBucket: r.storage_bucket ? String(r.storage_bucket) : undefined,
+    cloudPath: r.storage_path ? String(r.storage_path) : undefined,
+    cloudUrl: r.cloud_url ? String(r.cloud_url) : undefined,
+    createdAt: String(r.created_at || new Date().toISOString()),
+    updatedAt: r.updated_at ? String(r.updated_at) : undefined,
+  });
 }
 
 function readIndex(): Record<string, StoredUploadMetadata> {
@@ -398,7 +425,7 @@ export async function saveValidatedUpload(params: {
     });
 
     if (isSupabaseAdminConfigured()) {
-      const dbOk = await upsertSupabaseVaultAsset({
+      const dbRes = await upsertSupabaseVaultAsset({
         id: meta.id,
         originalName: meta.originalName,
         mimeType: meta.mimeType,
@@ -419,8 +446,14 @@ export async function saveValidatedUpload(params: {
         ownerAgentId: meta.ownerAgentId,
         createdAt: meta.createdAt,
       });
-      if (!dbOk) {
-        throw new Error('Failed to persist uploaded file metadata to Supabase media_vault_assets.');
+      if (!dbRes.ok) {
+        const details = [
+          'Failed to persist uploaded file metadata to Supabase media_vault_assets',
+          dbRes.status ? ` (HTTP ${dbRes.status}${dbRes.code ? `, code: ${dbRes.code}` : ''})` : '',
+          dbRes.message ? `: ${dbRes.message}` : '',
+          dbRes.hint ? ` [Hint: ${dbRes.hint}]` : '',
+        ].filter(Boolean).join('');
+        throw new Error(details);
       }
     }
 
@@ -899,7 +932,19 @@ export async function resolveUploadDelivery(
     return null;
   }
   const index = readIndex();
-  const rawMeta = index[id];
+  let rawMeta = index[id];
+  if (!rawMeta && isSupabaseAdminConfigured()) {
+    try {
+      const dbRow = await getSupabaseVaultAssetById(id);
+      if (dbRow && dbRow.id) {
+        rawMeta = mapSupabaseVaultRowToMetadata(dbRow);
+        index[id] = rawMeta;
+        writeIndexSync(index);
+      }
+    } catch {
+      // Non-fatal fallback if DB temporarily unreachable; real error already recorded
+    }
+  }
   if (!rawMeta) return null;
 
   const meta = normalizeRecord(rawMeta);
@@ -977,12 +1022,7 @@ export async function loadStoredUpload(id: string): Promise<{
   };
 }
 
-export function listUploadStats(): StorageVolumeTelemetry {
-  const index = readIndex();
-  const items = Object.values(index)
-    .filter((item) => item && item.id)
-    .map((item) => normalizeRecord(item));
-
+function buildUploadStatsFromItems(items: StoredUploadMetadata[]): StorageVolumeTelemetry {
   const seenBlobs = new Set<string>();
   let logicalBytes = 0;
   let physicalBytes = 0;
@@ -1055,30 +1095,89 @@ export function listUploadStats(): StorageVolumeTelemetry {
   };
 }
 
+function formatUploadListItem(
+  item: Partial<StoredUploadMetadata>,
+  remoteEnabled: boolean,
+  supaConfigured: boolean
+): StoredUploadMetadata & { url: string; blobAvailable: boolean } {
+  const normalized = normalizeRecord(item);
+  const hasLocal = Boolean(resolveUploadFilePath(normalized));
+  const clean = stripInlinePayload(normalized);
+  const hasTrustedCloud = Boolean(clean.cloudUrl && isTrustedCloudMediaUrl(clean.cloudUrl));
+  const hasSupabaseObject = Boolean(supaConfigured && clean.cloudPath);
+  return {
+    ...clean,
+    url: `/api/files/${clean.id}`,
+    blobAvailable: hasLocal || hasSupabaseObject || (remoteEnabled && Boolean(clean.blobHash)) || hasTrustedCloud,
+  };
+}
+
+export function listUploadStats(): StorageVolumeTelemetry {
+  const index = readIndex();
+  const items = Object.values(index)
+    .filter((item) => item && item.id)
+    .map((item) => normalizeRecord(item));
+  return buildUploadStatsFromItems(items);
+}
+
 export function listStoredUploads(): Array<StoredUploadMetadata & { url: string; blobAvailable: boolean }> {
   const index = readIndex();
   const remoteEnabled = storageBackend.isRemoteEnabled();
   const supaConfigured = isSupabaseConfigured();
   return Object.values(index)
     .filter((item) => item && item.id)
-    .map((item) => {
-      const normalized = normalizeRecord(item);
-      const hasLocal = Boolean(resolveUploadFilePath(normalized));
-      const clean = stripInlinePayload(normalized);
-      const hasTrustedCloud = Boolean(clean.cloudUrl && isTrustedCloudMediaUrl(clean.cloudUrl));
-      const hasSupabaseObject = Boolean(supaConfigured && clean.cloudPath);
-      return {
-        ...clean,
-        url: `/api/files/${clean.id}`,
-        blobAvailable: hasLocal || hasSupabaseObject || (remoteEnabled && Boolean(clean.blobHash)) || hasTrustedCloud,
-      };
-    })
+    .map((item) => formatUploadListItem(item, remoteEnabled, supaConfigured))
     .sort((a, b) => {
       if (Boolean(a.pinned) !== Boolean(b.pinned)) {
         return a.pinned ? -1 : 1;
       }
       return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
     });
+}
+
+export async function listStoredUploadsAsync(): Promise<Array<StoredUploadMetadata & { url: string; blobAvailable: boolean }>> {
+  if (!isSupabaseAdminConfigured()) {
+    return listStoredUploads();
+  }
+  const dbRows = await listSupabaseVaultAssets();
+  const localIndex = readIndex();
+  const nextIndex: Record<string, StoredUploadMetadata> = {};
+  const remoteEnabled = storageBackend.isRemoteEnabled();
+  const items: Array<StoredUploadMetadata & { url: string; blobAvailable: boolean }> = [];
+
+  for (const row of dbRows) {
+    const id = String(row.id || '');
+    if (!id) continue;
+    const mapped = mapSupabaseVaultRowToMetadata(row);
+    const localExisting = localIndex[id];
+    const merged = localExisting?.dataBase64
+      ? { ...mapped, dataBase64: localExisting.dataBase64 }
+      : mapped;
+    nextIndex[id] = merged;
+    items.push(formatUploadListItem(merged, remoteEnabled, true));
+  }
+
+  writeIndexSync(nextIndex);
+
+  return items.sort((a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+      return a.pinned ? -1 : 1;
+    }
+    return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  });
+}
+
+export async function listUploadStatsAsync(
+  preloaded?: Array<StoredUploadMetadata>
+): Promise<StorageVolumeTelemetry> {
+  if (preloaded) {
+    return buildUploadStatsFromItems(preloaded);
+  }
+  if (!isSupabaseAdminConfigured()) {
+    return listUploadStats();
+  }
+  const files = await listStoredUploadsAsync();
+  return buildUploadStatsFromItems(files);
 }
 
 export async function registerCloudBackedUpload(params: {
@@ -1169,8 +1268,11 @@ export async function registerCloudBackedUpload(params: {
     ...(existing ? { updatedAt: new Date().toISOString() } : {}),
   });
 
+  index[id] = meta;
+  await writeIndexAndSync(index);
+
   if (isSupabaseAdminConfigured()) {
-    const dbOk = await upsertSupabaseVaultAsset({
+    const dbRes = await upsertSupabaseVaultAsset({
       id: meta.id,
       originalName: meta.originalName,
       mimeType: meta.mimeType,
@@ -1191,13 +1293,17 @@ export async function registerCloudBackedUpload(params: {
       ownerAgentId: meta.ownerAgentId,
       createdAt: meta.createdAt,
     });
-    if (!dbOk) {
-      throw new Error('Failed to save cloud asset metadata in Supabase media_vault_assets.');
+    if (!dbRes.ok) {
+      const errParts = [
+        'Failed to save cloud asset metadata in Supabase media_vault_assets',
+        dbRes.status ? ` (HTTP ${dbRes.status}${dbRes.code ? `, code: ${dbRes.code}` : ''})` : '',
+        dbRes.message ? `: ${dbRes.message}` : '',
+        dbRes.hint ? ` [Hint: ${dbRes.hint}]` : '',
+        dbRes.details ? ` [Details: ${dbRes.details}]` : '',
+      ].filter(Boolean).join('');
+      throw new Error(errParts);
     }
   }
-
-  index[id] = meta;
-  await writeIndexAndSync(index);
   return {
     ...stripInlinePayload(meta),
     url: `/api/files/${id}`,
@@ -1223,7 +1329,18 @@ export async function updateStoredUploadMeta(
     return null;
   }
   const index = readIndex();
-  const existing = index[id];
+  let existing = index[id];
+  if (!existing && isSupabaseAdminConfigured()) {
+    try {
+      const dbRow = await getSupabaseVaultAssetById(id);
+      if (dbRow && dbRow.id) {
+        existing = mapSupabaseVaultRowToMetadata(dbRow);
+        index[id] = existing;
+      }
+    } catch {
+      // Error already recorded
+    }
+  }
   if (!existing) return null;
 
   let nextBucket = existing.storageBucket || (existing.visibility === 'public' ? 'portal-public-media' : 'media-vault');
@@ -1279,7 +1396,7 @@ export async function updateStoredUploadMeta(
   });
 
   if (isSupabaseAdminConfigured()) {
-    const dbOk = await upsertSupabaseVaultAsset({
+    const dbRes = await upsertSupabaseVaultAsset({
       id: updated.id,
       originalName: updated.originalName,
       mimeType: updated.mimeType,
@@ -1300,8 +1417,15 @@ export async function updateStoredUploadMeta(
       ownerAgentId: updated.ownerAgentId,
       createdAt: updated.createdAt,
     });
-    if (!dbOk) {
-      throw new Error('Failed to update file metadata in Supabase media_vault_assets.');
+    if (!dbRes.ok) {
+      const errParts = [
+        'Failed to update file metadata in Supabase media_vault_assets',
+        dbRes.status ? ` (HTTP ${dbRes.status}${dbRes.code ? `, code: ${dbRes.code}` : ''})` : '',
+        dbRes.message ? `: ${dbRes.message}` : '',
+        dbRes.hint ? ` [Hint: ${dbRes.hint}]` : '',
+        dbRes.details ? ` [Details: ${dbRes.details}]` : '',
+      ].filter(Boolean).join('');
+      throw new Error(errParts);
     }
   }
 
@@ -1322,7 +1446,18 @@ export async function deleteStoredUpload(
     return { deleted: false };
   }
   const index = readIndex();
-  const rawExisting = index[id];
+  let rawExisting = index[id];
+  if (!rawExisting && isSupabaseAdminConfigured()) {
+    try {
+      const dbRow = await getSupabaseVaultAssetById(id);
+      if (dbRow && dbRow.id) {
+        rawExisting = mapSupabaseVaultRowToMetadata(dbRow);
+        index[id] = rawExisting;
+      }
+    } catch {
+      // Error already recorded
+    }
+  }
   if (!rawExisting) {
     return { deleted: false };
   }
@@ -1455,37 +1590,18 @@ export async function initializeAndRepairMediaVault(): Promise<void> {
 
   // Pull authoritative metadata from Supabase media_vault_assets if configured
   let supabaseDbEmpty = false;
+  let dbFetchSucceeded = false;
   if (supaConfigured) {
     try {
       const dbRows = await listSupabaseVaultAssets();
+      dbFetchSucceeded = true;
       if (dbRows.length > 0) {
         const syncedIds = new Set<string>();
         for (const r of dbRows) {
           const id = String(r.id || '');
           if (!id) continue;
           syncedIds.add(id);
-          index[id] = normalizeRecord({
-            id,
-            originalName: String(r.original_name || 'file'),
-            mimeType: String(r.mime_type || 'application/octet-stream'),
-            assetKind: String(r.asset_kind || 'document') as AssetKind,
-            sizeBytes: Number(r.size_bytes || 0),
-            sha256: String(r.sha256 || ''),
-            blobHash: r.blob_hash ? String(r.blob_hash) : String(r.sha256 || ''),
-            visibility: r.visibility === 'public' ? 'public' : 'private',
-            category: String(r.category || 'general'),
-            folder: String(r.folder || 'General Archive'),
-            tags: Array.isArray(r.tags) ? (r.tags as string[]) : [],
-            notes: r.notes ? String(r.notes) : undefined,
-            pinned: Boolean(r.pinned),
-            uploadedBy: r.uploaded_by ? String(r.uploaded_by) : undefined,
-            ownerAgentId: r.owner_agent_id ? String(r.owner_agent_id) : undefined,
-            storageBucket: r.storage_bucket ? String(r.storage_bucket) : undefined,
-            cloudPath: r.storage_path ? String(r.storage_path) : undefined,
-            cloudUrl: r.cloud_url ? String(r.cloud_url) : undefined,
-            createdAt: String(r.created_at || new Date().toISOString()),
-            updatedAt: r.updated_at ? String(r.updated_at) : undefined,
-          });
+          index[id] = mapSupabaseVaultRowToMetadata(r);
         }
         for (const existingId of Object.keys(index)) {
           if (!syncedIds.has(existingId)) {
@@ -1496,8 +1612,12 @@ export async function initializeAndRepairMediaVault(): Promise<void> {
       } else {
         supabaseDbEmpty = true;
       }
-    } catch {
-      // Fall through to local repair
+    } catch (err) {
+      recordPersistenceError({
+        operation: 'VAULT_INIT',
+        table: 'media_vault_assets',
+        message: err instanceof Error ? err.message : 'Unable to fetch media_vault_assets during vault init.',
+      });
     }
   }
 
@@ -1563,6 +1683,32 @@ export async function initializeAndRepairMediaVault(): Promise<void> {
       } catch {
         // Non-fatal migration warning
       }
+    } else if (supaConfigured && supabaseDbEmpty && norm.cloudPath && norm.cloudUrl) {
+      try {
+        await upsertSupabaseVaultAsset({
+          id: norm.id,
+          originalName: norm.originalName,
+          mimeType: norm.mimeType,
+          assetKind: norm.assetKind,
+          sizeBytes: norm.sizeBytes,
+          sha256: norm.sha256,
+          blobHash: norm.blobHash || norm.sha256,
+          visibility: norm.visibility,
+          category: norm.category,
+          folder: norm.folder,
+          tags: norm.tags,
+          notes: norm.notes,
+          pinned: norm.pinned,
+          storageBucket: norm.storageBucket || (norm.visibility === 'public' ? 'portal-public-media' : 'media-vault'),
+          storagePath: norm.cloudPath,
+          cloudUrl: norm.cloudUrl,
+          uploadedBy: norm.uploadedBy,
+          ownerAgentId: norm.ownerAgentId,
+          createdAt: norm.createdAt,
+        });
+      } catch {
+        // Non-fatal seed sync warning
+      }
     }
   }
 
@@ -1571,7 +1717,11 @@ export async function initializeAndRepairMediaVault(): Promise<void> {
   const hasSeedMarker = fs.existsSync(markerPath);
   const liveCount = Object.keys(index).length;
 
-  if (!hasSeedMarker || liveCount === 0 || (supaConfigured && supabaseDbEmpty)) {
+  const shouldSeedVault = supaConfigured
+    ? dbFetchSucceeded && supabaseDbEmpty
+    : !hasSeedMarker || liveCount === 0;
+
+  if (shouldSeedVault) {
     const publicDir = path.join(process.cwd(), 'public');
     for (const spec of CONSTITUENCY_SEED_ASSETS) {
       if (index[spec.id]) continue;

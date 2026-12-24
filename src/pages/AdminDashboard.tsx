@@ -598,6 +598,7 @@ export const AdminDashboard: React.FC<Props> = ({
 
   // Refresh role-scoped queues when switching tabs + 15s live polling / window focus sync
   useEffect(() => {
+    setCmsError(null);
     if (!authenticatedUser) return;
     if (activeTab === 'applications') {
       void syncApplications();
@@ -1317,6 +1318,7 @@ export const AdminDashboard: React.FC<Props> = ({
           {activeTab === 'projects' && (
             <AdminProjectsTab
               projects={projects}
+              serverError={cmsError}
               onCreateProject={handleCreateProject}
               onUpdateProject={handleUpdateProject}
               onDeleteProject={handleDeleteProject}
@@ -1326,6 +1328,7 @@ export const AdminDashboard: React.FC<Props> = ({
           {activeTab === 'news' && (
             <AdminNewsTab
               news={news}
+              serverError={cmsError}
               onCreateNews={handleCreateNews}
               onUpdateNews={handleUpdateNews}
               onDeleteNews={handleDeleteNews}

@@ -418,6 +418,26 @@ export async function downloadAgentIdCardPdfApi(
   setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
 }
 
+export interface SecondarySyncFailure {
+  table: string;
+  operation: 'SELECT' | 'UPSERT' | 'UPDATE' | 'DELETE';
+  status: number;
+  code: string | null;
+  message: string;
+  details?: string | null;
+  hint?: string | null;
+}
+
+export interface AgentReportSyncResult {
+  primarySaved?: boolean;
+  secondarySyncStatus?: 'synced' | 'partial_failure';
+  secondaryFailures?: SecondarySyncFailure[];
+  warning?: string;
+  report: ElectionReport;
+  agent?: PollingUnitAgentLink;
+  document?: Record<string, any>;
+}
+
 export async function submitAgentReportApi(payload: {
   electionId?: string;
   totalRegisteredVoters: number;
@@ -432,12 +452,21 @@ export async function submitAgentReportApi(payload: {
   otherPartyName: string;
   notes?: string;
   inquiryDetails?: string;
-}): Promise<{ report: ElectionReport; agent?: PollingUnitAgentLink }> {
+}): Promise<AgentReportSyncResult> {
   const res = await agentFetch('/api/agents/reports', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
-  return parseJsonOrThrow<{ report: ElectionReport; agent?: PollingUnitAgentLink }>(res);
+  return parseJsonOrThrow<AgentReportSyncResult>(res);
+}
+
+export async function retryAgentReportSecondarySyncApi(
+  reportId: string
+): Promise<AgentReportSyncResult> {
+  const res = await agentFetch(`/api/agents/reports/${encodeURIComponent(reportId)}/retry-sync`, {
+    method: 'POST',
+  });
+  return parseJsonOrThrow<AgentReportSyncResult>(res);
 }
 
 export async function uploadEc8aEvidenceApi(payload: {
@@ -451,7 +480,15 @@ export async function uploadEc8aEvidenceApi(payload: {
   cloudDownloadUrl?: string;
   signal?: AbortSignal;
   onProgress?: (progress: SupabaseUploadProgress) => void;
-}): Promise<{ document: Record<string, any>; report: ElectionReport; upload: Record<string, any> }> {
+}): Promise<{
+  primarySaved?: boolean;
+  secondarySyncStatus?: 'synced' | 'partial_failure';
+  secondaryFailures?: SecondarySyncFailure[];
+  warning?: string;
+  document: Record<string, any>;
+  report: ElectionReport;
+  upload: Record<string, any>;
+}> {
   const rawBlob = payload.blob || (payload.dataBase64 ? dataUrlToBlob(payload.dataBase64, payload.mimeType) : null);
   const supaCfg = getClientSupabaseConfig();
 
@@ -508,7 +545,15 @@ export async function uploadEc8aEvidenceApi(payload: {
     signal: payload.signal,
     body: JSON.stringify(requestBody),
   });
-  const result = await parseJsonOrThrow<{ document: Record<string, any>; report: ElectionReport; upload: Record<string, any> }>(res);
+  const result = await parseJsonOrThrow<{
+    primarySaved?: boolean;
+    secondarySyncStatus?: 'synced' | 'partial_failure';
+    secondaryFailures?: SecondarySyncFailure[];
+    warning?: string;
+    document: Record<string, any>;
+    report: ElectionReport;
+    upload: Record<string, any>;
+  }>(res);
   payload.onProgress?.({
     loaded: rawBlob?.size || 1,
     total: rawBlob?.size || 1,

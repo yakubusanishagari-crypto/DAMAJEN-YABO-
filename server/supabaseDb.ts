@@ -1,7 +1,10 @@
 import {
+  SupabaseOperationError,
   isSupabaseAdminConfigured,
   isSupabaseConfigured,
+  recordPersistenceError,
   supabaseDeleteEq,
+  supabaseInsertIfMissing,
   supabaseSelectAll,
   supabaseUpsert,
 } from './supabaseClient.ts';
@@ -125,6 +128,8 @@ export interface HydratedPortalState {
   applicationDrafts: Record<string, { draftKey: string; programId: string; step: number; data: Record<string, unknown>; savedAt: string }>;
   townHallTopics: TownHallTopic[];
   mediaEngagement: Record<string, MediaEngagementItem>;
+  failedTables?: string[];
+  failedDetails?: string[];
 }
 
 export interface HydratedAuthState {
@@ -133,6 +138,8 @@ export interface HydratedAuthState {
   blockedIps: BlockedIpRecord[];
   bootstrapClaimed: boolean;
   emergencyLockdown: boolean;
+  failedTables?: string[];
+  failedDetails?: string[];
 }
 
 export function isSupabaseDbReady(): boolean {
@@ -734,10 +741,13 @@ export function mapRowToIdCard(r: Record<string, unknown>): AgentIdCardRecord {
 export function mapElectionReportToRow(
   rep: Record<string, unknown>,
   knownAgentIds?: Set<string>,
-  defaultElectionId = 'elec-2026-yabo-shagari'
+  defaultElectionId = 'elec-2026-yabo-shagari',
+  knownElectionIds?: Set<string>
 ): Record<string, unknown> {
   const rawAgentId = nullableText(rep.agentId);
   const safeAgentId = rawAgentId && (!knownAgentIds || knownAgentIds.has(rawAgentId)) ? rawAgentId : null;
+  const rawElecId = cleanText(rep.electionId, defaultElectionId);
+  const safeElecId = knownElectionIds && !knownElectionIds.has(rawElecId) ? defaultElectionId : rawElecId;
   const totalRegistered = Math.max(0, Number(rep.totalRegisteredVoters || 0));
   const totalAccredited = Math.min(totalRegistered, Math.max(0, Number(rep.totalAccreditedVoters || 0)));
   const rejectedVotes = Math.max(0, Number(rep.rejectedVotes || 0));
@@ -745,7 +755,7 @@ export function mapElectionReportToRow(
 
   return {
     id: cleanText(rep.id),
-    election_id: cleanText(rep.electionId, defaultElectionId),
+    election_id: safeElecId,
     agent_id: safeAgentId,
     link_token: cleanText(rep.linkId, cleanText(rep.linkToken, cleanText(rep.id))),
     agent_name: cleanText(rep.agentName, 'Agent'),
@@ -818,9 +828,15 @@ export function mapRowToElectionReport(r: Record<string, unknown>): Record<strin
 
 // ==================== HIGH-LEVEL SUPABASE WRITE OPERATIONS ====================
 
-export async function syncPortalSettingToSupabase(key: string, payload: unknown, updatedBy = 'admin'): Promise<void> {
+export async function syncPortalSettingToSupabase(
+  key: string,
+  payload: unknown,
+  updatedBy = 'admin',
+  onlyInsertMissing = false
+): Promise<void> {
   if (!isSupabaseDbReady()) return;
-  await supabaseUpsert('portal_settings', {
+  const writeFn = onlyInsertMissing ? supabaseInsertIfMissing : supabaseUpsert;
+  await writeFn('portal_settings', {
     key,
     payload,
     updated_by: updatedBy,
@@ -928,11 +944,15 @@ export async function deleteDraftFromSupabase(draftKey: string): Promise<void> {
   await supabaseDeleteEq('application_drafts', 'draft_key', draftKey);
 }
 
-export async function syncTopicToSupabase(topic: TownHallTopic): Promise<void> {
+export async function syncTopicToSupabase(
+  topic: TownHallTopic,
+  onlyInsertMissing = false
+): Promise<void> {
   if (!isSupabaseDbReady()) return;
-  await supabaseUpsert('town_hall_topics', mapTopicToRow(topic));
+  const writeFn = onlyInsertMissing ? supabaseInsertIfMissing : supabaseUpsert;
+  await writeFn('town_hall_topics', mapTopicToRow(topic));
   if (Array.isArray(topic.comments) && topic.comments.length > 0) {
-    await supabaseUpsert(
+    await writeFn(
       'town_hall_comments',
       topic.comments.map((c) => ({
         id: c.id,
@@ -951,9 +971,13 @@ export async function deleteTopicFromSupabase(id: string): Promise<void> {
   await supabaseDeleteEq('town_hall_topics', 'id', id);
 }
 
-export async function syncMediaEngagementToSupabase(item: MediaEngagementItem): Promise<void> {
+export async function syncMediaEngagementToSupabase(
+  item: MediaEngagementItem,
+  onlyInsertMissing = false
+): Promise<void> {
   if (!isSupabaseDbReady()) return;
-  await supabaseUpsert('media_engagement', {
+  const writeFn = onlyInsertMissing ? supabaseInsertIfMissing : supabaseUpsert;
+  await writeFn('media_engagement', {
     media_id: item.mediaId,
     views: Math.max(0, Number(item.views || 0)),
     likes: Math.max(0, Number(item.likes || 0)),
@@ -961,7 +985,7 @@ export async function syncMediaEngagementToSupabase(item: MediaEngagementItem): 
   }, 'media_id');
 
   if (Array.isArray(item.comments) && item.comments.length > 0) {
-    await supabaseUpsert(
+    await writeFn(
       'media_comments',
       item.comments.map((c) => ({
         id: c.id,
@@ -976,8 +1000,12 @@ export async function syncMediaEngagementToSupabase(item: MediaEngagementItem): 
   }
 }
 
-export async function syncAnalyticsToSupabase(analytics: AnalyticsStateShape): Promise<void> {
+export async function syncAnalyticsToSupabase(
+  analytics: AnalyticsStateShape,
+  onlyInsertMissing = false
+): Promise<void> {
   if (!isSupabaseDbReady()) return;
+  const writeFn = onlyInsertMissing ? supabaseInsertIfMissing : supabaseUpsert;
   await syncPortalSettingToSupabase('analytics_meta', {
     baselineDate: analytics.baselineDate,
     totalPageViews: analytics.totalPageViews,
@@ -987,7 +1015,7 @@ export async function syncAnalyticsToSupabase(analytics: AnalyticsStateShape): P
     deviceCategories: analytics.deviceCategories || { desktop: 0, mobile: 0, tablet: 0 },
     trafficSources: analytics.trafficSources || {},
     recentActivity: (analytics.recentActivity || []).slice(0, 50),
-  }, 'analytics');
+  }, 'analytics', onlyInsertMissing);
 
   const dailyRows = Object.entries(analytics.dailyVisits || {})
     .filter(([k]) => /^\d{4}-\d{2}-\d{2}$/.test(k))
@@ -1003,12 +1031,12 @@ export async function syncAnalyticsToSupabase(analytics: AnalyticsStateShape): P
       traffic_sources: analytics.trafficSources || {},
     }));
   if (dailyRows.length > 0) {
-    await supabaseUpsert('site_analytics_daily', dailyRows, 'date_key');
+    await writeFn('site_analytics_daily', dailyRows, 'date_key');
   }
 
   const latestEvent = analytics.recentActivity?.[0];
   if (latestEvent) {
-    await supabaseUpsert('site_analytics_events', {
+    await writeFn('site_analytics_events', {
       id: latestEvent.id,
       path: cleanText(latestEvent.path, '/'),
       title: cleanText(latestEvent.title),
@@ -1061,10 +1089,14 @@ export async function deleteBlockedIpFromSupabase(ip: string): Promise<void> {
 
 // ==================== ELECTION WRITES ====================
 
-export async function syncElectionMasterToSupabase(state: ElectionDatabaseState): Promise<void> {
+export async function syncElectionMasterToSupabase(
+  state: ElectionDatabaseState,
+  onlyInsertMissing = false
+): Promise<void> {
   if (!isSupabaseDbReady()) return;
+  const writeFn = onlyInsertMissing ? supabaseInsertIfMissing : supabaseUpsert;
   if (state.elections.length > 0) {
-    await supabaseUpsert('elections', state.elections.map((e) => ({
+    await writeFn('elections', state.elections.map((e) => ({
       id: e.id,
       title: e.title,
       constituency: e.constituency,
@@ -1074,7 +1106,7 @@ export async function syncElectionMasterToSupabase(state: ElectionDatabaseState)
     })));
   }
   if (state.politicalParties.length > 0) {
-    await supabaseUpsert('political_parties', state.politicalParties.map((p) => ({
+    await writeFn('political_parties', state.politicalParties.map((p) => ({
       id: p.id,
       code: p.code,
       name: p.name,
@@ -1083,7 +1115,7 @@ export async function syncElectionMasterToSupabase(state: ElectionDatabaseState)
     })));
   }
   if (state.candidates.length > 0) {
-    await supabaseUpsert('candidates', state.candidates.map((c) => ({
+    await writeFn('candidates', state.candidates.map((c) => ({
       id: c.id,
       election_id: c.electionId,
       party_id: c.partyId,
@@ -1093,7 +1125,7 @@ export async function syncElectionMasterToSupabase(state: ElectionDatabaseState)
     })));
   }
   if (state.lgas.length > 0) {
-    await supabaseUpsert('lgas', state.lgas.map((l) => ({
+    await writeFn('lgas', state.lgas.map((l) => ({
       id: l.id,
       name: l.name,
       state: l.state || 'Sokoto',
@@ -1101,7 +1133,7 @@ export async function syncElectionMasterToSupabase(state: ElectionDatabaseState)
     })));
   }
   if (state.wards.length > 0) {
-    await supabaseUpsert('wards', state.wards.map((w) => ({
+    await writeFn('wards', state.wards.map((w) => ({
       id: w.id,
       lga_id: w.lgaId,
       lga_name: w.lgaName,
@@ -1110,7 +1142,7 @@ export async function syncElectionMasterToSupabase(state: ElectionDatabaseState)
     })));
   }
   if (state.pollingUnits.length > 0) {
-    await supabaseUpsert('polling_units', state.pollingUnits.map((pu) => ({
+    await writeFn('polling_units', state.pollingUnits.map((pu) => ({
       id: pu.id,
       lga_id: pu.lgaId,
       ward_id: pu.wardId,
@@ -1125,10 +1157,26 @@ export async function syncElectionMasterToSupabase(state: ElectionDatabaseState)
 
 export async function syncAgentToSupabase(
   agent: StoredAgentRecord,
-  assignment?: AgentAssignmentRecord
+  assignment?: AgentAssignmentRecord,
+  knownElectionIds?: Set<string>
 ): Promise<void> {
   if (!isSupabaseDbReady()) return;
-  await supabaseUpsert('polling_unit_agents', mapAgentToRow(agent));
+  const row = mapAgentToRow(agent, knownElectionIds);
+  try {
+    await supabaseUpsert('polling_unit_agents', row);
+  } catch (err) {
+    // Handle PostgREST PGRST204 when optional credential hash columns (0003) haven't been migrated yet
+    if (
+      err instanceof SupabaseOperationError &&
+      err.code === 'PGRST204' &&
+      /encrypted_password|password_hash|password_salt/i.test(err.pgMessage)
+    ) {
+      const { encrypted_password: _ep, password_hash: _ph, password_salt: _ps, ...coreRow } = row;
+      await supabaseUpsert('polling_unit_agents', coreRow);
+    } else {
+      throw err;
+    }
+  }
   if (assignment) {
     await supabaseUpsert('agent_assignments', {
       id: assignment.id,
@@ -1142,6 +1190,14 @@ export async function syncAgentToSupabase(
   }
 }
 
+export async function updateAgentSubmissionStatusInSupabase(
+  agent: StoredAgentRecord,
+  knownElectionIds?: Set<string>
+): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert('polling_unit_agents', mapAgentToRow(agent, knownElectionIds));
+}
+
 export async function deleteAgentFromSupabase(id: string): Promise<void> {
   if (!isSupabaseDbReady()) return;
   await supabaseDeleteEq('polling_unit_agents', 'id', id);
@@ -1153,34 +1209,90 @@ export async function syncAgentIdCardToSupabase(card: AgentIdCardRecord): Promis
   await supabaseUpsert('agent_card_verifications', mapIdCardToVerificationRow(card), 'token');
 }
 
+export async function syncPrimaryElectionReportToSupabase(
+  report: Record<string, unknown>,
+  options?: {
+    knownAgentIds?: Set<string>;
+    knownElectionIds?: Set<string>;
+    masterState?: ElectionDatabaseState;
+    agentRecord?: StoredAgentRecord;
+  }
+): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  const row = mapElectionReportToRow(
+    report,
+    options?.knownAgentIds,
+    'elec-2026-yabo-shagari',
+    options?.knownElectionIds
+  );
+  try {
+    await supabaseUpsert('election_reports', row);
+  } catch (err) {
+    if (err instanceof SupabaseOperationError && err.code === '23503') {
+      const detailText = `${err.pgMessage} ${err.details || ''}`.toLowerCase();
+      if (detailText.includes('election_id') && options?.masterState) {
+        await syncElectionMasterToSupabase(options.masterState);
+      }
+      if (detailText.includes('agent_id') && options?.agentRecord) {
+        await syncAgentToSupabase(options.agentRecord, undefined, options?.knownElectionIds);
+      }
+      await supabaseUpsert('election_reports', row);
+      return;
+    }
+    throw err;
+  }
+}
+
+export async function syncCandidateVoteScoresToSupabase(
+  scores: CandidateVoteScoreRecord[],
+  masterState?: ElectionDatabaseState
+): Promise<void> {
+  if (!isSupabaseDbReady() || !Array.isArray(scores) || scores.length === 0) return;
+  const rows = scores.map((s) => ({
+    id: s.id,
+    report_id: s.reportId,
+    election_id: s.electionId,
+    candidate_id: s.candidateId,
+    party_code: s.partyCode,
+    votes: Math.max(0, Number(s.votes || 0)),
+  }));
+  try {
+    await supabaseUpsert('candidate_vote_scores', rows);
+  } catch (err) {
+    if (err instanceof SupabaseOperationError && err.code === '23503' && masterState) {
+      await syncElectionMasterToSupabase(masterState);
+      await supabaseUpsert('candidate_vote_scores', rows);
+      return;
+    }
+    throw err;
+  }
+}
+
 export async function syncElectionReportToSupabase(
   report: Record<string, unknown>,
   scores?: CandidateVoteScoreRecord[],
   ec8aDoc?: Ec8aDocumentRecord
 ): Promise<void> {
   if (!isSupabaseDbReady()) return;
-  await supabaseUpsert('election_reports', mapElectionReportToRow(report));
+  await syncPrimaryElectionReportToSupabase(report);
   if (Array.isArray(scores) && scores.length > 0) {
-    await supabaseUpsert(
-      'candidate_vote_scores',
-      scores.map((s) => ({
-        id: s.id,
-        report_id: s.reportId,
-        election_id: s.electionId,
-        candidate_id: s.candidateId,
-        party_code: s.partyCode,
-        votes: Math.max(0, Number(s.votes || 0)),
-      }))
-    );
+    await syncCandidateVoteScoresToSupabase(scores);
   }
   if (ec8aDoc) {
     await syncEc8aDocumentToSupabase(ec8aDoc);
   }
 }
 
-export async function syncEc8aDocumentToSupabase(doc: Ec8aDocumentRecord): Promise<void> {
+export async function syncEc8aDocumentToSupabase(
+  doc: Ec8aDocumentRecord,
+  options?: {
+    masterState?: ElectionDatabaseState;
+    agentRecord?: StoredAgentRecord;
+    knownElectionIds?: Set<string>;
+  }
+): Promise<void> {
   if (!isSupabaseDbReady()) return;
-  await supabaseUpsert('ec8a_documents', {
+  const row = {
     id: doc.id,
     report_id: doc.reportId,
     agent_id: nullableText(doc.agentId),
@@ -1196,7 +1308,23 @@ export async function syncEc8aDocumentToSupabase(doc: Ec8aDocumentRecord): Promi
     review_notes: nullableText(doc.reviewNotes),
     reviewed_by: nullableText(doc.reviewedBy),
     reviewed_at: coerceIsoTimestamp(doc.reviewedAt, false),
-  });
+  };
+  try {
+    await supabaseUpsert('ec8a_documents', row);
+  } catch (err) {
+    if (err instanceof SupabaseOperationError && err.code === '23503') {
+      const detailText = `${err.pgMessage} ${err.details || ''}`.toLowerCase();
+      if (detailText.includes('election_id') && options?.masterState) {
+        await syncElectionMasterToSupabase(options.masterState);
+      }
+      if (detailText.includes('agent_id') && options?.agentRecord) {
+        await syncAgentToSupabase(options.agentRecord, undefined, options?.knownElectionIds);
+      }
+      await supabaseUpsert('ec8a_documents', row);
+      return;
+    }
+    throw err;
+  }
 }
 
 export async function syncElectionIncidentToSupabase(inc: {
@@ -1369,44 +1497,316 @@ export async function deleteBackupFromSupabase(id: string): Promise<void> {
   await supabaseDeleteEq('portal_backups', 'id', id);
 }
 
-// ==================== FULL AUTHORITATIVE COLD-START HYDRATION ====================
+// ==================== TARGETED LIVE AUTHORITATIVE DOMAIN READERS ====================
 
-export async function loadFullPortalStateFromSupabase(): Promise<HydratedPortalState> {
-  const [
-    settingsRows,
-    projectRows,
-    legislativeRows,
-    programRows,
-    newsRows,
-    galleryRows,
-    contactRows,
-    applicationRows,
-    petitionRows,
-    draftRows,
-    topicRows,
-    topicCommentRows,
-    engagementRows,
-    mediaCommentRows,
-    analyticsDailyRows,
-    analyticsEventRows,
-  ] = await Promise.all([
-    supabaseSelectAll<Record<string, unknown>>('portal_settings'),
-    supabaseSelectAll<Record<string, unknown>>('projects', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('legislative_records', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('empowerment_programs', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('news_articles', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('gallery_items', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('contact_submissions', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('program_applications', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('citizen_petitions', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('application_drafts', 'order=updated_at.desc'),
+export async function fetchPortalSettingsMapFromSupabase(): Promise<Map<string, Record<string, unknown>>> {
+  const settingsRows = await supabaseSelectAll<Record<string, unknown>>('portal_settings');
+  const map = new Map<string, Record<string, unknown>>();
+  for (const row of settingsRows) {
+    if (typeof row.key === 'string' && row.payload && typeof row.payload === 'object') {
+      map.set(row.key, row.payload as Record<string, unknown>);
+    }
+  }
+  return map;
+}
+
+export async function fetchProjectsFromSupabase(): Promise<Project[]> {
+  const rows = await supabaseSelectAll<Record<string, unknown>>('projects', 'order=created_at.desc');
+  return rows.map(mapRowToProject);
+}
+
+export async function fetchLegislativeFromSupabase(): Promise<LegislativeRecord[]> {
+  const rows = await supabaseSelectAll<Record<string, unknown>>('legislative_records', 'order=created_at.desc');
+  return rows.map(mapRowToLegislative);
+}
+
+export async function fetchProgramsFromSupabase(): Promise<EmpowermentProgram[]> {
+  const rows = await supabaseSelectAll<Record<string, unknown>>('empowerment_programs', 'order=created_at.desc');
+  return rows.map(mapRowToProgram);
+}
+
+export async function fetchNewsFromSupabase(): Promise<NewsArticle[]> {
+  const rows = await supabaseSelectAll<Record<string, unknown>>('news_articles', 'order=created_at.desc');
+  return rows.map(mapRowToNews);
+}
+
+export async function fetchGalleryFromSupabase(): Promise<GalleryItem[]> {
+  const rows = await supabaseSelectAll<Record<string, unknown>>('gallery_items', 'order=created_at.desc');
+  return rows.map(mapRowToGallery);
+}
+
+export async function fetchContactsFromSupabase(): Promise<ContactSubmission[]> {
+  const rows = await supabaseSelectAll<Record<string, unknown>>('contact_submissions', 'order=created_at.desc');
+  return rows.map(mapRowToContact);
+}
+
+export async function fetchApplicationsFromSupabase(): Promise<ProgramApplication[]> {
+  const rows = await supabaseSelectAll<Record<string, unknown>>('program_applications', 'order=created_at.desc');
+  return rows.map(mapRowToApplication);
+}
+
+export async function fetchApplicationDraftByKeyFromSupabase(
+  draftKey: string
+): Promise<{ draftKey: string; programId: string; step: number; data: Record<string, unknown>; savedAt: string } | null> {
+  const rows = await supabaseSelectAll<Record<string, unknown>>(
+    'application_drafts',
+    `draft_key=eq.${encodeURIComponent(draftKey)}`
+  );
+  if (rows.length === 0) return null;
+  const d = rows[0];
+  return {
+    draftKey: cleanText(d.draft_key),
+    programId: cleanText(d.program_id),
+    step: Number(d.step || 1),
+    data: (d.data && typeof d.data === 'object' ? d.data : {}) as Record<string, unknown>,
+    savedAt: cleanText(d.updated_at, new Date().toISOString()),
+  };
+}
+
+export async function fetchPetitionsFromSupabase(): Promise<ProgramApplication[]> {
+  const rows = await supabaseSelectAll<Record<string, unknown>>('citizen_petitions', 'order=created_at.desc');
+  return rows.map(mapRowToPetition);
+}
+
+export async function fetchTownHallFromSupabase(): Promise<TownHallTopic[]> {
+  const [topicRows, topicCommentRows] = await Promise.all([
     supabaseSelectAll<Record<string, unknown>>('town_hall_topics', 'order=created_at.desc'),
     supabaseSelectAll<Record<string, unknown>>('town_hall_comments', 'order=created_at.asc'),
+  ]);
+  const commentsByTopic = new Map<string, TownHallTopic['comments']>();
+  for (const c of topicCommentRows) {
+    const topicId = cleanText(c.topic_id);
+    if (!topicId) continue;
+    const list = commentsByTopic.get(topicId) || [];
+    list.push({
+      id: cleanText(c.id),
+      author: cleanText(c.author),
+      text: cleanText(c.comment_text),
+      date: cleanText(c.comment_date),
+      isVerifiedConstituent: Boolean(c.is_verified_constituent),
+    });
+    commentsByTopic.set(topicId, list);
+  }
+  return topicRows.map((t) => {
+    const comments = commentsByTopic.get(cleanText(t.id)) || [];
+    return {
+      id: cleanText(t.id),
+      title: cleanText(t.title),
+      category: cleanText(t.category),
+      description: cleanText(t.description),
+      author: cleanText(t.author),
+      date: cleanText(t.topic_date),
+      votes: Number(t.votes || 0),
+      commentsCount: comments.length || Number(t.comments_count || 0),
+      status: cleanText(t.status, 'Open') as TownHallTopic['status'],
+      comments,
+    };
+  });
+}
+
+export async function fetchMediaEngagementFromSupabase(): Promise<Record<string, MediaEngagementItem>> {
+  const [engagementRows, mediaCommentRows] = await Promise.all([
     supabaseSelectAll<Record<string, unknown>>('media_engagement'),
     supabaseSelectAll<Record<string, unknown>>('media_comments', 'order=created_at.asc'),
+  ]);
+  const mediaCommentsByMedia = new Map<string, MediaEngagementItem['comments']>();
+  for (const mc of mediaCommentRows) {
+    const mId = cleanText(mc.media_id);
+    if (!mId) continue;
+    const list = mediaCommentsByMedia.get(mId) || [];
+    list.push({
+      id: cleanText(mc.id),
+      author: cleanText(mc.author),
+      ward: cleanText(mc.ward),
+      text: cleanText(mc.comment_text),
+      date: cleanText(mc.display_date),
+      likes: Number(mc.likes || 0),
+    });
+    mediaCommentsByMedia.set(mId, list);
+  }
+  const result: Record<string, MediaEngagementItem> = {};
+  for (const me of engagementRows) {
+    const mId = cleanText(me.media_id);
+    if (!mId) continue;
+    result[mId] = {
+      mediaId: mId,
+      views: Number(me.views || 0),
+      likes: Number(me.likes || 0),
+      updatedAt: cleanText(me.updated_at, new Date().toISOString()),
+      comments: mediaCommentsByMedia.get(mId) || [],
+    };
+  }
+  return result;
+}
+
+export async function fetchAnalyticsFromSupabase(): Promise<AnalyticsStateShape | null> {
+  const [settingsRows, analyticsDailyRows, analyticsEventRows] = await Promise.all([
+    supabaseSelectAll<Record<string, unknown>>('portal_settings', 'key=eq.analytics_meta'),
     supabaseSelectAll<Record<string, unknown>>('site_analytics_daily', 'order=date_key.desc'),
     supabaseSelectAll<Record<string, unknown>>('site_analytics_events', 'order=created_at.desc'),
   ]);
+  const analyticsMeta = (settingsRows[0]?.payload && typeof settingsRows[0].payload === 'object'
+    ? settingsRows[0].payload
+    : undefined) as Record<string, unknown> | undefined;
+  if (!analyticsMeta && analyticsDailyRows.length === 0 && analyticsEventRows.length === 0) {
+    return null;
+  }
+  const dailyVisits: AnalyticsStateShape['dailyVisits'] = {};
+  for (const row of analyticsDailyRows) {
+    const dateKey = cleanText(row.date_key);
+    if (!dateKey) continue;
+    dailyVisits[dateKey] = {
+      date: dateKey,
+      views: Number(row.views || 0),
+      visits: Number(row.visits || 0),
+    };
+  }
+  return {
+    baselineDate: cleanText(analyticsMeta?.baselineDate, new Date().toISOString()),
+    totalPageViews: Number(analyticsMeta?.totalPageViews || 0),
+    totalVisits: Number(analyticsMeta?.totalVisits || 0),
+    uniqueVisitors: Array.isArray(analyticsMeta?.uniqueVisitors) ? (analyticsMeta.uniqueVisitors as string[]) : [],
+    topPages: (analyticsMeta?.topPages && typeof analyticsMeta?.topPages === 'object'
+      ? analyticsMeta.topPages
+      : {}) as AnalyticsStateShape['topPages'],
+    deviceCategories: (analyticsMeta?.deviceCategories && typeof analyticsMeta?.deviceCategories === 'object'
+      ? analyticsMeta.deviceCategories
+      : { desktop: 0, mobile: 0, tablet: 0 }) as AnalyticsStateShape['deviceCategories'],
+    trafficSources: (analyticsMeta?.trafficSources && typeof analyticsMeta?.trafficSources === 'object'
+      ? analyticsMeta.trafficSources
+      : {}) as Record<string, number>,
+    dailyVisits,
+    recentActivity:
+      analyticsEventRows.length > 0
+        ? analyticsEventRows.slice(0, 50).map((ev) => ({
+            id: cleanText(ev.id),
+            path: cleanText(ev.path),
+            title: cleanText(ev.title),
+            timestamp: cleanText(ev.created_at, new Date().toISOString()),
+            device: normalizeDevice(ev.device),
+            source: cleanText(ev.source, 'Direct'),
+            visitorIdShort: cleanText(ev.visitor_id_short),
+          }))
+        : Array.isArray(analyticsMeta?.recentActivity)
+          ? (analyticsMeta.recentActivity as AnalyticsStateShape['recentActivity'])
+          : [],
+  };
+}
+
+// ==================== FULL AUTHORITATIVE COLD-START HYDRATION ====================
+
+interface SafeSelectResult<T> {
+  table: string;
+  ok: boolean;
+  rows: T[];
+  detail?: string;
+}
+
+async function safeSelectAll<T = Record<string, unknown>>(
+  table: string,
+  extraQuery = ''
+): Promise<SafeSelectResult<T>> {
+  try {
+    const rows = await supabaseSelectAll<T>(table, extraQuery);
+    return { table, ok: true, rows };
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const codePart = err.code ? ` code=${err.code}` : '';
+      const hintPart = err.hint ? ` hint=${err.hint}` : '';
+      return {
+        table,
+        ok: false,
+        rows: [],
+        detail: `${table}: HTTP ${err.status}${codePart} (${err.pgMessage})${hintPart}`,
+      };
+    }
+    const msg = err instanceof Error ? err.message : 'Unknown error reading table.';
+    recordPersistenceError({
+      operation: 'SELECT',
+      table,
+      status: 500,
+      message: msg,
+    });
+    return {
+      table,
+      ok: false,
+      rows: [],
+      detail: `${table}: ${msg}`,
+    };
+  }
+}
+
+function collectFailedTables(results: Array<SafeSelectResult<unknown>>): {
+  failedTables: string[];
+  failedDetails: string[];
+} {
+  const failedTables: string[] = [];
+  const failedDetails: string[] = [];
+  for (const r of results) {
+    if (!r.ok) {
+      failedTables.push(r.table);
+      if (r.detail) failedDetails.push(r.detail);
+    }
+  }
+  return { failedTables, failedDetails };
+}
+
+export async function loadFullPortalStateFromSupabase(): Promise<HydratedPortalState> {
+  const results = await Promise.all([
+    safeSelectAll<Record<string, unknown>>('portal_settings'),
+    safeSelectAll<Record<string, unknown>>('projects', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('legislative_records', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('empowerment_programs', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('news_articles', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('gallery_items', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('contact_submissions', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('program_applications', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('citizen_petitions', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('application_drafts', 'order=updated_at.desc'),
+    safeSelectAll<Record<string, unknown>>('town_hall_topics', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('town_hall_comments', 'order=created_at.asc'),
+    safeSelectAll<Record<string, unknown>>('media_engagement'),
+    safeSelectAll<Record<string, unknown>>('media_comments', 'order=created_at.asc'),
+    safeSelectAll<Record<string, unknown>>('site_analytics_daily', 'order=date_key.desc'),
+    safeSelectAll<Record<string, unknown>>('site_analytics_events', 'order=created_at.desc'),
+  ]);
+
+  const [
+    settingsRes,
+    projectRes,
+    legislativeRes,
+    programRes,
+    newsRes,
+    galleryRes,
+    contactRes,
+    applicationRes,
+    petitionRes,
+    draftRes,
+    topicRes,
+    topicCommentRes,
+    engagementRes,
+    mediaCommentRes,
+    analyticsDailyRes,
+    analyticsEventRes,
+  ] = results;
+
+  const settingsRows = settingsRes.rows;
+  const projectRows = projectRes.rows;
+  const legislativeRows = legislativeRes.rows;
+  const programRows = programRes.rows;
+  const newsRows = newsRes.rows;
+  const galleryRows = galleryRes.rows;
+  const contactRows = contactRes.rows;
+  const applicationRows = applicationRes.rows;
+  const petitionRows = petitionRes.rows;
+  const draftRows = draftRes.rows;
+  const topicRows = topicRes.rows;
+  const topicCommentRows = topicCommentRes.rows;
+  const engagementRows = engagementRes.rows;
+  const mediaCommentRows = mediaCommentRes.rows;
+  const analyticsDailyRows = analyticsDailyRes.rows;
+  const analyticsEventRows = analyticsEventRes.rows;
+  const { failedTables, failedDetails } = collectFailedTables(results);
 
   const settingsMap = new Map<string, Record<string, unknown>>();
   for (const row of settingsRows) {
@@ -1553,71 +1953,84 @@ export async function loadFullPortalStateFromSupabase(): Promise<HydratedPortalS
     applicationDrafts,
     townHallTopics,
     mediaEngagement,
+    failedTables,
+    failedDetails,
   };
 }
 
-export async function pushInitialPortalStateToSupabase(state: {
-  stats: PortalStatsPayload;
-  translations: Translations;
-  projects: Project[];
-  legislative: LegislativeRecord[];
-  programs: EmpowermentProgram[];
-  news: NewsArticle[];
-  gallery: GalleryItem[];
-  contacts: ContactSubmission[];
-  applications: ProgramApplication[];
-  petitions: ProgramApplication[];
-  townHallTopics: TownHallTopic[];
-  mediaEngagement: Record<string, MediaEngagementItem>;
-  analytics: AnalyticsStateShape;
-}): Promise<void> {
+export async function pushInitialPortalStateToSupabase(
+  state: {
+    stats: PortalStatsPayload;
+    translations: Translations;
+    projects: Project[];
+    legislative: LegislativeRecord[];
+    programs: EmpowermentProgram[];
+    news: NewsArticle[];
+    gallery: GalleryItem[];
+    contacts: ContactSubmission[];
+    applications: ProgramApplication[];
+    petitions: ProgramApplication[];
+    townHallTopics: TownHallTopic[];
+    mediaEngagement: Record<string, MediaEngagementItem>;
+    analytics: AnalyticsStateShape;
+  },
+  options?: { onlyInsertMissing?: boolean }
+): Promise<void> {
   if (!isSupabaseDbReady()) return;
+  const onlyInsertMissing = Boolean(options?.onlyInsertMissing);
+  const writeFn = onlyInsertMissing ? supabaseInsertIfMissing : supabaseUpsert;
 
-  await syncPortalSettingToSupabase('stats', state.stats, 'seed');
-  await syncPortalSettingToSupabase('translations', state.translations, 'seed');
+  await syncPortalSettingToSupabase('stats', state.stats, 'seed', onlyInsertMissing);
+  await syncPortalSettingToSupabase('translations', state.translations, 'seed', onlyInsertMissing);
 
   if (state.projects.length > 0) {
-    await supabaseUpsert('projects', state.projects.map(mapProjectToRow));
+    await writeFn('projects', state.projects.map(mapProjectToRow));
   }
   if (state.legislative.length > 0) {
-    await supabaseUpsert('legislative_records', state.legislative.map(mapLegislativeToRow));
+    await writeFn('legislative_records', state.legislative.map(mapLegislativeToRow));
   }
   if (state.programs.length > 0) {
-    await supabaseUpsert('empowerment_programs', state.programs.map(mapProgramToRow));
+    await writeFn('empowerment_programs', state.programs.map(mapProgramToRow));
   }
   if (state.news.length > 0) {
-    await supabaseUpsert('news_articles', state.news.map(mapNewsToRow));
+    await writeFn('news_articles', state.news.map(mapNewsToRow));
   }
   if (state.gallery.length > 0) {
-    await supabaseUpsert('gallery_items', state.gallery.map(mapGalleryToRow));
+    await writeFn('gallery_items', state.gallery.map(mapGalleryToRow));
   }
   if (state.contacts.length > 0) {
-    await supabaseUpsert('contact_submissions', state.contacts.map(mapContactToRow));
+    await writeFn('contact_submissions', state.contacts.map(mapContactToRow));
   }
   const progIds = new Set(state.programs.map((p) => p.id));
   if (state.applications.length > 0) {
-    await supabaseUpsert('program_applications', state.applications.map((a) => mapApplicationToRow(a, progIds)));
+    await writeFn('program_applications', state.applications.map((a) => mapApplicationToRow(a, progIds)));
   }
   if (state.petitions.length > 0) {
-    await supabaseUpsert('citizen_petitions', state.petitions.map(mapPetitionToRow));
+    await writeFn('citizen_petitions', state.petitions.map(mapPetitionToRow));
   }
   for (const t of state.townHallTopics) {
-    await syncTopicToSupabase(t);
+    await syncTopicToSupabase(t, onlyInsertMissing);
   }
   for (const me of Object.values(state.mediaEngagement)) {
-    await syncMediaEngagementToSupabase(me);
+    await syncMediaEngagementToSupabase(me, onlyInsertMissing);
   }
-  await syncAnalyticsToSupabase(state.analytics);
-  await syncPortalSettingToSupabase('portal_seeded_v1', { seeded: true, seededAt: new Date().toISOString() }, 'seed');
+  await syncAnalyticsToSupabase(state.analytics, onlyInsertMissing);
+  await syncPortalSettingToSupabase('portal_seeded_v1', { seeded: true, seededAt: new Date().toISOString() }, 'seed', onlyInsertMissing);
 }
 
 export async function loadAuthStateFromSupabase(): Promise<HydratedAuthState> {
-  const [userRows, logRows, ipRows, settingsRows] = await Promise.all([
-    supabaseSelectAll<Record<string, unknown>>('admin_users'),
-    supabaseSelectAll<Record<string, unknown>>('auth_audit_logs', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('blocked_ips'),
-    supabaseSelectAll<Record<string, unknown>>('portal_settings', 'key=eq.security_state'),
+  const results = await Promise.all([
+    safeSelectAll<Record<string, unknown>>('admin_users'),
+    safeSelectAll<Record<string, unknown>>('auth_audit_logs', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('blocked_ips'),
+    safeSelectAll<Record<string, unknown>>('portal_settings', 'key=eq.security_state'),
   ]);
+  const [userRes, logRes, ipRes, settingsRes] = results;
+  const userRows = userRes.rows;
+  const logRows = logRes.rows;
+  const ipRows = ipRes.rows;
+  const settingsRows = settingsRes.rows;
+  const { failedTables, failedDetails } = collectFailedTables(results);
 
   const secPayload = (settingsRows[0]?.payload && typeof settingsRows[0].payload === 'object'
     ? settingsRows[0].payload
@@ -1643,47 +2056,73 @@ export async function loadAuthStateFromSupabase(): Promise<HydratedAuthState> {
     })),
     bootstrapClaimed: Boolean(secPayload.bootstrapClaimed),
     emergencyLockdown: Boolean(secPayload.emergencyLockdown),
+    failedTables,
+    failedDetails,
   };
 }
 
-export async function loadElectionStateFromSupabase(): Promise<Partial<ElectionDatabaseState>> {
-  const [
-    electionsRows,
-    partyRows,
-    candidateRows,
-    lgaRows,
-    wardRows,
-    puRows,
-    agentRows,
-    assignmentRows,
-    cardRows,
-    reportRows,
-    scoreRows,
-    ec8aRows,
-    incidentRows,
-    notifRows,
-    verifRows,
-    auditRows,
-  ] = await Promise.all([
-    supabaseSelectAll<Record<string, unknown>>('elections'),
-    supabaseSelectAll<Record<string, unknown>>('political_parties'),
-    supabaseSelectAll<Record<string, unknown>>('candidates'),
-    supabaseSelectAll<Record<string, unknown>>('lgas'),
-    supabaseSelectAll<Record<string, unknown>>('wards'),
-    supabaseSelectAll<Record<string, unknown>>('polling_units'),
-    supabaseSelectAll<Record<string, unknown>>('polling_unit_agents', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('agent_assignments'),
-    supabaseSelectAll<Record<string, unknown>>('agent_id_cards', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('election_reports', 'order=submitted_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('candidate_vote_scores'),
-    supabaseSelectAll<Record<string, unknown>>('ec8a_documents', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('election_incidents', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('notifications', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('verification_records', 'order=created_at.desc'),
-    supabaseSelectAll<Record<string, unknown>>('election_audit_logs', 'order=created_at.desc'),
+export async function loadElectionStateFromSupabase(): Promise<
+  Partial<ElectionDatabaseState> & { failedTables?: string[]; failedDetails?: string[] }
+> {
+  const results = await Promise.all([
+    safeSelectAll<Record<string, unknown>>('elections'),
+    safeSelectAll<Record<string, unknown>>('political_parties'),
+    safeSelectAll<Record<string, unknown>>('candidates'),
+    safeSelectAll<Record<string, unknown>>('lgas'),
+    safeSelectAll<Record<string, unknown>>('wards'),
+    safeSelectAll<Record<string, unknown>>('polling_units'),
+    safeSelectAll<Record<string, unknown>>('polling_unit_agents', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('agent_assignments'),
+    safeSelectAll<Record<string, unknown>>('agent_id_cards', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('election_reports', 'order=submitted_at.desc'),
+    safeSelectAll<Record<string, unknown>>('candidate_vote_scores'),
+    safeSelectAll<Record<string, unknown>>('ec8a_documents', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('election_incidents', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('notifications', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('verification_records', 'order=created_at.desc'),
+    safeSelectAll<Record<string, unknown>>('election_audit_logs', 'order=created_at.desc'),
   ]);
 
+  const [
+    electionsRes,
+    partyRes,
+    candidateRes,
+    lgaRes,
+    wardRes,
+    puRes,
+    agentRes,
+    assignmentRes,
+    cardRes,
+    reportRes,
+    scoreRes,
+    ec8aRes,
+    incidentRes,
+    notifRes,
+    verifRes,
+    auditRes,
+  ] = results;
+
+  const electionsRows = electionsRes.rows;
+  const partyRows = partyRes.rows;
+  const candidateRows = candidateRes.rows;
+  const lgaRows = lgaRes.rows;
+  const wardRows = wardRes.rows;
+  const puRows = puRes.rows;
+  const agentRows = agentRes.rows;
+  const assignmentRows = assignmentRes.rows;
+  const cardRows = cardRes.rows;
+  const reportRows = reportRes.rows;
+  const scoreRows = scoreRes.rows;
+  const ec8aRows = ec8aRes.rows;
+  const incidentRows = incidentRes.rows;
+  const notifRows = notifRes.rows;
+  const verifRows = verifRes.rows;
+  const auditRows = auditRes.rows;
+  const { failedTables, failedDetails } = collectFailedTables(results);
+
   return {
+    failedTables,
+    failedDetails,
     elections: electionsRows.map((r): ElectionRecord => ({
       id: cleanText(r.id),
       title: cleanText(r.title),
@@ -1785,25 +2224,33 @@ export async function loadElectionStateFromSupabase(): Promise<Partial<ElectionD
       createdAt: cleanText(r.created_at),
       updatedAt: cleanText(r.updated_at),
     })),
-    electionIncidents: incidentRows.map((r) => ({
-      id: cleanText(r.id),
-      agentId: cleanText(r.agent_id),
-      linkId: cleanText(r.agent_id),
-      agentName: 'Polling Unit Agent',
-      pollingUnitCode: cleanText(r.polling_unit_code),
-      pollingUnitName: cleanText(r.polling_unit_name),
-      ward: cleanText(r.ward),
-      localGovernment: cleanText(r.local_government),
-      category: cleanText(r.category),
-      severity: cleanText(r.severity, 'Medium') as ElectionDatabaseState['electionIncidents'][number]['severity'],
-      description: cleanText(r.description),
-      status: cleanText(r.status, 'OPEN') as ElectionDatabaseState['electionIncidents'][number]['status'],
-      ...(r.admin_response ? { adminResponse: cleanText(r.admin_response) } : {}),
-      ...(r.responded_by ? { respondedBy: cleanText(r.responded_by), adminRespondedBy: cleanText(r.responded_by) } : {}),
-      ...(r.responded_at ? { respondedAt: cleanText(r.responded_at), adminRespondedAt: cleanText(r.responded_at) } : {}),
-      createdAt: cleanText(r.created_at),
-      submittedAt: cleanText(r.created_at),
-    })),
+    electionIncidents: incidentRows.map((r) => {
+      const aId = cleanText(r.agent_id);
+      const matchedAgent = agentRows.find((ag) => cleanText(ag.id) === aId);
+      const agentDisplayName = matchedAgent
+        ? cleanText(matchedAgent.full_name || matchedAgent.agent_name, 'Polling Unit Agent')
+        : 'Polling Unit Agent';
+      const agentLinkToken = matchedAgent ? cleanText(matchedAgent.token || matchedAgent.unique_token, aId) : aId;
+      return {
+        id: cleanText(r.id),
+        agentId: aId,
+        linkId: agentLinkToken,
+        agentName: agentDisplayName,
+        pollingUnitCode: cleanText(r.polling_unit_code),
+        pollingUnitName: cleanText(r.polling_unit_name),
+        ward: cleanText(r.ward),
+        localGovernment: cleanText(r.local_government),
+        category: cleanText(r.category),
+        severity: cleanText(r.severity, 'Medium') as ElectionDatabaseState['electionIncidents'][number]['severity'],
+        description: cleanText(r.description),
+        status: cleanText(r.status, 'OPEN') as ElectionDatabaseState['electionIncidents'][number]['status'],
+        ...(r.admin_response ? { adminResponse: cleanText(r.admin_response) } : {}),
+        ...(r.responded_by ? { respondedBy: cleanText(r.responded_by), adminRespondedBy: cleanText(r.responded_by) } : {}),
+        ...(r.responded_at ? { respondedAt: cleanText(r.responded_at), adminRespondedAt: cleanText(r.responded_at) } : {}),
+        createdAt: cleanText(r.created_at),
+        submittedAt: cleanText(r.created_at),
+      };
+    }),
     notifications: notifRows.map((r): NotificationRecord => ({
       id: cleanText(r.id),
       recipientId: cleanText(r.recipient_id),
@@ -1840,15 +2287,20 @@ export async function loadElectionStateFromSupabase(): Promise<Partial<ElectionD
   };
 }
 
-export async function pushFullElectionStateToSupabase(state: ElectionDatabaseState): Promise<void> {
+export async function pushFullElectionStateToSupabase(
+  state: ElectionDatabaseState,
+  options?: { onlyInsertMissing?: boolean }
+): Promise<void> {
   if (!isSupabaseDbReady()) return;
-  await syncElectionMasterToSupabase(state);
+  const onlyInsertMissing = Boolean(options?.onlyInsertMissing);
+  const writeFn = onlyInsertMissing ? supabaseInsertIfMissing : supabaseUpsert;
+  await syncElectionMasterToSupabase(state, onlyInsertMissing);
   const elecIds = new Set(state.elections.map((e) => e.id));
   if (state.agents.length > 0) {
-    await supabaseUpsert('polling_unit_agents', state.agents.map((a) => mapAgentToRow(a, elecIds)));
+    await writeFn('polling_unit_agents', state.agents.map((a) => mapAgentToRow(a, elecIds)));
   }
   if (state.agentAssignments.length > 0) {
-    await supabaseUpsert(
+    await writeFn(
       'agent_assignments',
       state.agentAssignments.map((a) => ({
         id: a.id,
@@ -1862,8 +2314,8 @@ export async function pushFullElectionStateToSupabase(state: ElectionDatabaseSta
     );
   }
   if (state.agentIdCards.length > 0) {
-    await supabaseUpsert('agent_id_cards', state.agentIdCards.map(mapIdCardToRow));
-    await supabaseUpsert(
+    await writeFn('agent_id_cards', state.agentIdCards.map(mapIdCardToRow));
+    await writeFn(
       'agent_card_verifications',
       state.agentIdCards.map(mapIdCardToVerificationRow),
       'token'
@@ -1872,13 +2324,13 @@ export async function pushFullElectionStateToSupabase(state: ElectionDatabaseSta
   const agentIds = new Set(state.agents.map((a) => a.id));
   const defaultElecId = state.elections[0]?.id || 'elec-2026-yabo-shagari';
   if (state.electionReports.length > 0) {
-    await supabaseUpsert(
+    await writeFn(
       'election_reports',
       state.electionReports.map((r) => mapElectionReportToRow(r as unknown as Record<string, unknown>, agentIds, defaultElecId))
     );
   }
   if (state.candidateVoteScores.length > 0) {
-    await supabaseUpsert(
+    await writeFn(
       'candidate_vote_scores',
       state.candidateVoteScores.map((s) => ({
         id: s.id,
@@ -1891,7 +2343,7 @@ export async function pushFullElectionStateToSupabase(state: ElectionDatabaseSta
     );
   }
   if (state.ec8aDocuments.length > 0) {
-    await supabaseUpsert(
+    await writeFn(
       'ec8a_documents',
       state.ec8aDocuments.map((doc) => ({
         id: doc.id,
@@ -1913,7 +2365,7 @@ export async function pushFullElectionStateToSupabase(state: ElectionDatabaseSta
     );
   }
   if (state.electionIncidents.length > 0) {
-    await supabaseUpsert(
+    await writeFn(
       'election_incidents',
       state.electionIncidents.map((inc) => ({
         id: inc.id,
@@ -1934,7 +2386,7 @@ export async function pushFullElectionStateToSupabase(state: ElectionDatabaseSta
     );
   }
   if (state.notifications.length > 0) {
-    await supabaseUpsert(
+    await writeFn(
       'notifications',
       state.notifications.slice(0, 200).map((n) => ({
         id: n.id,
@@ -1949,7 +2401,7 @@ export async function pushFullElectionStateToSupabase(state: ElectionDatabaseSta
     );
   }
   if (state.verificationRecords.length > 0) {
-    await supabaseUpsert(
+    await writeFn(
       'verification_records',
       state.verificationRecords.slice(0, 200).map((v) => ({
         id: v.id,
@@ -1964,7 +2416,7 @@ export async function pushFullElectionStateToSupabase(state: ElectionDatabaseSta
     );
   }
   if (state.auditLogs.length > 0) {
-    await supabaseUpsert(
+    await writeFn(
       'election_audit_logs',
       state.auditLogs.slice(0, 200).map((a) => ({
         id: a.id,
