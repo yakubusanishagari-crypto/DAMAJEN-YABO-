@@ -730,12 +730,18 @@ export class ElectionBackendStore {
     );
     const existingIncidentsById = new Map(this.state.electionIncidents.map((inc) => [inc.id, inc]));
 
+    const localAgentsById = new Map(this.state.agents.map((a) => [a.id, a]));
     const enrichedAgents: StoredAgentRecord[] = agentsList.map((ag) => {
       const card = cardsByAgentId.get(ag.id);
+      const localMatch = localAgentsById.get(ag.id);
       return {
         ...ag,
         token: ag.token || ag.uniqueToken,
         wardName: ag.wardName || ag.ward,
+        passwordHash: !ag.passwordHash && localMatch?.passwordHash ? localMatch.passwordHash : ag.passwordHash,
+        passwordSalt: !ag.passwordSalt && localMatch?.passwordSalt ? localMatch.passwordSalt : ag.passwordSalt,
+        encryptedPassword: !ag.encryptedPassword && localMatch?.encryptedPassword ? localMatch.encryptedPassword : ag.encryptedPassword,
+        passwordUpdatedAt: ag.passwordUpdatedAt || localMatch?.passwordUpdatedAt,
         ...(card?.history && !ag.idCardHistory ? { idCardHistory: card.history } : {}),
       };
     });
@@ -1201,7 +1207,10 @@ async function requireAgentAuth(req: express.Request, res: express.Response, nex
 
 async function provisionAgentSupabaseSession(agent: StoredAgentRecord, plainPassword?: string) {
   if (!isSupabaseConfigured()) return null;
-  const loginEmail = (agent.email || `${agent.id}@agents.danmajeyabo.local`).trim().toLowerCase();
+  const adminEmails = new Set(authEngine.listUsers().map(u => u.email.trim().toLowerCase()));
+  const agentEmailLower = (agent.email || '').trim().toLowerCase();
+  const isColliding = agentEmailLower && adminEmails.has(agentEmailLower);
+  const loginEmail = (isColliding || !agent.email ? `${agent.id}@agents.danmajeyabo.local` : agent.email).trim().toLowerCase();
   const effectivePwd = plainPassword || decryptAdminSecret(agent.encryptedPassword) || agent.password;
   if (!effectivePwd) return null;
   try {
@@ -1563,7 +1572,20 @@ export function mountElectionRoutes(app: express.Application) {
       (matched.password && matched.password === rawPassword) ||
       (isSeededInitial && !matched.passwordUpdatedAt && rawPassword.toUpperCase() === MASTER_CAMPAIGN_KEY);
 
-    if (!pwdValid) {
+    let supaAuthValid = false;
+    if (!pwdValid && isSupabaseConfigured()) {
+      const adminEmails = new Set(authEngine.listUsers().map(u => u.email.trim().toLowerCase()));
+      const agentEmailLower = (matched.email || '').trim().toLowerCase();
+      const isColliding = agentEmailLower && adminEmails.has(agentEmailLower);
+      const loginEmail = (isColliding || !matched.email ? `${matched.id}@agents.danmajeyabo.local` : matched.email).trim().toLowerCase();
+      const supaRes = await supabaseAuthSignInPassword(loginEmail, rawPassword);
+      if (supaRes) {
+        supaAuthValid = true;
+      }
+    }
+
+    const pwdValidFinal = pwdValid || supaAuthValid;
+    if (!pwdValidFinal) {
       electionStore.logAudit({
         actorEmail: matched.token || matched.id,
         actorRole: 'Agent',
@@ -1578,6 +1600,16 @@ export function mountElectionRoutes(app: express.Application) {
         error: 'Incorrect Agent Password. Please check uppercase/lowercase characters or request a password reset from Admin.',
         code: 'INVALID_CREDENTIALS',
       });
+    }
+
+    if (supaAuthValid && (!matched.passwordHash || !matched.passwordSalt)) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      matched.passwordSalt = salt;
+      matched.passwordHash = hashPassword(rawPassword, salt);
+      matched.encryptedPassword = encryptAdminSecret(rawPassword);
+      matched.passwordUpdatedAt = new Date().toISOString();
+      electionStore.saveState();
+      await syncAgentToSupabase(matched).catch(() => undefined);
     }
 
     const supabaseSession = await provisionAgentSupabaseSession(matched, rawPassword);

@@ -313,8 +313,8 @@
       "name": "Town Hall Polling Unit 001",
       "code": "01/05/02/001",
       "registeredVoters": 1100,
-      "createdAt": "2026-12-24T14:48:24.302Z",
-      "updatedAt": "2026-12-24T14:48:24.302Z"
+      "createdAt": "2026-12-24T15:36:55.285Z",
+      "updatedAt": "2026-12-24T15:36:55.285Z"
     },
     {
       "id": "pu-2",
@@ -325,8 +325,8 @@
       "name": "Primary School Gate PU 002",
       "code": "01/05/02/002",
       "registeredVoters": 1100,
-      "createdAt": "2026-12-24T14:48:24.302Z",
-      "updatedAt": "2026-12-24T14:48:24.302Z"
+      "createdAt": "2026-12-24T15:36:55.285Z",
+      "updatedAt": "2026-12-24T15:36:55.285Z"
     },
     {
       "id": "pu-3",
@@ -337,8 +337,8 @@
       "name": "Market Square PU 001",
       "code": "01/05/01/001",
       "registeredVoters": 1100,
-      "createdAt": "2026-12-24T14:48:24.302Z",
-      "updatedAt": "2026-12-24T14:48:24.302Z"
+      "createdAt": "2026-12-24T15:36:55.285Z",
+      "updatedAt": "2026-12-24T15:36:55.285Z"
     },
     {
       "id": "pu-4",
@@ -349,8 +349,8 @@
       "name": "Dispensary PU 003",
       "code": "01/05/03/003",
       "registeredVoters": 1100,
-      "createdAt": "2026-12-24T14:48:24.302Z",
-      "updatedAt": "2026-12-24T14:48:24.302Z"
+      "createdAt": "2026-12-24T15:36:55.285Z",
+      "updatedAt": "2026-12-24T15:36:55.285Z"
     },
     {
       "id": "pu-5",
@@ -361,73 +361,46 @@
       "name": "Magajin Gari Open Space",
       "code": "01/06/01/001",
       "registeredVoters": 1100,
-      "createdAt": "2026-12-24T14:48:24.302Z",
-      "updatedAt": "2026-12-24T14:48:24.302Z"
+      "createdAt": "2026-12-24T15:36:55.285Z",
+      "updatedAt": "2026-12-24T15:36:55.285Z"
     }
   ],
   "agents": [
     {
       "id": "ag-mxyk9nco",
-      "uniqueToken": "shagari-13ba",
-      "token": "shagari-13ba",
-      "password": "",
-      "passwordHash": "27abcf18624e101fb1767e0a6ec40b531bfbf6d098c9b723d8465936cda6bd2395f7f4ec9bcd2b862645b8cab050a6cfa5d8583b05bd9bfc3bb1248846637eab",
-      "passwordSalt": "6aa670a9fd35f419ee145fe6556d6824",
+      "electionId": "elec-2026-yabo-shagari",
+      "agentName": "Yakubu Sani",
+      "fullName": "Yakubu Sani",
+      "gender": "Male",
+      "phone": "09039692811",
+      "email": "yakubusanishagari@gmail.com",
       "localGovernment": "shagari",
       "ward": "Shagari",
       "wardName": "Shagari",
       "pollingUnitName": "Kaneuri area shagari",
       "pollingUnitCode": "001",
-      "agentName": "Yakubu Sani",
-      "phone": "09039692811",
+      "uniqueToken": "shagari-13ba",
+      "token": "shagari-13ba",
+      "password": "",
       "partyName": "ADC",
       "designation": "Polling Unit Agent",
-      "status": "VERIFIED",
-      "isUsed": false,
-      "idCardStatus": "APPROVED",
-      "electionId": "elec-2026-yabo-shagari",
-      "createdAt": "12/22/2026, 10:28:39 AM",
-      "updatedAt": "2026-12-22T11:00:33.770Z",
-      "fullName": "Yakubu Sani",
-      "gender": "Male",
       "dateOfBirth": "2026-12-22",
-      "email": "yakubusanishagari@gmail.com",
       "nin": "12553480908",
       "votersCardNumber": "12553480908",
       "residentialAddress": "Kaneuri area shagari",
-      "emergencyContact": "",
       "passportPhotoUrl": "/api/files/upl_mxyl98dm_45123a0c31f8",
-      "idCardSubmittedAt": "12/22/2026, 10:57:16 AM",
-      "idCardAdminNotes": "Bulk verified and issued by Chief Administrator.",
+      "status": "VERIFIED",
+      "idCardStatus": "APPROVED",
       "idCardNumber": "DAN-SHA-9NCO",
-      "idCardHistory": [
-        {
-          "action": "ENROLLED_FOR_APPROVAL",
-          "timestamp": "12/22/2026, 10:57:16 AM",
-          "actor": "Yakubu Sani",
-          "note": "Submitted full credentials and passport photograph for Admin approval."
-        },
-        {
-          "action": "BULK_APPROVED_AND_ISSUED",
-          "timestamp": "12/22/2026, 10:57:56 AM",
-          "actor": "yakubusanishagari@gmail.com",
-          "note": "Bulk ID card issuance run."
-        },
-        {
-          "action": "APPROVED_AND_ISSUED",
-          "timestamp": "12/22/2026, 10:58:05 AM",
-          "actor": "yakubusanishagari@gmail.com",
-          "note": "Bulk verified and issued by Chief Administrator."
-        },
-        {
-          "action": "APPROVED_AND_ISSUED",
-          "timestamp": "12/22/2026, 11:00:33 AM",
-          "actor": "yakubusanishagari@gmail.com",
-          "note": "Bulk verified and issued by Chief Administrator."
-        }
-      ],
-      "idCardReviewedAt": "12/22/2026, 11:00:33 AM",
-      "idCardReviewedBy": "yakubusanishagari@gmail.com"
+      "idCardSubmittedAt": "2026-12-22T10:57:16+00:00",
+      "idCardReviewedAt": "2026-12-22T11:00:33+00:00",
+      "idCardReviewedBy": "yakubusanishagari@gmail.com",
+      "idCardAdminNotes": "Bulk verified and issued by Chief Administrator.",
+      "isUsed": false,
+      "passwordUpdatedAt": "2026-12-24T15:29:11.63+00:00",
+      "createdAt": "2026-12-22T10:28:39+00:00",
+      "updatedAt": "2026-12-24T15:29:12.64246+00:00",
+      "ownerUid": "4a5ccef4-735e-4a3b-b547-0c0b7c52e2e0"
     },
     {
       "id": "ag-1",
@@ -554,8 +527,8 @@
       "wardId": "ward-yabo-1",
       "pollingUnitId": "pu-1",
       "status": "ACTIVE",
-      "createdAt": "2026-12-24T14:48:24.302Z",
-      "updatedAt": "2026-12-24T14:48:24.302Z"
+      "createdAt": "2026-12-24T15:36:55.285Z",
+      "updatedAt": "2026-12-24T15:36:55.285Z"
     },
     {
       "id": "assign-ag-2",
@@ -565,8 +538,8 @@
       "wardId": "ward-yabo-1",
       "pollingUnitId": "pu-2",
       "status": "ACTIVE",
-      "createdAt": "2026-12-24T14:48:24.302Z",
-      "updatedAt": "2026-12-24T14:48:24.302Z"
+      "createdAt": "2026-12-24T15:36:55.285Z",
+      "updatedAt": "2026-12-24T15:36:55.285Z"
     },
     {
       "id": "assign-ag-3",
@@ -576,8 +549,8 @@
       "wardId": "ward-yabo-2",
       "pollingUnitId": "pu-3",
       "status": "ACTIVE",
-      "createdAt": "2026-12-24T14:48:24.302Z",
-      "updatedAt": "2026-12-24T14:48:24.302Z"
+      "createdAt": "2026-12-24T15:36:55.285Z",
+      "updatedAt": "2026-12-24T15:36:55.285Z"
     },
     {
       "id": "assign-ag-4",
@@ -587,8 +560,8 @@
       "wardId": "ward-yabo-3",
       "pollingUnitId": "pu-4",
       "status": "ACTIVE",
-      "createdAt": "2026-12-24T14:48:24.302Z",
-      "updatedAt": "2026-12-24T14:48:24.302Z"
+      "createdAt": "2026-12-24T15:36:55.285Z",
+      "updatedAt": "2026-12-24T15:36:55.285Z"
     },
     {
       "id": "assign-ag-5",
@@ -598,8 +571,8 @@
       "wardId": "ward-shagari-1",
       "pollingUnitId": "pu-5",
       "status": "ACTIVE",
-      "createdAt": "2026-12-24T14:48:24.302Z",
-      "updatedAt": "2026-12-24T14:48:24.302Z"
+      "createdAt": "2026-12-24T15:36:55.285Z",
+      "updatedAt": "2026-12-24T15:36:55.285Z"
     }
   ],
   "agentIdCards": [
@@ -928,6 +901,78 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "eaud_my1pw9f7_a86ad8",
+      "actorEmail": "shagari-13ba",
+      "actorRole": "Agent",
+      "action": "Agent Login Failed",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "WARNING",
+      "ip": "102.88.108.128",
+      "details": "Incorrect password entered for agent account.",
+      "createdAt": "2026-12-24T15:29:31.315+00:00"
+    },
+    {
+      "id": "eaud_my1pvuuf_0995f7",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Admin Reset Agent Password",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "SUCCESS",
+      "ip": "102.88.108.128",
+      "details": "Updated login password for agent shagari-13ba.",
+      "createdAt": "2026-12-24T15:29:12.423+00:00"
+    },
+    {
+      "id": "eaud_my1pchj8_e9bab2",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Admin Assigned Polling Unit Agent",
+      "entityType": "agent",
+      "entityId": "ag-my1pcadr-6939",
+      "status": "SUCCESS",
+      "ip": "102.88.108.128",
+      "details": "Created token shagari-fa8e (ACTIVE) for Yakubu Sani at Kaneuri area shagari.",
+      "createdAt": "2026-12-24T15:14:08.708+00:00"
+    },
+    {
+      "id": "eaud_my1p10zb_258d70",
+      "actorEmail": "shagari-13ba",
+      "actorRole": "Agent",
+      "action": "Agent Login Failed",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "WARNING",
+      "ip": "102.88.108.128",
+      "details": "Incorrect password entered for agent account.",
+      "createdAt": "2026-12-24T15:05:14.039+00:00"
+    },
+    {
+      "id": "eaud_my1ozyww_3701b5",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Admin Reset Agent Password",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "SUCCESS",
+      "ip": "102.88.108.128",
+      "details": "Updated login password for agent shagari-13ba.",
+      "createdAt": "2026-12-24T15:04:24.704+00:00"
+    },
+    {
+      "id": "eaud_my1oy3gu_fe6c2f",
+      "actorEmail": "shagari-13ba",
+      "actorRole": "Agent",
+      "action": "Agent Login Failed",
+      "entityType": "agent",
+      "entityId": "ag-mxyk9nco",
+      "status": "WARNING",
+      "ip": "102.88.108.128",
+      "details": "Incorrect password entered for agent account.",
+      "createdAt": "2026-12-24T15:02:57.294+00:00"
+    },
     {
       "id": "eaud_my1hm121_5ed892",
       "actorEmail": "shagari-13ba",
