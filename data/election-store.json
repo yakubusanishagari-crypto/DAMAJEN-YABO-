@@ -992,6 +992,18 @@
   ],
   "auditLogs": [
     {
+      "id": "eaud_my34660z_b5d7f7",
+      "actorEmail": "darulkhair6039@gmail.com",
+      "actorRole": "Agent",
+      "action": "Agent Login Failed",
+      "entityType": "agent",
+      "entityId": "ag-my2xpbul-fa97",
+      "status": "WARNING",
+      "ip": "102.91.77.69",
+      "details": "Incorrect password entered for agent account.",
+      "createdAt": "2026-12-25T14:56:54.275+00:00"
+    },
+    {
       "id": "eaud_my32siah_e4d5ff",
       "actorEmail": "yakubusanishagari@gmail.com",
       "actorRole": "Chief Administrator",

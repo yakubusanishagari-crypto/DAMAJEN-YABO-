@@ -1426,8 +1426,8 @@
   },
   "analytics": {
     "baselineDate": "2026-12-16T22:24:59.027Z",
-    "totalPageViews": 157,
-    "totalVisits": 22,
+    "totalPageViews": 161,
+    "totalVisits": 23,
     "uniqueVisitors": [
       "vis_gs72gkbh",
       "vis_1ghsszf6",
@@ -1457,14 +1457,15 @@
       "vis_ivdnhzuw",
       "vis_z2cvbqlf",
       "vis_mk5inlra",
-      "vis_7g37ujy7"
+      "vis_7g37ujy7",
+      "vis_yz35j7cq"
     ],
     "topPages": {
       "/": {
         "path": "/",
         "title": "Official Home Portal",
-        "views": 141,
-        "lastVisited": "2026-12-25 14:37:44"
+        "views": 144,
+        "lastVisited": "2026-12-25 14:57:38"
       },
       "/news": {
         "path": "/news",
@@ -1499,8 +1500,8 @@
       "/agent-portal": {
         "path": "/agent-portal",
         "title": "Constituency AGENT-PORTAL Portal",
-        "views": 4,
-        "lastVisited": "2026-12-25 14:31:44"
+        "views": 5,
+        "lastVisited": "2026-12-25 14:38:46"
       },
       "/agent-register": {
         "path": "/agent-register",
@@ -1510,20 +1511,20 @@
       }
     },
     "deviceCategories": {
-      "mobile": 101,
+      "mobile": 105,
       "tablet": 56,
       "desktop": 0
     },
     "trafficSources": {
-      "Google Search": 130,
+      "Google Search": 134,
       "Internal Navigation": 26,
       "Direct / Liaison Desk": 1
     },
     "dailyVisits": {
       "2026-12-25": {
         "date": "2026-12-25",
-        "views": 67,
-        "visits": 10
+        "views": 71,
+        "visits": 11
       },
       "2026-12-24": {
         "date": "2026-12-24",
@@ -1562,6 +1563,96 @@
       }
     },
     "recentActivity": [
+      {
+        "id": "evt_my34741v_304l",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T14:57:38+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_yz35j7cq"
+      },
+      {
+        "id": "evt_my346ib5_x6kp",
+        "path": "/gallery",
+        "title": "Constituency Media, Photos & Speeches",
+        "timestamp": "2026-12-25T14:57:10+00:00",
+        "device": "Tablet",
+        "source": "vercel.com",
+        "visitorIdShort": "vis_ez2ikzlu"
+      },
+      {
+        "id": "evt_my346ev2_2uzj",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T14:57:05+00:00",
+        "device": "Tablet",
+        "source": "vercel.com",
+        "visitorIdShort": "vis_ez2ikzlu"
+      },
+      {
+        "id": "evt_my345sbu_w2xg",
+        "path": "/agent-portal",
+        "title": "Constituency AGENT-PORTAL Portal",
+        "timestamp": "2026-12-25T14:56:36+00:00",
+        "device": "Tablet",
+        "source": "vercel.com",
+        "visitorIdShort": "vis_ez2ikzlu"
+      },
+      {
+        "id": "evt_my345htq_srmd",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T14:56:22+00:00",
+        "device": "Tablet",
+        "source": "vercel.com",
+        "visitorIdShort": "vis_ez2ikzlu"
+      },
+      {
+        "id": "evt_my3452qo_jmaa",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T14:56:03+00:00",
+        "device": "Tablet",
+        "source": "vercel.com",
+        "visitorIdShort": "vis_ez2ikzlu"
+      },
+      {
+        "id": "evt_my344t2g_z9rp",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T14:55:50+00:00",
+        "device": "Mobile",
+        "source": "vercel.com",
+        "visitorIdShort": "vis_ez2ikzlu"
+      },
+      {
+        "id": "evt_my33oizi_bt7r",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T14:43:11+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_7g37ujy7"
+      },
+      {
+        "id": "evt_my33kehp_zc6w",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T14:39:58+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_7g37ujy7"
+      },
+      {
+        "id": "evt_my33iuyv_areq",
+        "path": "/agent-portal",
+        "title": "Constituency AGENT-PORTAL Portal",
+        "timestamp": "2026-12-25T14:38:46+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_7g37ujy7"
+      },
       {
         "id": "evt_my33himw_j7v0",
         "path": "/",
@@ -1921,96 +2012,6 @@
         "device": "Tablet",
         "source": "Google Search",
         "visitorIdShort": "vis_7yzkuujl"
-      },
-      {
-        "id": "evt_my2xcei0_39bb",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-25T11:45:47+00:00",
-        "device": "Mobile",
-        "source": "Google Search",
-        "visitorIdShort": "vis_7yzkuujl"
-      },
-      {
-        "id": "evt_my2xbnn9_uvqn",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-25T11:45:13+00:00",
-        "device": "Mobile",
-        "source": "Google Search",
-        "visitorIdShort": "vis_7yzkuujl"
-      },
-      {
-        "id": "evt_my2x8zat_995t",
-        "path": "/empowerment",
-        "title": "Empowerment & Welfare Grant Portal",
-        "timestamp": "2026-12-25T11:43:08+00:00",
-        "device": "Mobile",
-        "source": "Google Search",
-        "visitorIdShort": "vis_7yzkuujl"
-      },
-      {
-        "id": "evt_my2x8lv0_3qit",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-25T11:42:50+00:00",
-        "device": "Mobile",
-        "source": "Google Search",
-        "visitorIdShort": "vis_7yzkuujl"
-      },
-      {
-        "id": "evt_my2x7h46_3wg7",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-25T11:41:57+00:00",
-        "device": "Mobile",
-        "source": "Internal Navigation",
-        "visitorIdShort": "vis_7yzkuujl"
-      },
-      {
-        "id": "evt_my2x72ez_r514",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-25T11:41:38+00:00",
-        "device": "Mobile",
-        "source": "Google Search",
-        "visitorIdShort": "vis_7yzkuujl"
-      },
-      {
-        "id": "evt_my2x5zqd_bd4q",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-25T11:40:48+00:00",
-        "device": "Tablet",
-        "source": "Internal Navigation",
-        "visitorIdShort": "vis_7yzkuujl"
-      },
-      {
-        "id": "evt_my2x5pvl_t1nq",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-25T11:40:36+00:00",
-        "device": "Tablet",
-        "source": "Internal Navigation",
-        "visitorIdShort": "vis_7yzkuujl"
-      },
-      {
-        "id": "evt_my2x1qzd_1w8z",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-25T11:37:30+00:00",
-        "device": "Mobile",
-        "source": "Google Search",
-        "visitorIdShort": "vis_7yzkuujl"
-      },
-      {
-        "id": "evt_my2wtowb_0u1d",
-        "path": "/news",
-        "title": "Official News & Press Releases",
-        "timestamp": "2026-12-25T11:31:14+00:00",
-        "device": "Mobile",
-        "source": "Internal Navigation",
-        "visitorIdShort": "vis_kv2rap80"
       }
     ]
   }

@@ -26,10 +26,26 @@ export function normalizeSupabaseUrl(raw: string | undefined): string {
   }
 }
 
+function stripWrappingQuotes(raw: string | undefined): string {
+  const trimmed = String(raw || '').trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 export function getSupabaseEnvConfig(): SupabaseEnvConfig {
-  const url = normalizeSupabaseUrl(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
-  const anonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
-  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const url = normalizeSupabaseUrl(
+    stripWrappingQuotes(process.env.SUPABASE_URL) || stripWrappingQuotes(process.env.VITE_SUPABASE_URL)
+  );
+  const anonKey =
+    stripWrappingQuotes(process.env.SUPABASE_ANON_KEY) ||
+    stripWrappingQuotes(process.env.VITE_SUPABASE_ANON_KEY);
+  const serviceRoleKey = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY);
 
   return { url, anonKey, serviceRoleKey };
 }
@@ -122,39 +138,151 @@ export async function supabaseRestRequest(
   });
 }
 
-export async function supabaseAuthSignInPassword(
+export type SupabaseAuthErrorReason =
+  | 'missing_config'
+  | 'invalid_credentials'
+  | 'email_not_confirmed'
+  | 'invalid_api_key'
+  | 'rate_limited'
+  | 'timeout'
+  | 'network'
+  | 'upstream_error';
+
+export type SupabaseAuthSignInResult =
+  | {
+      ok: true;
+      accessToken: string;
+      refreshToken: string;
+      expiresIn: number;
+      user: Record<string, unknown>;
+    }
+  | {
+      ok: false;
+      reason: SupabaseAuthErrorReason;
+      status?: number;
+      detail: string;
+    };
+
+export async function supabaseAuthSignInPasswordDetailed(
   email: string,
-  password: string
-): Promise<{ accessToken: string; refreshToken: string; expiresIn: number; user: Record<string, unknown> } | null> {
+  password: string,
+  timeoutMs = 10000
+): Promise<SupabaseAuthSignInResult> {
   const cfg = getSupabaseEnvConfig();
-  if (!cfg.url || !cfg.anonKey) return null;
+  const apiKey = cfg.anonKey || cfg.serviceRoleKey;
+  if (!cfg.url || !apiKey) {
+    return {
+      ok: false,
+      reason: 'missing_config',
+      detail: 'Missing SUPABASE_URL or API key (SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY) on server.',
+    };
+  }
   try {
     const res = await fetch(`${cfg.url}/auth/v1/token?grant_type=password`, {
       method: 'POST',
       headers: {
-        apikey: cfg.anonKey,
+        apikey: apiKey,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ email, password }),
-      signal: withSupabaseTimeout(undefined, 5000),
+      signal: withSupabaseTimeout(undefined, timeoutMs),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      let errText = '';
+      try {
+        errText = await res.text();
+      } catch {
+        errText = '';
+      }
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(errText) as Record<string, unknown>;
+      } catch {
+        parsed = {};
+      }
+      const code = String(parsed.error_code || parsed.code || '').toLowerCase();
+      const msg = String(parsed.msg || parsed.error_description || parsed.message || parsed.error || '').trim();
+      const msgLower = msg.toLowerCase();
+
+      if (res.status === 429 || code.includes('rate_limit')) {
+        return { ok: false, reason: 'rate_limited', status: res.status, detail: msg || 'Too many authentication requests.' };
+      }
+      if (res.status === 401 && (msgLower.includes('api key') || msgLower.includes('invalid jwt') || msgLower.includes('no api key'))) {
+        return {
+          ok: false,
+          reason: 'invalid_api_key',
+          status: res.status,
+          detail: 'Supabase rejected the server API key (verify SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY match the project URL).',
+        };
+      }
+      if (code === 'email_not_confirmed' || msgLower.includes('email not confirmed')) {
+        return {
+          ok: false,
+          reason: 'email_not_confirmed',
+          status: res.status,
+          detail: 'Administrator email is not confirmed in Supabase Auth.',
+        };
+      }
+      if (
+        res.status === 400 &&
+        (code === 'invalid_credentials' ||
+          msgLower.includes('invalid login credentials') ||
+          msgLower.includes('invalid_grant'))
+      ) {
+        return { ok: false, reason: 'invalid_credentials', status: res.status, detail: 'Invalid email or password.' };
+      }
+      if (res.status === 400 && !code && !msgLower.includes('api key')) {
+        return { ok: false, reason: 'invalid_credentials', status: res.status, detail: msg || 'Invalid email or password.' };
+      }
+      return {
+        ok: false,
+        reason: res.status >= 500 ? 'upstream_error' : 'invalid_api_key',
+        status: res.status,
+        detail: msg || `Supabase Auth returned HTTP ${res.status}.`,
+      };
+    }
     const data = (await res.json()) as {
       access_token?: string;
       refresh_token?: string;
       expires_in?: number;
       user?: Record<string, unknown>;
     };
-    if (!data.access_token) return null;
+    if (!data.access_token) {
+      return { ok: false, reason: 'upstream_error', status: res.status, detail: 'Supabase Auth returned an empty session token.' };
+    }
     return {
+      ok: true,
       accessToken: data.access_token,
       refreshToken: data.refresh_token || '',
       expiresIn: Number(data.expires_in || 3600),
       user: data.user || {},
     };
-  } catch {
-    return null;
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    return {
+      ok: false,
+      reason: isTimeout ? 'timeout' : 'network',
+      detail: isTimeout
+        ? 'Timed out connecting to Supabase Auth.'
+        : err instanceof Error
+        ? err.message
+        : 'Network error connecting to Supabase Auth.',
+    };
   }
+}
+
+export async function supabaseAuthSignInPassword(
+  email: string,
+  password: string
+): Promise<{ accessToken: string; refreshToken: string; expiresIn: number; user: Record<string, unknown> } | null> {
+  const result = await supabaseAuthSignInPasswordDetailed(email, password);
+  if (!result.ok) return null;
+  return {
+    accessToken: result.accessToken,
+    refreshToken: result.refreshToken,
+    expiresIn: result.expiresIn,
+    user: result.user,
+  };
 }
 
 export async function supabaseAdminFindAuthUserByEmail(

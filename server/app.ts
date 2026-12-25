@@ -96,6 +96,7 @@ import {
   recordPersistenceError,
   supabaseAdminEnsureAuthUser,
   supabaseAuthSignInPassword,
+  supabaseAuthSignInPasswordDetailed,
   supabasePingDatabase
 } from './supabaseClient.ts';
 import {
@@ -597,6 +598,16 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       },
       auth: {
         supabaseConfigured: isSupabaseConfigured(),
+        ...authEngine.getHealthSummary(),
+      },
+      envCheck: {
+        isVercel: Boolean(process.env.VERCEL),
+        hasServerSupabaseUrl: Boolean((process.env.SUPABASE_URL || '').trim()),
+        hasViteSupabaseUrl: Boolean((process.env.VITE_SUPABASE_URL || '').trim()),
+        hasServerAnonKey: Boolean((process.env.SUPABASE_ANON_KEY || '').trim()),
+        hasViteAnonKey: Boolean((process.env.VITE_SUPABASE_ANON_KEY || '').trim()),
+        hasServiceRoleKey: Boolean((process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()),
+        hasSessionSecret: Boolean((process.env.SESSION_SECRET || process.env.JWT_SECRET || '').trim()),
       },
       backups: {
         count: backupsList.length,
@@ -831,24 +842,41 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         }
       } else if (isSupabaseConfigured()) {
         // Verify existing active admin directly via Supabase Auth (handles missing 0003 password_hash columns on Vercel)
-        const signedIn = await supabaseAuthSignInPassword(existingUser.email, rawPassword);
-        const signedInEmail = String(signedIn?.user?.email || '').trim().toLowerCase();
-        const signedInId = String(signedIn?.user?.id || '').trim();
-        const emailMatches = Boolean(signedIn && signedInEmail === existingUser.email.trim().toLowerCase());
-        const idMatches = !existingUser.authUserId || signedInId === existingUser.authUserId;
-        if (signedIn && emailMatches && idMatches) {
-          supabaseSession = {
-            accessToken: signedIn.accessToken,
-            refreshToken: signedIn.refreshToken,
-            expiresIn: signedIn.expiresIn,
-          };
-          result = authEngine.issueSessionForVerifiedLogin(
-            existingUser,
-            Boolean(rememberMe),
-            ip,
-            Boolean(existingUser.mustChangePassword),
-            'supabase-auth'
-          );
+        const authRes = await supabaseAuthSignInPasswordDetailed(existingUser.email, rawPassword, 10000);
+        if (!authRes.ok) {
+          if (authRes.reason !== 'invalid_credentials') {
+            console.warn('[Auth] Supabase Auth verification unavailable during login:', authRes.reason, authRes.detail);
+            const httpStatus =
+              authRes.reason === 'rate_limited' ? 429 : authRes.reason === 'email_not_confirmed' ? 403 : 503;
+            return res.status(httpStatus).json({
+              error: authRes.detail || 'Authentication service is temporarily unavailable. Please retry.',
+              code: authRes.reason.toUpperCase(),
+            });
+          }
+        } else {
+          const signedInEmail = String(authRes.user?.email || '').trim().toLowerCase();
+          const signedInId = String(authRes.user?.id || '').trim();
+          const emailMatches = signedInEmail === existingUser.email.trim().toLowerCase();
+          const idMatches = !existingUser.authUserId || signedInId === existingUser.authUserId;
+          if (emailMatches && idMatches) {
+            supabaseSession = {
+              accessToken: authRes.accessToken,
+              refreshToken: authRes.refreshToken,
+              expiresIn: authRes.expiresIn,
+            };
+            result = authEngine.issueSessionForVerifiedLogin(
+              existingUser,
+              Boolean(rememberMe),
+              ip,
+              Boolean(existingUser.mustChangePassword),
+              'supabase-auth'
+            );
+          } else {
+            return res.status(403).json({
+              error: 'Authenticated Supabase account does not match the linked administrator profile.',
+              code: 'AUTH_IDENTITY_MISMATCH',
+            });
+          }
         }
       }
 
@@ -1400,8 +1428,20 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // ==================== CONSTITUENCY PORTAL API ROUTES ====================
 
+  const ensureVercelDbReadyOr503 = (res: express.Response): boolean => {
+    if (process.env.VERCEL && !isSupabaseDbReady()) {
+      res.status(503).json({
+        error: 'Database environment variables (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) are missing on this Vercel deployment.',
+        code: 'DATABASE_UNCONFIGURED',
+      });
+      return false;
+    }
+    return true;
+  };
+
   // Stats
   app.get('/api/stats', async (_req, res) => {
+    if (!ensureVercelDbReadyOr503(res)) return;
     if (isSupabaseDbReady()) {
       try {
         const map = await fetchPortalSettingsMapFromSupabase();
@@ -1434,6 +1474,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // Projects
   app.get('/api/projects', async (_req, res) => {
+    if (!ensureVercelDbReadyOr503(res)) return;
     if (isSupabaseDbReady()) {
       try {
         store.projects = await fetchProjectsFromSupabase();
@@ -1508,6 +1549,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // Legislative
   app.get('/api/legislative', async (_req, res) => {
+    if (!ensureVercelDbReadyOr503(res)) return;
     if (isSupabaseDbReady()) {
       try {
         store.legislative = await fetchLegislativeFromSupabase();
@@ -1578,6 +1620,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // Programs
   app.get('/api/programs', async (_req, res) => {
+    if (!ensureVercelDbReadyOr503(res)) return;
     if (isSupabaseDbReady()) {
       try {
         store.programs = await fetchProgramsFromSupabase();
@@ -1648,6 +1691,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // News
   app.get('/api/news', async (_req, res) => {
+    if (!ensureVercelDbReadyOr503(res)) return;
     if (isSupabaseDbReady()) {
       try {
         store.news = await fetchNewsFromSupabase();
@@ -1721,6 +1765,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // Gallery
   app.get('/api/gallery', async (_req, res) => {
+    if (!ensureVercelDbReadyOr503(res)) return;
     if (isSupabaseDbReady()) {
       try {
         const liveGallery = await fetchGalleryFromSupabase();
@@ -1898,6 +1943,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // Translations
   app.get('/api/translations', async (_req, res) => {
+    if (!ensureVercelDbReadyOr503(res)) return;
     if (isSupabaseDbReady()) {
       try {
         const map = await fetchPortalSettingsMapFromSupabase();

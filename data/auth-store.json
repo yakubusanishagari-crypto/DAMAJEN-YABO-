@@ -11,7 +11,7 @@
       "passwordHash": "b632b35d1155ed6b8c8cbea446f55c70876616358eba2f2bcdd4a38320fa1f7adad04f3468ce1b2e1e4cf44d0df995531d137e6d7e6a08302f5f46e352bf1b47",
       "salt": "30d13084f570fdfc51ccac887ea827e4",
       "mustChangePassword": false,
-      "failedAttempts": 0,
+      "failedAttempts": 1,
       "lockedUntil": null,
       "recoveryFailedAttempts": 0,
       "recoveryLockedUntil": null,
@@ -23,6 +23,16 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "aud-1798210578932-c158af",
+      "timestamp": "2026-12-25T14:56:18.932+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Failed Login Attempt",
+      "status": "WARNING",
+      "ip": "102.91.77.69",
+      "details": "Incorrect password (4 attempts remaining before lockout)."
+    },
     {
       "id": "aud-1798208919609-05acda",
       "timestamp": "2026-12-25T14:28:39.609+00:00",

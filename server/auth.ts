@@ -575,6 +575,20 @@ class AuthEngine {
     return this.state.users.some((u) => Boolean(u.passwordHash && u.salt));
   }
 
+  public getHealthSummary(): {
+    adminUsersCount: number;
+    hasAnyPasswordHash: boolean;
+    envOverrideActive: boolean;
+    lastSupabaseAuthLoadOk: boolean | null;
+  } {
+    return {
+      adminUsersCount: this.state.users.length,
+      hasAnyPasswordHash: this.hasAnyPasswordConfigured(),
+      envOverrideActive: this.isEnvSecretActiveForPrimary(),
+      lastSupabaseAuthLoadOk: this.lastSupabaseAuthLoadOk,
+    };
+  }
+
   public isChiefAdminAccount(u: Pick<StoredAdminUser, 'id' | 'role'>): boolean {
     return u.id === 'usr-1' || u.id === 'adm-chief-1' || u.role === 'Chief Administrator';
   }
