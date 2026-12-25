@@ -760,5 +760,23 @@
     "cloudPath": "agents/ag-my2xpbul-fa97/passports/sup_1798208136128_dnvwmp/passport-1798208116325.jpg",
     "createdAt": "2026-12-25T14:15:43.352+00:00",
     "updatedAt": "2026-12-25T14:15:43.426431+00:00"
+  },
+  "upl_my35clgu_66bea8c44d12": {
+    "id": "upl_my35clgu_66bea8c44d12",
+    "originalName": "30898.jpg",
+    "mimeType": "image/jpeg",
+    "assetKind": "image",
+    "sizeBytes": 201174,
+    "sha256": "502a78fbc5dd1704fe5628aa24487c2e5f99ea10d697ea993d009f89d079ba8c",
+    "blobHash": "502a78fbc5dd1704fe5628aa24487c2e5f99ea10d697ea993d009f89d079ba8c",
+    "visibility": "public",
+    "category": "admin-gallery",
+    "folder": "Gallery & Videos",
+    "uploadedBy": "yakubusanishagari@gmail.com",
+    "storageBucket": "portal-public-media",
+    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/public/portal-public-media/public/admin-gallery/upl_my35clgu_66bea8c44d12_30898.jpg",
+    "cloudPath": "public/admin-gallery/upl_my35clgu_66bea8c44d12_30898.jpg",
+    "createdAt": "2026-12-25T15:29:54.615+00:00",
+    "updatedAt": "2026-12-25T15:29:54.709265+00:00"
   }
 }

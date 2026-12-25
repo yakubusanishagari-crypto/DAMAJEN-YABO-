@@ -303,8 +303,100 @@
       "updatedAt": "2026-12-22T15:53:49.501005+00:00"
     }
   ],
-  "pollingUnits": [],
+  "pollingUnits": [
+    {
+      "id": "pu-yabo-kilgori-003",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-3",
+      "lgaName": "Yabo",
+      "wardName": "Kilgori Ward",
+      "name": "Primary",
+      "code": "003",
+      "registeredVoters": 0,
+      "createdAt": "2026-12-25T15:56:15.485161+00:00",
+      "updatedAt": "2026-12-25T15:56:15.485161+00:00"
+    },
+    {
+      "id": "pu-shagari-south-magajingari-001",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-1",
+      "lgaName": "Shagari",
+      "wardName": "Shagari South Ward",
+      "name": "Magajingari",
+      "code": "001",
+      "registeredVoters": 0,
+      "createdAt": "2026-12-25T15:56:15.485161+00:00",
+      "updatedAt": "2026-12-25T15:56:15.485161+00:00"
+    },
+    {
+      "id": "pu-shagari-south-townhall-01-05-02-001",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-1",
+      "lgaName": "Shagari",
+      "wardName": "Shagari South Ward",
+      "name": "Town Hall Polling Unit 001",
+      "code": "01/05/02/001",
+      "registeredVoters": 0,
+      "createdAt": "2026-12-25T15:56:15.485161+00:00",
+      "updatedAt": "2026-12-25T15:56:15.485161+00:00"
+    }
+  ],
   "agents": [
+    {
+      "id": "ag-my36swq0-e10e",
+      "electionId": "elec-2026-yabo-shagari",
+      "authLoginEmail": "habibamihammad@gmail.com",
+      "agentName": "HABIBA MUHAMMADU",
+      "fullName": "HABIBA MUHAMMADU",
+      "gender": "Female",
+      "phone": "",
+      "email": "habibamihammad@gmail.com",
+      "localGovernment": "Yabo",
+      "ward": "Yabo Central Ward",
+      "wardName": "Yabo Central Ward",
+      "pollingUnitName": "Magajingari",
+      "pollingUnitCode": "001",
+      "uniqueToken": "habess-d53f",
+      "token": "habess-d53f",
+      "password": "",
+      "partyName": "ADC",
+      "designation": "Polling Unit Agent",
+      "status": "PENDING",
+      "idCardStatus": "NOT_ENROLLED",
+      "isUsed": false,
+      "passwordUpdatedAt": "2026-12-25T16:10:34.536+00:00",
+      "createdAt": "2026-12-25T16:10:34+00:00",
+      "updatedAt": "2026-12-25T16:10:40.715208+00:00",
+      "ownerUid": "222cc0c2-0f98-4519-b76d-8e178b22733c"
+    },
+    {
+      "id": "ag-my35qjho-a902",
+      "electionId": "elec-2026-yabo-shagari",
+      "authLoginEmail": "danmajenyabo218@gmail.com",
+      "agentName": "SADIYA SANI",
+      "fullName": "SADIYA SANI",
+      "gender": "Male",
+      "phone": "08143462222",
+      "email": "danmajenyabo218@gmail.com",
+      "localGovernment": "Yabo",
+      "ward": "Kilgori Ward",
+      "wardName": "Kilgori Ward",
+      "pollingUnitName": "Primary",
+      "pollingUnitCode": "003",
+      "uniqueToken": "sady-d27e",
+      "token": "sady-d27e",
+      "password": "",
+      "partyName": "ADC",
+      "designation": "Polling Unit Agent",
+      "status": "ACTIVE",
+      "idCardStatus": "NOT_ENROLLED",
+      "isUsed": false,
+      "passwordUpdatedAt": "2026-12-25T16:08:16.553+00:00",
+      "lastLoginAt": "2026-12-25T16:08:16.553+00:00",
+      "createdAt": "2026-12-25T15:40:44+00:00",
+      "updatedAt": "2026-12-25T16:08:16.746716+00:00",
+      "ownerUid": "04d84de8-9b39-4e08-9fd5-21e8dc539317"
+    },
     {
       "id": "ag-my2xpbul-fa97",
       "electionId": "elec-2026-yabo-shagari",
@@ -329,7 +421,7 @@
       "votersCardNumber": "12553480908",
       "residentialAddress": "Model Primary school",
       "passportPhotoUrl": "/api/files/upl_my32p7g8_c42396e240eb",
-      "status": "VERIFIED",
+      "status": "ACTIVE",
       "idCardStatus": "APPROVED",
       "idCardNumber": "DAN-SHA-FA97",
       "idCardSubmittedAt": "2026-12-25T14:16:49+00:00",
@@ -337,10 +429,10 @@
       "idCardReviewedBy": "yakubusanishagari@gmail.com",
       "idCardAdminNotes": "Credentials and passport photograph verified. Official ID Card issued.",
       "isUsed": true,
-      "passwordUpdatedAt": "2026-12-25T14:14:09.217+00:00",
-      "lastLoginAt": "2026-12-25T14:14:09.217+00:00",
+      "passwordUpdatedAt": "2026-12-25T15:17:46.186+00:00",
+      "lastLoginAt": "2026-12-25T15:17:46.186+00:00",
       "createdAt": "2026-12-25T11:55:50+00:00",
-      "updatedAt": "2026-12-25T14:18:17.428335+00:00",
+      "updatedAt": "2026-12-25T15:17:46.416908+00:00",
       "ownerUid": "f3421168-daa5-422c-add9-39eddf9c4d63",
       "idCardHistory": [
         {
@@ -474,7 +566,41 @@
       ]
     }
   ],
-  "agentAssignments": [],
+  "agentAssignments": [
+    {
+      "id": "assign-ag-my2tn3av-c272",
+      "agentId": "ag-my2tn3av-c272",
+      "electionId": "elec-2026-yabo-shagari",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-1",
+      "pollingUnitId": "pu-shagari-south-townhall-01-05-02-001",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-25T16:05:33.920499+00:00",
+      "updatedAt": "2026-12-25T16:05:33.920499+00:00"
+    },
+    {
+      "id": "assign-ag-my2xpbul-fa97",
+      "agentId": "ag-my2xpbul-fa97",
+      "electionId": "elec-2026-yabo-shagari",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-1",
+      "pollingUnitId": "pu-shagari-south-magajingari-001",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-25T16:05:33.920499+00:00",
+      "updatedAt": "2026-12-25T16:05:33.920499+00:00"
+    },
+    {
+      "id": "assign-ag-my35qjho-a902",
+      "agentId": "ag-my35qjho-a902",
+      "electionId": "elec-2026-yabo-shagari",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-3",
+      "pollingUnitId": "pu-yabo-kilgori-003",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-25T16:05:33.920499+00:00",
+      "updatedAt": "2026-12-25T16:05:33.920499+00:00"
+    }
+  ],
   "agentIdCards": [
     {
       "id": "card-ag-my2xpbul-fa97",
@@ -743,6 +869,28 @@
   "electionIncidents": [],
   "notifications": [
     {
+      "id": "notif_my36phhu_64d286",
+      "recipientId": "ag-my35qjho-a902",
+      "recipientRole": "AGENT",
+      "title": "Registration Application Approved",
+      "message": "Your agent account for Primary is approved and active.",
+      "category": "AGENT_APPROVE",
+      "isRead": false,
+      "createdAt": "2026-12-25T16:07:54.834+00:00",
+      "updatedAt": "2026-12-25T16:07:54.900413+00:00"
+    },
+    {
+      "id": "notif_my34w36o_ce8d4a",
+      "recipientId": "ag-my2xpbul-fa97",
+      "recipientRole": "AGENT",
+      "title": "Registration Application Approved",
+      "message": "Your agent account for Magajingari is approved and active.",
+      "category": "AGENT_APPROVE",
+      "isRead": false,
+      "createdAt": "2026-12-25T15:17:03.648+00:00",
+      "updatedAt": "2026-12-25T15:17:03.865364+00:00"
+    },
+    {
       "id": "notif_my32siag_03b244",
       "recipientId": "ag-my2xpbul-fa97",
       "recipientRole": "AGENT",
@@ -910,6 +1058,26 @@
   ],
   "verificationRecords": [
     {
+      "id": "ver_my36phhs_7173fd",
+      "targetType": "AGENT",
+      "targetId": "ag-my35qjho-a902",
+      "agentId": "ag-my35qjho-a902",
+      "decision": "APPROVE",
+      "reviewerEmail": "yakubusanishagari@gmail.com",
+      "notes": "Application approved by administrator.",
+      "createdAt": "2026-12-25T16:07:54.832+00:00"
+    },
+    {
+      "id": "ver_my34w36n_beeaad",
+      "targetType": "AGENT",
+      "targetId": "ag-my2xpbul-fa97",
+      "agentId": "ag-my2xpbul-fa97",
+      "decision": "APPROVE",
+      "reviewerEmail": "yakubusanishagari@gmail.com",
+      "notes": "Application approved by administrator.",
+      "createdAt": "2026-12-25T15:17:03.647+00:00"
+    },
+    {
       "id": "ver_my32siae_59879b",
       "targetType": "ID_CARD",
       "targetId": "DAN-SHA-FA97",
@@ -991,6 +1159,54 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "eaud_my36pyh8_064331",
+      "actorEmail": "danmajenyabo218@gmail.com",
+      "actorRole": "Agent",
+      "action": "Agent Login Successful",
+      "entityType": "agent",
+      "entityId": "ag-my35qjho-a902",
+      "status": "SUCCESS",
+      "ip": "102.92.25.157",
+      "details": "Authenticated Polling Unit Agent for Primary.",
+      "createdAt": "2026-12-25T16:08:16.844+00:00"
+    },
+    {
+      "id": "eaud_my36phhw_aab7e9",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Agent Application APPROVE",
+      "entityType": "agent",
+      "entityId": "ag-my35qjho-a902",
+      "status": "SUCCESS",
+      "ip": "102.92.25.157",
+      "details": "APPROVE for SADIYA SANI (@sady-d27e).",
+      "createdAt": "2026-12-25T16:07:54.836+00:00"
+    },
+    {
+      "id": "eaud_my34x093_a10e38",
+      "actorEmail": "darulkhair6039@gmail.com",
+      "actorRole": "Agent",
+      "action": "Agent Login Successful",
+      "entityType": "agent",
+      "entityId": "ag-my2xpbul-fa97",
+      "status": "SUCCESS",
+      "ip": "102.91.77.69",
+      "details": "Authenticated Polling Unit Agent for Magajingari.",
+      "createdAt": "2026-12-25T15:17:46.503+00:00"
+    },
+    {
+      "id": "eaud_my34w36q_56eeea",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Agent Application APPROVE",
+      "entityType": "agent",
+      "entityId": "ag-my2xpbul-fa97",
+      "status": "SUCCESS",
+      "ip": "102.91.77.69",
+      "details": "APPROVE for Yusuf  sani Shagari (@yusuf-sani-fc4e).",
+      "createdAt": "2026-12-25T15:17:03.65+00:00"
+    },
     {
       "id": "eaud_my34660z_b5d7f7",
       "actorEmail": "darulkhair6039@gmail.com",
@@ -2233,6 +2449,24 @@
       "cloudPath": "agents/ag-my2xpbul-fa97/passports/sup_1798208136128_dnvwmp/passport-1798208116325.jpg",
       "createdAt": "2026-12-25T14:15:43.352+00:00",
       "updatedAt": "2026-12-25T14:15:43.426431+00:00"
+    },
+    "upl_my35clgu_66bea8c44d12": {
+      "id": "upl_my35clgu_66bea8c44d12",
+      "originalName": "30898.jpg",
+      "mimeType": "image/jpeg",
+      "assetKind": "image",
+      "sizeBytes": 201174,
+      "sha256": "502a78fbc5dd1704fe5628aa24487c2e5f99ea10d697ea993d009f89d079ba8c",
+      "blobHash": "502a78fbc5dd1704fe5628aa24487c2e5f99ea10d697ea993d009f89d079ba8c",
+      "visibility": "public",
+      "category": "admin-gallery",
+      "folder": "Gallery & Videos",
+      "uploadedBy": "yakubusanishagari@gmail.com",
+      "storageBucket": "portal-public-media",
+      "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/public/portal-public-media/public/admin-gallery/upl_my35clgu_66bea8c44d12_30898.jpg",
+      "cloudPath": "public/admin-gallery/upl_my35clgu_66bea8c44d12_30898.jpg",
+      "createdAt": "2026-12-25T15:29:54.615+00:00",
+      "updatedAt": "2026-12-25T15:29:54.709265+00:00"
     }
   }
 }

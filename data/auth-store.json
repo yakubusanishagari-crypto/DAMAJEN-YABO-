@@ -11,11 +11,11 @@
       "passwordHash": "b632b35d1155ed6b8c8cbea446f55c70876616358eba2f2bcdd4a38320fa1f7adad04f3468ce1b2e1e4cf44d0df995531d137e6d7e6a08302f5f46e352bf1b47",
       "salt": "30d13084f570fdfc51ccac887ea827e4",
       "mustChangePassword": false,
-      "failedAttempts": 1,
+      "failedAttempts": 0,
       "lockedUntil": null,
       "recoveryFailedAttempts": 0,
       "recoveryLockedUntil": null,
-      "lastLoginAt": "2026-12-25T14:28:24.43+00:00",
+      "lastLoginAt": "2026-12-25T16:07:36.864+00:00",
       "passwordUpdatedAt": null,
       "createdAt": "2026-12-22T15:53:49.501005+00:00",
       "rotatedEnvFingerprint": null,
@@ -23,6 +23,46 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "aud-1798214856866-7dce80",
+      "timestamp": "2026-12-25T16:07:36.866+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "102.92.25.157",
+      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798213038939-17098c",
+      "timestamp": "2026-12-25T15:37:18.939+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "102.91.77.69",
+      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798212565979-b765a9",
+      "timestamp": "2026-12-25T15:29:25.979+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "102.91.77.69",
+      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798211748393-c7fda0",
+      "timestamp": "2026-12-25T15:15:48.393+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "102.91.77.69",
+      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+    },
     {
       "id": "aud-1798210578932-c158af",
       "timestamp": "2026-12-25T14:56:18.932+00:00",

@@ -31,6 +31,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [reviewWard, setReviewWard] = useState('');
   const [reviewPuName, setReviewPuName] = useState('');
   const [reviewPuCode, setReviewPuCode] = useState('');
+  const [reviewPuId, setReviewPuId] = useState('');
+  const [reviewModalError, setReviewModalError] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
 
   const [showCollationDocket, setShowCollationDocket] = useState(false);
@@ -188,23 +190,58 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const totalOtherVotes = deduplicatedReports.reduce((acc, r) => acc + (r.otherPartyVotes || 0), 0);
   const netMargin = totalDanmajeVotes - totalOpponentVotes;
 
+  const availablePollingUnits = useMemo(
+    () => overviewSnapshot?.master?.pollingUnits || [],
+    [overviewSnapshot]
+  );
+
   const openReviewModal = (
     agent: PollingUnitAgentLink,
     initialDecision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE'
   ) => {
+    const existingAssignment = (overviewSnapshot?.master?.agentAssignments || []).find(
+      (a) => a.agentId === agent.id && a.status === 'ACTIVE'
+    );
+    const matchedPu =
+      (existingAssignment?.pollingUnitId
+        ? availablePollingUnits.find((pu) => pu.id === existingAssignment.pollingUnitId)
+        : undefined) ||
+      availablePollingUnits.find(
+        (pu) =>
+          (agent.pollingUnitCode && pu.code.trim().toLowerCase() === agent.pollingUnitCode.trim().toLowerCase()) ||
+          (pu.lgaName.trim().toLowerCase() === (agent.localGovernment || '').trim().toLowerCase() &&
+            pu.wardName.trim().toLowerCase() === (agent.ward || agent.wardName || '').trim().toLowerCase() &&
+            pu.name.trim().toLowerCase() === (agent.pollingUnitName || '').trim().toLowerCase())
+      );
+
     setReviewTargetAgent(agent);
     setReviewDecision(initialDecision);
     setReviewNotes(agent.approvalNotes || '');
-    setReviewLga(agent.localGovernment || '');
-    setReviewWard(agent.ward || agent.wardName || '');
-    setReviewPuName(agent.pollingUnitName || '');
-    setReviewPuCode(agent.pollingUnitCode || '');
+    setReviewLga(matchedPu?.lgaName || agent.localGovernment || '');
+    setReviewWard(matchedPu?.wardName || agent.ward || agent.wardName || '');
+    setReviewPuName(matchedPu?.name || agent.pollingUnitName || '');
+    setReviewPuCode(matchedPu?.code || agent.pollingUnitCode || '');
+    setReviewPuId(matchedPu?.id || '');
+    setReviewModalError('');
+  };
+
+  const handleSelectVerifiedPollingUnit = (puId: string) => {
+    setReviewPuId(puId);
+    setReviewModalError('');
+    const pu = availablePollingUnits.find((item) => item.id === puId);
+    if (pu) {
+      setReviewLga(pu.lgaName);
+      setReviewWard(pu.wardName);
+      setReviewPuName(pu.name);
+      setReviewPuCode(pu.code);
+    }
   };
 
   const handleSubmitAgentReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewTargetAgent) return;
     setSubmittingReview(true);
+    setReviewModalError('');
     setActionBanner(null);
     try {
       const updated = await reviewAdminAgentApplicationApi(reviewTargetAgent.id, {
@@ -214,6 +251,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
         ward: reviewWard.trim() || undefined,
         pollingUnitName: reviewPuName.trim() || undefined,
         pollingUnitCode: reviewPuCode.trim(),
+        pollingUnitId: reviewPuId.trim() || undefined,
       });
       setAgents(prev => prev.map(a => (a.id === updated.id ? updated : a)));
       setActionBanner({
@@ -221,8 +259,11 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
         text: `Application decision (${reviewDecision}) saved for ${updated.fullName || updated.agentName}.`,
       });
       setReviewTargetAgent(null);
+      void syncFromServer(false);
     } catch (err: any) {
-      setActionBanner({ type: 'error', text: err?.message || 'Unable to save application review decision.' });
+      const msg = err?.message || 'Unable to save application review decision.';
+      setReviewModalError(msg);
+      setActionBanner({ type: 'error', text: msg });
     } finally {
       setSubmittingReview(false);
     }
@@ -240,6 +281,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
         type: 'success',
         text: `Agent ${updated.fullName || updated.agentName} status updated to ${updated.status}.`,
       });
+      void syncFromServer(false);
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to update agent status.' });
     }
@@ -658,15 +700,49 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                 <label className="font-bold text-[#103C2E] block mb-1 uppercase">Decision</label>
                 <select
                   value={reviewDecision}
-                  onChange={(e) => setReviewDecision(e.target.value as 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE')}
+                  onChange={(e) => {
+                    setReviewDecision(e.target.value as 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE');
+                    setReviewModalError('');
+                  }}
                   className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-bold text-[#103C2E]"
                 >
-                  <option value="APPROVE">APPROVE — Activate Agent Account</option>
+                  <option value="APPROVE">APPROVE — Verify Polling Unit &amp; Activate Account</option>
                   <option value="REJECT">REJECT — Decline Application</option>
                   <option value="SUSPEND">SUSPEND — Temporarily Pause Access</option>
                   <option value="REACTIVATE">REACTIVATE — Restore Suspended Account</option>
                 </select>
               </div>
+              {reviewDecision === 'APPROVE' && (
+                <div>
+                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">
+                    Verified Official Polling Unit (Supabase Registry)
+                  </label>
+                  {availablePollingUnits.length === 0 ? (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] leading-relaxed">
+                      <strong>No official polling units found in Supabase.</strong> Approval and assignment require selecting an existing record from <code className="font-mono">polling_units</code>. Please populate official polling units before approving agents.
+                    </div>
+                  ) : (
+                    <select
+                      value={reviewPuId}
+                      onChange={(e) => handleSelectVerifiedPollingUnit(e.target.value)}
+                      className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-[#103C2E] font-medium"
+                    >
+                      <option value="">-- Select an existing official polling unit --</option>
+                      {availablePollingUnits.map((pu) => (
+                        <option key={pu.id} value={pu.id}>
+                          {pu.lgaName} • {pu.wardName} — {pu.name} ({pu.code})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+              {reviewModalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] leading-relaxed flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-700" />
+                  <span>{reviewModalError}</span>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-[#103C2E] block mb-1 uppercase">Local Government</label>

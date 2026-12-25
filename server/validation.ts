@@ -791,6 +791,8 @@ export const adminReviewAgentApplicationSchema = z.object({
   ward: cleanText(120).optional(),
   pollingUnitName: cleanText(160).optional(),
   pollingUnitCode: cleanText(40).optional(),
+  pollingUnitId: cleanText(120).optional(),
+  electionId: cleanText(120).optional(),
 });
 
 export const adminCreateAgentSchema = z.object({

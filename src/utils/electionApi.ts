@@ -72,6 +72,7 @@ export interface AgentSessionPayload {
   agentToken?: string;
   assignedToken?: string;
   supabaseSession?: { accessToken?: string; refreshToken?: string } | null;
+  message?: string;
   agent: PollingUnitAgentLink;
   reports: ElectionReport[];
   incidents: AgentIncidentReport[];
@@ -634,6 +635,8 @@ export async function reviewAdminAgentApplicationApi(
     ward?: string;
     pollingUnitName?: string;
     pollingUnitCode?: string;
+    pollingUnitId?: string;
+    electionId?: string;
   }
 ): Promise<PollingUnitAgentLink> {
   const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}/review`, {
@@ -659,7 +662,10 @@ export async function updateAdminAgentApi(
       | 'designation'
       | 'status'
     >
-  >
+  > & {
+    pollingUnitId?: string;
+    electionId?: string;
+  }
 ): Promise<PollingUnitAgentLink> {
   const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}`, {
     method: 'PUT',

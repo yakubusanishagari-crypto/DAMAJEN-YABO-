@@ -41,6 +41,7 @@ import {
   isSupabaseDbReady,
   loadElectionStateFromSupabase,
   persistRevokedSessionToSupabase,
+  syncAgentAssignmentToSupabase,
   syncAgentIdCardToSupabase,
   syncAgentToSupabase,
   syncCandidateVoteScoresToSupabase,
@@ -1259,6 +1260,11 @@ export function mountElectionRoutes(app: express.Application) {
       supabaseSession = await supabaseAuthSignInPassword(normEmail, plainPassword);
     }
 
+    const activeElection =
+      electionStore.state.elections.find((e) => e.status === 'ACTIVE') ||
+      electionStore.state.elections[0] ||
+      null;
+
     const newAgent: StoredAgentRecord = {
       id,
       uniqueToken: internalToken,
@@ -1286,25 +1292,15 @@ export function mountElectionRoutes(app: express.Application) {
       status: 'PENDING',
       isUsed: false,
       idCardStatus: 'NOT_ENROLLED',
-      electionId: 'elec-2026-yabo-shagari',
+      ...(activeElection ? { electionId: activeElection.id } : {}),
       createdAt: nowDisplay,
       updatedAt: nowIso,
     };
 
-    const assignment: AgentAssignmentRecord = {
-      id: `assign-${id}`,
-      agentId: id,
-      electionId: 'elec-2026-yabo-shagari',
-      lgaId: d.localGovernment.toLowerCase().includes('shagari') ? 'lga-shagari' : 'lga-yabo',
-      wardId: electionStore.state.wards.find((w) => w.name.toLowerCase() === d.ward.toLowerCase())?.id || 'ward-yabo-1',
-      pollingUnitId: `pu-${id}`,
-      status: 'ACTIVE',
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-
+    // IMPORTANT: Public self-registration MUST NOT create an agent_assignments row
+    // or synthesize a polling_unit_id. Admins verify and assign a real polling_units.id on approval.
     try {
-      await syncAgentToSupabase(newAgent, assignment);
+      await syncAgentToSupabase(newAgent);
       await electionStore.flushSupabaseSyncs();
     } catch (err) {
       return res.status(500).json({
@@ -1313,7 +1309,6 @@ export function mountElectionRoutes(app: express.Application) {
     }
 
     electionStore.state.agents.unshift(newAgent);
-    electionStore.state.agentAssignments.unshift(assignment);
     electionStore.saveState();
 
     electionStore.pushNotification({
@@ -1332,7 +1327,7 @@ export function mountElectionRoutes(app: express.Application) {
       entityId: id,
       status: 'SUCCESS',
       ip,
-      details: `Registered ${d.fullName} (@${normUsername}) for ${d.pollingUnitName}.`,
+      details: `Registered ${d.fullName} (@${normUsername}) as PENDING for ${d.pollingUnitName} (no assignment created until admin review).`,
     });
 
     const { token: sessionToken } = electionStore.createAgentSession(newAgent, ip);
@@ -1341,6 +1336,8 @@ export function mountElectionRoutes(app: express.Application) {
 
     return res.status(201).json({
       agentToken: sessionToken,
+      message:
+        'Registration submitted successfully. Your account status is PENDING and awaits Admin review and official polling-unit assignment.',
       agent: electionStore.sanitizeAgentForClient(newAgent),
       supabaseSession,
       reports: [],
@@ -2625,6 +2622,251 @@ export function mountElectionRoutes(app: express.Application) {
     }
   );
 
+  // Helper: Resolve and strictly verify an existing real polling unit & active election for admin assignment.
+  const resolveVerifiedElectionAndPollingUnit = (params: {
+    agentId: string;
+    electionId?: string;
+    pollingUnitId?: string;
+    localGovernment?: string;
+    ward?: string;
+    pollingUnitName?: string;
+    pollingUnitCode?: string;
+  }):
+    | {
+        ok: true;
+        election: ElectionRecord;
+        lga: LgaRecord;
+        ward: WardRecord;
+        pollingUnit: PollingUnitRecord;
+      }
+    | { ok: false; status: number; code: string; error: string } => {
+    const norm = (v?: string) => (v || '').trim().toLowerCase();
+
+    const election = params.electionId?.trim()
+      ? electionStore.state.elections.find((e) => e.id === params.electionId!.trim())
+      : electionStore.state.elections.find((e) => e.status === 'ACTIVE') || electionStore.state.elections[0];
+
+    if (!election) {
+      return {
+        ok: false,
+        status: 400,
+        code: params.electionId?.trim() ? 'INVALID_ELECTION' : 'NO_ACTIVE_ELECTION',
+        error: params.electionId?.trim()
+          ? `Election "${params.electionId.trim()}" does not exist in Supabase.`
+          : 'No active election record exists in Supabase. Create or activate an election before assigning agents.',
+      };
+    }
+
+    const reqPuId = (params.pollingUnitId || '').trim();
+    const reqLga = norm(params.localGovernment);
+    const reqWard = norm(params.ward);
+    const reqPuName = norm(params.pollingUnitName);
+    const reqPuCode = norm(params.pollingUnitCode);
+
+    let matchedPu: PollingUnitRecord | undefined;
+
+    if (reqPuId) {
+      matchedPu = electionStore.state.pollingUnits.find((pu) => pu.id === reqPuId);
+      if (!matchedPu) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'POLLING_UNIT_NOT_FOUND',
+          error: `Selected polling unit ID "${reqPuId}" does not exist in the official polling_units table. Select a valid existing polling unit before assigning.`,
+        };
+      }
+    } else {
+      if (electionStore.state.pollingUnits.length === 0) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'POLLING_UNIT_REGISTRY_EMPTY',
+          error:
+            'No official polling unit records currently exist in the Supabase polling_units table. Import or create the real polling units first before approving and assigning an agent.',
+        };
+      }
+
+      const candidates = electionStore.state.pollingUnits.filter((pu) => {
+        const lgaRec = electionStore.state.lgas.find((l) => l.id === pu.lgaId);
+        const wardRec = electionStore.state.wards.find((w) => w.id === pu.wardId);
+        const lgaMatches =
+          !reqLga ||
+          norm(pu.lgaName) === reqLga ||
+          (lgaRec && (norm(lgaRec.name) === reqLga || norm(lgaRec.id) === reqLga || norm(lgaRec.code) === reqLga));
+        const wardMatches =
+          !reqWard ||
+          norm(pu.wardName) === reqWard ||
+          (wardRec && (norm(wardRec.name) === reqWard || norm(wardRec.id) === reqWard || norm(wardRec.code) === reqWard));
+        const codeMatches = !reqPuCode || norm(pu.code) === reqPuCode;
+        const nameMatches = !reqPuName || norm(pu.name) === reqPuName;
+        return lgaMatches && wardMatches && codeMatches && nameMatches;
+      });
+
+      if (candidates.length === 0) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'POLLING_UNIT_NOT_FOUND',
+          error: `No existing polling unit in polling_units matches LGA="${params.localGovernment || ''}", Ward="${params.ward || ''}", Code="${params.pollingUnitCode || ''}", Name="${params.pollingUnitName || ''}". Verify the official polling unit record and select its real ID before approving.`,
+        };
+      }
+      if (candidates.length > 1) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'AMBIGUOUS_POLLING_UNIT',
+          error:
+            'Multiple official polling units matched those details. Please select the exact polling unit record from the dropdown before approving.',
+        };
+      }
+      matchedPu = candidates[0];
+    }
+
+    const lgaRec = electionStore.state.lgas.find((l) => l.id === matchedPu!.lgaId);
+    const wardRec = electionStore.state.wards.find((w) => w.id === matchedPu!.wardId);
+
+    if (!lgaRec) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'POLLING_UNIT_LGA_INVALID',
+        error: `Polling unit "${matchedPu.id}" references missing LGA "${matchedPu.lgaId}".`,
+      };
+    }
+    if (!wardRec) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'POLLING_UNIT_WARD_INVALID',
+        error: `Polling unit "${matchedPu.id}" references missing Ward "${matchedPu.wardId}".`,
+      };
+    }
+
+    if (
+      reqLga &&
+      norm(lgaRec.name) !== reqLga &&
+      norm(matchedPu.lgaName) !== reqLga &&
+      norm(lgaRec.id) !== reqLga &&
+      norm(lgaRec.code) !== reqLga
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'POLLING_UNIT_LGA_MISMATCH',
+        error: `Polling unit "${matchedPu.name}" (${matchedPu.code}) belongs to ${lgaRec.name}, not "${params.localGovernment}".`,
+      };
+    }
+
+    if (
+      reqWard &&
+      norm(wardRec.name) !== reqWard &&
+      norm(matchedPu.wardName) !== reqWard &&
+      norm(wardRec.id) !== reqWard &&
+      norm(wardRec.code) !== reqWard
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'POLLING_UNIT_WARD_MISMATCH',
+        error: `Polling unit "${matchedPu.name}" (${matchedPu.code}) belongs to ward ${wardRec.name}, not "${params.ward}".`,
+      };
+    }
+
+    if (reqPuCode && norm(matchedPu.code) !== reqPuCode) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'POLLING_UNIT_CODE_MISMATCH',
+        error: `Polling unit code mismatch: selected record "${matchedPu.id}" has code "${matchedPu.code}", not "${params.pollingUnitCode}".`,
+      };
+    }
+
+    if (reqPuName && norm(matchedPu.name) !== reqPuName) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'POLLING_UNIT_NAME_MISMATCH',
+        error: `Polling unit name mismatch: selected record "${matchedPu.id}" is "${matchedPu.name}", not "${params.pollingUnitName}".`,
+      };
+    }
+
+    const activeConflict = electionStore.state.agentAssignments.find(
+      (a) =>
+        a.status === 'ACTIVE' &&
+        a.electionId === election.id &&
+        a.pollingUnitId === matchedPu!.id &&
+        a.agentId !== params.agentId
+    );
+    if (activeConflict) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'POLLING_UNIT_ALREADY_ASSIGNED',
+        error: `Polling unit "${matchedPu.name}" (${matchedPu.code}) already has an active assignment to another agent (${activeConflict.agentId}) for this election.`,
+      };
+    }
+
+    return { ok: true, election, lga: lgaRec, ward: wardRec, pollingUnit: matchedPu };
+  };
+
+  // Persist a verified agent assignment, marking any prior active assignment for the same agent/election as REASSIGNED.
+  const buildVerifiedAssignmentChanges = (
+    agentId: string,
+    verified: { election: ElectionRecord; lga: LgaRecord; ward: WardRecord; pollingUnit: PollingUnitRecord },
+    nowIso: string
+  ): { toPersist: AgentAssignmentRecord[]; updatedActive: AgentAssignmentRecord } => {
+    const existingForAgentAndElection = electionStore.state.agentAssignments.filter(
+      (a) => a.agentId === agentId && a.electionId === verified.election.id && a.status === 'ACTIVE'
+    );
+    const sameUnit = existingForAgentAndElection.find((a) => a.pollingUnitId === verified.pollingUnit.id);
+    const toPersist: AgentAssignmentRecord[] = [];
+
+    for (const prev of existingForAgentAndElection) {
+      if (prev.id !== sameUnit?.id) {
+        toPersist.push({
+          ...prev,
+          status: 'REASSIGNED',
+          updatedAt: nowIso,
+        });
+      }
+    }
+
+    const updatedActive: AgentAssignmentRecord = sameUnit
+      ? {
+          ...sameUnit,
+          lgaId: verified.lga.id,
+          wardId: verified.ward.id,
+          pollingUnitId: verified.pollingUnit.id,
+          status: 'ACTIVE',
+          updatedAt: nowIso,
+        }
+      : {
+          id: `assign-${agentId}-${Date.now().toString(36)}`,
+          agentId,
+          electionId: verified.election.id,
+          lgaId: verified.lga.id,
+          wardId: verified.ward.id,
+          pollingUnitId: verified.pollingUnit.id,
+          status: 'ACTIVE',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+    toPersist.push(updatedActive);
+    return { toPersist, updatedActive };
+  };
+
+  const applyAssignmentChangesToMemory = (changes: AgentAssignmentRecord[]) => {
+    for (const item of changes) {
+      const aIdx = electionStore.state.agentAssignments.findIndex((a) => a.id === item.id);
+      if (aIdx === -1) {
+        electionStore.state.agentAssignments.unshift(item);
+      } else {
+        electionStore.state.agentAssignments[aIdx] = item;
+      }
+    }
+  };
+
   // Admin reviews agent registration applications (Approve / Reject / Suspend / Reactivate)
   app.post(
     '/api/admin/agents/:id/review',
@@ -2640,7 +2882,8 @@ export function mountElectionRoutes(app: express.Application) {
       }
 
       const existing = electionStore.state.agents[idx];
-      const { decision, notes, localGovernment, ward, pollingUnitName, pollingUnitCode } = parsed.data;
+      const { decision, notes, localGovernment, ward, pollingUnitName, pollingUnitCode, pollingUnitId, electionId } =
+        parsed.data;
       const nowIso = new Date().toISOString();
 
       let nextStatus = existing.status || 'PENDING';
@@ -2649,29 +2892,89 @@ export function mountElectionRoutes(app: express.Application) {
       else if (decision === 'SUSPEND') nextStatus = 'SUSPENDED';
       else if (decision === 'REACTIVATE') nextStatus = 'ACTIVE';
 
+      const shouldVerifyAndAssign =
+        decision === 'APPROVE' || (decision === 'REACTIVATE' && Boolean(pollingUnitId?.trim()));
+
+      let verifiedResult:
+        | {
+            election: ElectionRecord;
+            lga: LgaRecord;
+            ward: WardRecord;
+            pollingUnit: PollingUnitRecord;
+          }
+        | null = null;
+
+      if (shouldVerifyAndAssign) {
+        const check = resolveVerifiedElectionAndPollingUnit({
+          agentId: existing.id,
+          electionId,
+          pollingUnitId,
+          localGovernment: localGovernment ?? existing.localGovernment,
+          ward: ward ?? existing.ward ?? existing.wardName,
+          pollingUnitName: pollingUnitName ?? existing.pollingUnitName,
+          pollingUnitCode: pollingUnitCode ?? existing.pollingUnitCode,
+        });
+        if (!check.ok) {
+          return res.status(check.status).json({ error: check.error, code: check.code });
+        }
+        verifiedResult = {
+          election: check.election,
+          lga: check.lga,
+          ward: check.ward,
+          pollingUnit: check.pollingUnit,
+        };
+      }
+
       const updated: StoredAgentRecord = {
         ...existing,
         status: nextStatus,
         approvalNotes: notes || existing.approvalNotes,
         reviewedBy: req.adminSession!.email,
         reviewedAt: nowIso,
-        ...(localGovernment ? { localGovernment } : {}),
-        ...(ward ? { ward, wardName: ward } : {}),
-        ...(pollingUnitName ? { pollingUnitName } : {}),
-        ...(pollingUnitCode !== undefined ? { pollingUnitCode } : {}),
+        ...(verifiedResult
+          ? {
+              electionId: verifiedResult.election.id,
+              localGovernment: verifiedResult.lga.name,
+              ward: verifiedResult.ward.name,
+              wardName: verifiedResult.ward.name,
+              pollingUnitName: verifiedResult.pollingUnit.name,
+              pollingUnitCode: verifiedResult.pollingUnit.code,
+            }
+          : {
+              ...(localGovernment ? { localGovernment } : {}),
+              ...(ward ? { ward, wardName: ward } : {}),
+              ...(pollingUnitName ? { pollingUnitName } : {}),
+              ...(pollingUnitCode !== undefined ? { pollingUnitCode } : {}),
+            }),
         updatedAt: nowIso,
       };
 
+      let assignmentChanges: AgentAssignmentRecord[] = [];
+      let activeAssignment: AgentAssignmentRecord | null = null;
+      if (verifiedResult) {
+        const built = buildVerifiedAssignmentChanges(existing.id, verifiedResult, nowIso);
+        assignmentChanges = built.toPersist;
+        activeAssignment = built.updatedActive;
+      }
+
       try {
         await syncAgentToSupabase(updated);
+        for (const asg of assignmentChanges) {
+          await syncAgentAssignmentToSupabase(asg);
+        }
         await electionStore.flushSupabaseSyncs();
-      } catch (err) {
-        return res.status(500).json({
+      } catch (err: any) {
+        const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+        return res.status(statusCode).json({
           error: err instanceof Error ? err.message : 'Unable to save application review decision to PostgreSQL.',
+          ...(err?.code ? { code: err.code } : {}),
         });
       }
 
       electionStore.state.agents[idx] = updated;
+      if (assignmentChanges.length > 0) {
+        applyAssignmentChangesToMemory(assignmentChanges);
+      }
       electionStore.saveState();
 
       electionStore.recordVerification({
@@ -2680,7 +2983,11 @@ export function mountElectionRoutes(app: express.Application) {
         agentId: updated.id,
         decision,
         reviewerEmail: req.adminSession!.email,
-        notes: notes || `Application ${decision.toLowerCase()}d by administrator.`,
+        notes:
+          notes ||
+          (activeAssignment
+            ? `Application approved and assigned to verified polling unit ${updated.pollingUnitName} (${updated.pollingUnitCode}).`
+            : `Application ${decision.toLowerCase()}d by administrator.`),
       });
       electionStore.pushNotification({
         recipientId: updated.id,
@@ -2689,7 +2996,7 @@ export function mountElectionRoutes(app: express.Application) {
         message:
           notes ||
           (decision === 'APPROVE'
-            ? `Your agent account for ${updated.pollingUnitName} is approved and active.`
+            ? `Your agent account for ${updated.pollingUnitName} (${updated.pollingUnitCode}) is approved and active.`
             : decision === 'REJECT'
             ? 'Your agent registration application was rejected. Contact the constituency office for details.'
             : decision === 'SUSPEND'
@@ -2705,11 +3012,14 @@ export function mountElectionRoutes(app: express.Application) {
         entityId: updated.id,
         status: decision === 'REJECT' || decision === 'SUSPEND' ? 'WARNING' : 'SUCCESS',
         ip: authEngine.getClientIp(req),
-        details: `${decision} for ${updated.fullName || updated.agentName} (@${updated.username || updated.token}). ${notes || ''}`.trim(),
+        details: `${decision} for ${updated.fullName || updated.agentName} (@${updated.username || updated.token}). ${activeAssignment ? `Assigned polling_unit_id=${activeAssignment.pollingUnitId}. ` : ''}${notes || ''}`.trim(),
       });
 
       await storageBackend.flushPendingWrites();
-      return res.json(electionStore.sanitizeAgentForAdmin(updated));
+      return res.json({
+        ...electionStore.sanitizeAgentForAdmin(updated),
+        ...(activeAssignment ? { assignment: activeAssignment } : {}),
+      });
     }
   );
 
@@ -2740,11 +3050,82 @@ export function mountElectionRoutes(app: express.Application) {
       if (typeof req.body.designation === 'string') allowedUpdates.designation = req.body.designation.trim().slice(0, 80);
       if (typeof req.body.status === 'string') allowedUpdates.status = req.body.status.trim().slice(0, 24);
 
-      electionStore.state.agents[idx] = {
+      const suppliedPuId = typeof req.body.pollingUnitId === 'string' ? req.body.pollingUnitId.trim() : '';
+      const suppliedElectionId = typeof req.body.electionId === 'string' ? req.body.electionId.trim() : undefined;
+
+      let verifiedResult:
+        | {
+            election: ElectionRecord;
+            lga: LgaRecord;
+            ward: WardRecord;
+            pollingUnit: PollingUnitRecord;
+          }
+        | null = null;
+
+      if (suppliedPuId) {
+        const check = resolveVerifiedElectionAndPollingUnit({
+          agentId: existing.id,
+          electionId: suppliedElectionId,
+          pollingUnitId: suppliedPuId,
+          localGovernment: allowedUpdates.localGovernment ?? existing.localGovernment,
+          ward: allowedUpdates.ward ?? existing.ward ?? existing.wardName,
+          pollingUnitName: allowedUpdates.pollingUnitName ?? existing.pollingUnitName,
+          pollingUnitCode: allowedUpdates.pollingUnitCode ?? existing.pollingUnitCode,
+        });
+        if (!check.ok) {
+          return res.status(check.status).json({ error: check.error, code: check.code });
+        }
+        verifiedResult = {
+          election: check.election,
+          lga: check.lga,
+          ward: check.ward,
+          pollingUnit: check.pollingUnit,
+        };
+      }
+
+      const nowIso = new Date().toISOString();
+      const updated: StoredAgentRecord = {
         ...existing,
         ...allowedUpdates,
-        updatedAt: new Date().toISOString(),
+        ...(verifiedResult
+          ? {
+              electionId: verifiedResult.election.id,
+              localGovernment: verifiedResult.lga.name,
+              ward: verifiedResult.ward.name,
+              wardName: verifiedResult.ward.name,
+              pollingUnitName: verifiedResult.pollingUnit.name,
+              pollingUnitCode: verifiedResult.pollingUnit.code,
+            }
+          : {}),
+        updatedAt: nowIso,
       };
+
+      let assignmentChanges: AgentAssignmentRecord[] = [];
+      let activeAssignment: AgentAssignmentRecord | null = null;
+      if (verifiedResult) {
+        const built = buildVerifiedAssignmentChanges(existing.id, verifiedResult, nowIso);
+        assignmentChanges = built.toPersist;
+        activeAssignment = built.updatedActive;
+      }
+
+      try {
+        await syncAgentToSupabase(updated);
+        for (const asg of assignmentChanges) {
+          await syncAgentAssignmentToSupabase(asg);
+        }
+        await electionStore.flushSupabaseSyncs();
+      } catch (err: any) {
+        const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Unable to save agent update to PostgreSQL.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+
+      electionStore.state.agents[idx] = updated;
+      if (assignmentChanges.length > 0) {
+        applyAssignmentChangesToMemory(assignmentChanges);
+      }
       electionStore.saveState();
 
       electionStore.logAudit({
@@ -2755,20 +3136,14 @@ export function mountElectionRoutes(app: express.Application) {
         entityId: existing.id,
         status: 'SUCCESS',
         ip: authEngine.getClientIp(req),
-        details: `Updated agent ${electionStore.state.agents[idx].agentName} (${electionStore.state.agents[idx].status}).`,
+        details: `Updated agent ${updated.agentName} (${updated.status}).${activeAssignment ? ` Assigned polling_unit_id=${activeAssignment.pollingUnitId}.` : ''}`,
       });
-
-      try {
-        await syncAgentToSupabase(electionStore.state.agents[idx]);
-        await electionStore.flushSupabaseSyncs();
-      } catch (err) {
-        return res.status(500).json({
-          error: err instanceof Error ? err.message : 'Unable to save agent update to PostgreSQL.',
-        });
-      }
       await storageBackend.flushPendingWrites();
 
-      return res.json(electionStore.sanitizeAgentForAdmin(electionStore.state.agents[idx]));
+      return res.json({
+        ...electionStore.sanitizeAgentForAdmin(updated),
+        ...(activeAssignment ? { assignment: activeAssignment } : {}),
+      });
     }
   );
 

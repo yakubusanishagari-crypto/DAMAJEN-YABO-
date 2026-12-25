@@ -294,7 +294,8 @@ export const AgentElectionPortal: React.FC<Props> = ({
       setIncidents(session.incidents || []);
       setServerNotifications(session.notifications || []);
       setSyncNotice(
-        `Registration application submitted for @${session.agent.username || cleanUsername}. Your application is awaiting Admin review. You may enroll your Digital ID Card now.`
+        session.message ||
+          `Registration submitted successfully for @${session.agent.username || cleanUsername}. Status: PENDING. Your application is awaiting Admin review and official polling-unit assignment.`
       );
       setAgentTab('id_card');
     } catch (err: any) {

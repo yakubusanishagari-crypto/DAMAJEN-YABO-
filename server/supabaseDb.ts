@@ -1341,6 +1341,69 @@ async function upsertAgentRowWithFallbacks(
   }
 }
 
+export async function syncAgentAssignmentToSupabase(
+  assignment: AgentAssignmentRecord
+): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+
+  const agentId = assignment.agentId?.trim();
+  const electionId = assignment.electionId?.trim();
+  const lgaId = assignment.lgaId?.trim();
+  const wardId = assignment.wardId?.trim();
+  const pollingUnitId = assignment.pollingUnitId?.trim();
+
+  if (!agentId || !electionId || !lgaId || !wardId || !pollingUnitId) {
+    throw new SupabaseOperationError({
+      table: 'agent_assignments',
+      operation: 'UPSERT',
+      status: 400,
+      code: 'INVALID_ASSIGNMENT_IDS',
+      pgMessage:
+        'A verified existing agent_id, election_id, lga_id, ward_id, and polling_unit_id are required to create or update an agent assignment.',
+    });
+  }
+
+  try {
+    await supabaseUpsert('agent_assignments', {
+      id: assignment.id,
+      agent_id: agentId,
+      election_id: electionId,
+      lga_id: lgaId,
+      ward_id: wardId,
+      polling_unit_id: pollingUnitId,
+      status: assignment.status || 'ACTIVE',
+    });
+  } catch (err) {
+    if (err instanceof SupabaseOperationError && err.code === '23503') {
+      throw new SupabaseOperationError({
+        table: 'agent_assignments',
+        operation: 'UPSERT',
+        status: 400,
+        code: '23503',
+        pgMessage:
+          `Cannot assign agent: referenced election, LGA, ward, or polling unit record does not exist in Supabase (${err.details || err.pgMessage}). Select a real existing polling unit before approving.`,
+        details: err.details,
+        hint: err.hint,
+        rawBody: err.rawBody,
+      });
+    }
+    if (err instanceof SupabaseOperationError && err.code === '23505') {
+      throw new SupabaseOperationError({
+        table: 'agent_assignments',
+        operation: 'UPSERT',
+        status: 409,
+        code: '23505',
+        pgMessage:
+          'This polling unit already has another active agent assignment for the selected election. Reassign or suspend the existing agent first.',
+        details: err.details,
+        hint: err.hint,
+        rawBody: err.rawBody,
+      });
+    }
+    throw err;
+  }
+}
+
 export async function syncAgentToSupabase(
   agent: StoredAgentRecord,
   assignment?: AgentAssignmentRecord,
@@ -1350,15 +1413,7 @@ export async function syncAgentToSupabase(
   const row = mapAgentToRow(agent, knownElectionIds);
   await upsertAgentRowWithFallbacks(row, agent);
   if (assignment) {
-    await supabaseUpsert('agent_assignments', {
-      id: assignment.id,
-      agent_id: assignment.agentId,
-      election_id: assignment.electionId,
-      lga_id: nullableText(assignment.lgaId),
-      ward_id: nullableText(assignment.wardId),
-      polling_unit_id: nullableText(assignment.pollingUnitId),
-      status: assignment.status || 'ACTIVE',
-    });
+    await syncAgentAssignmentToSupabase(assignment);
   }
 }
 
