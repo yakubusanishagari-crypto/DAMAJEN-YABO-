@@ -56,11 +56,6 @@ export const Navbar: React.FC<Props> = ({
     { id: 'gazette', label: 'Parliamentary Gazette Exporter' },
   ];
 
-  const agentNavItems = [
-    { id: 'agent-portal', labelKey: 'agentLogin' },
-    { id: 'agent-register', labelKey: 'agentRegister' },
-  ];
-
   // Legal & Policy Navigation Pages
   const legalNavItems = [
     { id: 'privacy', labelKey: 'privacyPolicy' },
@@ -83,7 +78,6 @@ export const Navbar: React.FC<Props> = ({
   ];
 
   const isLegalActive = ['privacy', 'terms', 'accessibility'].includes(currentTab);
-  const isAgentActive = currentTab === 'agent-portal' || currentTab === 'agent-register';
 
   return (
     <header className="sticky top-0 z-40 bg-gradient-to-r from-[#0B3B2C] via-[#0E4432] to-[#0B3B2C] text-white shadow-2xl border-b border-emerald-700/60">
@@ -131,7 +125,7 @@ export const Navbar: React.FC<Props> = ({
             <button
               onClick={() => setExpertDropdownOpen(!expertDropdownOpen)}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-bold tracking-wider uppercase transition flex items-center gap-1 cursor-pointer ${
-                ['gis-map', 'townhall', 'petitions', 'gazette'].includes(currentTab) || isAgentActive
+                ['gis-map', 'townhall', 'petitions', 'gazette'].includes(currentTab)
                   ? 'bg-emerald-600 text-white font-extrabold shadow-sm'
                   : 'text-white/90 hover:bg-white/10 hover:text-white'
               }`}
@@ -158,27 +152,6 @@ export const Navbar: React.FC<Props> = ({
                       }`}
                     >
                       <span>{item.label}</span>
-                      {active && <span className="w-2 h-2 rounded-full bg-white"></span>}
-                    </button>
-                  );
-                })}
-                <div className="border-t border-white/10 my-1.5"></div>
-                <div className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-widest text-emerald-300">
-                  {t('agentPortal', currentLang, translations).toUpperCase()}
-                </div>
-                {agentNavItems.map((item) => {
-                  const active = currentTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => handleNavClick(item.id)}
-                      className={`w-full text-left px-3.5 py-2.5 text-xs font-bold tracking-wider uppercase transition cursor-pointer flex items-center justify-between ${
-                        active 
-                          ? 'bg-emerald-600 text-white' 
-                          : 'text-emerald-200 hover:bg-white/10 hover:text-white'
-                      }`}
-                    >
-                      <span>{t(item.labelKey, currentLang, translations).toUpperCase()}</span>
                       {active && <span className="w-2 h-2 rounded-full bg-white"></span>}
                     </button>
                   );
@@ -250,7 +223,7 @@ export const Navbar: React.FC<Props> = ({
             <button
               onClick={() => setLegalDropdownOpen(!legalDropdownOpen)}
               className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold tracking-wider uppercase transition flex items-center gap-1 cursor-pointer ${
-                isLegalActive || isAgentActive || currentTab === 'news' || currentTab === 'contact'
+                isLegalActive || currentTab === 'news' || currentTab === 'contact'
                   ? 'bg-emerald-600 text-white font-extrabold shadow-sm'
                   : 'text-white/80 hover:bg-white/10 hover:text-white'
               }`}
@@ -273,26 +246,6 @@ export const Navbar: React.FC<Props> = ({
                 >
                   {t('contact', currentLang, translations).toUpperCase()}
                 </button>
-                <div className="border-t border-white/10 my-1"></div>
-                <div className="px-4 py-1 text-[10px] font-extrabold uppercase tracking-widest text-emerald-300">
-                  {t('agentPortal', currentLang, translations).toUpperCase()}
-                </div>
-                {agentNavItems.map((item) => {
-                  const active = currentTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => handleNavClick(item.id)}
-                      className={`w-full text-left px-4 py-2 text-xs font-bold tracking-wider uppercase transition cursor-pointer ${
-                        active
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-emerald-200 hover:bg-white/10 hover:text-white'
-                      }`}
-                    >
-                      {t(item.labelKey, currentLang, translations).toUpperCase()}
-                    </button>
-                  );
-                })}
                 <div className="border-t border-white/10 my-1"></div>
                 <div className="px-4 py-1 text-[10px] font-extrabold uppercase tracking-widest text-emerald-300">
                   OFFICIAL POLICIES
@@ -417,30 +370,6 @@ export const Navbar: React.FC<Props> = ({
                 }`}
               >
                 <span>{item.label}</span>
-                {active && <span className="w-2 h-2 rounded-full bg-white"></span>}
-              </button>
-            );
-          })}
-
-          <div className="pt-2 pb-1 border-t border-white/10 my-1">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-300 px-4">
-              {t('agentPortal', currentLang, translations).toUpperCase()}
-            </span>
-          </div>
-
-          {agentNavItems.map((item) => {
-            const active = currentTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => handleNavClick(item.id)}
-                className={`w-full text-left px-4 py-2.5 rounded-xl text-xs font-extrabold tracking-wider uppercase transition cursor-pointer flex items-center justify-between ${
-                  active
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-emerald-200 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <span>{t(item.labelKey, currentLang, translations).toUpperCase()}</span>
                 {active && <span className="w-2 h-2 rounded-full bg-white"></span>}
               </button>
             );

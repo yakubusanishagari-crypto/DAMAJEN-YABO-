@@ -3,7 +3,7 @@ import {
   AlertCircle, MapPin, Send, Shield, ArrowRight, Award,
   Lock, KeyRound, ArrowLeft, RefreshCw, CheckCircle2,
   Home, UserCheck, CreditCard, Camera, FolderCheck, AlertTriangle,
-  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, Sparkles, UserPlus, Eye, EyeOff, Mail
+  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, Sparkles, UserPlus, Eye, EyeOff, Mail, Loader2
 } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
 import { Language, Translations } from '../utils/i18n';
@@ -11,6 +11,7 @@ import { AgentAnalyticsView } from './AgentAnalyticsView';
 import { AgentDigitalIdCard } from './agent/AgentDigitalIdCard';
 import { ResultSheetCameraCapture } from './agent/ResultSheetCameraCapture';
 import { ProtectedImage } from './ProtectedImage';
+import { ConstituencyLocationSelector, ConstituencyLocationValue } from './ConstituencyLocationSelector';
 import {
   AgentNotificationItem,
   ElectionMasterCatalog,
@@ -105,6 +106,15 @@ export const AgentElectionPortal: React.FC<Props> = ({
     password: '',
     confirmPassword: '',
     residentialAddress: ''
+  });
+  const [regLocation, setRegLocation] = useState<ConstituencyLocationValue>({
+    lgaId: 'lga-yabo',
+    localGovernment: 'Yabo',
+    wardId: '',
+    ward: '',
+    pollingUnitId: '',
+    pollingUnitName: '',
+    pollingUnitCode: ''
   });
 
   // Form states with manual party name customization
@@ -278,6 +288,19 @@ export const AgentElectionPortal: React.FC<Props> = ({
     }
     if (regForm.password !== regForm.confirmPassword) {
       setError('Password and Confirm Password do not match.');
+      return;
+    }
+
+    if (!regForm.localGovernment.trim()) {
+      setError('Please select your Local Government Area (Yabo or Shagari).');
+      return;
+    }
+    if (!regForm.ward.trim()) {
+      setError('Please select your Ward from the dropdown list.');
+      return;
+    }
+    if (!regForm.pollingUnitName.trim()) {
+      setError('Please select or enter your Polling Unit name for admin review.');
       return;
     }
 
@@ -961,77 +984,24 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Local Government Area *</label>
-                      <select
-                        value={regForm.localGovernment}
-                        onChange={(e) => setRegForm({ ...regForm, localGovernment: e.target.value, ward: '' })}
-                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
-                      >
-                        {(masterCatalog?.lgas.length ? masterCatalog.lgas : [{ id: 'lga-yabo', name: 'Yabo' }, { id: 'lga-shagari', name: 'Shagari' }]).map(lga => (
-                          <option key={lga.id} value={lga.name}>{lga.name}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Ward *</label>
-                      <input
-                        type="text"
-                        required
-                        list="reg-wards-list"
-                        value={regForm.ward}
-                        onChange={(e) => setRegForm({ ...regForm, ward: e.target.value })}
-                        placeholder="Select or enter Ward"
-                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
-                      />
-                      <datalist id="reg-wards-list">
-                        {(masterCatalog?.wards || [])
-                          .filter(w => !regForm.localGovernment || w.lgaName.toLowerCase() === regForm.localGovernment.toLowerCase())
-                          .map(w => (
-                            <option key={w.id} value={w.name} />
-                          ))}
-                      </datalist>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Polling Unit *</label>
-                      <input
-                        type="text"
-                        required
-                        list="reg-pu-list"
-                        value={regForm.pollingUnitName}
-                        onChange={(e) => {
-                          const nameVal = e.target.value;
-                          const matchedPu = masterCatalog?.pollingUnits.find(p => p.name.toLowerCase() === nameVal.toLowerCase());
-                          setRegForm({
-                            ...regForm,
-                            pollingUnitName: nameVal,
-                            pollingUnitCode: matchedPu?.code || regForm.pollingUnitCode
-                          });
-                        }}
-                        placeholder="Enter polling unit name"
-                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
-                      />
-                      <datalist id="reg-pu-list">
-                        {(masterCatalog?.pollingUnits || []).map(p => (
-                          <option key={p.id} value={p.name} />
-                        ))}
-                      </datalist>
-                    </div>
-                    <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Polling Unit Code (Optional)</label>
-                      <input
-                        type="text"
-                        value={regForm.pollingUnitCode}
-                        onChange={(e) => setRegForm({ ...regForm, pollingUnitCode: e.target.value })}
-                        placeholder="INEC PU Code"
-                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-mono"
-                      />
-                    </div>
-                  </div>
+                  <ConstituencyLocationSelector
+                    lgas={masterCatalog?.lgas}
+                    wards={masterCatalog?.wards}
+                    pollingUnits={masterCatalog?.pollingUnits || []}
+                    value={regLocation}
+                    mode="registration"
+                    required
+                    onChange={(next) => {
+                      setRegLocation(next);
+                      setRegForm((prev) => ({
+                        ...prev,
+                        localGovernment: next.localGovernment,
+                        ward: next.ward,
+                        pollingUnitName: next.pollingUnitName,
+                        pollingUnitCode: next.pollingUnitCode
+                      }));
+                    }}
+                  />
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
@@ -1070,14 +1040,18 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-3.5 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
-                  >
-                    <UserPlus className="w-4 h-4 text-[#D4AF37]" />
-                    <span>{loading ? 'SUBMITTING APPLICATION...' : 'SUBMIT REGISTRATION APPLICATION'}</span>
-                  </button>
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white py-3.5 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                    >
+                      {loading ? (
+                        <Loader2 className="w-4 h-4 text-[#D4AF37] animate-spin" />
+                      ) : (
+                        <UserPlus className="w-4 h-4 text-[#D4AF37]" />
+                      )}
+                      <span>{loading ? 'SUBMITTING APPLICATION...' : 'SUBMIT REGISTRATION APPLICATION'}</span>
+                    </button>
                 </form>
               )}
 

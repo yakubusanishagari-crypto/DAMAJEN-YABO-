@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { RefreshCw, Search, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { ContactSubmission } from '../../types';
 
 interface Props {
   contacts: ContactSubmission[];
   onRefresh: () => Promise<void>;
-  onUpdateStatus: (id: string, status: ContactSubmission['status']) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
+  onUpdateStatus: (id: string, status: ContactSubmission['status']) => Promise<boolean>;
+  onDelete: (id: string) => Promise<boolean>;
 }
 
 const NEXT_STATUS: Record<ContactSubmission['status'], ContactSubmission['status']> = {
@@ -24,11 +24,57 @@ export const AdminEnquiriesTab: React.FC<Props> = ({
   const [enquirySearch, setEnquirySearch] = useState('');
   const [enquiryCategoryFilter, setEnquiryCategoryFilter] = useState('ALL');
   const [refreshing, setRefreshing] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleSync = async () => {
+    if (refreshing) return;
     setRefreshing(true);
-    await onRefresh();
-    setRefreshing(false);
+    setBanner(null);
+    try {
+      await onRefresh();
+      setBanner({ type: 'success', text: 'Enquiries synced from server.' });
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Unable to sync enquiries.' });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleCycleStatus = async (id: string, nextStatus: ContactSubmission['status']) => {
+    if (busyKey) return;
+    setBusyKey(`${id}:STATUS`);
+    setBanner(null);
+    try {
+      const ok = await onUpdateStatus(id, nextStatus);
+      setBanner(
+        ok
+          ? { type: 'success', text: `Enquiry status updated to ${nextStatus}.` }
+          : { type: 'error', text: 'Unable to update enquiry status. Please retry.' }
+      );
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Network error updating enquiry status.' });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDeleteRow = async (id: string) => {
+    if (busyKey) return;
+    setBusyKey(`${id}:DELETE`);
+    setBanner(null);
+    try {
+      const ok = await onDelete(id);
+      setBanner(
+        ok
+          ? { type: 'success', text: 'Enquiry deleted.' }
+          : { type: 'error', text: 'Unable to delete enquiry. Please retry.' }
+      );
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Network error deleting enquiry.' });
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   const filteredContacts = contacts.filter(c => {
@@ -55,13 +101,36 @@ export const AdminEnquiriesTab: React.FC<Props> = ({
           </p>
         </div>
         <button
+          disabled={refreshing}
           onClick={() => void handleSync()}
-          className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer uppercase"
+          className="bg-white hover:bg-stone-100 disabled:opacity-60 disabled:cursor-not-allowed text-[#103C2E] border border-stone-300 px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer uppercase"
         >
           <RefreshCw className={`w-3.5 h-3.5 text-[#C6A15B] ${refreshing ? 'animate-spin' : ''}`} />
-          <span>Sync Latest</span>
+          <span>{refreshing ? 'Syncing...' : 'Sync Latest'}</span>
         </button>
       </div>
+
+      {banner && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            banner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span>{banner.text}</span>
+          </div>
+          <button type="button" onClick={() => setBanner(null)} className="cursor-pointer opacity-70 hover:opacity-100">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Enquiries Search */}
       <div className="bg-white p-4 rounded-2xl border border-stone-200 shadow-sm grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -105,8 +174,9 @@ export const AdminEnquiriesTab: React.FC<Props> = ({
                   {c.category}
                 </span>
                 <button
-                  onClick={() => void onUpdateStatus(c.id, NEXT_STATUS[c.status] || 'Resolved')}
-                  className={`px-2.5 py-1 rounded-full text-xs font-bold cursor-pointer transition ${
+                  disabled={Boolean(busyKey)}
+                  onClick={() => void handleCycleStatus(c.id, NEXT_STATUS[c.status] || 'Resolved')}
+                  className={`px-2.5 py-1 rounded-full text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition inline-flex items-center gap-1 ${
                     c.status === 'Resolved'
                       ? 'bg-emerald-100 text-emerald-800'
                       : c.status === 'In Progress'
@@ -115,16 +185,22 @@ export const AdminEnquiriesTab: React.FC<Props> = ({
                   }`}
                   title="Click to cycle status"
                 >
-                  {c.status || 'Unread'}
+                  {busyKey === `${c.id}:STATUS` && <Loader2 className="w-3 h-3 animate-spin" />}
+                  <span>{c.status || 'Unread'}</span>
                 </button>
                 <span className="text-xs text-stone-400 font-mono">{c.date}</span>
                 <button
-                  onClick={() => void onDelete(c.id)}
-                  className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                  disabled={Boolean(busyKey)}
+                  onClick={() => void handleDeleteRow(c.id)}
+                  className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 disabled:opacity-50 disabled:cursor-not-allowed text-rose-700 hover:text-white px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                   title="Delete Enquiry"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
+                  {busyKey === `${c.id}:DELETE` ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{busyKey === `${c.id}:DELETE` ? 'Deleting...' : 'Delete'}</span>
                 </button>
               </div>
             </div>

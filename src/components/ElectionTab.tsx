@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
-import { X, Trash2, Printer, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, UserCheck, Ban, RotateCcw } from 'lucide-react';
+import { X, Trash2, Printer, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, UserCheck, Ban, RotateCcw, Loader2 } from 'lucide-react';
 import { ElectionAnalyticsModule } from './admin/ElectionAnalyticsModule';
 import { ResultSheetEvidenceReview } from './admin/ResultSheetEvidenceReview';
 import { AgentIdCardManagement } from './admin/AgentIdCardManagement';
+import { ConstituencyLocationSelector } from './ConstituencyLocationSelector';
 import {
   AdminElectionOverviewPayload,
   deleteAdminAgentApi,
@@ -27,13 +28,16 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [reviewTargetAgent, setReviewTargetAgent] = useState<PollingUnitAgentLink | null>(null);
   const [reviewDecision, setReviewDecision] = useState<'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE'>('APPROVE');
   const [reviewNotes, setReviewNotes] = useState('');
+  const [reviewLgaId, setReviewLgaId] = useState('');
   const [reviewLga, setReviewLga] = useState('');
+  const [reviewWardId, setReviewWardId] = useState('');
   const [reviewWard, setReviewWard] = useState('');
   const [reviewPuName, setReviewPuName] = useState('');
   const [reviewPuCode, setReviewPuCode] = useState('');
   const [reviewPuId, setReviewPuId] = useState('');
   const [reviewModalError, setReviewModalError] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [busyAgentKey, setBusyAgentKey] = useState<string | null>(null);
 
   const [showCollationDocket, setShowCollationDocket] = useState(false);
   const [subView, setSubView] = useState<'transmission' | 'id_cards' | 'inquiries' | 'analytics' | 'evidence_review'>('transmission');
@@ -48,9 +52,11 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [incidents, setIncidents] = useState<AgentIncidentReport[]>([]);
   const [replyingReport, setReplyingReport] = useState<ElectionReport | null>(null);
   const [reportReplyText, setReportReplyText] = useState('');
+  const [reportReplyError, setReportReplyError] = useState('');
   const [reportVerifyStatus, setReportVerifyStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED'>('VERIFIED');
   const [replyingIncident, setReplyingIncident] = useState<AgentIncidentReport | null>(null);
   const [incidentReplyText, setIncidentReplyText] = useState('');
+  const [incidentReplyError, setIncidentReplyError] = useState('');
   const [incidentStatus, setIncidentStatus] = useState<'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED'>('RESOLVED');
 
   const syncFromServer = useCallback(async (showFeedback = false) => {
@@ -127,8 +133,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
 
   const handleSaveReportReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!replyingReport) return;
+    if (!replyingReport || savingReply) return;
     setSavingReply(true);
+    setReportReplyError('');
     setActionBanner(null);
     try {
       const trimmed =
@@ -142,7 +149,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
       setReportReplyText('');
       setActionBanner({ type: 'success', text: `Report verification (${reportVerifyStatus}) saved and sent to agent.` });
     } catch (err: any) {
-      setActionBanner({ type: 'error', text: err?.message || 'Failed to save report verification decision.' });
+      const msg = err?.message || 'Failed to save report verification decision.';
+      setReportReplyError(msg);
+      setActionBanner({ type: 'error', text: msg });
     } finally {
       setSavingReply(false);
     }
@@ -150,8 +159,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
 
   const handleSaveIncidentReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!replyingIncident) return;
+    if (!replyingIncident || savingReply) return;
     setSavingReply(true);
+    setIncidentReplyError('');
     setActionBanner(null);
     try {
       const reply =
@@ -163,7 +173,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
       setIncidentReplyText('');
       setActionBanner({ type: 'success', text: 'Situation Room incident response sent to agent.' });
     } catch (err: any) {
-      setActionBanner({ type: 'error', text: err?.message || 'Failed to respond to field incident.' });
+      const msg = err?.message || 'Failed to respond to field incident.';
+      setIncidentReplyError(msg);
+      setActionBanner({ type: 'error', text: msg });
     } finally {
       setSavingReply(false);
     }
@@ -217,7 +229,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
     setReviewTargetAgent(agent);
     setReviewDecision(initialDecision);
     setReviewNotes(agent.approvalNotes || '');
+    setReviewLgaId(matchedPu?.lgaId || '');
     setReviewLga(matchedPu?.lgaName || agent.localGovernment || '');
+    setReviewWardId(matchedPu?.wardId || '');
     setReviewWard(matchedPu?.wardName || agent.ward || agent.wardName || '');
     setReviewPuName(matchedPu?.name || agent.pollingUnitName || '');
     setReviewPuCode(matchedPu?.code || agent.pollingUnitCode || '');
@@ -225,21 +239,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
     setReviewModalError('');
   };
 
-  const handleSelectVerifiedPollingUnit = (puId: string) => {
-    setReviewPuId(puId);
-    setReviewModalError('');
-    const pu = availablePollingUnits.find((item) => item.id === puId);
-    if (pu) {
-      setReviewLga(pu.lgaName);
-      setReviewWard(pu.wardName);
-      setReviewPuName(pu.name);
-      setReviewPuCode(pu.code);
-    }
-  };
-
   const handleSubmitAgentReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reviewTargetAgent) return;
+    if (!reviewTargetAgent || submittingReview) return;
     setSubmittingReview(true);
     setReviewModalError('');
     setActionBanner(null);
@@ -273,6 +275,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
     agent: PollingUnitAgentLink,
     decision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE'
   ) => {
+    if (busyAgentKey) return;
+    setBusyAgentKey(`${agent.id}:${decision}`);
     setActionBanner(null);
     try {
       const updated = await reviewAdminAgentApplicationApi(agent.id, { decision });
@@ -284,13 +288,17 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
       void syncFromServer(false);
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to update agent status.' });
+    } finally {
+      setBusyAgentKey(null);
     }
   };
 
   const handleDeleteAgent = async (agent: PollingUnitAgentLink) => {
+    if (busyAgentKey) return;
     if (!window.confirm(`Remove agent ${agent.fullName || agent.agentName} from the central registry?`)) {
       return;
     }
+    setBusyAgentKey(`${agent.id}:DELETE`);
     setActionBanner(null);
     try {
       await deleteAdminAgentApi(agent.id);
@@ -300,6 +308,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
       setActionBanner({ type: 'success', text: `Removed agent ${agent.fullName || agent.agentName}.` });
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to delete agent record (Chief Administrator privilege required).' });
+    } finally {
+      setBusyAgentKey(null);
     }
   };
 
@@ -712,77 +722,40 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                   <option value="REACTIVATE">REACTIVATE — Restore Suspended Account</option>
                 </select>
               </div>
-              {reviewDecision === 'APPROVE' && (
-                <div>
-                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">
-                    Verified Official Polling Unit (Supabase Registry)
-                  </label>
-                  {availablePollingUnits.length === 0 ? (
-                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] leading-relaxed">
-                      <strong>No official polling units found in Supabase.</strong> Approval and assignment require selecting an existing record from <code className="font-mono">polling_units</code>. Please populate official polling units before approving agents.
-                    </div>
-                  ) : (
-                    <select
-                      value={reviewPuId}
-                      onChange={(e) => handleSelectVerifiedPollingUnit(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-[#103C2E] font-medium"
-                    >
-                      <option value="">-- Select an existing official polling unit --</option>
-                      {availablePollingUnits.map((pu) => (
-                        <option key={pu.id} value={pu.id}>
-                          {pu.lgaName} • {pu.wardName} — {pu.name} ({pu.code})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-              )}
+              <div className="space-y-3">
+                <ConstituencyLocationSelector
+                  lgas={overviewSnapshot?.master?.lgas}
+                  wards={overviewSnapshot?.master?.wards}
+                  pollingUnits={availablePollingUnits}
+                  mode="admin-assign"
+                  required={reviewDecision === 'APPROVE'}
+                  value={{
+                    lgaId: reviewLgaId,
+                    localGovernment: reviewLga,
+                    wardId: reviewWardId,
+                    ward: reviewWard,
+                    pollingUnitId: reviewPuId,
+                    pollingUnitName: reviewPuName,
+                    pollingUnitCode: reviewPuCode
+                  }}
+                  onChange={(next) => {
+                    setReviewLgaId(next.lgaId);
+                    setReviewLga(next.localGovernment);
+                    setReviewWardId(next.wardId);
+                    setReviewWard(next.ward);
+                    setReviewPuId(next.pollingUnitId);
+                    setReviewPuName(next.pollingUnitName);
+                    setReviewPuCode(next.pollingUnitCode);
+                    setReviewModalError('');
+                  }}
+                />
+              </div>
               {reviewModalError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] leading-relaxed flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-700" />
                   <span>{reviewModalError}</span>
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Local Government</label>
-                  <input
-                    type="text"
-                    value={reviewLga}
-                    onChange={(e) => setReviewLga(e.target.value)}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Ward</label>
-                  <input
-                    type="text"
-                    value={reviewWard}
-                    onChange={(e) => setReviewWard(e.target.value)}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Polling Unit Name</label>
-                  <input
-                    type="text"
-                    value={reviewPuName}
-                    onChange={(e) => setReviewPuName(e.target.value)}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Polling Unit Code</label>
-                  <input
-                    type="text"
-                    value={reviewPuCode}
-                    onChange={(e) => setReviewPuCode(e.target.value)}
-                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono"
-                  />
-                </div>
-              </div>
               <div>
                 <label className="font-bold text-[#103C2E] block mb-1 uppercase">Review Notes (Visible to Applicant)</label>
                 <textarea
@@ -796,17 +769,19 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={submittingReview}
                   onClick={() => setReviewTargetAgent(null)}
-                  className="bg-stone-100 hover:bg-stone-200 text-stone-700 px-4 py-2.5 rounded-xl font-bold uppercase cursor-pointer"
+                  className="bg-stone-100 hover:bg-stone-200 disabled:opacity-50 text-stone-700 px-4 py-2.5 rounded-xl font-bold uppercase cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingReview}
-                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-5 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer"
+                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white px-5 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer inline-flex items-center gap-1.5"
                 >
-                  {submittingReview ? 'Saving...' : 'Save Decision'}
+                  {submittingReview && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4AF37]" />}
+                  <span>{submittingReview ? 'Saving...' : 'Save Decision'}</span>
                 </button>
               </div>
             </form>
@@ -929,8 +904,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
+                            disabled={Boolean(busyAgentKey)}
                             onClick={() => openReviewModal(ag, isPending ? 'APPROVE' : isBlocked ? 'REACTIVATE' : 'APPROVE')}
-                            className="bg-[#103C2E] hover:bg-[#09291F] text-white px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase transition cursor-pointer inline-flex items-center gap-1"
+                            className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-50 text-white px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase transition cursor-pointer inline-flex items-center gap-1"
                             title="Review Application & Assign Polling Unit"
                           >
                             <UserCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
@@ -939,29 +915,44 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                           {isBlocked ? (
                             <button
                               type="button"
+                              disabled={Boolean(busyAgentKey)}
                               onClick={() => void handleQuickReviewAction(ag, 'REACTIVATE')}
-                              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
+                              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
                               title="Reactivate Agent"
                             >
-                              <RotateCcw className="w-4 h-4" />
+                              {busyAgentKey === `${ag.id}:REACTIVATE` ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <RotateCcw className="w-4 h-4" />
+                              )}
                             </button>
                           ) : (
                             <button
                               type="button"
+                              disabled={Boolean(busyAgentKey)}
                               onClick={() => void handleQuickReviewAction(ag, isPending ? 'REJECT' : 'SUSPEND')}
-                              className="p-1.5 rounded-lg text-amber-700 hover:bg-amber-50 transition cursor-pointer"
+                              className="p-1.5 rounded-lg text-amber-700 hover:bg-amber-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
                               title={isPending ? 'Reject Application' : 'Suspend Agent'}
                             >
-                              <Ban className="w-4 h-4" />
+                              {busyAgentKey === `${ag.id}:${isPending ? 'REJECT' : 'SUSPEND'}` ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Ban className="w-4 h-4" />
+                              )}
                             </button>
                           )}
                           <button
                             type="button"
+                            disabled={Boolean(busyAgentKey)}
                             onClick={() => void handleDeleteAgent(ag)}
-                            className="text-rose-600 hover:text-rose-800 p-1.5 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                            className="text-rose-600 hover:text-rose-800 p-1.5 hover:bg-rose-50 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
                             title="Delete Agent Record"
                           >
-                            <Trash2 className="w-4 h-4 inline" />
+                            {busyAgentKey === `${ag.id}:DELETE` ? (
+                              <Loader2 className="w-4 h-4 animate-spin inline" />
+                            ) : (
+                              <Trash2 className="w-4 h-4 inline" />
+                            )}
                           </button>
                         </div>
                       </td>
@@ -1341,12 +1332,30 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                 className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#103C2E]"
               />
             </div>
+            {reportReplyError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-700" />
+                <span>{reportReplyError}</span>
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setReplyingReport(null)} className="px-4 py-2.5 rounded-xl bg-stone-100 text-stone-700 font-bold uppercase cursor-pointer">
+              <button
+                type="button"
+                disabled={savingReply}
+                onClick={() => {
+                  setReplyingReport(null);
+                  setReportReplyError('');
+                }}
+                className="px-4 py-2.5 rounded-xl bg-stone-100 disabled:opacity-50 text-stone-700 font-bold uppercase cursor-pointer"
+              >
                 Cancel
               </button>
-              <button type="submit" disabled={savingReply} className="px-5 py-2.5 rounded-xl bg-[#103C2E] disabled:opacity-60 text-white font-bold uppercase flex items-center gap-1.5 cursor-pointer">
-                <Send className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <button type="submit" disabled={savingReply} className="px-5 py-2.5 rounded-xl bg-[#103C2E] disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold uppercase flex items-center gap-1.5 cursor-pointer">
+                {savingReply ? (
+                  <Loader2 className="w-3.5 h-3.5 text-[#D4AF37] animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5 text-[#D4AF37]" />
+                )}
                 <span>{savingReply ? 'Saving...' : 'Send Response & Save'}</span>
               </button>
             </div>
@@ -1396,12 +1405,30 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                 className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#103C2E]"
               />
             </div>
+            {incidentReplyError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-700" />
+                <span>{incidentReplyError}</span>
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setReplyingIncident(null)} className="px-4 py-2.5 rounded-xl bg-stone-100 text-stone-700 font-bold uppercase cursor-pointer">
+              <button
+                type="button"
+                disabled={savingReply}
+                onClick={() => {
+                  setReplyingIncident(null);
+                  setIncidentReplyError('');
+                }}
+                className="px-4 py-2.5 rounded-xl bg-stone-100 disabled:opacity-50 text-stone-700 font-bold uppercase cursor-pointer"
+              >
                 Cancel
               </button>
-              <button type="submit" disabled={savingReply} className="px-5 py-2.5 rounded-xl bg-[#103C2E] disabled:opacity-60 text-white font-bold uppercase flex items-center gap-1.5 cursor-pointer">
-                <Send className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <button type="submit" disabled={savingReply} className="px-5 py-2.5 rounded-xl bg-[#103C2E] disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold uppercase flex items-center gap-1.5 cursor-pointer">
+                {savingReply ? (
+                  <Loader2 className="w-3.5 h-3.5 text-[#D4AF37] animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5 text-[#D4AF37]" />
+                )}
                 <span>{savingReply ? 'Saving...' : 'Send Reply to Agent'}</span>
               </button>
             </div>

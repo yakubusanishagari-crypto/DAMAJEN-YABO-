@@ -1069,22 +1069,6 @@ export const Home: React.FC<Props> = ({
               >
                 <span>{t('applyEmpowermentBtn', currentLang, translations).toUpperCase()}</span>
               </button>
-              <button
-                onClick={() => navigateTo('agent-portal')}
-                className="bg-transparent hover:bg-white/10 active:scale-[0.98] text-emerald-100 font-extrabold px-7 py-4 rounded-xl transition-all transform hover:-translate-y-0.5 text-sm sm:text-base border border-emerald-300/60 cursor-pointer uppercase tracking-wider"
-              >
-                <span>{t('agentPortal', currentLang, translations).toUpperCase()}</span>
-              </button>
-            </div>
-            <div className="pt-1 text-xs text-emerald-100/90">
-              <span>Prospective polling unit agent? </span>
-              <button
-                type="button"
-                onClick={() => navigateTo('agent-register')}
-                className="underline font-bold text-white hover:text-emerald-200 cursor-pointer"
-              >
-                {t('agentRegister', currentLang, translations)}
-              </button>
             </div>
           </div>
         </div>

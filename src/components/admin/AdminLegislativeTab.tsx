@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, FileText, HardDrive, Plus, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileText, HardDrive, Loader2, Plus, Trash2, Upload } from 'lucide-react';
 import { LegislativeRecord } from '../../types';
 import { uploadLargeFileToVault } from '../../utils/apiSync';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
@@ -8,7 +8,7 @@ import { openPersistentDocument } from '../PersistentMedia';
 interface Props {
   legislative: LegislativeRecord[];
   onCreateLegislative: (record: Omit<LegislativeRecord, 'id'>) => Promise<boolean>;
-  onDeleteLegislative: (id: string) => Promise<void>;
+  onDeleteLegislative: (id: string) => Promise<boolean>;
 }
 
 export const AdminLegislativeTab: React.FC<Props> = ({
@@ -19,6 +19,9 @@ export const AdminLegislativeTab: React.FC<Props> = ({
   const [showAddLeg, setShowAddLeg] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState('');
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
   const [uploadProgressInfo, setUploadProgressInfo] = useState<{
@@ -99,23 +102,59 @@ export const AdminLegislativeTab: React.FC<Props> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setFormError('');
+    setBanner(null);
+    const cleanTitle = newLeg.title.trim();
+    if (cleanTitle.length < 2) {
+      setFormError('Title of Bill or Motion is required.');
+      return;
+    }
     setSaving(true);
-    const ok = await onCreateLegislative({
-      ...newLeg,
-      documentUrl: newLeg.documentUrl.trim() || undefined
-    });
-    setSaving(false);
-    if (ok) {
-      setShowAddLeg(false);
-      setNewLeg({
-        title: '',
-        category: 'Bill',
-        status: 'Passed',
-        date: new Date().toISOString().split('T')[0],
-        description: '',
-        documentUrl: '',
-        coSponsors: ['Hon. Umar Yusuf Danmaje']
+    try {
+      const ok = await onCreateLegislative({
+        ...newLeg,
+        title: cleanTitle,
+        description: newLeg.description.trim(),
+        documentUrl: newLeg.documentUrl.trim() || undefined
       });
+      if (ok) {
+        setShowAddLeg(false);
+        setBanner({ type: 'success', text: `Legislative record "${cleanTitle}" saved successfully.` });
+        setNewLeg({
+          title: '',
+          category: 'Bill',
+          status: 'Passed',
+          date: new Date().toISOString().split('T')[0],
+          description: '',
+          documentUrl: '',
+          coSponsors: ['Hon. Umar Yusuf Danmaje']
+        });
+      } else {
+        setFormError('Unable to save legislative record. Please check inputs and try again.');
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Network error saving legislative record.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteRow = async (record: LegislativeRecord) => {
+    if (deletingId) return;
+    setBanner(null);
+    setDeletingId(record.id);
+    try {
+      const ok = await onDeleteLegislative(record.id);
+      if (ok) {
+        setBanner({ type: 'success', text: `Legislative record "${record.title}" deleted.` });
+      } else {
+        setBanner({ type: 'error', text: `Failed to delete "${record.title}". Please try again.` });
+      }
+    } catch (err) {
+      setBanner({ type: 'error', text: err instanceof Error ? err.message : `Failed to delete "${record.title}".` });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -138,6 +177,28 @@ export const AdminLegislativeTab: React.FC<Props> = ({
           <span>{showAddLeg ? 'CLOSE FORM' : 'ADD LEGISLATIVE RECORD'}</span>
         </button>
       </div>
+
+      {banner && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            banner.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+            )}
+            <span>{banner.text}</span>
+          </div>
+          <button type="button" onClick={() => setBanner(null)} className="px-2 font-bold cursor-pointer">
+            ✕
+          </button>
+        </div>
+      )}
 
       {showAddLeg && (
         <form onSubmit={handleSubmit} className="bg-white p-6 rounded-3xl shadow-md border border-stone-200 space-y-4">
@@ -261,20 +322,28 @@ export const AdminLegislativeTab: React.FC<Props> = ({
             />
           </div>
 
+          {formError && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setShowAddLeg(false)}
+              onClick={() => { setFormError(''); setShowAddLeg(false); }}
               className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-bold uppercase cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="px-6 py-2 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow"
+              disabled={saving || uploadingDoc}
+              className="px-6 py-2 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow inline-flex items-center gap-2 transition"
             >
-              {saving ? 'Saving...' : 'Save Record'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A15B]" />}
+              <span>{saving ? 'Saving...' : 'Save Record'}</span>
             </button>
           </div>
         </form>
@@ -317,12 +386,18 @@ export const AdminLegislativeTab: React.FC<Props> = ({
                   <td className="p-4 text-stone-500 font-mono">{l.date}</td>
                   <td className="p-4 text-right">
                     <button
-                      onClick={() => void onDeleteLegislative(l.id)}
-                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                      type="button"
+                      disabled={deletingId === l.id}
+                      onClick={() => void handleDeleteRow(l)}
+                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                       title="Delete Parliamentary Activity"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>DELETE</span>
+                      {deletingId === l.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{deletingId === l.id ? 'DELETING...' : 'DELETE'}</span>
                     </button>
                   </td>
                 </tr>

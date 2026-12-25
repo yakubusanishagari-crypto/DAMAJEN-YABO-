@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, Edit, HardDrive, Play, Plus, RefreshCw, Save, Star, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Edit, HardDrive, Loader2, Play, Plus, RefreshCw, Save, Star, Trash2, Upload } from 'lucide-react';
 import { GalleryItem } from '../../types';
 import {
   prepareAndUploadImageFile,
@@ -23,9 +23,9 @@ interface Props {
   gallery: GalleryItem[];
   onCreateMedia: (item: Omit<GalleryItem, 'id'>) => Promise<boolean>;
   onUpdateMedia: (item: GalleryItem) => Promise<boolean>;
-  onDeleteMedia: (id: string) => Promise<void>;
-  onSetHomepageFeaturedVideo: (id: string) => Promise<void>;
-  onResyncAllThumbnails: () => Promise<void>;
+  onDeleteMedia: (id: string) => Promise<boolean>;
+  onSetHomepageFeaturedVideo: (id: string) => Promise<boolean>;
+  onResyncAllThumbnails: () => Promise<boolean>;
 }
 
 export const AdminGalleryTab: React.FC<Props> = ({
@@ -40,6 +40,9 @@ export const AdminGalleryTab: React.FC<Props> = ({
   const [showStorageVault, setShowStorageVault] = useState(false);
   const [vaultPickerKind, setVaultPickerKind] = useState<'image' | 'video' | null>(null);
   const [saving, setSaving] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [resyncing, setResyncing] = useState(false);
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [videoUploadPercent, setVideoUploadPercent] = useState(0);
@@ -284,22 +287,34 @@ export const AdminGalleryTab: React.FC<Props> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setUploadError('');
+    setBanner(null);
 
     const cleanTitle = newMedia.title.trim() || detectedYtTitle || 'Constituency Media Record';
     const cleanDescription = newMedia.description.trim() || cleanTitle;
 
     if (editingMedia) {
       setSaving(true);
-      const ok = await onUpdateMedia({
-        ...editingMedia,
-        ...newMedia,
-        title: cleanTitle,
-        description: cleanDescription,
-        videoUrl: newMedia.type === 'video' ? newMedia.videoUrl.trim() : undefined
-      });
-      setSaving(false);
-      if (ok) resetForm();
+      try {
+        const ok = await onUpdateMedia({
+          ...editingMedia,
+          ...newMedia,
+          title: cleanTitle,
+          description: cleanDescription,
+          videoUrl: newMedia.type === 'video' ? newMedia.videoUrl.trim() : undefined
+        });
+        if (ok) {
+          resetForm();
+          setBanner({ type: 'success', text: `Media record "${cleanTitle}" updated successfully.` });
+        } else {
+          setUploadError('Unable to update media record. Please try again.');
+        }
+      } catch (err) {
+        setUploadError(err instanceof Error ? err.message : 'Network error updating media record.');
+      } finally {
+        setSaving(false);
+      }
       return;
     }
 
@@ -326,19 +341,70 @@ export const AdminGalleryTab: React.FC<Props> = ({
     }
 
     setSaving(true);
-    const ok = await onCreateMedia({
-      title: cleanTitle,
-      type: newMedia.type,
-      category: newMedia.category,
-      imageUrl: finalImageUrl || YOUTUBE_PLACEHOLDER_THUMBNAIL,
-      videoUrl: newMedia.type === 'video' ? finalVideoUrl : undefined,
-      showOnHomepage: newMedia.type === 'video' ? newMedia.showOnHomepage : false,
-      youtubeTitle: newMedia.youtubeTitle || detectedYtTitle || undefined,
-      date: new Date().toISOString().split('T')[0],
-      description: cleanDescription
-    });
-    setSaving(false);
-    if (ok) resetForm();
+    try {
+      const ok = await onCreateMedia({
+        title: cleanTitle,
+        type: newMedia.type,
+        category: newMedia.category,
+        imageUrl: finalImageUrl || YOUTUBE_PLACEHOLDER_THUMBNAIL,
+        videoUrl: newMedia.type === 'video' ? finalVideoUrl : undefined,
+        showOnHomepage: newMedia.type === 'video' ? newMedia.showOnHomepage : false,
+        youtubeTitle: newMedia.youtubeTitle || detectedYtTitle || undefined,
+        date: new Date().toISOString().split('T')[0],
+        description: cleanDescription
+      });
+      if (ok) {
+        resetForm();
+        setBanner({ type: 'success', text: `Media record "${cleanTitle}" saved successfully.` });
+      } else {
+        setUploadError('Unable to save media record. Please try again.');
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Network error saving media record.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResync = async () => {
+    if (resyncing) return;
+    setBanner(null);
+    setResyncing(true);
+    try {
+      const ok = await onResyncAllThumbnails();
+      if (ok) {
+        setBanner({ type: 'success', text: 'YouTube thumbnails synchronized with server.' });
+      } else {
+        setBanner({ type: 'error', text: 'Failed to resync thumbnails. Please try again.' });
+      }
+    } catch (err) {
+      setBanner({ type: 'error', text: err instanceof Error ? err.message : 'Failed to resync thumbnails.' });
+    } finally {
+      setResyncing(false);
+    }
+  };
+
+  const handleRowAction = async (
+    key: string,
+    fn: () => Promise<boolean>,
+    successText: string,
+    failText: string
+  ) => {
+    if (busyKey) return;
+    setBanner(null);
+    setBusyKey(key);
+    try {
+      const ok = await fn();
+      if (ok) {
+        setBanner({ type: 'success', text: successText });
+      } else {
+        setBanner({ type: 'error', text: failText });
+      }
+    } catch (err) {
+      setBanner({ type: 'error', text: err instanceof Error ? err.message : failText });
+    } finally {
+      setBusyKey(null);
+    }
   };
 
   const handleEditMedia = (item: GalleryItem) => {
@@ -381,12 +447,14 @@ export const AdminGalleryTab: React.FC<Props> = ({
             <span>{showStorageVault ? 'HIDE STORAGE VAULT' : 'MEDIA STORAGE VAULT'}</span>
           </button>
           <button
-            onClick={() => void onResyncAllThumbnails()}
-            className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer uppercase"
+            type="button"
+            disabled={resyncing}
+            onClick={() => void handleResync()}
+            className="bg-white hover:bg-stone-100 disabled:opacity-60 disabled:cursor-not-allowed text-[#103C2E] border border-stone-300 px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer uppercase transition"
             title="Resync YouTube Thumbnails"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-[#C6A15B]" />
-            <span>RESYNC THUMBNAILS</span>
+            <RefreshCw className={`w-3.5 h-3.5 text-[#C6A15B] ${resyncing ? 'animate-spin' : ''}`} />
+            <span>{resyncing ? 'RESYNCING...' : 'RESYNC THUMBNAILS'}</span>
           </button>
           <button
             onClick={() => {
@@ -404,6 +472,28 @@ export const AdminGalleryTab: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {banner && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            banner.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+            )}
+            <span>{banner.text}</span>
+          </div>
+          <button type="button" onClick={() => setBanner(null)} className="px-2 font-bold cursor-pointer">
+            ✕
+          </button>
+        </div>
+      )}
 
       {showStorageVault && (
         <AdminMediaStorageVault
@@ -671,10 +761,14 @@ export const AdminGalleryTab: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="px-6 py-2.5 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow flex items-center gap-2"
+              disabled={saving || uploadingPhoto || uploadingVideo}
+              className="px-6 py-2.5 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow flex items-center gap-2 transition"
             >
-              <Save className="w-4 h-4 text-[#C6A15B]" />
+              {saving ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#C6A15B]" />
+              ) : (
+                <Save className="w-4 h-4 text-[#C6A15B]" />
+              )}
               <span>{saving ? 'Saving...' : editingMedia ? 'UPDATE MEDIA RECORD' : 'SAVE MEDIA RECORD'}</span>
             </button>
           </div>
@@ -745,10 +839,20 @@ export const AdminGalleryTab: React.FC<Props> = ({
                           </span>
                         ) : (
                           <button
-                            onClick={() => void onSetHomepageFeaturedVideo(item.id)}
-                            className="px-3 py-1.5 bg-amber-50 hover:bg-[#D4AF37] text-amber-900 hover:text-[#09291F] rounded-xl text-xs font-bold border border-amber-300 transition-all shadow-xs cursor-pointer uppercase"
+                            type="button"
+                            disabled={busyKey === `feat:${item.id}`}
+                            onClick={() =>
+                              void handleRowAction(
+                                `feat:${item.id}`,
+                                () => onSetHomepageFeaturedVideo(item.id),
+                                `"${item.title}" set as homepage featured video.`,
+                                `Failed to feature "${item.title}" on homepage.`
+                              )
+                            }
+                            className="px-3 py-1.5 bg-amber-50 hover:bg-[#D4AF37] text-amber-900 hover:text-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed rounded-xl text-xs font-bold border border-amber-300 transition-all shadow-xs cursor-pointer uppercase inline-flex items-center gap-1.5"
                           >
-                            Set as Homepage Video
+                            {busyKey === `feat:${item.id}` && <Loader2 className="w-3 h-3 animate-spin" />}
+                            <span>{busyKey === `feat:${item.id}` ? 'Updating...' : 'Set as Homepage Video'}</span>
                           </button>
                         )
                       ) : (
@@ -757,6 +861,7 @@ export const AdminGalleryTab: React.FC<Props> = ({
                     </td>
                     <td className="p-4 text-right space-x-2 whitespace-nowrap">
                       <button
+                        type="button"
                         onClick={() => handleEditMedia(item)}
                         className="inline-flex items-center gap-1 bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white px-2.5 py-1.5 rounded-xl border border-emerald-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                         title="Edit Media"
@@ -765,12 +870,25 @@ export const AdminGalleryTab: React.FC<Props> = ({
                         <span>Edit</span>
                       </button>
                       <button
-                        onClick={() => void onDeleteMedia(item.id)}
-                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                        type="button"
+                        disabled={busyKey === `del:${item.id}`}
+                        onClick={() =>
+                          void handleRowAction(
+                            `del:${item.id}`,
+                            () => onDeleteMedia(item.id),
+                            `Media record "${item.title}" deleted.`,
+                            `Failed to delete "${item.title}".`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                         title="Delete Media"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete</span>
+                        {busyKey === `del:${item.id}` ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>{busyKey === `del:${item.id}` ? 'Deleting...' : 'Delete'}</span>
                       </button>
                     </td>
                   </tr>

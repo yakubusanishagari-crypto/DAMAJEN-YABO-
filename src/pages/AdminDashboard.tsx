@@ -583,7 +583,7 @@ export const AdminDashboard: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteProject = async (id: string): Promise<void> => {
+  const handleDeleteProject = async (id: string): Promise<boolean> => {
     setCmsError(null);
     try {
       await deleteAdminProject(id);
@@ -591,8 +591,10 @@ export const AdminDashboard: React.FC<Props> = ({
       setProjects(updated);
       persistCmsSnapshot({ projects: updated });
       recordLocalActivity(`Deleted project #${id}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete project.');
+      return false;
     }
   };
 
@@ -630,7 +632,7 @@ export const AdminDashboard: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteNews = async (id: string): Promise<void> => {
+  const handleDeleteNews = async (id: string): Promise<boolean> => {
     setCmsError(null);
     try {
       await deleteAdminNews(id);
@@ -638,8 +640,10 @@ export const AdminDashboard: React.FC<Props> = ({
       setNews(updated);
       persistCmsSnapshot({ news: updated });
       recordLocalActivity(`Deleted news article #${id}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete news article.');
+      return false;
     }
   };
 
@@ -662,7 +666,7 @@ export const AdminDashboard: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteLegislative = async (id: string): Promise<void> => {
+  const handleDeleteLegislative = async (id: string): Promise<boolean> => {
     setCmsError(null);
     try {
       await deleteAdminLegislative(id);
@@ -670,8 +674,10 @@ export const AdminDashboard: React.FC<Props> = ({
       setLegislative(updated);
       persistCmsSnapshot({ legislative: updated });
       recordLocalActivity(`Deleted legislative record #${id}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete legislative record.');
+      return false;
     }
   };
 
@@ -694,7 +700,7 @@ export const AdminDashboard: React.FC<Props> = ({
     }
   };
 
-  const handleToggleProgramPublish = async (prog: EmpowermentProgram): Promise<void> => {
+  const handleToggleProgramPublish = async (prog: EmpowermentProgram): Promise<boolean> => {
     setCmsError(null);
     try {
       const updatedRecord = await updateAdminProgram(prog.id, {
@@ -707,12 +713,14 @@ export const AdminDashboard: React.FC<Props> = ({
       recordLocalActivity(
         `${updatedRecord.isPublished === false ? 'Unpublished' : 'Published'} programme: ${updatedRecord.title}`
       );
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to update programme visibility.');
+      return false;
     }
   };
 
-  const handleToggleProgramStatus = async (prog: EmpowermentProgram): Promise<void> => {
+  const handleToggleProgramStatus = async (prog: EmpowermentProgram): Promise<boolean> => {
     setCmsError(null);
     const nextStatus = prog.status === 'Active' ? 'Closed' : 'Active';
     try {
@@ -724,12 +732,14 @@ export const AdminDashboard: React.FC<Props> = ({
       setPrograms(updated);
       persistCmsSnapshot({ programs: updated });
       recordLocalActivity(`Changed status for ${updatedRecord.title} to ${nextStatus}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to toggle programme status.');
+      return false;
     }
   };
 
-  const handleDeleteProgram = async (id: string): Promise<void> => {
+  const handleDeleteProgram = async (id: string): Promise<boolean> => {
     setCmsError(null);
     try {
       await deleteAdminProgram(id);
@@ -737,8 +747,10 @@ export const AdminDashboard: React.FC<Props> = ({
       setPrograms(updated);
       persistCmsSnapshot({ programs: updated });
       recordLocalActivity(`Deleted empowerment programme #${id}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete empowerment programme.');
+      return false;
     }
   };
 
@@ -749,8 +761,8 @@ export const AdminDashboard: React.FC<Props> = ({
     internalNote: string,
     publicFeedback: string,
     awardPackage?: string
-  ): Promise<void> => {
-    if (!reviewTarget) return;
+  ): Promise<boolean> => {
+    if (!reviewTarget) return false;
     setCmsError(null);
     const target = reviewTarget.record;
     const now = new Date();
@@ -798,32 +810,38 @@ export const AdminDashboard: React.FC<Props> = ({
         setApplications(prev => prev.map(a => (a.id === id ? saved : a)));
         recordLocalActivity(`Updated application stage for #${id} to ${newStage}`);
       }
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to save dossier review decision.');
+      return false;
     }
   };
 
-  const handleDeleteApp = async (id: string): Promise<void> => {
+  const handleDeleteApp = async (id: string): Promise<boolean> => {
     setCmsError(null);
     try {
       await deleteAdminApplication(id);
       setApplications(prev => prev.filter(a => a.id !== id));
       if (reviewTarget?.record.id === id) setReviewTarget(null);
       recordLocalActivity(`Deleted application #${id}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete application.');
+      return false;
     }
   };
 
-  const handleDeletePetition = async (id: string): Promise<void> => {
+  const handleDeletePetition = async (id: string): Promise<boolean> => {
     setCmsError(null);
     try {
       await deleteAdminPetition(id);
       setPetitions(prev => prev.filter(p => p.id !== id));
       if (reviewTarget?.record.id === id) setReviewTarget(null);
       recordLocalActivity(`Deleted petition #${id}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete petition.');
+      return false;
     }
   };
 
@@ -881,7 +899,7 @@ export const AdminDashboard: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteMedia = async (id: string): Promise<void> => {
+  const handleDeleteMedia = async (id: string): Promise<boolean> => {
     setCmsError(null);
     try {
       await deleteAdminGallery(id);
@@ -889,12 +907,14 @@ export const AdminDashboard: React.FC<Props> = ({
       setGallery(updated);
       persistCmsSnapshot({ gallery: updated });
       recordLocalActivity(`Deleted media item #${id}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete media item.');
+      return false;
     }
   };
 
-  const handleSetHomepageFeaturedVideo = async (id: string): Promise<void> => {
+  const handleSetHomepageFeaturedVideo = async (id: string): Promise<boolean> => {
     setCmsError(null);
     try {
       const itemsToUpdate = gallery.filter(
@@ -912,12 +932,14 @@ export const AdminDashboard: React.FC<Props> = ({
       setGallery(updated);
       persistCmsSnapshot({ gallery: updated });
       recordLocalActivity(`Selected video #${id} as the featured homepage broadcast`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to update homepage featured video.');
+      return false;
     }
   };
 
-  const handleResyncAllThumbnails = async (): Promise<void> => {
+  const handleResyncAllThumbnails = async (): Promise<boolean> => {
     setCmsError(null);
     try {
       const sanitized = sanitizeGalleryList(gallery);
@@ -926,8 +948,10 @@ export const AdminDashboard: React.FC<Props> = ({
       setGallery(sanitized);
       persistCmsSnapshot({ gallery: sanitized });
       recordLocalActivity('Sanitized and resynced all video thumbnails with authentic YouTube images');
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to resync video thumbnails.');
+      return false;
     }
   };
 
@@ -935,27 +959,31 @@ export const AdminDashboard: React.FC<Props> = ({
   const handleUpdateEnquiryStatus = async (
     id: string,
     status: ContactSubmission['status']
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     setCmsError(null);
     try {
       const updatedRecord = await updateAdminContact(id, { status });
       const updated = contacts.map(c => (c.id === id ? updatedRecord : c));
       setContacts(updated);
       recordLocalActivity(`Marked enquiry #${id} as ${status}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to update enquiry status.');
+      return false;
     }
   };
 
-  const handleDeleteEnquiry = async (id: string): Promise<void> => {
+  const handleDeleteEnquiry = async (id: string): Promise<boolean> => {
     setCmsError(null);
     try {
       await deleteAdminContact(id);
       const updated = contacts.filter(c => c.id !== id);
       setContacts(updated);
       recordLocalActivity(`Deleted enquiry #${id}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete enquiry.');
+      return false;
     }
   };
 
@@ -963,25 +991,29 @@ export const AdminDashboard: React.FC<Props> = ({
   const handleUpdateTownHallStatus = async (
     id: string,
     status: TownHallTopic['status']
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     setCmsError(null);
     try {
       const updatedRecord = await updateTownHallStatus(id, status);
       setTownHallTopics(prev => prev.map(t => (t.id === id ? updatedRecord : t)));
       recordLocalActivity(`Updated Town Hall proposal #${id} status to ${status}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to update Town Hall proposal status.');
+      return false;
     }
   };
 
-  const handleDeleteTownHallTopic = async (id: string): Promise<void> => {
+  const handleDeleteTownHallTopic = async (id: string): Promise<boolean> => {
     setCmsError(null);
     try {
       await deleteTownHallTopic(id);
       setTownHallTopics(prev => prev.filter(t => t.id !== id));
       recordLocalActivity(`Deleted Town Hall proposal #${id}`);
+      return true;
     } catch (err: any) {
       setCmsError(err?.message || 'Failed to delete Town Hall proposal.');
+      return false;
     }
   };
 
@@ -1311,7 +1343,7 @@ export const AdminDashboard: React.FC<Props> = ({
           {activeTab === 'townhall' && (
             <AdminTownHallTab
               topics={townHallTopics}
-              onRefresh={() => void syncTownHallTopics()}
+              onRefresh={syncTownHallTopics}
               onUpdateStatus={handleUpdateTownHallStatus}
               onDelete={handleDeleteTownHallTopic}
             />

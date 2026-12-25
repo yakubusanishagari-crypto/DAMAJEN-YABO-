@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
-import { CheckSquare, HardDrive, Image as ImageIcon, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, CheckSquare, HardDrive, Image as ImageIcon, Loader2, Plus, Trash2 } from 'lucide-react';
 import { EmpowermentProgram } from '../../types';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 
 interface Props {
   programs: EmpowermentProgram[];
   onCreateProgram: (program: Omit<EmpowermentProgram, 'id'>) => Promise<boolean>;
-  onTogglePublish: (program: EmpowermentProgram) => Promise<void>;
-  onToggleStatus: (program: EmpowermentProgram) => Promise<void>;
-  onDeleteProgram: (id: string) => Promise<void>;
+  onTogglePublish: (program: EmpowermentProgram) => Promise<boolean>;
+  onToggleStatus: (program: EmpowermentProgram) => Promise<boolean>;
+  onDeleteProgram: (id: string) => Promise<boolean>;
 }
 
 const DEFAULT_SUBMISSION_INSTRUCTIONS =
@@ -27,6 +27,9 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
   const [showAddProg, setShowAddProg] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [formError, setFormError] = useState('');
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [newProg, setNewProg] = useState({
     title: '',
     category: 'Youth Development' as EmpowermentProgram['category'],
@@ -51,61 +54,100 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setFormError('');
+    setBanner(null);
+    const cleanTitle = newProg.title.trim();
+    if (cleanTitle.length < 2) {
+      setFormError('Programme Title is required.');
+      return;
+    }
     setSaving(true);
-    const requirements = newProg.requirementsText
-      .split('\n')
-      .map(r => r.trim())
-      .filter(Boolean);
+    try {
+      const requirements = newProg.requirementsText
+        .split('\n')
+        .map(r => r.trim())
+        .filter(Boolean);
 
-    const requiredDocs: string[] = [];
-    if (newProg.requirePassportPhoto) requiredDocs.push('Biometric Passport Photograph');
-    if (newProg.requireNIN) requiredDocs.push('National Identity Card (NIN)');
-    if (newProg.requireIndigene) requiredDocs.push('LGA Indigene Certificate');
-    if (newProg.requireQualifications) requiredDocs.push('Educational / Trade Credential');
+      const requiredDocs: string[] = [];
+      if (newProg.requirePassportPhoto) requiredDocs.push('Biometric Passport Photograph');
+      if (newProg.requireNIN) requiredDocs.push('National Identity Card (NIN)');
+      if (newProg.requireIndigene) requiredDocs.push('LGA Indigene Certificate');
+      if (newProg.requireQualifications) requiredDocs.push('Educational / Trade Credential');
 
-    const ok = await onCreateProgram({
-      title: newProg.title,
-      category: newProg.category,
-      description: newProg.description,
-      targetBeneficiaries: newProg.targetBeneficiaries,
-      slotsAvailable: newProg.slotsAvailable,
-      status: newProg.status,
-      eligibility: `${newProg.eligibility} (${newProg.targetLGA})`,
-      startDate: newProg.startDate,
-      deadline: newProg.deadline,
-      isPublished: newProg.isPublished,
-      imageUrl: newProg.imageUrl.trim() || undefined,
-      grantPackage: newProg.grantPackage,
-      requirePassportPhoto: newProg.requirePassportPhoto,
-      submissionInstructions: newProg.submissionInstructions,
-      requirements: requirements.length > 0 ? requirements : ['Indigene of Yabo or Shagari LGA', 'Valid NIN'],
-      requiredDocs: requiredDocs.length > 0 ? requiredDocs : ['National Identity Card (NIN)']
-    });
-    setSaving(false);
-
-    if (ok) {
-      setShowAddProg(false);
-      setNewProg({
-        title: '',
-        category: 'Youth Development',
-        description: '',
-        targetBeneficiaries: '500 Beneficiaries',
-        slotsAvailable: 500,
-        status: 'Active',
-        eligibility: 'Yabo and Shagari Indigenes',
-        targetLGA: 'All Federal Constituency (Yabo & Shagari)',
-        grantPackage: '₦150,000 Direct Seed Capital + Vocational Starter Kit',
-        startDate: new Date().toISOString().split('T')[0],
-        deadline: '2026-12-31',
-        isPublished: true,
-        imageUrl: '',
-        requirePassportPhoto: true,
-        requireNIN: true,
-        requireIndigene: true,
-        requireQualifications: true,
-        submissionInstructions: DEFAULT_SUBMISSION_INSTRUCTIONS,
-        requirementsText: DEFAULT_REQUIREMENTS_TEXT
+      const ok = await onCreateProgram({
+        title: cleanTitle,
+        category: newProg.category,
+        description: newProg.description.trim(),
+        targetBeneficiaries: newProg.targetBeneficiaries,
+        slotsAvailable: newProg.slotsAvailable,
+        status: newProg.status,
+        eligibility: `${newProg.eligibility} (${newProg.targetLGA})`,
+        startDate: newProg.startDate,
+        deadline: newProg.deadline,
+        isPublished: newProg.isPublished,
+        imageUrl: newProg.imageUrl.trim() || undefined,
+        grantPackage: newProg.grantPackage.trim(),
+        requirePassportPhoto: newProg.requirePassportPhoto,
+        submissionInstructions: newProg.submissionInstructions,
+        requirements: requirements.length > 0 ? requirements : ['Indigene of Yabo or Shagari LGA', 'Valid NIN'],
+        requiredDocs: requiredDocs.length > 0 ? requiredDocs : ['National Identity Card (NIN)']
       });
+
+      if (ok) {
+        setShowAddProg(false);
+        setBanner({ type: 'success', text: `Programme "${cleanTitle}" saved successfully.` });
+        setNewProg({
+          title: '',
+          category: 'Youth Development',
+          description: '',
+          targetBeneficiaries: '500 Beneficiaries',
+          slotsAvailable: 500,
+          status: 'Active',
+          eligibility: 'Yabo and Shagari Indigenes',
+          targetLGA: 'All Federal Constituency (Yabo & Shagari)',
+          grantPackage: '₦150,000 Direct Seed Capital + Vocational Starter Kit',
+          startDate: new Date().toISOString().split('T')[0],
+          deadline: '2026-12-31',
+          isPublished: true,
+          imageUrl: '',
+          requirePassportPhoto: true,
+          requireNIN: true,
+          requireIndigene: true,
+          requireQualifications: true,
+          submissionInstructions: DEFAULT_SUBMISSION_INSTRUCTIONS,
+          requirementsText: DEFAULT_REQUIREMENTS_TEXT
+        });
+      } else {
+        setFormError('Unable to save programme. Please review the form and try again.');
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Network error saving programme.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRowAction = async (
+    key: string,
+    fn: () => Promise<boolean>,
+    successText: string,
+    failText: string
+  ) => {
+    if (busyKey) return;
+    setBanner(null);
+    setBusyKey(key);
+    try {
+      const ok = await fn();
+      if (ok) {
+        setBanner({ type: 'success', text: successText });
+      } else {
+        setBanner({ type: 'error', text: failText });
+      }
+    } catch (err) {
+      setBanner({ type: 'error', text: err instanceof Error ? err.message : failText });
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -128,6 +170,28 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
           <span>{showAddProg ? 'CLOSE FORM' : 'ADD PROGRAMME'}</span>
         </button>
       </div>
+
+      {banner && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            banner.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+            )}
+            <span>{banner.text}</span>
+          </div>
+          <button type="button" onClick={() => setBanner(null)} className="px-2 font-bold cursor-pointer">
+            ✕
+          </button>
+        </div>
+      )}
 
       {showAddProg && (
         <form onSubmit={handleCreateSubmit} className="bg-white p-6 sm:p-8 rounded-3xl shadow-md border border-stone-200 space-y-4">
@@ -322,10 +386,17 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
             />
           </div>
 
+          {formError && (
+            <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setShowAddProg(false)}
+              onClick={() => { setFormError(''); setShowAddProg(false); }}
               className="px-4 py-2 bg-stone-100 hover:bg-stone-200 rounded-xl text-xs font-bold uppercase cursor-pointer"
             >
               Cancel
@@ -333,9 +404,10 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
             <button
               type="submit"
               disabled={saving}
-              className="px-6 py-2 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow"
+              className="px-6 py-2 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow inline-flex items-center gap-2 transition"
             >
-              {saving ? 'Saving...' : 'Save Programme'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A15B]" />}
+              <span>{saving ? 'Saving...' : 'Save Programme'}</span>
             </button>
           </div>
         </form>
@@ -363,30 +435,63 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
                   <td className="p-4 text-stone-500 font-mono">{p.deadline}</td>
                   <td className="p-4">
                     <button
-                      onClick={() => void onToggleStatus(p)}
-                      className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition ${
+                      type="button"
+                      disabled={busyKey === `status:${p.id}`}
+                      onClick={() =>
+                        void handleRowAction(
+                          `status:${p.id}`,
+                          () => onToggleStatus(p),
+                          `Updated status for "${p.title}".`,
+                          `Failed to update status for "${p.title}".`
+                        )
+                      }
+                      className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition inline-flex items-center gap-1 disabled:opacity-60 disabled:cursor-not-allowed ${
                         p.status === 'Active' ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-600'
                       }`}
                     >
-                      {p.status}
+                      {busyKey === `status:${p.id}` && <Loader2 className="w-3 h-3 animate-spin" />}
+                      <span>{p.status}</span>
                     </button>
                   </td>
                   <td className="p-4 text-right space-x-2 whitespace-nowrap">
                     <button
-                      onClick={() => void onTogglePublish(p)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      type="button"
+                      disabled={busyKey === `pub:${p.id}`}
+                      onClick={() =>
+                        void handleRowAction(
+                          `pub:${p.id}`,
+                          () => onTogglePublish(p),
+                          `Updated visibility for "${p.title}".`,
+                          `Failed to update visibility for "${p.title}".`
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 disabled:opacity-60 disabled:cursor-not-allowed ${
                         p.isPublished !== false ? 'bg-emerald-50 text-emerald-800 border' : 'bg-stone-100 text-stone-500'
                       }`}
                     >
-                      {p.isPublished !== false ? 'Published' : 'Hidden'}
+                      {busyKey === `pub:${p.id}` && <Loader2 className="w-3 h-3 animate-spin" />}
+                      <span>{p.isPublished !== false ? 'Published' : 'Hidden'}</span>
                     </button>
                     <button
-                      onClick={() => void onDeleteProgram(p.id)}
-                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                      type="button"
+                      disabled={busyKey === `del:${p.id}`}
+                      onClick={() =>
+                        void handleRowAction(
+                          `del:${p.id}`,
+                          () => onDeleteProgram(p.id),
+                          `Deleted programme "${p.title}".`,
+                          `Failed to delete programme "${p.title}".`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                       title="Delete Programme"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>DELETE</span>
+                      {busyKey === `del:${p.id}` ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{busyKey === `del:${p.id}` ? 'DELETING...' : 'DELETE'}</span>
                     </button>
                   </td>
                 </tr>

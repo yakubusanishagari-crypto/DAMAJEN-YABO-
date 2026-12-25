@@ -342,4 +342,33 @@ export interface MediaEngagementItem {
   updatedAt: string;
 }
 
+export interface LgaRecord {
+  id: string;
+  state: string;
+  name: string;
+  code: string;
+  status?: string;
+}
+
+export interface WardRecord {
+  id: string;
+  lgaId: string;
+  lgaName: string;
+  name: string;
+  code: string;
+  status?: string;
+}
+
+export interface PollingUnitRecord {
+  id: string;
+  lgaId: string;
+  lgaName: string;
+  wardId: string;
+  wardName: string;
+  name: string;
+  code: string;
+  status?: string;
+}
+
+
 

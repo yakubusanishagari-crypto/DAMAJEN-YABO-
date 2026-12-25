@@ -11,6 +11,7 @@ import {
   EyeOff,
   Key,
   KeyRound,
+  Loader2,
   Lock,
   MonitorSmartphone,
   RefreshCw,
@@ -53,6 +54,7 @@ export const CybersecurityTab: React.FC<Props> = ({
   const [newIpToBlock, setNewIpToBlock] = useState('');
   const [newIpReason, setNewIpReason] = useState('');
   const [blockingIp, setBlockingIp] = useState(false);
+  const [unblockingIp, setUnblockingIp] = useState<string | null>(null);
   const [lockdownUpdating, setLockdownUpdating] = useState(false);
   const [revokingHandle, setRevokingHandle] = useState<string | null>(null);
 
@@ -133,6 +135,8 @@ export const CybersecurityTab: React.FC<Props> = ({
   };
 
   const handleUnblockIp = async (ip: string) => {
+    if (unblockingIp) return;
+    setUnblockingIp(ip);
     setActionError(null);
     setActionSuccess(null);
     try {
@@ -142,6 +146,8 @@ export const CybersecurityTab: React.FC<Props> = ({
       if (onRefreshGlobalSecurity) await onRefreshGlobalSecurity();
     } catch (err: any) {
       setActionError(err?.message || 'Failed to unblock IP address.');
+    } finally {
+      setUnblockingIp(null);
     }
   };
 
@@ -356,17 +362,20 @@ export const CybersecurityTab: React.FC<Props> = ({
           type="button"
           disabled={loading || lockdownUpdating}
           onClick={() => void handleToggleLockdown()}
-          className={`px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition ${
+          className={`px-4 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition inline-flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed ${
             overview?.emergencyLockdown
               ? 'bg-rose-600 hover:bg-rose-700 text-white'
               : 'bg-stone-100 hover:bg-rose-50 text-stone-800 hover:text-rose-800 border border-stone-300'
           }`}
         >
-          {lockdownUpdating
-            ? 'Updating...'
-            : overview?.emergencyLockdown
-            ? 'Disengage Lockdown'
-            : 'Engage Emergency Lockdown'}
+          {lockdownUpdating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          <span>
+            {lockdownUpdating
+              ? 'Updating...'
+              : overview?.emergencyLockdown
+              ? 'Disengage Lockdown'
+              : 'Engage Emergency Lockdown'}
+          </span>
         </button>
       </div>
 
@@ -539,9 +548,13 @@ export const CybersecurityTab: React.FC<Props> = ({
                             type="button"
                             disabled={revokingHandle === ses.handle}
                             onClick={() => void handleRevokeSession(ses.handle, ses.email)}
-                            className="inline-flex items-center gap-1 text-rose-700 hover:text-rose-900 font-bold text-[11px] px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 transition cursor-pointer"
+                            className="inline-flex items-center gap-1 text-rose-700 hover:text-rose-900 font-bold text-[11px] px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                           >
-                            <UserX className="w-3.5 h-3.5" />
+                            {revokingHandle === ses.handle ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <UserX className="w-3.5 h-3.5" />
+                            )}
                             <span>{revokingHandle === ses.handle ? 'Revoking...' : 'Revoke'}</span>
                           </button>
                         )}
@@ -590,9 +603,10 @@ export const CybersecurityTab: React.FC<Props> = ({
             <button
               type="submit"
               disabled={blockingIp}
-              className="sm:col-span-2 bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition whitespace-nowrap"
+              className="sm:col-span-2 bg-rose-700 hover:bg-rose-800 disabled:opacity-50 disabled:cursor-not-allowed text-white px-3 py-2 rounded-lg text-xs font-bold cursor-pointer transition whitespace-nowrap inline-flex items-center justify-center gap-1.5"
             >
-              {blockingIp ? 'Saving...' : 'Block IP'}
+              {blockingIp && <Loader2 className="w-3 h-3 animate-spin" />}
+              <span>{blockingIp ? 'Saving...' : 'Block IP'}</span>
             </button>
           </form>
 
@@ -624,11 +638,16 @@ export const CybersecurityTab: React.FC<Props> = ({
                       <td className="py-2.5 pl-2 text-right">
                         <button
                           type="button"
+                          disabled={unblockingIp === item.ip}
                           onClick={() => void handleUnblockIp(item.ip)}
-                          className="inline-flex items-center gap-1 text-stone-700 hover:text-[#103C2E] bg-stone-100 hover:bg-stone-200 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition"
+                          className="inline-flex items-center gap-1 text-stone-700 hover:text-[#103C2E] bg-stone-100 hover:bg-stone-200 disabled:opacity-60 disabled:cursor-not-allowed px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition"
                         >
-                          <Unlock className="w-3 h-3" />
-                          <span>Unblock</span>
+                          {unblockingIp === item.ip ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Unlock className="w-3 h-3" />
+                          )}
+                          <span>{unblockingIp === item.ip ? 'Unblocking...' : 'Unblock'}</span>
                         </button>
                       </td>
                     </tr>
@@ -711,9 +730,10 @@ export const CybersecurityTab: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={updatingPassword}
-                className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-50 text-white py-2.5 rounded-xl font-bold text-xs cursor-pointer transition"
+                className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-50 disabled:cursor-not-allowed text-white py-2.5 rounded-xl font-bold text-xs cursor-pointer transition inline-flex items-center justify-center gap-2"
               >
-                {updatingPassword ? 'Rotating Credential...' : 'Update & Rotate Password'}
+                {updatingPassword && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A15B]" />}
+                <span>{updatingPassword ? 'Rotating Credential...' : 'Update & Rotate Password'}</span>
               </button>
             </form>
           </div>
@@ -737,9 +757,10 @@ export const CybersecurityTab: React.FC<Props> = ({
               type="button"
               disabled={regeneratingCodes}
               onClick={() => void handleRegenerateRecoveryCodes()}
-              className="w-full bg-stone-100 hover:bg-stone-200 text-[#103C2E] py-2 rounded-xl font-bold text-xs cursor-pointer transition border border-stone-200"
+              className="w-full bg-stone-100 hover:bg-stone-200 disabled:opacity-60 disabled:cursor-not-allowed text-[#103C2E] py-2 rounded-xl font-bold text-xs cursor-pointer transition border border-stone-200 inline-flex items-center justify-center gap-2"
             >
-              {regeneratingCodes ? 'Generating...' : 'Regenerate 6 Single-Use Recovery Codes'}
+              {regeneratingCodes && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{regeneratingCodes ? 'Generating...' : 'Regenerate 6 Single-Use Recovery Codes'}</span>
             </button>
 
             {recoveryCodes.length > 0 && (

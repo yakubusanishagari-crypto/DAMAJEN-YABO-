@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, Download, Printer, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { AlertCircle, Award, CheckCircle2, Download, Loader2, Printer, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { ProgramApplication } from '../../types';
 
 interface Props {
@@ -8,7 +8,7 @@ interface Props {
   onReview: (app: ProgramApplication) => void;
   onViewSlip: (app: ProgramApplication) => void;
   onViewOffer: (app: ProgramApplication) => void;
-  onDelete: (id: string) => Promise<void>;
+  onDelete: (id: string) => Promise<boolean>;
 }
 
 export const AdminApplicationsTab: React.FC<Props> = ({
@@ -23,6 +23,8 @@ export const AdminApplicationsTab: React.FC<Props> = ({
   const [appStatusFilter, setAppStatusFilter] = useState('ALL');
   const [appProgramFilter, setAppProgramFilter] = useState('ALL');
   const [refreshing, setRefreshing] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleExportCSV = () => {
     const headers = [
@@ -78,9 +80,35 @@ export const AdminApplicationsTab: React.FC<Props> = ({
   };
 
   const handleSync = async () => {
+    if (refreshing) return;
     setRefreshing(true);
-    await onRefresh();
-    setRefreshing(false);
+    setBanner(null);
+    try {
+      await onRefresh();
+      setBanner({ type: 'success', text: 'Applications synced from server.' });
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Failed to sync applications.' });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleDeleteRow = async (id: string) => {
+    if (deletingId) return;
+    setDeletingId(id);
+    setBanner(null);
+    try {
+      const ok = await onDelete(id);
+      setBanner(
+        ok
+          ? { type: 'success', text: 'Application deleted successfully.' }
+          : { type: 'error', text: 'Unable to delete application. Please retry.' }
+      );
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Network error while deleting application.' });
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   return (
@@ -96,11 +124,12 @@ export const AdminApplicationsTab: React.FC<Props> = ({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
+            disabled={refreshing}
             onClick={() => void handleSync()}
-            className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer uppercase"
+            className="bg-white hover:bg-stone-100 disabled:opacity-60 disabled:cursor-not-allowed text-[#103C2E] border border-stone-300 px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer uppercase"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#C6A15B] ${refreshing ? 'animate-spin' : ''}`} />
-            <span>SYNC LATEST</span>
+            <span>{refreshing ? 'SYNCING...' : 'SYNC LATEST'}</span>
           </button>
           <button
             onClick={handleExportCSV}
@@ -118,6 +147,28 @@ export const AdminApplicationsTab: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {banner && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            banner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span>{banner.text}</span>
+          </div>
+          <button type="button" onClick={() => setBanner(null)} className="cursor-pointer opacity-70 hover:opacity-100">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Search & Filters */}
       <div className="bg-white p-4 rounded-2xl border border-stone-200 shadow-sm grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
@@ -241,12 +292,17 @@ export const AdminApplicationsTab: React.FC<Props> = ({
                         </button>
                       )}
                       <button
-                        onClick={() => void onDelete(app.id)}
-                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                        disabled={Boolean(deletingId)}
+                        onClick={() => void handleDeleteRow(app.id)}
+                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 disabled:opacity-50 disabled:cursor-not-allowed text-rose-700 hover:text-white px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                         title="Delete Submission"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete</span>
+                        {deletingId === app.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>{deletingId === app.id ? 'Deleting...' : 'Delete'}</span>
                       </button>
                     </td>
                   </tr>

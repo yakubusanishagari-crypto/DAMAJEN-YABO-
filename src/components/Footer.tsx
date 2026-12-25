@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   MapPin, Mail, Phone, Shield, Clock, Landmark, Building2, 
-  ChevronRight, MessageCircle, Film, ExternalLink, ArrowRight, CheckCircle, UserCheck 
+  ChevronRight, MessageCircle, Film, ExternalLink, ArrowRight, CheckCircle 
 } from 'lucide-react';
 import { PrivacyModal } from './PrivacyModal';
 import { TermsModal } from './TermsModal';
@@ -261,18 +261,6 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
                   <span>{t('news', currentLang, translations).toUpperCase()}</span>
                 </button>
               </li>
-              <li>
-                <button onClick={() => navigateTo('agent-portal')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
-                  <ChevronRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>{t('agentLogin', currentLang, translations).toUpperCase()}</span>
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigateTo('agent-register')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
-                  <ChevronRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>{t('agentRegister', currentLang, translations).toUpperCase()}</span>
-                </button>
-              </li>
             </ul>
           </div>
 
@@ -371,24 +359,6 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
             </button>
             <button onClick={() => navigateTo('accessibility')} className="hover:text-emerald-300 transition cursor-pointer font-bold text-xs uppercase">
               {t('accessibility', currentLang, translations).toUpperCase()}
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateTo('agent-portal')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700/30 hover:bg-emerald-600/50 border border-emerald-500/50 hover:border-emerald-300/80 text-emerald-200 hover:text-white transition cursor-pointer font-bold text-xs uppercase"
-              title="Open Election Agent Login & Registration Portal"
-            >
-              <UserCheck className="w-3.5 h-3.5" />
-              <span>{t('agentPortal', currentLang, translations).toUpperCase()}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-emerald-700/40 border border-emerald-700/50 hover:border-emerald-400/70 text-emerald-300 hover:text-white transition cursor-pointer font-bold text-xs uppercase"
-              title="Open Executive Admin Portal (Ctrl+Shift+A)"
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span>ADMIN PORTAL</span>
             </button>
           </div>
         </div>

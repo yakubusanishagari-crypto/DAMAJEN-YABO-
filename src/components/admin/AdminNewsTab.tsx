@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, Edit, HardDrive, Play, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Edit, HardDrive, Loader2, Play, Plus, Save, Search, Trash2, Upload, X } from 'lucide-react';
 import { NewsArticle } from '../../types';
 import { prepareAndUploadImageFile } from '../../utils/apiSync';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
@@ -10,7 +10,7 @@ interface Props {
   serverError?: string | null;
   onCreateNews: (article: Omit<NewsArticle, 'id'>) => Promise<boolean>;
   onUpdateNews: (article: NewsArticle) => Promise<boolean>;
-  onDeleteNews: (id: string) => Promise<void>;
+  onDeleteNews: (id: string) => Promise<boolean>;
 }
 
 const DEFAULT_NEWS_IMAGE =
@@ -50,7 +50,9 @@ export const AdminNewsTab: React.FC<Props> = ({
   const [newsHomepageFilter, setNewsHomepageFilter] = useState('ALL');
   const [editingNews, setEditingNews] = useState<NewsArticle | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
     fileName: string;
@@ -136,7 +138,9 @@ export const AdminNewsTab: React.FC<Props> = ({
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setFormError('');
+    setBanner(null);
     const validationError = validateNewsInputs(newNews);
     if (validationError) {
       setFormError(validationError);
@@ -144,54 +148,64 @@ export const AdminNewsTab: React.FC<Props> = ({
     }
 
     setSaving(true);
-    let finalImageUrl = newNews.imageUrl.trim();
-    const cleanVideoUrl = newNews.videoUrl.trim();
-    if (cleanVideoUrl && (!finalImageUrl || finalImageUrl === DEFAULT_NEWS_IMAGE)) {
-      const match = cleanVideoUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([\w-]{11})/);
-      if (match) {
-        finalImageUrl = `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg`;
+    try {
+      let finalImageUrl = newNews.imageUrl.trim();
+      const cleanVideoUrl = newNews.videoUrl.trim();
+      if (cleanVideoUrl && (!finalImageUrl || finalImageUrl === DEFAULT_NEWS_IMAGE)) {
+        const match = cleanVideoUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([\w-]{11})/);
+        if (match) {
+          finalImageUrl = `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg`;
+        }
       }
-    }
-    if (!finalImageUrl) {
-      finalImageUrl = '/official_logo.png';
-    }
+      if (!finalImageUrl) {
+        finalImageUrl = '/official_logo.png';
+      }
 
-    const ok = await onCreateNews({
-      title: newNews.title.trim(),
-      category: newNews.category,
-      date: new Date().toISOString().split('T')[0],
-      author: newNews.author.trim(),
-      excerpt: newNews.excerpt.trim(),
-      content: newNews.content.trim(),
-      imageUrl: finalImageUrl,
-      videoUrl: cleanVideoUrl || undefined,
-      showOnHomepage: newNews.showOnHomepage,
-      isFeatured: false,
-      tags: newNews.tagsString.split(',').map(t => t.trim()).filter(Boolean)
-    });
-    setSaving(false);
-
-    if (ok) {
-      setFormError('');
-      setShowAddNews(false);
-      setNewNews({
-        title: '',
-        category: 'Constituency News',
-        author: 'Office of the Media Assistant',
-        excerpt: '',
-        content: '',
-        imageUrl: DEFAULT_NEWS_IMAGE,
-        videoUrl: '',
-        showOnHomepage: true,
-        tagsString: 'Yabo, Shagari'
+      const cleanTitle = newNews.title.trim();
+      const ok = await onCreateNews({
+        title: cleanTitle,
+        category: newNews.category,
+        date: new Date().toISOString().split('T')[0],
+        author: newNews.author.trim(),
+        excerpt: newNews.excerpt.trim(),
+        content: newNews.content.trim(),
+        imageUrl: finalImageUrl,
+        videoUrl: cleanVideoUrl || undefined,
+        showOnHomepage: newNews.showOnHomepage,
+        isFeatured: false,
+        tags: newNews.tagsString.split(',').map(t => t.trim()).filter(Boolean)
       });
+
+      if (ok) {
+        setFormError('');
+        setShowAddNews(false);
+        setBanner({ type: 'success', text: `Article "${cleanTitle}" published successfully.` });
+        setNewNews({
+          title: '',
+          category: 'Constituency News',
+          author: 'Office of the Media Assistant',
+          excerpt: '',
+          content: '',
+          imageUrl: DEFAULT_NEWS_IMAGE,
+          videoUrl: '',
+          showOnHomepage: true,
+          tagsString: 'Yabo, Shagari'
+        });
+      } else {
+        setFormError(serverError || 'Unable to publish article. Please try again.');
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Network error while publishing article.');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleUpdateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingNews) return;
+    if (!editingNews || saving) return;
     setFormError('');
+    setBanner(null);
     const cleanAuthor = (editingNews.author || '').trim() || 'Office of the Media Assistant';
     const validationError = validateNewsInputs({
       ...editingNews,
@@ -203,35 +217,62 @@ export const AdminNewsTab: React.FC<Props> = ({
     }
 
     setSaving(true);
-    let finalImageUrl = (editingNews.imageUrl || '').trim();
-    const cleanVideoUrl = (editingNews.videoUrl || '').trim();
-    if (cleanVideoUrl && (!finalImageUrl || finalImageUrl === DEFAULT_NEWS_IMAGE)) {
-      const match = cleanVideoUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([\w-]{11})/);
-      if (match) {
-        finalImageUrl = `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg`;
+    try {
+      let finalImageUrl = (editingNews.imageUrl || '').trim();
+      const cleanVideoUrl = (editingNews.videoUrl || '').trim();
+      if (cleanVideoUrl && (!finalImageUrl || finalImageUrl === DEFAULT_NEWS_IMAGE)) {
+        const match = cleanVideoUrl.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([\w-]{11})/);
+        if (match) {
+          finalImageUrl = `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg`;
+        }
       }
-    }
-    if (!finalImageUrl) {
-      finalImageUrl = '/official_logo.png';
-    }
+      if (!finalImageUrl) {
+        finalImageUrl = '/official_logo.png';
+      }
 
-    const ok = await onUpdateNews({
-      ...editingNews,
-      title: editingNews.title.trim(),
-      author: cleanAuthor,
-      excerpt: editingNews.excerpt.trim(),
-      content: editingNews.content.trim(),
-      date: (editingNews.date || '').trim() || new Date().toISOString().split('T')[0],
-      imageUrl: finalImageUrl,
-      videoUrl: cleanVideoUrl || undefined,
-      tags: Array.isArray(editingNews.tags)
-        ? editingNews.tags.map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean)
-        : [],
-    });
-    setSaving(false);
-    if (ok) {
-      setFormError('');
-      setEditingNews(null);
+      const cleanTitle = editingNews.title.trim();
+      const ok = await onUpdateNews({
+        ...editingNews,
+        title: cleanTitle,
+        author: cleanAuthor,
+        excerpt: editingNews.excerpt.trim(),
+        content: editingNews.content.trim(),
+        date: (editingNews.date || '').trim() || new Date().toISOString().split('T')[0],
+        imageUrl: finalImageUrl,
+        videoUrl: cleanVideoUrl || undefined,
+        tags: Array.isArray(editingNews.tags)
+          ? editingNews.tags.map(t => (typeof t === 'string' ? t.trim() : '')).filter(Boolean)
+          : [],
+      });
+      if (ok) {
+        setFormError('');
+        setEditingNews(null);
+        setBanner({ type: 'success', text: `Article "${cleanTitle}" updated successfully.` });
+      } else {
+        setFormError(serverError || 'Unable to save article changes. Please try again.');
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Network error while updating article.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteRow = async (article: NewsArticle) => {
+    if (deletingId) return;
+    setBanner(null);
+    setDeletingId(article.id);
+    try {
+      const ok = await onDeleteNews(article.id);
+      if (ok) {
+        setBanner({ type: 'success', text: `Article "${article.title}" deleted.` });
+      } else {
+        setBanner({ type: 'error', text: serverError || `Failed to delete "${article.title}". Please try again.` });
+      }
+    } catch (err) {
+      setBanner({ type: 'error', text: err instanceof Error ? err.message : `Failed to delete "${article.title}".` });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -258,6 +299,28 @@ export const AdminNewsTab: React.FC<Props> = ({
           <span>{showAddNews ? 'CLOSE FORM' : 'PUBLISH NEW ARTICLE'}</span>
         </button>
       </div>
+
+      {banner && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            banner.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+            )}
+            <span>{banner.text}</span>
+          </div>
+          <button type="button" onClick={() => setBanner(null)} className="px-2 font-bold cursor-pointer">
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Quick Summary Metrics Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -521,10 +584,14 @@ export const AdminNewsTab: React.FC<Props> = ({
               </button>
               <button
                 type="submit"
-                disabled={saving}
-                className="px-6 py-2.5 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow flex items-center gap-2"
+                disabled={saving || uploadingPhoto}
+                className="px-6 py-2.5 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow flex items-center gap-2 transition"
               >
-                <Save className="w-4 h-4 text-[#C6A15B]" />
+                {saving ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#C6A15B]" />
+                ) : (
+                  <Save className="w-4 h-4 text-[#C6A15B]" />
+                )}
                 <span>{saving ? 'Publishing...' : 'Publish Article'}</span>
               </button>
             </div>
@@ -731,10 +798,11 @@ export const AdminNewsTab: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="px-6 py-2.5 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow"
+              disabled={saving || uploadingPhoto}
+              className="px-6 py-2.5 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow inline-flex items-center gap-2 transition"
             >
-              {saving ? 'Saving...' : 'Save Changes'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A15B]" />}
+              <span>{saving ? 'Saving...' : 'Save Changes'}</span>
             </button>
           </div>
         </form>
@@ -823,12 +891,18 @@ export const AdminNewsTab: React.FC<Props> = ({
                         <span>EDIT</span>
                       </button>
                       <button
-                        onClick={() => void onDeleteNews(n.id)}
-                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                        type="button"
+                        disabled={deletingId === n.id}
+                        onClick={() => void handleDeleteRow(n)}
+                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                         title="Delete Article"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>DELETE</span>
+                        {deletingId === n.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>{deletingId === n.id ? 'DELETING...' : 'DELETE'}</span>
                       </button>
                     </td>
                   </tr>

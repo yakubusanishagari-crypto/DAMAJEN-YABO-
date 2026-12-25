@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, Camera, Edit, HardDrive, Plus, Search, Trash2, X } from 'lucide-react';
+import { AlertCircle, Camera, CheckCircle2, Edit, HardDrive, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { Project, ProjectStatus } from '../../types';
 import { prepareAndUploadImageFile } from '../../utils/apiSync';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
@@ -10,7 +10,7 @@ interface Props {
   serverError?: string | null;
   onCreateProject: (project: Omit<Project, 'id'>) => Promise<boolean>;
   onUpdateProject: (project: Project) => Promise<boolean>;
-  onDeleteProject: (id: string) => Promise<void>;
+  onDeleteProject: (id: string) => Promise<boolean>;
 }
 
 const DEFAULT_PROJECT_IMAGE =
@@ -27,7 +27,9 @@ export const AdminProjectsTab: React.FC<Props> = ({
   const [projectSearch, setProjectSearch] = useState('');
   const [projectCategoryFilter, setProjectCategoryFilter] = useState('ALL');
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
     fileName: string;
@@ -116,7 +118,9 @@ export const AdminProjectsTab: React.FC<Props> = ({
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setFormError('');
+    setBanner(null);
     const cleanTitle = newProj.title.trim();
     const cleanLocation = newProj.location.trim();
     if (cleanTitle.length < 2) {
@@ -129,46 +133,55 @@ export const AdminProjectsTab: React.FC<Props> = ({
     }
 
     setSaving(true);
-    const today = new Date().toISOString().split('T')[0];
-    const cleanImages = (newProj.images || []).map(img => img.trim()).filter(Boolean);
-    const ok = await onCreateProject({
-      ...newProj,
-      title: cleanTitle,
-      location: cleanLocation,
-      description: newProj.description.trim(),
-      year: newProj.year.trim() || undefined,
-      expenditure: newProj.expenditure.trim() || undefined,
-      completionDate: newProj.completionDate?.trim() || undefined,
-      currency: newProj.currency?.trim() || '₦',
-      images: cleanImages.length > 0 ? cleanImages : [DEFAULT_PROJECT_IMAGE],
-      startDate: newProj.startDate?.trim() || today,
-      date: today
-    });
-    setSaving(false);
-    if (ok) {
-      setFormError('');
-      setShowAddProj(false);
-      setNewProj({
-        title: '',
-        category: 'Water & Sanitation',
-        location: '',
-        status: 'Ongoing',
-        year: '2026',
-        startDate: today,
-        completionDate: '2026-12-31',
-        expenditure: '',
-        currency: '₦',
-        description: '',
-        images: [DEFAULT_PROJECT_IMAGE],
-        updates: []
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const cleanImages = (newProj.images || []).map(img => img.trim()).filter(Boolean);
+      const ok = await onCreateProject({
+        ...newProj,
+        title: cleanTitle,
+        location: cleanLocation,
+        description: newProj.description.trim(),
+        year: newProj.year.trim() || undefined,
+        expenditure: newProj.expenditure.trim() || undefined,
+        completionDate: newProj.completionDate?.trim() || undefined,
+        currency: newProj.currency?.trim() || '₦',
+        images: cleanImages.length > 0 ? cleanImages : [DEFAULT_PROJECT_IMAGE],
+        startDate: newProj.startDate?.trim() || today,
+        date: today
       });
+      if (ok) {
+        setFormError('');
+        setShowAddProj(false);
+        setBanner({ type: 'success', text: `Project "${cleanTitle}" saved successfully.` });
+        setNewProj({
+          title: '',
+          category: 'Water & Sanitation',
+          location: '',
+          status: 'Ongoing',
+          year: '2026',
+          startDate: today,
+          completionDate: '2026-12-31',
+          expenditure: '',
+          currency: '₦',
+          description: '',
+          images: [DEFAULT_PROJECT_IMAGE],
+          updates: []
+        });
+      } else {
+        setFormError(serverError || 'Unable to save project. Please verify inputs and try again.');
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Network error while saving project.');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleUpdateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingProject) return;
+    if (!editingProject || saving) return;
     setFormError('');
+    setBanner(null);
     const cleanTitle = (editingProject.title || '').trim();
     const cleanLocation = (editingProject.location || '').trim();
     if (cleanTitle.length < 2) {
@@ -181,27 +194,53 @@ export const AdminProjectsTab: React.FC<Props> = ({
     }
 
     setSaving(true);
-    const today = new Date().toISOString().split('T')[0];
-    const cleanImages = (editingProject.images || []).map(img => (typeof img === 'string' ? img.trim() : '')).filter(Boolean);
-    const ok = await onUpdateProject({
-      ...editingProject,
-      title: cleanTitle,
-      location: cleanLocation,
-      description: (editingProject.description || '').trim(),
-      startDate: (editingProject.startDate || '').trim() || today,
-      date: (editingProject.date || '').trim() || today,
-      completionDate: editingProject.completionDate?.trim() || undefined,
-      budgetNotes: editingProject.budgetNotes?.trim() || undefined,
-      expenditure: editingProject.expenditure?.trim() || undefined,
-      year: editingProject.year?.trim() || undefined,
-      currency: editingProject.currency?.trim() || undefined,
-      contractor: editingProject.contractor?.trim() || undefined,
-      images: cleanImages,
-    });
-    setSaving(false);
-    if (ok) {
-      setFormError('');
-      setEditingProject(null);
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const cleanImages = (editingProject.images || []).map(img => (typeof img === 'string' ? img.trim() : '')).filter(Boolean);
+      const ok = await onUpdateProject({
+        ...editingProject,
+        title: cleanTitle,
+        location: cleanLocation,
+        description: (editingProject.description || '').trim(),
+        startDate: (editingProject.startDate || '').trim() || today,
+        date: (editingProject.date || '').trim() || today,
+        completionDate: editingProject.completionDate?.trim() || undefined,
+        budgetNotes: editingProject.budgetNotes?.trim() || undefined,
+        expenditure: editingProject.expenditure?.trim() || undefined,
+        year: editingProject.year?.trim() || undefined,
+        currency: editingProject.currency?.trim() || undefined,
+        contractor: editingProject.contractor?.trim() || undefined,
+        images: cleanImages,
+      });
+      if (ok) {
+        setFormError('');
+        setEditingProject(null);
+        setBanner({ type: 'success', text: `Project "${cleanTitle}" updated successfully.` });
+      } else {
+        setFormError(serverError || 'Unable to save project changes. Please try again.');
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Network error while updating project.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteRow = async (project: Project) => {
+    if (deletingId) return;
+    setBanner(null);
+    setDeletingId(project.id);
+    try {
+      const ok = await onDeleteProject(project.id);
+      if (ok) {
+        setBanner({ type: 'success', text: `Project "${project.title}" deleted.` });
+      } else {
+        setBanner({ type: 'error', text: serverError || `Failed to delete "${project.title}". Please try again.` });
+      }
+    } catch (err) {
+      setBanner({ type: 'error', text: err instanceof Error ? err.message : `Failed to delete "${project.title}".` });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -233,6 +272,28 @@ export const AdminProjectsTab: React.FC<Props> = ({
           <span>{showAddProj ? 'CLOSE FORM' : 'ADD NEW PROJECT'}</span>
         </button>
       </div>
+
+      {banner && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            banner.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+            )}
+            <span>{banner.text}</span>
+          </div>
+          <button type="button" onClick={() => setBanner(null)} className="px-2 font-bold cursor-pointer">
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Add Project Form */}
       {showAddProj && (
@@ -415,10 +476,11 @@ export const AdminProjectsTab: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="px-6 py-2 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow"
+              disabled={saving || uploadingPhoto}
+              className="px-6 py-2 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow inline-flex items-center gap-2 transition"
             >
-              {saving ? 'Saving...' : 'Save Project'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A15B]" />}
+              <span>{saving ? 'Saving...' : 'Save Project'}</span>
             </button>
           </div>
         </form>
@@ -612,10 +674,11 @@ export const AdminProjectsTab: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="px-6 py-2.5 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow"
+              disabled={saving || uploadingPhoto}
+              className="px-6 py-2.5 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold uppercase cursor-pointer shadow inline-flex items-center gap-2 transition"
             >
-              {saving ? 'Saving...' : 'Save Changes'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A15B]" />}
+              <span>{saving ? 'Saving...' : 'Save Changes'}</span>
             </button>
           </div>
         </form>
@@ -688,12 +751,18 @@ export const AdminProjectsTab: React.FC<Props> = ({
                       <span>EDIT</span>
                     </button>
                     <button
-                      onClick={() => void onDeleteProject(p.id)}
-                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                      type="button"
+                      disabled={deletingId === p.id}
+                      onClick={() => void handleDeleteRow(p)}
+                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                       title="Delete Project"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>DELETE</span>
+                      {deletingId === p.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{deletingId === p.id ? 'DELETING...' : 'DELETE'}</span>
                     </button>
                   </td>
                 </tr>

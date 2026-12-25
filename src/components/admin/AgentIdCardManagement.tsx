@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   XCircle,
   Search,
   Download,
+  Loader2,
   Printer,
   ShieldAlert,
   ShieldCheck,
@@ -40,6 +42,8 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
   const [previewCardAgent, setPreviewCardAgent] = useState<PollingUnitAgentLink | null>(null);
   const [decisionNote, setDecisionNote] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const counts = {
@@ -65,7 +69,10 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
   });
 
   const handleApproveEnrollment = async (agent: PollingUnitAgentLink) => {
+    if (actionBusy) return;
     setActionBusy(true);
+    setBusyKey(`approve:${agent.id}`);
+    setModalError(null);
     setActionBanner(null);
     try {
       const updated = await approveAdminIdCardApi(agent.id, decisionNote.trim());
@@ -74,14 +81,20 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
       setDecisionNote('');
       setActionBanner({ type: 'success', text: `Approved and issued ID Card for ${updated.fullName || updated.agentName}.` });
     } catch (err: any) {
-      setActionBanner({ type: 'error', text: err?.message || 'Failed to approve enrollment.' });
+      const msg = err?.message || 'Failed to approve enrollment. Please try again.';
+      setModalError(msg);
+      setActionBanner({ type: 'error', text: msg });
     } finally {
       setActionBusy(false);
+      setBusyKey(null);
     }
   };
 
   const handleRejectEnrollment = async (agent: PollingUnitAgentLink) => {
+    if (actionBusy) return;
     setActionBusy(true);
+    setBusyKey(`reject:${agent.id}`);
+    setModalError(null);
     setActionBanner(null);
     try {
       const updated = await rejectAdminIdCardApi(agent.id, decisionNote.trim());
@@ -90,14 +103,18 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
       setDecisionNote('');
       setActionBanner({ type: 'success', text: `Enrollment feedback sent to ${updated.fullName || updated.agentName}.` });
     } catch (err: any) {
-      setActionBanner({ type: 'error', text: err?.message || 'Failed to reject enrollment.' });
+      const msg = err?.message || 'Failed to reject enrollment. Please try again.';
+      setModalError(msg);
+      setActionBanner({ type: 'error', text: msg });
     } finally {
       setActionBusy(false);
+      setBusyKey(null);
     }
   };
 
   const handleToggleRevoke = async (agent: PollingUnitAgentLink) => {
-    setActionBusy(true);
+    if (busyKey) return;
+    setBusyKey(`revoke:${agent.id}`);
     setActionBanner(null);
     try {
       const updated = await revokeAdminIdCardApi(agent.id);
@@ -109,12 +126,14 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Failed to update revocation status.' });
     } finally {
-      setActionBusy(false);
+      setBusyKey(null);
     }
   };
 
   const handleBulkIssue = async () => {
+    if (actionBusy || busyKey) return;
     setActionBusy(true);
+    setBusyKey('bulk');
     setActionBanner(null);
     try {
       const res = await bulkIssueAdminIdCardsApi();
@@ -127,10 +146,13 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
       setActionBanner({ type: 'error', text: err?.message || 'Bulk issuance failed (Chief Administrator required).' });
     } finally {
       setActionBusy(false);
+      setBusyKey(null);
     }
   };
 
   const handleExportRegisterCsv = async () => {
+    if (busyKey === 'csv') return;
+    setBusyKey('csv');
     setActionBanner(null);
     try {
       await downloadElectionExportFile(
@@ -140,6 +162,21 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
       setActionBanner({ type: 'success', text: 'Agent ID register CSV downloaded from server.' });
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to export register CSV.' });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDownloadCardPdf = async (agent: PollingUnitAgentLink) => {
+    if (busyKey === `pdf:${agent.id}`) return;
+    setBusyKey(`pdf:${agent.id}`);
+    setActionBanner(null);
+    try {
+      await downloadAgentIdCardPdfApi(agent.id, 'admin', agent.idCardNumber || agent.id);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Unable to download official CR80 PDF.' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -173,21 +210,30 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
           {counts.pending > 0 && (
             <button
               type="button"
-              disabled={actionBusy}
-              onClick={handleBulkIssue}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition shadow disabled:opacity-60"
+              disabled={actionBusy || busyKey === 'bulk'}
+              onClick={() => void handleBulkIssue()}
+              className="bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition shadow disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <Sparkles className="w-4 h-4 text-[#D4AF37]" />
-              <span>Bulk Issue ({counts.pending})</span>
+              {busyKey === 'bulk' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#D4AF37]" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+              )}
+              <span>{busyKey === 'bulk' ? 'Issuing...' : `Bulk Issue (${counts.pending})`}</span>
             </button>
           )}
           <button
             type="button"
-            onClick={handleExportRegisterCsv}
-            className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition shadow"
+            disabled={busyKey === 'csv'}
+            onClick={() => void handleExportRegisterCsv()}
+            className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition shadow"
           >
-            <FileSpreadsheet className="w-4 h-4 text-[#D4AF37]" />
-            <span>Export Register (CSV)</span>
+            {busyKey === 'csv' ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#D4AF37]" />
+            ) : (
+              <FileSpreadsheet className="w-4 h-4 text-[#D4AF37]" />
+            )}
+            <span>{busyKey === 'csv' ? 'Exporting...' : 'Export Register (CSV)'}</span>
           </button>
         </div>
       </div>
@@ -359,6 +405,7 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
                         <button
                           type="button"
                           onClick={() => {
+                            setModalError(null);
                             setSelectedAgent(ag);
                             setDecisionNote(ag.idCardAdminNotes || '');
                           }}
@@ -380,25 +427,42 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
                           </button>
                           <button
                             type="button"
-                            onClick={() => void downloadAgentIdCardPdfApi(ag.id, 'admin', ag.idCardNumber || ag.id)}
-                            className="bg-stone-100 hover:bg-stone-200 text-[#103C2E] border border-stone-300 px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                            disabled={busyKey === `pdf:${ag.id}`}
+                            onClick={() => void handleDownloadCardPdf(ag)}
+                            className="bg-stone-100 hover:bg-stone-200 disabled:opacity-60 disabled:cursor-not-allowed text-[#103C2E] border border-stone-300 px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
                             title="Download Official CR80 PDF"
                           >
-                            <FileText className="w-3.5 h-3.5" />
-                            <span>PDF</span>
+                            {busyKey === `pdf:${ag.id}` ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <FileText className="w-3.5 h-3.5" />
+                            )}
+                            <span>{busyKey === `pdf:${ag.id}` ? 'PDF...' : 'PDF'}</span>
                           </button>
                           <button
                             type="button"
-                            disabled={actionBusy}
-                            onClick={() => handleToggleRevoke(ag)}
-                            className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer border disabled:opacity-60 ${
+                            disabled={busyKey === `revoke:${ag.id}`}
+                            onClick={() => void handleToggleRevoke(ag)}
+                            className={`px-2.5 py-1.5 rounded-xl font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer border disabled:opacity-60 disabled:cursor-not-allowed ${
                               isRevoked
                                 ? 'bg-emerald-600 text-white border-emerald-700'
                                 : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
                             }`}
                           >
-                            {isRevoked ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
-                            <span>{isRevoked ? 'Reactivate' : 'Revoke'}</span>
+                            {busyKey === `revoke:${ag.id}` ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : isRevoked ? (
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                            ) : (
+                              <ShieldAlert className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {busyKey === `revoke:${ag.id}`
+                                ? 'Updating...'
+                                : isRevoked
+                                ? 'Reactivate'
+                                : 'Revoke'}
+                            </span>
                           </button>
                         </>
                       )}
@@ -504,24 +568,47 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
               />
             </div>
 
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl text-xs font-semibold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row gap-3 pt-1">
               <button
                 type="button"
                 disabled={actionBusy}
-                onClick={() => handleApproveEnrollment(selectedAgent)}
-                className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white py-3.5 px-4 rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60"
+                onClick={() => void handleApproveEnrollment(selectedAgent)}
+                className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white py-3.5 px-4 rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60 disabled:cursor-not-allowed transition"
               >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{actionBusy ? 'Processing...' : 'Approve & Issue ID Card'}</span>
+                {busyKey === `approve:${selectedAgent.id}` ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4" />
+                )}
+                <span>
+                  {busyKey === `approve:${selectedAgent.id}`
+                    ? 'Approving...'
+                    : 'Approve & Issue ID Card'}
+                </span>
               </button>
               <button
                 type="button"
                 disabled={actionBusy}
-                onClick={() => handleRejectEnrollment(selectedAgent)}
-                className="flex-1 bg-rose-700 hover:bg-rose-800 text-white py-3.5 px-4 rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60"
+                onClick={() => void handleRejectEnrollment(selectedAgent)}
+                className="flex-1 bg-rose-700 hover:bg-rose-800 text-white py-3.5 px-4 rounded-xl font-bold text-xs uppercase flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60 disabled:cursor-not-allowed transition"
               >
-                <XCircle className="w-4 h-4" />
-                <span>Reject & Request Update</span>
+                {busyKey === `reject:${selectedAgent.id}` ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <XCircle className="w-4 h-4" />
+                )}
+                <span>
+                  {busyKey === `reject:${selectedAgent.id}`
+                    ? 'Rejecting...'
+                    : 'Reject & Request Update'}
+                </span>
               </button>
             </div>
           </div>

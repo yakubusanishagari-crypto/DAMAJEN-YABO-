@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  AlertCircle, Check, CheckCircle2, Copy, Database, Download, Eye, EyeOff, HardDrive, KeyRound, Plus, RefreshCw, RotateCcw, Save, Shield, Trash2
+  AlertCircle, Check, CheckCircle2, Copy, Database, Download, Eye, EyeOff, HardDrive, KeyRound, Loader2, Plus, RefreshCw, RotateCcw, Save, Shield, Trash2
 } from 'lucide-react';
 import { ConstituencyStats } from '../../App';
 import {
@@ -82,10 +82,13 @@ export const AdminSettingsTab: React.FC<Props> = ({
   const [healthStatus, setHealthStatus] = useState<SystemHealthStatus | null>(null);
   const [backupDashboard, setBackupDashboard] = useState<BackupDashboardResponse | null>(null);
   const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [downloadingBackupId, setDownloadingBackupId] = useState<string | null>(null);
   const [cloudSyncMsg, setCloudSyncMsg] = useState('');
   const [cloudSyncErr, setCloudSyncErr] = useState('');
 
-  const loadSupabaseHealthAndBackups = useCallback(async () => {
+  const loadSupabaseHealthAndBackups = useCallback(async (isManual = false) => {
+    if (isManual) setCheckingHealth(true);
     try {
       const [h, b] = await Promise.all([
         fetchSystemHealthStatus().catch(() => null),
@@ -95,8 +98,18 @@ export const AdminSettingsTab: React.FC<Props> = ({
       ]);
       if (h) setHealthStatus(h);
       if (b) setBackupDashboard(b);
+      if (isManual) {
+        if (h) {
+          setCloudSyncMsg('System health and backup status refreshed.');
+          setCloudSyncErr('');
+        } else {
+          setCloudSyncErr('Unable to reach system health endpoint. Please try again.');
+        }
+      }
     } catch {
-      // Non-fatal UI load
+      if (isManual) setCloudSyncErr('Failed to check system health.');
+    } finally {
+      if (isManual) setCheckingHealth(false);
     }
   }, [adminRole]);
 
@@ -183,10 +196,12 @@ export const AdminSettingsTab: React.FC<Props> = ({
   const [editableStats, setEditableStats] = useState<ConstituencyStats>(stats);
   const [statsSaving, setStatsSaving] = useState(false);
   const [statsSavedMsg, setStatsSavedMsg] = useState(false);
+  const [statsErrorMsg, setStatsErrorMsg] = useState('');
 
   // Translations save state
   const [translationsSaving, setTranslationsSaving] = useState(false);
   const [translationsSavedMsg, setTranslationsSavedMsg] = useState(false);
+  const [translationsErrorMsg, setTranslationsErrorMsg] = useState('');
 
   useEffect(() => {
     setEditableStats(stats);
@@ -194,22 +209,42 @@ export const AdminSettingsTab: React.FC<Props> = ({
 
   const handleSaveStatsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (statsSaving) return;
+    setStatsErrorMsg('');
+    setStatsSavedMsg(false);
     setStatsSaving(true);
-    const ok = await onSaveStats(editableStats);
-    setStatsSaving(false);
-    if (ok) {
-      setStatsSavedMsg(true);
-      setTimeout(() => setStatsSavedMsg(false), 3000);
+    try {
+      const ok = await onSaveStats(editableStats);
+      if (ok) {
+        setStatsSavedMsg(true);
+        setTimeout(() => setStatsSavedMsg(false), 3000);
+      } else {
+        setStatsErrorMsg('Failed to save statistics to server. Please try again.');
+      }
+    } catch (err) {
+      setStatsErrorMsg(err instanceof Error ? err.message : 'Network error saving statistics.');
+    } finally {
+      setStatsSaving(false);
     }
   };
 
   const handleSaveTranslationsClick = async () => {
+    if (translationsSaving) return;
+    setTranslationsErrorMsg('');
+    setTranslationsSavedMsg(false);
     setTranslationsSaving(true);
-    const ok = await onSaveTranslations(translations);
-    setTranslationsSaving(false);
-    if (ok) {
-      setTranslationsSavedMsg(true);
-      setTimeout(() => setTranslationsSavedMsg(false), 3000);
+    try {
+      const ok = await onSaveTranslations(translations);
+      if (ok) {
+        setTranslationsSavedMsg(true);
+        setTimeout(() => setTranslationsSavedMsg(false), 3000);
+      } else {
+        setTranslationsErrorMsg('Failed to save dictionary translations to server. Please try again.');
+      }
+    } catch (err) {
+      setTranslationsErrorMsg(err instanceof Error ? err.message : 'Network error saving translations.');
+    } finally {
+      setTranslationsSaving(false);
     }
   };
 
@@ -222,6 +257,8 @@ export const AdminSettingsTab: React.FC<Props> = ({
   const [newAdminRole, setNewAdminRole] = useState<AdminRole>('News Editor');
   const [newAdminPassword, setNewAdminPassword] = useState('');
   const [showNewAdminPwd, setShowNewAdminPwd] = useState(false);
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
+  const [busyUserKey, setBusyUserKey] = useState<string | null>(null);
 
   // Password & Recovery state
   const [currentPwdInput, setCurrentPwdInput] = useState('');
@@ -236,6 +273,7 @@ export const AdminSettingsTab: React.FC<Props> = ({
 
   const handleCreateAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingAdmin) return;
     setUsersError('');
     setUsersSuccess('');
     const strength = evaluatePasswordStrength(newAdminPassword);
@@ -244,6 +282,7 @@ export const AdminSettingsTab: React.FC<Props> = ({
       return;
     }
 
+    setCreatingAdmin(true);
     try {
       const res = await adminFetch('/api/admin/users', {
         method: 'POST',
@@ -269,12 +308,16 @@ export const AdminSettingsTab: React.FC<Props> = ({
       onLogLocalActivity(`Created admin account: ${data.email} (${data.role})`);
     } catch {
       setUsersError('Network error creating administrator account.');
+    } finally {
+      setCreatingAdmin(false);
     }
   };
 
   const handleToggleAdminStatus = async (usr: AuthenticatedAdminUser) => {
+    if (busyUserKey) return;
     setUsersError('');
     setUsersSuccess('');
+    setBusyUserKey(`status:${usr.id}`);
     const nextStatus = usr.status === 'Active' ? 'Inactive' : 'Active';
     try {
       const res = await adminFetch(`/api/admin/users/${usr.id}`, {
@@ -286,15 +329,20 @@ export const AdminSettingsTab: React.FC<Props> = ({
         setUsersError(data.error || 'Unable to update administrator status.');
         return;
       }
+      setUsersSuccess(`Updated ${usr.email} status to ${nextStatus}.`);
       await onRefreshSecurityData();
     } catch {
       setUsersError('Network error updating administrator status.');
+    } finally {
+      setBusyUserKey(null);
     }
   };
 
   const handleUnlockAdmin = async (usr: AuthenticatedAdminUser) => {
+    if (busyUserKey) return;
     setUsersError('');
     setUsersSuccess('');
+    setBusyUserKey(`unlock:${usr.id}`);
     try {
       const res = await adminFetch(`/api/admin/users/${usr.id}`, {
         method: 'PATCH',
@@ -309,12 +357,16 @@ export const AdminSettingsTab: React.FC<Props> = ({
       await onRefreshSecurityData();
     } catch {
       setUsersError('Network error unlocking account.');
+    } finally {
+      setBusyUserKey(null);
     }
   };
 
   const handleDeleteAdmin = async (usr: AuthenticatedAdminUser) => {
+    if (busyUserKey) return;
     setUsersError('');
     setUsersSuccess('');
+    setBusyUserKey(`del:${usr.id}`);
     try {
       const res = await adminFetch(`/api/admin/users/${usr.id}`, {
         method: 'DELETE'
@@ -328,6 +380,21 @@ export const AdminSettingsTab: React.FC<Props> = ({
       await onRefreshSecurityData();
     } catch {
       setUsersError('Network error revoking administrator access.');
+    } finally {
+      setBusyUserKey(null);
+    }
+  };
+
+  const handleDownloadBackupZip = async (backupId: string) => {
+    if (downloadingBackupId) return;
+    setCloudSyncErr('');
+    setDownloadingBackupId(backupId);
+    try {
+      await downloadAdminBackupFile(backupId, `${backupId}.zip`);
+    } catch (err) {
+      setCloudSyncErr(err instanceof Error ? err.message : 'Unable to download backup archive.');
+    } finally {
+      setDownloadingBackupId(null);
     }
   };
 
@@ -572,9 +639,11 @@ export const AdminSettingsTab: React.FC<Props> = ({
               <div className="flex justify-end pt-2">
                 <button
                   type="submit"
-                  className="bg-[#103C2E] text-white px-6 py-2 rounded-xl text-xs font-bold cursor-pointer uppercase shadow"
+                  disabled={creatingAdmin}
+                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white px-6 py-2 rounded-xl text-xs font-bold cursor-pointer uppercase shadow inline-flex items-center gap-2 transition"
                 >
-                  Save Admin Account
+                  {creatingAdmin && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A15B]" />}
+                  <span>{creatingAdmin ? 'Saving Account...' : 'Save Admin Account'}</span>
                 </button>
               </div>
             </form>
@@ -609,15 +678,16 @@ export const AdminSettingsTab: React.FC<Props> = ({
                         <td className="p-4 text-stone-700 font-medium">{usr.role}</td>
                         <td className="p-4">
                           <button
-                            disabled={usr.id === authenticatedUser.id}
+                            disabled={usr.id === authenticatedUser.id || busyUserKey === `status:${usr.id}`}
                             onClick={() => void handleToggleAdminStatus(usr)}
-                            className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                              usr.id === authenticatedUser.id ? 'opacity-70 cursor-default' : 'cursor-pointer'
+                            className={`px-2.5 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1 disabled:opacity-60 ${
+                              usr.id === authenticatedUser.id ? 'cursor-default' : 'cursor-pointer disabled:cursor-not-allowed'
                             } ${
                               usr.status === 'Active' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
                             }`}
                           >
-                            {usr.status}
+                            {busyUserKey === `status:${usr.id}` && <Loader2 className="w-3 h-3 animate-spin" />}
+                            <span>{usr.status}</span>
                           </button>
                         </td>
                         <td className="p-4 text-xs text-stone-600 space-y-0.5">
@@ -635,20 +705,29 @@ export const AdminSettingsTab: React.FC<Props> = ({
                         <td className="p-4 text-right space-x-2">
                           {usr.isLocked && (
                             <button
+                              type="button"
+                              disabled={busyUserKey === `unlock:${usr.id}`}
                               onClick={() => void handleUnlockAdmin(usr)}
-                              className="inline-flex items-center gap-1 bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white px-2.5 py-1.5 rounded-xl border border-amber-200 transition cursor-pointer text-xs font-bold uppercase"
+                              className="inline-flex items-center gap-1 bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-2.5 py-1.5 rounded-xl border border-amber-200 transition cursor-pointer text-xs font-bold uppercase"
                             >
-                              Unlock
+                              {busyUserKey === `unlock:${usr.id}` && <Loader2 className="w-3 h-3 animate-spin" />}
+                              <span>{busyUserKey === `unlock:${usr.id}` ? 'Unlocking...' : 'Unlock'}</span>
                             </button>
                           )}
                           {usr.id !== 'usr-1' && usr.id !== authenticatedUser.id && (
                             <button
+                              type="button"
+                              disabled={busyUserKey === `del:${usr.id}`}
                               onClick={() => void handleDeleteAdmin(usr)}
-                              className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                              className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                               title="Revoke Admin"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Revoke</span>
+                              {busyUserKey === `del:${usr.id}` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                              <span>{busyUserKey === `del:${usr.id}` ? 'Revoking...' : 'Revoke'}</span>
                             </button>
                           )}
                         </td>
@@ -720,13 +799,24 @@ export const AdminSettingsTab: React.FC<Props> = ({
             </div>
           </div>
 
+          {statsErrorMsg && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2 font-semibold">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{statsErrorMsg}</span>
+            </div>
+          )}
+
           <div className="flex justify-end pt-2">
             <button
               type="submit"
               disabled={statsSaving}
-              className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl font-bold text-xs uppercase shadow cursor-pointer flex items-center gap-2"
+              className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white px-6 py-2.5 rounded-xl font-bold text-xs uppercase shadow cursor-pointer flex items-center gap-2 transition"
             >
-              <Save className="w-4 h-4 text-[#C6A15B]" />
+              {statsSaving ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#C6A15B]" />
+              ) : (
+                <Save className="w-4 h-4 text-[#C6A15B]" />
+              )}
               <span>{statsSaving ? 'Saving...' : 'Save Statistics'}</span>
             </button>
           </div>
@@ -751,13 +841,24 @@ export const AdminSettingsTab: React.FC<Props> = ({
                 type="button"
                 disabled={translationsSaving}
                 onClick={() => void handleSaveTranslationsClick()}
-                className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-5 py-2 rounded-xl font-bold text-xs uppercase shadow cursor-pointer flex items-center gap-2"
+                className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white px-5 py-2 rounded-xl font-bold text-xs uppercase shadow cursor-pointer flex items-center gap-2 transition"
               >
-                <Save className="w-3.5 h-3.5 text-[#C6A15B]" />
+                {translationsSaving ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A15B]" />
+                ) : (
+                  <Save className="w-3.5 h-3.5 text-[#C6A15B]" />
+                )}
                 <span>{translationsSaving ? 'Saving...' : 'Save Dictionary'}</span>
               </button>
             </div>
           </div>
+
+          {translationsErrorMsg && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2 font-semibold">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{translationsErrorMsg}</span>
+            </div>
+          )}
 
           <div className="space-y-3 max-h-[500px] overflow-y-auto pr-2">
             {Object.entries(translations).map(([key, val]) => (
@@ -883,12 +984,12 @@ export const AdminSettingsTab: React.FC<Props> = ({
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    disabled={cloudSyncing}
-                    onClick={() => void loadSupabaseHealthAndBackups()}
-                    className="bg-white hover:bg-stone-100 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    disabled={checkingHealth}
+                    onClick={() => void loadSupabaseHealthAndBackups(true)}
+                    className="bg-white hover:bg-stone-100 disabled:opacity-60 disabled:cursor-not-allowed text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
-                    <span>Check Health</span>
+                    <RefreshCw className={`w-3.5 h-3.5 ${checkingHealth ? 'animate-spin' : ''}`} />
+                    <span>{checkingHealth ? 'Checking...' : 'Check Health'}</span>
                   </button>
                   {(adminRole === 'Chief Administrator' || adminRole === 'Content Manager') && (
                     <button
@@ -964,11 +1065,16 @@ export const AdminSettingsTab: React.FC<Props> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => void downloadAdminBackupFile(b.id, `${b.id}.zip`)}
-                            className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                            disabled={downloadingBackupId === b.id}
+                            onClick={() => void handleDownloadBackupZip(b.id)}
+                            className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-60 disabled:cursor-not-allowed text-stone-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer transition"
                           >
-                            <Download className="w-3 h-3" />
-                            <span>ZIP</span>
+                            {downloadingBackupId === b.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Download className="w-3 h-3" />
+                            )}
+                            <span>{downloadingBackupId === b.id ? 'ZIP...' : 'ZIP'}</span>
                           </button>
                           <button
                             type="button"
@@ -1104,9 +1210,10 @@ export const AdminSettingsTab: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={pwdUpdating}
-                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-5 py-2.5 rounded-xl font-bold text-xs uppercase cursor-pointer"
+                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white px-5 py-2.5 rounded-xl font-bold text-xs uppercase cursor-pointer inline-flex items-center gap-2 transition"
                 >
-                  {pwdUpdating ? 'Updating...' : 'Save New Password'}
+                  {pwdUpdating && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C6A15B]" />}
+                  <span>{pwdUpdating ? 'Updating...' : 'Save New Password'}</span>
                 </button>
               </div>
             </form>

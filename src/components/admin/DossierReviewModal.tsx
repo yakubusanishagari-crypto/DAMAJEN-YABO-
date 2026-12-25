@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Award, CheckCircle, Download, Eye, FileText, Printer, Shield, User, X } from 'lucide-react';
+import { AlertCircle, Award, CheckCircle, Download, Eye, FileText, Loader2, Printer, Shield, User, X } from 'lucide-react';
 import { ApplicationStatus, AttachedDocument, ProgramApplication } from '../../types';
 import { ProtectedImage } from '../ProtectedImage';
 import { openPersistentDocument } from '../PersistentMedia';
@@ -16,7 +16,7 @@ interface Props {
     internalNote: string,
     publicFeedback: string,
     awardPackage?: string
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }
 
 export const DossierReviewModal: React.FC<Props> = ({
@@ -34,6 +34,7 @@ export const DossierReviewModal: React.FC<Props> = ({
     record.awardGrantPackage || (isPetition ? '' : '1x Complete Starter Kit + Direct Financial Empowerment Grant')
   );
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [previewDocModal, setPreviewDocModal] = useState<AttachedDocument | null>(null);
 
   useEffect(() => {
@@ -43,19 +44,31 @@ export const DossierReviewModal: React.FC<Props> = ({
     setReviewAwardPackage(
       record.awardGrantPackage || (isPetition ? '' : '1x Complete Starter Kit + Direct Financial Empowerment Grant')
     );
+    setSaveError('');
   }, [record, isPetition]);
 
   const handleSave = async () => {
+    if (saving) return;
     setSaving(true);
-    await onCommitDecision(
-      record.id,
-      reviewStatusInput,
-      reviewInternalNote,
-      reviewPublicFeedback,
-      reviewAwardPackage
-    );
-    setSaving(false);
-    onClose();
+    setSaveError('');
+    try {
+      const ok = await onCommitDecision(
+        record.id,
+        reviewStatusInput,
+        reviewInternalNote,
+        reviewPublicFeedback,
+        reviewAwardPackage
+      );
+      if (ok) {
+        onClose();
+      } else {
+        setSaveError('Unable to save this decision. Please check your connection and try again.');
+      }
+    } catch (err: any) {
+      setSaveError(err?.message || 'Network error while saving decision. Please retry.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -357,6 +370,23 @@ export const DossierReviewModal: React.FC<Props> = ({
                 />
               </div>
 
+              {saveError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>{saveError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleSave()}
+                    className="px-2.5 py-1 bg-white border border-rose-300 rounded-lg text-[10px] font-bold uppercase text-rose-800 hover:bg-rose-100 cursor-pointer shrink-0"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200/80">
                 <div className="text-[10px] text-stone-500 font-medium">
                   {isPetition
@@ -367,8 +397,9 @@ export const DossierReviewModal: React.FC<Props> = ({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={onClose}
-                    className="px-4 py-2 bg-stone-200 hover:bg-stone-300 rounded-xl text-xs font-bold uppercase cursor-pointer"
+                    className="px-4 py-2 bg-stone-200 hover:bg-stone-300 disabled:opacity-50 rounded-xl text-xs font-bold uppercase cursor-pointer"
                   >
                     Close
                   </button>
@@ -376,9 +407,13 @@ export const DossierReviewModal: React.FC<Props> = ({
                     type="button"
                     disabled={saving}
                     onClick={() => void handleSave()}
-                    className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-5 py-2 rounded-xl text-xs font-bold uppercase shadow cursor-pointer flex items-center gap-1.5"
+                    className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white px-5 py-2 rounded-xl text-xs font-bold uppercase shadow cursor-pointer flex items-center gap-1.5"
                   >
-                    <CheckCircle className="w-4 h-4 text-[#C6A15B]" />
+                    {saving ? (
+                      <Loader2 className="w-4 h-4 text-[#C6A15B] animate-spin" />
+                    ) : (
+                      <CheckCircle className="w-4 h-4 text-[#C6A15B]" />
+                    )}
                     <span>{saving ? 'Saving...' : isPetition ? 'Save & Commit Decision' : 'Save & Commit Stage'}</span>
                   </button>
                 </div>
