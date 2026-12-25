@@ -741,5 +741,24 @@
     "cloudPath": "agents/ag-my2xpbul-fa97/ec8a/sup_1798206075758_fe32uo/form-ec8a.jpg",
     "createdAt": "2026-12-25T13:41:21.966+00:00",
     "updatedAt": "2026-12-25T13:41:22.037638+00:00"
+  },
+  "upl_my32p7g8_c42396e240eb": {
+    "id": "upl_my32p7g8_c42396e240eb",
+    "originalName": "passport-1798208116325.jpg",
+    "mimeType": "image/jpeg",
+    "assetKind": "image",
+    "sizeBytes": 20990,
+    "sha256": "ed00fbc365d54b871605a486eeb0a4078775a0494e35cdf8c9c90d31f53b687f",
+    "blobHash": "ed00fbc365d54b871605a486eeb0a4078775a0494e35cdf8c9c90d31f53b687f",
+    "visibility": "private",
+    "category": "agent-passport",
+    "folder": "Election & Agents",
+    "uploadedBy": "yusuf-sani-fc4e",
+    "ownerAgentId": "ag-my2xpbul-fa97",
+    "storageBucket": "media-vault",
+    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my2xpbul-fa97/passports/sup_1798208136128_dnvwmp/passport-1798208116325.jpg",
+    "cloudPath": "agents/ag-my2xpbul-fa97/passports/sup_1798208136128_dnvwmp/passport-1798208116325.jpg",
+    "createdAt": "2026-12-25T14:15:43.352+00:00",
+    "updatedAt": "2026-12-25T14:15:43.426431+00:00"
   }
 }

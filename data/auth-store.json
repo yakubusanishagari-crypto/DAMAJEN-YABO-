@@ -2,6 +2,7 @@
   "users": [
     {
       "id": "adm-chief-1",
+      "authUserId": "4a5ccef4-735e-4a3b-b547-0c0b7c52e2e0",
       "email": "yakubusanishagari@gmail.com",
       "name": "Chief Portal Administrator",
       "role": "Chief Administrator",
@@ -14,7 +15,7 @@
       "lockedUntil": null,
       "recoveryFailedAttempts": 0,
       "recoveryLockedUntil": null,
-      "lastLoginAt": null,
+      "lastLoginAt": "2026-12-25T14:28:24.43+00:00",
       "passwordUpdatedAt": null,
       "createdAt": "2026-12-22T15:53:49.501005+00:00",
       "rotatedEnvFingerprint": null,
@@ -22,6 +23,86 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "aud-1798208919609-05acda",
+      "timestamp": "2026-12-25T14:28:39.609Z",
+      "email": "nonexistent-probe@example.invalid",
+      "role": "Unknown",
+      "action": "Failed Login Attempt",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Unrecognized administrator email."
+    },
+    {
+      "id": "aud-1798208919453-49e037",
+      "timestamp": "2026-12-25T14:28:39.453+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Logged Out",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Session explicitly terminated."
+    },
+    {
+      "id": "aud-1798208904434-5da59e",
+      "timestamp": "2026-12-25T14:28:24.435+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798208749852-a6a8a4",
+      "timestamp": "2026-12-25T14:25:49.852+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Logged Out",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Session explicitly terminated."
+    },
+    {
+      "id": "aud-1798208741893-898ad7",
+      "timestamp": "2026-12-25T14:25:41.893+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798208280086-456442",
+      "timestamp": "2026-12-25T14:18:00.086+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "2c0f:f5c0:800:1370:20ed:fc7c:5341:9a8f",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798208001955-3b06ee",
+      "timestamp": "2026-12-25T14:13:21.955+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Failed Login Attempt",
+      "status": "WARNING",
+      "ip": "102.91.77.69",
+      "details": "Incorrect password (4 attempts remaining before lockout)."
+    },
+    {
+      "id": "aud-1798207960965-468235",
+      "timestamp": "2026-12-25T14:12:40.965+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Failed Login Attempt",
+      "status": "WARNING",
+      "ip": "102.91.77.69",
+      "details": "Incorrect password (4 attempts remaining before lockout)."
+    },
     {
       "id": "aud-1798207607990-0fa47f",
       "timestamp": "2026-12-25T14:06:47.99+00:00",
@@ -496,7 +577,10 @@
   "bootstrapClaimed": true,
   "sessionSecret": "danmaje-yabo-stable-serverless-secret-key-2026-production",
   "sessions": [],
-  "revokedSessionIds": [],
+  "revokedSessionIds": [
+    "3a0c3a91a0ca0ce5e7935599c745de952e45d2d47bf1d69e06f3d301c757219f",
+    "776e1386bb1598d47a6fc9355b6600ece64267b56aac71b901a260fa29a5d6b8"
+  ],
   "blockedIps": [],
   "emergencyLockdown": false
 }

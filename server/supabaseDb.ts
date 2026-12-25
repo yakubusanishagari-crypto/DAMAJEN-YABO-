@@ -555,6 +555,7 @@ export function mapAdminUserToRow(u: StoredAdminUser): Record<string, unknown> {
 export function mapRowToAdminUser(r: Record<string, unknown>): StoredAdminUser {
   return {
     id: cleanText(r.id),
+    authUserId: r.auth_user_id ? cleanText(r.auth_user_id) : null,
     email: cleanText(r.email).toLowerCase(),
     name: cleanText(r.full_name, cleanText(r.email)),
     role: cleanText(r.admin_role, 'Content Manager') as StoredAdminUser['role'],
@@ -1181,7 +1182,32 @@ export async function loadActiveRevokedSessionsFromSupabase(
 
 export async function syncAdminUserToSupabase(u: StoredAdminUser): Promise<void> {
   if (!isSupabaseDbReady()) return;
-  await supabaseUpsert('admin_users', mapAdminUserToRow(u));
+  try {
+    await supabaseUpsert('admin_users', mapAdminUserToRow(u));
+  } catch (err) {
+    const isMissingMigrationCol =
+      err instanceof SupabaseOperationError &&
+      (err.code === 'PGRST204' ||
+        /Could not find the '(password_hash|password_salt|rotated_env_fingerprint|recovery_code_hashes|recovery_failed_attempts|recovery_locked_until)' column/i.test(
+          err.message
+        ));
+    if (!isMissingMigrationCol) {
+      throw err;
+    }
+    // Fallback for projects where migration 0003 columns have not been applied yet:
+    // keep login metadata and lockout counters persisted on the existing admin row.
+    await supabasePatchEq('admin_users', 'id', u.id, {
+      full_name: cleanText(u.name, u.email),
+      admin_role: u.role,
+      status: u.status === 'Inactive' ? 'Inactive' : 'Active',
+      permissions: cleanText(u.permissions),
+      must_change_password: Boolean(u.mustChangePassword),
+      failed_attempts: Math.max(0, Number(u.failedAttempts || 0)),
+      locked_until: coerceIsoTimestamp(u.lockedUntil, false),
+      last_login_at: coerceIsoTimestamp(u.lastLoginAt, false),
+      password_updated_at: coerceIsoTimestamp(u.passwordUpdatedAt, false),
+    });
+  }
 }
 
 export async function deleteAdminUserFromSupabase(id: string): Promise<void> {

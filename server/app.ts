@@ -765,15 +765,101 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       }
 
       const { email, password, rememberMe } = req.body || {};
-      const result = authEngine.authenticateLogin(email, password, Boolean(rememberMe), ip);
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const rawPassword = typeof password === 'string' ? password : '';
+      if (!cleanEmail || !rawPassword) {
+        return res.status(400).json({ error: 'Email address and password are required.' });
+      }
 
-      if (!result.ok || !result.token || !result.session) {
+      const existingUser = authEngine.findUserByEmail(cleanEmail);
+      if (!existingUser) {
+        if (authEngine.needsBootstrap()) {
+          return res.status(412).json({
+            error: 'Administrator account requires initial setup before first login.',
+          });
+        }
+        authEngine.logEvent(cleanEmail, 'Unknown', 'Failed Login Attempt', 'WARNING', ip, 'Unrecognized administrator email.');
+        await authEngine.flushSupabaseSyncs().catch(() => undefined);
+        return res.status(401).json({ error: 'Invalid administrator email or password.' });
+      }
+
+      const eligibility = authEngine.checkUserLoginEligibility(existingUser, ip);
+      if (!eligibility.ok) {
         await authEngine.flushSupabaseSyncs().catch(() => undefined);
         await storageBackend.flushPendingWrites().catch(() => undefined);
-        return res.status(result.status).json({
-          error: result.error,
-          lockoutRemainingSeconds: result.lockoutRemainingSeconds,
-          attemptsRemaining: result.attemptsRemaining
+        return res.status(eligibility.status).json({
+          error: eligibility.error,
+          lockoutRemainingSeconds: eligibility.lockoutRemainingSeconds,
+        });
+      }
+
+      const localCheck = authEngine.tryLocalPasswordVerification(existingUser, rawPassword);
+      let supabaseSession: { accessToken: string; refreshToken: string; expiresIn: number } | undefined;
+      let result:
+        | {
+            ok: true;
+            status: 200;
+            token: string;
+            session: NonNullable<ReturnType<typeof authEngine.authenticateLogin>['session']>;
+            user: NonNullable<ReturnType<typeof authEngine.authenticateLogin>['user']>;
+            requiresPasswordChange: boolean;
+          }
+        | null = null;
+
+      if (localCheck.matched) {
+        result = authEngine.issueSessionForVerifiedLogin(
+          existingUser,
+          Boolean(rememberMe),
+          ip,
+          localCheck.forceMustChange,
+          'local-scrypt'
+        );
+        // Attempt read-only Supabase Auth sign-in without overwriting or recreating existing Auth users
+        if (!result.requiresPasswordChange && isSupabaseConfigured()) {
+          try {
+            const signedIn = await supabaseAuthSignInPassword(existingUser.email, rawPassword);
+            if (signedIn) {
+              supabaseSession = {
+                accessToken: signedIn.accessToken,
+                refreshToken: signedIn.refreshToken,
+                expiresIn: signedIn.expiresIn,
+              };
+            }
+          } catch {
+            // Non-fatal Supabase Auth session lookup fallback
+          }
+        }
+      } else if (isSupabaseConfigured()) {
+        // Verify existing active admin directly via Supabase Auth (handles missing 0003 password_hash columns on Vercel)
+        const signedIn = await supabaseAuthSignInPassword(existingUser.email, rawPassword);
+        const signedInEmail = String(signedIn?.user?.email || '').trim().toLowerCase();
+        const signedInId = String(signedIn?.user?.id || '').trim();
+        const emailMatches = Boolean(signedIn && signedInEmail === existingUser.email.trim().toLowerCase());
+        const idMatches = !existingUser.authUserId || signedInId === existingUser.authUserId;
+        if (signedIn && emailMatches && idMatches) {
+          supabaseSession = {
+            accessToken: signedIn.accessToken,
+            refreshToken: signedIn.refreshToken,
+            expiresIn: signedIn.expiresIn,
+          };
+          result = authEngine.issueSessionForVerifiedLogin(
+            existingUser,
+            Boolean(rememberMe),
+            ip,
+            Boolean(existingUser.mustChangePassword),
+            'supabase-auth'
+          );
+        }
+      }
+
+      if (!result) {
+        const failed = authEngine.recordFailedLoginForUser(existingUser, ip);
+        await authEngine.flushSupabaseSyncs().catch(() => undefined);
+        await storageBackend.flushPendingWrites().catch(() => undefined);
+        return res.status(failed.status).json({
+          error: failed.error,
+          lockoutRemainingSeconds: failed.lockoutRemainingSeconds,
+          attemptsRemaining: failed.attemptsRemaining
         });
       }
 
@@ -782,23 +868,6 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         setSessionCookie(res, req, result.token);
       } else {
         clearSessionCookie(res, req);
-      }
-
-      // Attempt read-only Supabase Auth sign-in without overwriting or recreating existing Auth users
-      let supabaseSession: { accessToken: string; refreshToken: string; expiresIn: number } | undefined;
-      if (!result.requiresPasswordChange && result.user && isSupabaseConfigured() && typeof password === 'string') {
-        try {
-          const signedIn = await supabaseAuthSignInPassword(result.user.email, password);
-          if (signedIn) {
-            supabaseSession = {
-              accessToken: signedIn.accessToken,
-              refreshToken: signedIn.refreshToken,
-              expiresIn: signedIn.expiresIn,
-            };
-          }
-        } catch {
-          // Non-fatal Supabase Auth session lookup fallback
-        }
       }
 
       const syncOutcome = await authEngine.flushSupabaseSyncs().catch((err) => ({

@@ -324,14 +324,38 @@
       "password": "",
       "partyName": "ADC",
       "designation": "Polling Unit Agent",
-      "status": "SUBMITTED",
-      "idCardStatus": "NOT_ENROLLED",
+      "dateOfBirth": "2026-12-25",
+      "nin": "12553480908",
+      "votersCardNumber": "12553480908",
+      "residentialAddress": "Model Primary school",
+      "passportPhotoUrl": "/api/files/upl_my32p7g8_c42396e240eb",
+      "status": "VERIFIED",
+      "idCardStatus": "APPROVED",
+      "idCardNumber": "DAN-SHA-FA97",
+      "idCardSubmittedAt": "2026-12-25T14:16:49+00:00",
+      "idCardReviewedAt": "2026-12-25T14:18:17+00:00",
+      "idCardReviewedBy": "yakubusanishagari@gmail.com",
+      "idCardAdminNotes": "Credentials and passport photograph verified. Official ID Card issued.",
       "isUsed": true,
-      "passwordUpdatedAt": "2026-12-25T13:40:05.812+00:00",
-      "lastLoginAt": "2026-12-25T13:40:05.812+00:00",
+      "passwordUpdatedAt": "2026-12-25T14:14:09.217+00:00",
+      "lastLoginAt": "2026-12-25T14:14:09.217+00:00",
       "createdAt": "2026-12-25T11:55:50+00:00",
-      "updatedAt": "2026-12-25T13:40:06.01978+00:00",
-      "ownerUid": "f3421168-daa5-422c-add9-39eddf9c4d63"
+      "updatedAt": "2026-12-25T14:18:17.428335+00:00",
+      "ownerUid": "f3421168-daa5-422c-add9-39eddf9c4d63",
+      "idCardHistory": [
+        {
+          "note": "Submitted full credentials and passport photograph for Admin approval.",
+          "actor": "Yusuf  sani Shagari",
+          "action": "ENROLLED_FOR_APPROVAL",
+          "timestamp": "12/25/2026, 2:16:49 PM"
+        },
+        {
+          "note": "Credentials and passport photograph verified. Official ID Card issued.",
+          "actor": "yakubusanishagari@gmail.com",
+          "action": "APPROVED_AND_ISSUED",
+          "timestamp": "12/25/2026, 2:18:17 PM"
+        }
+      ]
     },
     {
       "id": "ag-my2tn3av-c272",
@@ -452,6 +476,42 @@
   ],
   "agentAssignments": [],
   "agentIdCards": [
+    {
+      "id": "card-ag-my2xpbul-fa97",
+      "agentId": "ag-my2xpbul-fa97",
+      "cardNumber": "DAN-SHA-FA97",
+      "fullName": "Yusuf  sani Shagari",
+      "gender": "Male",
+      "phone": "08068641668",
+      "partyName": "ADC",
+      "designation": "Polling Unit Agent",
+      "localGovernment": "Shagari",
+      "ward": "Shagari South Ward",
+      "pollingUnitName": "Magajingari",
+      "pollingUnitCode": "001",
+      "passportPhotoUrl": "/api/files/upl_my32p7g8_c42396e240eb",
+      "verificationStatus": "APPROVED",
+      "issueDate": "2026-12-25",
+      "expiryDate": "2027-12-31",
+      "qrVerificationToken": "yusuf-sani-fc4e",
+      "adminNotes": "Credentials and passport photograph verified. Official ID Card issued.",
+      "history": [
+        {
+          "note": "Submitted full credentials and passport photograph for Admin approval.",
+          "actor": "Yusuf  sani Shagari",
+          "action": "ENROLLED_FOR_APPROVAL",
+          "timestamp": "12/25/2026, 2:16:49 PM"
+        },
+        {
+          "note": "Credentials and passport photograph verified. Official ID Card issued.",
+          "actor": "yakubusanishagari@gmail.com",
+          "action": "APPROVED_AND_ISSUED",
+          "timestamp": "12/25/2026, 2:18:17 PM"
+        }
+      ],
+      "createdAt": "2026-12-25T14:16:49.41+00:00",
+      "updatedAt": "2026-12-25T14:18:17.482029+00:00"
+    },
     {
       "id": "card-ag-my2tn3av-c272",
       "agentId": "ag-my2tn3av-c272",
@@ -683,15 +743,37 @@
   "electionIncidents": [],
   "notifications": [
     {
+      "id": "notif_my32siag_03b244",
+      "recipientId": "ag-my2xpbul-fa97",
+      "recipientRole": "AGENT",
+      "title": "Digital ID Card Approved",
+      "message": "Your official Agent ID Card (DAN-SHA-FA97) has been approved and issued.",
+      "category": "ID_CARD_APPROVED",
+      "isRead": false,
+      "createdAt": "2026-12-25T14:18:17.368+00:00",
+      "updatedAt": "2026-12-25T14:18:17.395384+00:00"
+    },
+    {
+      "id": "notif_my32qmf7_fe38b1",
+      "recipientId": "admin",
+      "recipientRole": "ADMIN",
+      "title": "ID Card Enrollment Pending Approval",
+      "message": "Yusuf  sani Shagari (Magajingari) submitted ID card enrollment for review.",
+      "category": "ID_CARD_ENROLLMENT",
+      "isRead": false,
+      "createdAt": "2026-12-25T14:16:49.411+00:00",
+      "updatedAt": "2026-12-25T14:16:49.765766+00:00"
+    },
+    {
       "id": "notif_my31iakc_4fd0d7",
       "recipientId": "ag-my2xpbul-fa97",
       "recipientRole": "AGENT",
       "title": "Form EC8A Evidence APPROVED",
       "message": "Evidence approved by Chief Reviewer.",
       "category": "EC8A_REVIEW",
-      "isRead": false,
+      "isRead": true,
       "createdAt": "2026-12-25T13:42:21.18+00:00",
-      "updatedAt": "2026-12-25T13:42:21.215624+00:00"
+      "updatedAt": "2026-12-25T14:10:45.289929+00:00"
     },
     {
       "id": "notif_my31h15w_9ffd10",
@@ -828,6 +910,16 @@
   ],
   "verificationRecords": [
     {
+      "id": "ver_my32siae_59879b",
+      "targetType": "ID_CARD",
+      "targetId": "DAN-SHA-FA97",
+      "agentId": "ag-my2xpbul-fa97",
+      "decision": "APPROVED",
+      "reviewerEmail": "yakubusanishagari@gmail.com",
+      "notes": "Credentials and passport photograph verified. Official ID Card issued.",
+      "createdAt": "2026-12-25T14:18:17.366+00:00"
+    },
+    {
       "id": "ver_my31iaka_b50fcf",
       "targetType": "EC8A_DOCUMENT",
       "targetId": "rep_my3132cr",
@@ -899,6 +991,42 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "eaud_my32siah_e4d5ff",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Approved Agent Digital ID Card",
+      "entityType": "agent_id_card",
+      "entityId": "DAN-SHA-FA97",
+      "status": "SUCCESS",
+      "ip": "2c0f:f5c0:800:1370:20ed:fc7c:5341:9a8f",
+      "details": "Approved ID card DAN-SHA-FA97 for Yusuf  sani Shagari.",
+      "createdAt": "2026-12-25T14:18:17.369+00:00"
+    },
+    {
+      "id": "eaud_my32qmfa_617eb4",
+      "actorEmail": "yusuf-sani-fc4e",
+      "actorRole": "Agent",
+      "action": "ID Card Enrollment Submitted",
+      "entityType": "agent_id_card",
+      "entityId": "card-ag-my2xpbul-fa97",
+      "status": "SUCCESS",
+      "ip": "102.91.77.69",
+      "details": "Agent Yusuf  sani Shagari enrolled ID card DAN-SHA-FA97 pending approval.",
+      "createdAt": "2026-12-25T14:16:49.415+00:00"
+    },
+    {
+      "id": "eaud_my32n737_205efe",
+      "actorEmail": "darulkhair6039@gmail.com",
+      "actorRole": "Agent",
+      "action": "Agent Login Successful",
+      "entityType": "agent",
+      "entityId": "ag-my2xpbul-fa97",
+      "status": "SUCCESS",
+      "ip": "102.91.77.69",
+      "details": "Authenticated Polling Unit Agent for Magajingari.",
+      "createdAt": "2026-12-25T14:14:09.571+00:00"
+    },
     {
       "id": "eaud_my31iakd_1aa548",
       "actorEmail": "yakubusanishagari@gmail.com",
@@ -2065,6 +2193,25 @@
       "cloudPath": "agents/ag-my2xpbul-fa97/ec8a/sup_1798206075758_fe32uo/form-ec8a.jpg",
       "createdAt": "2026-12-25T13:41:21.966+00:00",
       "updatedAt": "2026-12-25T13:41:22.037638+00:00"
+    },
+    "upl_my32p7g8_c42396e240eb": {
+      "id": "upl_my32p7g8_c42396e240eb",
+      "originalName": "passport-1798208116325.jpg",
+      "mimeType": "image/jpeg",
+      "assetKind": "image",
+      "sizeBytes": 20990,
+      "sha256": "ed00fbc365d54b871605a486eeb0a4078775a0494e35cdf8c9c90d31f53b687f",
+      "blobHash": "ed00fbc365d54b871605a486eeb0a4078775a0494e35cdf8c9c90d31f53b687f",
+      "visibility": "private",
+      "category": "agent-passport",
+      "folder": "Election & Agents",
+      "uploadedBy": "yusuf-sani-fc4e",
+      "ownerAgentId": "ag-my2xpbul-fa97",
+      "storageBucket": "media-vault",
+      "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my2xpbul-fa97/passports/sup_1798208136128_dnvwmp/passport-1798208116325.jpg",
+      "cloudPath": "agents/ag-my2xpbul-fa97/passports/sup_1798208136128_dnvwmp/passport-1798208116325.jpg",
+      "createdAt": "2026-12-25T14:15:43.352+00:00",
+      "updatedAt": "2026-12-25T14:15:43.426431+00:00"
     }
   }
 }

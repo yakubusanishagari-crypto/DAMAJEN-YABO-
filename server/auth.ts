@@ -38,6 +38,7 @@ export interface RecoveryCodeRecord {
 
 export interface StoredAdminUser {
   id: string;
+  authUserId?: string | null;
   email: string;
   name: string;
   role: AdminRole;
@@ -1018,6 +1019,149 @@ class AuthEngine {
     return { token: statelessToken, session };
   }
 
+  public findUserByEmail(emailInput: string): StoredAdminUser | null {
+    const email = (emailInput || '').trim().toLowerCase();
+    if (!email) return null;
+    return this.state.users.find((u) => u.email.trim().toLowerCase() === email) || null;
+  }
+
+  public checkUserLoginEligibility(
+    user: StoredAdminUser,
+    ip: string
+  ): { ok: true } | { ok: false; status: number; error: string; lockoutRemainingSeconds?: number } {
+    if (user.status !== 'Active') {
+      this.logEvent(user.email, user.role, 'Disabled Account Login Blocked', 'BLOCKED', ip, 'Inactive administrator attempted login.');
+      return { ok: false, status: 403, error: 'This administrator account has been deactivated. Contact the Chief Administrator.' };
+    }
+
+    const now = Date.now();
+    if (user.lockedUntil && user.lockedUntil > now) {
+      const remainingSeconds = Math.max(1, Math.ceil((user.lockedUntil - now) / 1000));
+      this.logEvent(user.email, user.role, 'Locked Account Access Attempt', 'BLOCKED', ip, `Locked for ${remainingSeconds}s more.`);
+      return {
+        ok: false,
+        status: 423,
+        error: `Account temporarily locked due to repeated failed attempts. Try again in ${Math.ceil(remainingSeconds / 60)} minute(s).`,
+        lockoutRemainingSeconds: remainingSeconds
+      };
+    } else if (user.lockedUntil && user.lockedUntil <= now) {
+      user.lockedUntil = null;
+      user.failedAttempts = 0;
+    }
+    return { ok: true };
+  }
+
+  public tryLocalPasswordVerification(
+    user: StoredAdminUser,
+    passwordInput: string
+  ): { matched: boolean; forceMustChange: boolean; envOverriding: boolean } {
+    let passwordMatches = false;
+    let forceMustChange = user.mustChangePassword;
+    const envInitial = getEnvInitialPassword();
+    const envOverriding = this.isChiefAdminAccount(user) && this.isEnvSecretActiveForPrimary();
+
+    if (this.isChiefAdminAccount(user) && envInitial) {
+      const fp = getEnvFingerprint(envInitial);
+      if (user.rotatedEnvFingerprint !== fp) {
+        const tempSalt = crypto.randomBytes(16).toString('hex');
+        const expectedHash = hashPassword(envInitial, tempSalt);
+        passwordMatches = verifyPasswordHash(passwordInput, tempSalt, expectedHash);
+        if (passwordMatches) {
+          forceMustChange = true;
+        }
+      }
+    }
+
+    if (!passwordMatches && user.passwordHash && user.salt && !envOverriding) {
+      passwordMatches = verifyPasswordHash(passwordInput, user.salt, user.passwordHash);
+    }
+
+    return { matched: passwordMatches, forceMustChange, envOverriding };
+  }
+
+  public recordFailedLoginForUser(
+    user: StoredAdminUser,
+    ip: string
+  ): {
+    ok: false;
+    status: number;
+    error: string;
+    lockoutRemainingSeconds?: number;
+    attemptsRemaining?: number;
+  } {
+    const now = Date.now();
+    user.failedAttempts = (user.failedAttempts || 0) + 1;
+    if (user.failedAttempts >= MAX_FAILED_ATTEMPTS) {
+      user.lockedUntil = now + LOCKOUT_DURATION_MS;
+      this.saveState();
+      this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
+      const remainingSeconds = Math.ceil(LOCKOUT_DURATION_MS / 1000);
+      this.logEvent(user.email, user.role, 'Account Temporarily Locked', 'BLOCKED', ip, `Locked for 15 minutes after ${MAX_FAILED_ATTEMPTS} failed login attempts.`);
+      return {
+        ok: false,
+        status: 423,
+        error: 'Too many failed login attempts. This account is temporarily locked for 15 minutes.',
+        lockoutRemainingSeconds: remainingSeconds
+      };
+    }
+    this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
+    const remaining = MAX_FAILED_ATTEMPTS - user.failedAttempts;
+    this.logEvent(user.email, user.role, 'Failed Login Attempt', 'WARNING', ip, `Incorrect password (${remaining} attempts remaining before lockout).`);
+    return {
+      ok: false,
+      status: 401,
+      error: `Invalid administrator credentials. ${remaining} attempt(s) remaining before temporary lockout.`,
+      attemptsRemaining: remaining
+    };
+  }
+
+  public issueSessionForVerifiedLogin(
+    user: StoredAdminUser,
+    rememberMe: boolean,
+    ip: string,
+    forceMustChange: boolean,
+    authMethod: 'local-scrypt' | 'supabase-auth' = 'local-scrypt'
+  ): {
+    ok: true;
+    status: 200;
+    token: string;
+    session: AdminSession;
+    user: PublicAdminUser;
+    requiresPasswordChange: boolean;
+  } {
+    user.failedAttempts = 0;
+    user.lockedUntil = null;
+    user.lastLoginAt = new Date().toISOString();
+    user.mustChangePassword = forceMustChange;
+    this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
+
+    const scope = forceMustChange ? 'PRE_CHANGE_ONLY' : 'FULL_ACCESS';
+    const { token, session } = this.createSession(user, scope, Boolean(rememberMe), ip);
+    const viaLabel = authMethod === 'supabase-auth' ? ' via Supabase Auth' : '';
+
+    this.logEvent(
+      user.email,
+      user.role,
+      forceMustChange ? 'First Login Verified (Credential Update Required)' : 'Administrator Login Successful',
+      'SUCCESS',
+      ip,
+      forceMustChange
+        ? `Initial password verified${viaLabel}. Redirected to mandatory credential update.`
+        : `Authenticated session issued${viaLabel} (${rememberMe ? 'Remember Me 7d' : 'Standard 30m idle'}).`
+    );
+
+    return {
+      ok: true,
+      status: 200,
+      token,
+      session,
+      user: this.toPublicUser(user),
+      requiresPasswordChange: forceMustChange
+    };
+  }
+
   public authenticateLogin(
     emailInput: string,
     passwordInput: string,
@@ -1047,116 +1191,23 @@ class AuthEngine {
       };
     }
 
-    const user = this.state.users.find(u => u.email.toLowerCase() === email);
+    const user = this.findUserByEmail(email);
     if (!user) {
       this.logEvent(email, 'Unknown', 'Failed Login Attempt', 'WARNING', ip, 'Unrecognized administrator email.');
       return { ok: false, status: 401, error: 'Invalid administrator email or password.' };
     }
 
-    if (user.status !== 'Active') {
-      this.logEvent(user.email, user.role, 'Disabled Account Login Blocked', 'BLOCKED', ip, 'Inactive administrator attempted login.');
-      return { ok: false, status: 403, error: 'This administrator account has been deactivated. Contact the Chief Administrator.' };
+    const eligibility = this.checkUserLoginEligibility(user, ip);
+    if (!eligibility.ok) {
+      return eligibility;
     }
 
-    const now = Date.now();
-    if (user.lockedUntil && user.lockedUntil > now) {
-      const remainingSeconds = Math.max(1, Math.ceil((user.lockedUntil - now) / 1000));
-      this.logEvent(user.email, user.role, 'Locked Account Access Attempt', 'BLOCKED', ip, `Locked for ${remainingSeconds}s more.`);
-      return {
-        ok: false,
-        status: 423,
-        error: `Account temporarily locked due to repeated failed attempts. Try again in ${Math.ceil(remainingSeconds / 60)} minute(s).`,
-        lockoutRemainingSeconds: remainingSeconds
-      };
-    } else if (user.lockedUntil && user.lockedUntil <= now) {
-      user.lockedUntil = null;
-      user.failedAttempts = 0;
+    const check = this.tryLocalPasswordVerification(user, passwordInput);
+    if (!check.matched) {
+      return this.recordFailedLoginForUser(user, ip);
     }
 
-    // Check configured environment initial secret override for primary Chief Admin
-    let passwordMatches = false;
-    let forceMustChange = user.mustChangePassword;
-    const envInitial = getEnvInitialPassword();
-
-    if (this.isChiefAdminAccount(user) && envInitial) {
-      const fp = getEnvFingerprint(envInitial);
-      if (user.rotatedEnvFingerprint !== fp) {
-        // Configured process.env secret overrides any prior fallback hash
-        const tempSalt = crypto.randomBytes(16).toString('hex');
-        const expectedHash = hashPassword(envInitial, tempSalt);
-        passwordMatches = verifyPasswordHash(passwordInput, tempSalt, expectedHash);
-        if (passwordMatches) {
-          forceMustChange = true;
-        }
-      }
-    }
-
-    // Otherwise check stored scrypt password hash
-    if (!passwordMatches && user.passwordHash && user.salt) {
-      // Only allow fallback hash if env secret is not actively overriding it
-      const envOverriding = this.isChiefAdminAccount(user) && this.isEnvSecretActiveForPrimary();
-      if (!envOverriding) {
-        passwordMatches = verifyPasswordHash(passwordInput, user.salt, user.passwordHash);
-      }
-    }
-
-    if (!passwordMatches) {
-      user.failedAttempts = (user.failedAttempts || 0) + 1;
-      if (user.failedAttempts >= MAX_FAILED_ATTEMPTS) {
-        user.lockedUntil = now + LOCKOUT_DURATION_MS;
-        this.saveState();
-        this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
-        const remainingSeconds = Math.ceil(LOCKOUT_DURATION_MS / 1000);
-        this.logEvent(user.email, user.role, 'Account Temporarily Locked', 'BLOCKED', ip, `Locked for 15 minutes after ${MAX_FAILED_ATTEMPTS} failed login attempts.`);
-        return {
-          ok: false,
-          status: 423,
-          error: 'Too many failed login attempts. This account is temporarily locked for 15 minutes.',
-          lockoutRemainingSeconds: remainingSeconds
-        };
-      }
-      this.saveState();
-      this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
-      const remaining = MAX_FAILED_ATTEMPTS - user.failedAttempts;
-      this.logEvent(user.email, user.role, 'Failed Login Attempt', 'WARNING', ip, `Incorrect password (${remaining} attempts remaining before lockout).`);
-      return {
-        ok: false,
-        status: 401,
-        error: `Invalid administrator credentials. ${remaining} attempt(s) remaining before temporary lockout.`,
-        attemptsRemaining: remaining
-      };
-    }
-
-    // Successful authentication
-    user.failedAttempts = 0;
-    user.lockedUntil = null;
-    user.lastLoginAt = new Date().toISOString();
-    user.mustChangePassword = forceMustChange;
-    this.saveState();
-    this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
-
-    const scope = forceMustChange ? 'PRE_CHANGE_ONLY' : 'FULL_ACCESS';
-    const { token, session } = this.createSession(user, scope, Boolean(rememberMe), ip);
-
-    this.logEvent(
-      user.email,
-      user.role,
-      forceMustChange ? 'First Login Verified (Credential Update Required)' : 'Administrator Login Successful',
-      'SUCCESS',
-      ip,
-      forceMustChange
-        ? 'Initial password verified. Redirected to mandatory credential update.'
-        : `Authenticated session issued (${rememberMe ? 'Remember Me 7d' : 'Standard 30m idle'}).`
-    );
-
-    return {
-      ok: true,
-      status: 200,
-      token,
-      session,
-      user: this.toPublicUser(user),
-      requiresPasswordChange: forceMustChange
-    };
+    return this.issueSessionForVerifiedLogin(user, rememberMe, ip, check.forceMustChange, 'local-scrypt');
   }
 
   public completeFirstLoginUpdate(
