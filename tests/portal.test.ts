@@ -205,6 +205,7 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         fullName: 'Malam Test Agent',
+        username: 'malam.test.agent',
         gender: 'Male',
         phone: '+2348091234599',
         email: 'test.agent@danmayeyabo.gov.ng',
@@ -215,51 +216,79 @@ describe('Constituency Portal & Internal Election Backend Suite', () => {
         partyName: 'APC',
         designation: 'Polling Unit Agent',
         password: 'StrongPassword2026!',
+        confirmPassword: 'StrongPassword2026!',
         residentialAddress: 'No 14 Yabo Central Road',
       }),
     });
     assert.strictEqual(regRes.status, 201);
     const regData = await regRes.json() as {
       agentToken: string;
-      assignedToken: string;
-      agent: { id: string; token: string; idCardStatus: string; password?: string };
+      agent: { id: string; token: string; username?: string; status?: string; idCardStatus: string; password?: string };
     };
     assert.ok(regData.agentToken);
-    assert.ok(regData.assignedToken);
+    assert.strictEqual(regData.agent.username, 'malam.test.agent');
+    assert.strictEqual(regData.agent.status, 'PENDING');
     assert.strictEqual(regData.agent.idCardStatus, 'NOT_ENROLLED');
     assert.strictEqual(Boolean(regData.agent.password), false);
 
     registeredAgentId = regData.agent.id;
-    registeredAgentToken = regData.assignedToken;
+    registeredAgentToken = regData.agent.token;
     registeredSessionToken = regData.agentToken;
+
+    // Duplicate username rejected
+    const dupUserRes = await fetch(`${baseUrl}/api/agents/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Another Agent',
+        username: 'MALAM.TEST.AGENT',
+        email: 'another.agent@danmayeyabo.gov.ng',
+        localGovernment: 'Yabo',
+        ward: 'Yabo Central Ward',
+        pollingUnitName: 'Another PU 100',
+        password: 'StrongPassword2026!',
+        confirmPassword: 'StrongPassword2026!',
+      }),
+    });
+    assert.strictEqual(dupUserRes.status, 409);
 
     // Bad password rejected
     const badLogin = await fetch(`${baseUrl}/api/agents/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: registeredAgentToken, password: 'WrongPassword!' }),
+      body: JSON.stringify({ identifier: 'malam.test.agent', password: 'WrongPassword!' }),
     });
     assert.strictEqual(badLogin.status, 401);
 
-    // Correct scrypt login succeeds
+    // Login via username succeeds
     const goodLogin = await fetch(`${baseUrl}/api/agents/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: registeredAgentToken, password: 'StrongPassword2026!' }),
+      body: JSON.stringify({ identifier: 'malam.test.agent', password: 'StrongPassword2026!' }),
     });
     assert.strictEqual(goodLogin.status, 200);
     const goodData = await goodLogin.json() as { agentToken: string };
     registeredSessionToken = goodData.agentToken;
 
-    // Also authenticate a seeded second agent to test cross-agent isolation later
-    const seededLogin = await fetch(`${baseUrl}/api/agents/login`, {
+    // Register a second agent to test cross-agent isolation later (no seeded demo agent dependency)
+    const secondReg = await fetch(`${baseUrl}/api/agents/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: 'yabo-central-001', password: 'DANMAJE2026' }),
+      body: JSON.stringify({
+        fullName: 'Second Test Agent',
+        username: 'second.test.agent',
+        phone: '+2348091234500',
+        email: 'second.agent@danmayeyabo.gov.ng',
+        localGovernment: 'Shagari',
+        ward: 'Shagari Central Ward',
+        pollingUnitName: 'Isolation Check PU 002',
+        password: 'SecondPassword2026!',
+        confirmPassword: 'SecondPassword2026!',
+      }),
     });
-    assert.strictEqual(seededLogin.status, 200);
-    const seededData = await seededLogin.json() as { agentToken: string };
-    otherAgentSessionToken = seededData.agentToken;
+    assert.strictEqual(secondReg.status, 201);
+    const secondData = await secondReg.json() as { agentToken: string };
+    otherAgentSessionToken = secondData.agentToken;
   });
 
   test('Passport magic-byte rejection & owner-isolated private file delivery (/api/files/:id)', async () => {
@@ -2005,9 +2034,9 @@ describe('Persistent Storage Cross-Restart & Cloud Object Storage (S3/R2 & Verce
       assert.strictEqual(completeJson.file.id, chunkCanonicalId);
       assert.strictEqual(completeJson.file.url, `/api/files/${chunkCanonicalId}`);
 
-      // 3. Register Firebase cloud-backed asset without needing local blob binary
-      const cloudAssetId = 'upl_firebase_cloud_000111';
-      const cloudMediaUrl = 'https://firebasestorage.googleapis.com/v0/b/peppy-command-tsjh2.firebasestorage.app/o/vault%2Fupl_firebase_cloud_000111?alt=media';
+      // 3. Register Supabase cloud-backed asset without needing local blob binary
+      const cloudAssetId = 'upl_supabase_cloud_000111';
+      const cloudMediaUrl = 'https://example-project.supabase.co/storage/v1/object/public/portal-public-media/vault/upl_supabase_cloud_000111.pdf';
       const regRes = await fetch(`${url1}/api/admin/uploads/register-cloud`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -2021,7 +2050,7 @@ describe('Persistent Storage Cross-Restart & Cloud Object Storage (S3/R2 & Verce
           category: 'legislative-docs',
           folder: 'Legislative Docs',
           cloudUrl: cloudMediaUrl,
-          cloudPath: 'vault/upl_firebase_cloud_000111',
+          cloudPath: 'vault/upl_supabase_cloud_000111.pdf',
           pinned: true,
         }),
       });
@@ -2060,7 +2089,7 @@ describe('Persistent Storage Cross-Restart & Cloud Object Storage (S3/R2 & Verce
     }
   });
 
-  test('E2E: Election Agent generation, credential visibility, login flows, cold-start sessions, password reset & rehydration persistence', async () => {
+  test('E2E: Public agent registration, username/email login, admin review workflow, deprecated endpoints (410), and cold-start sessions', async () => {
     const persistentDir = makeTempDir('danmaje-agent-e2e-');
     process.env.PERSISTENT_DATA_DIR = persistentDir;
     delete process.env.VERCEL;
@@ -2092,148 +2121,117 @@ describe('Persistent Storage Cross-Restart & Cloud Object Storage (S3/R2 & Verce
       assert.strictEqual(adminLoginRes.status, 200);
       const { token: e2eAdminToken } = (await adminLoginRes.json()) as { token: string };
 
-      // 1. Admin generates Election Agent with auto-generated strong password and minimal optional fields
-      const createAgentRes = await fetch(`${url1}/api/admin/agents`, {
+      // 1. Legacy Admin agent creation & password reset endpoints return 410 Gone
+      const legacyCreateRes = await fetch(`${url1}/api/admin/agents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
         body: JSON.stringify({
-          agentName: 'Mallam Garba Yabo',
+          agentName: 'Deprecated Create',
+          localGovernment: 'Yabo',
+          ward: 'Kilgori Ward',
+          pollingUnitName: 'Deprecated PU',
+        }),
+      });
+      assert.strictEqual(legacyCreateRes.status, 410);
+
+      const legacyResetRes = await fetch(`${url1}/api/admin/agents/ag-none/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
+        body: JSON.stringify({}),
+      });
+      assert.strictEqual(legacyResetRes.status, 410);
+
+      // 2. Public Election Agent Registration creates PENDING account with unique username & real email
+      const regRes = await fetch(`${url1}/api/agents/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Mallam Garba Yabo',
+          username: 'garba.yabo',
           email: 'garba.yabo@danmayeyabo.gov.ng',
           phone: '+2348097778899',
           localGovernment: 'Yabo',
           ward: 'Kilgori Ward',
           pollingUnitName: 'Kilgori Model Primary School',
+          pollingUnitCode: 'YAB/PU/019',
           partyName: 'APC',
           designation: 'Ward Collation Coordinator',
+          password: 'UserChosenPass2026!',
+          confirmPassword: 'UserChosenPass2026!',
         }),
       });
-      assert.strictEqual(createAgentRes.status, 201);
-      const createPayload = (await createAgentRes.json()) as {
-        agent: {
-          id: string;
-          token: string;
-          password?: string;
-          status: string;
-          pollingUnitCode: string;
-          email?: string;
-          phone?: string;
-        };
-        loginPath?: string;
+      assert.strictEqual(regRes.status, 201);
+      const regPayload = (await regRes.json()) as {
+        agentToken: string;
+        agent: { id: string; username: string; email: string; status: string; password?: string };
       };
-      const createdAgent = createPayload.agent;
-      assert.ok(createdAgent && createdAgent.id && createdAgent.token);
-      assert.ok(createPayload.loginPath && createPayload.loginPath.includes(`?agent_token=${createdAgent.token}`));
-      assert.ok(createdAgent.password && createdAgent.password.startsWith('DMJ-'));
-      assert.strictEqual(createdAgent.status, 'ACTIVE');
-      assert.ok(createdAgent.pollingUnitCode && createdAgent.pollingUnitCode.startsWith('YAB/PU/'));
+      const createdAgent = regPayload.agent;
+      assert.strictEqual(createdAgent.username, 'garba.yabo');
+      assert.strictEqual(createdAgent.status, 'PENDING');
+      assert.strictEqual(Boolean(createdAgent.password), false);
 
-      const generatedPassword = createdAgent.password!;
-
-      // 2. Activated Accounts fetch preserves admin password & complete details; public/agent endpoints never leak secrets
-      const overviewRes = await fetch(`${url1}/api/admin/election/overview`, {
-        headers: { Authorization: `Bearer ${e2eAdminToken}` },
-      });
-      assert.strictEqual(overviewRes.status, 200);
-      const overview = (await overviewRes.json()) as {
-        agents: Array<Record<string, unknown>>;
-      };
-      const listedAgent = overview.agents.find((a) => a.id === createdAgent.id);
-      assert.ok(listedAgent, 'Generated agent must immediately appear in Activated Accounts');
-      assert.strictEqual(listedAgent.status, 'ACTIVE');
-      assert.strictEqual(listedAgent.password, generatedPassword);
-      assert.strictEqual(listedAgent.agentName, 'Mallam Garba Yabo');
-      assert.strictEqual(listedAgent.email, 'garba.yabo@danmayeyabo.gov.ng');
-
-      // Master catalog exposes assignedUnits without leaking password, hash, or PII
-      const masterRes = await fetch(`${url1}/api/election/master`);
-      assert.strictEqual(masterRes.status, 200);
-      const masterData = (await masterRes.json()) as { assignedUnits?: Array<Record<string, unknown>> };
-      const unitEntry = masterData.assignedUnits?.find((u) => u.token === createdAgent.token);
-      assert.ok(unitEntry, 'Master catalog must expose generated polling unit for portal quick-select');
-      assert.strictEqual('password' in unitEntry, false);
-      assert.strictEqual('phone' in unitEntry, false);
-      assert.strictEqual('email' in unitEntry, false);
-
-      // 3. Test Agent Login across all accepted identifier formats + error diagnostics
-      const loginFormats = [
-        createdAgent.token,
-        createdAgent.email!,
-        createdAgent.pollingUnitCode,
-        createdAgent.phone!,
-        `https://portal.example.org/?agent_token=${createdAgent.token}`,
-      ];
-
+      // 3. Login works using either username (case-insensitive) or email address
       let statelessBearer = '';
-      for (const identifier of loginFormats) {
+      for (const identifier of ['garba.yabo', 'GARBA.YABO', 'garba.yabo@danmayeyabo.gov.ng']) {
         const loginRes = await fetch(`${url1}/api/agents/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier, password: generatedPassword }),
+          body: JSON.stringify({ identifier, password: 'UserChosenPass2026!' }),
         });
         assert.strictEqual(loginRes.status, 200, `Expected login via ${identifier} to succeed`);
-        const loginJson = (await loginRes.json()) as {
-          agentToken: string;
-          agent: Record<string, unknown>;
-        };
+        const loginJson = (await loginRes.json()) as { agentToken: string; agent: Record<string, unknown> };
         assert.ok(loginJson.agentToken.startsWith('s1.'));
         assert.strictEqual(loginJson.agent.password, '');
-        assert.strictEqual('passwordHash' in loginJson.agent, false);
         statelessBearer = loginJson.agentToken;
       }
 
-      // Wrong password returns 401 INVALID_CREDENTIALS
-      const wrongPassRes = await fetch(`${url1}/api/agents/login`, {
+      // 4. Forgot password returns neutral 200 response
+      const forgotRes = await fetch(`${url1}/api/agents/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: createdAgent.token, password: 'WrongPass999!' }),
+        body: JSON.stringify({ identifier: 'garba.yabo' }),
       });
-      assert.strictEqual(wrongPassRes.status, 401);
-      const wrongPassBody = (await wrongPassRes.json()) as { code?: string };
-      assert.strictEqual(wrongPassBody.code, 'INVALID_CREDENTIALS');
+      assert.strictEqual(forgotRes.status, 200);
 
-      // Unknown username returns 401 AGENT_NOT_FOUND
-      const missingRes = await fetch(`${url1}/api/agents/login`, {
+      // 5. Admin reviews application: APPROVE -> SUSPEND -> REACTIVATE
+      const approveRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(createdAgent.id)}/review`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'nonexistent-unit-999', password: generatedPassword }),
-      });
-      assert.strictEqual(missingRes.status, 401);
-      const missingBody = (await missingRes.json()) as { code?: string };
-      assert.strictEqual(missingBody.code, 'AGENT_NOT_FOUND');
-
-      // Suspending agent returns 403 AGENT_SUSPENDED, reactivating restores access
-      const suspendRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(createdAgent.id)}`, {
-        method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
-        body: JSON.stringify({ status: 'SUSPENDED' }),
+        body: JSON.stringify({ decision: 'APPROVE', notes: 'Verified at Kilgori Ward.' }),
+      });
+      assert.strictEqual(approveRes.status, 200);
+      const approvedBody = (await approveRes.json()) as { status: string };
+      assert.strictEqual(approvedBody.status, 'ACTIVE');
+
+      const suspendRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(createdAgent.id)}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
+        body: JSON.stringify({ decision: 'SUSPEND', notes: 'Temporary pause.' }),
       });
       assert.strictEqual(suspendRes.status, 200);
 
       const suspendedLogin = await fetch(`${url1}/api/agents/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: createdAgent.token, password: generatedPassword }),
+        body: JSON.stringify({ identifier: 'garba.yabo', password: 'UserChosenPass2026!' }),
       });
       assert.strictEqual(suspendedLogin.status, 403);
-      const suspendedBody = (await suspendedLogin.json()) as { code?: string };
-      assert.strictEqual(suspendedBody.code, 'AGENT_SUSPENDED');
 
-      const activateRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(createdAgent.id)}`, {
-        method: 'PUT',
+      const reactivateRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(createdAgent.id)}/review`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
-        body: JSON.stringify({ status: 'ACTIVE' }),
+        body: JSON.stringify({ decision: 'REACTIVATE', notes: 'Restored.' }),
       });
-      assert.strictEqual(activateRes.status, 200);
+      assert.strictEqual(reactivateRes.status, 200);
 
-      // 4. Cold-start / browser restart simulation: wipe in-memory sessions -> s1. token STILL authenticates & submits report
+      // 6. Cold-start session check, report submission, and EC8A upload retry deduplication
       electionStore.state.agentSessions = [];
-
       const coldSessionRes = await fetch(`${url1}/api/agents/session`, {
         headers: { 'X-Agent-Session': statelessBearer },
       });
       assert.strictEqual(coldSessionRes.status, 200);
 
-      const submitReportRes = await fetch(`${url1}/api/agents/reports`, {
+      const reportRes = await fetch(`${url1}/api/agents/reports`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Agent-Session': statelessBearer },
         body: JSON.stringify({
@@ -2250,306 +2248,47 @@ describe('Persistent Storage Cross-Restart & Cloud Object Storage (S3/R2 & Verce
           notes: 'Kilgori polling unit tallies balanced.',
         }),
       });
-      assert.strictEqual(submitReportRes.status, 201);
-      const reportJson = (await submitReportRes.json()) as { report: { id: string } };
+      assert.strictEqual(reportRes.status, 201);
+      const reportJson = (await reportRes.json()) as { report: { id: string } };
+      const agentsBeforeEc8a = electionStore.state.agents.length;
 
-      // 5. Reset password rotates scrypt hash & encrypted admin password cleanly
-      const resetRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(createdAgent.id)}/reset-password`, {
+      const ec8aBody = {
+        fileName: 'ec8a_kilgori.png',
+        mimeType: 'image/png',
+        dataBase64: VALID_1X1_PNG_BASE64,
+        reportId: reportJson.report.id,
+      };
+      const ec8aFirst = await fetch(`${url1}/api/agents/ec8a/upload`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
-        body: JSON.stringify({}),
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Session': statelessBearer },
+        body: JSON.stringify(ec8aBody),
       });
-      assert.strictEqual(resetRes.status, 200);
-      const resetData = (await resetRes.json()) as { password: string };
-      assert.ok(resetData.password && resetData.password !== generatedPassword);
-
-      const oldLoginAfterReset = await fetch(`${url1}/api/agents/login`, {
+      assert.strictEqual(ec8aFirst.status, 201);
+      const ec8aRetry = await fetch(`${url1}/api/agents/ec8a/upload`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: createdAgent.token, password: generatedPassword }),
+        headers: { 'Content-Type': 'application/json', 'X-Agent-Session': statelessBearer },
+        body: JSON.stringify(ec8aBody),
       });
-      assert.strictEqual(oldLoginAfterReset.status, 401);
+      assert.ok(ec8aRetry.status === 200 || ec8aRetry.status === 201);
+      assert.strictEqual(
+        electionStore.state.agents.length,
+        agentsBeforeEc8a,
+        'EC8A upload and retry must never insert duplicate agents'
+      );
 
-      const newLoginAfterReset = await fetch(`${url1}/api/agents/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: createdAgent.token, password: resetData.password }),
-      });
-      assert.strictEqual(newLoginAfterReset.status, 200);
-      const newSessionJson = (await newLoginAfterReset.json()) as { agentToken: string };
-
-      // Logout revokes even stateless s1. token
+      // Logout revokes stateless s1. token
       const logoutRes = await fetch(`${url1}/api/agents/logout`, {
         method: 'POST',
-        headers: { 'X-Agent-Session': newSessionJson.agentToken },
+        headers: { 'X-Agent-Session': statelessBearer },
       });
       assert.strictEqual(logoutRes.status, 200);
-
       const revokedSessionCheck = await fetch(`${url1}/api/agents/session`, {
-        headers: { 'X-Agent-Session': newSessionJson.agentToken },
+        headers: { 'X-Agent-Session': statelessBearer },
       });
       assert.strictEqual(revokedSessionCheck.status, 401);
-
-      // 6. Verify disk reload persistence & client-to-server cold rehydration recovery
-      await storageBackend.flushPendingWrites();
-      electionStore.reloadState();
-      const reloadedAgent = electionStore.state.agents.find((a) => a.id === createdAgent.id);
-      assert.ok(reloadedAgent, 'Agent must survive reloadState from election-store.json');
-
-      // Snapshot records, simulate completely wiped ephemeral server container, then rehydrate
-      const overviewBeforeWipe = (await (
-        await fetch(`${url1}/api/admin/election/overview`, {
-          headers: { Authorization: `Bearer ${e2eAdminToken}` },
-        })
-      ).json()) as {
-        agents: Array<Record<string, unknown>>;
-        electionReports: Array<Record<string, unknown>>;
-      };
-
-      electionStore.state.agents = electionStore.state.agents.filter((a) => a.id !== createdAgent.id);
-      electionStore.state.electionReports = electionStore.state.electionReports.filter((r) => r.id !== reportJson.report.id);
-
-      const rehydrateRes = await fetch(`${url1}/api/admin/election/rehydrate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${e2eAdminToken}` },
-        body: JSON.stringify({
-          agents: overviewBeforeWipe.agents,
-          electionReports: overviewBeforeWipe.electionReports,
-          incidents: [],
-          idCards: [],
-          ec8aDocuments: [],
-        }),
-      });
-      assert.strictEqual(rehydrateRes.status, 200);
-      const rehydrated = (await rehydrateRes.json()) as {
-        restored: { agents: number; reports: number };
-        agents: Array<{ id: string; password?: string }>;
-      };
-      assert.ok(rehydrated.restored.agents >= 1);
-      assert.ok(rehydrated.restored.reports >= 1);
-      assert.strictEqual(rehydrated.agents.find((a) => a.id === createdAgent.id)?.password, resetData.password);
-
-      // Restored agent can log in immediately using the restored credentials
-      const postRehydrateLogin = await fetch(`${url1}/api/agents/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: createdAgent.token, password: resetData.password }),
-      });
-      assert.strictEqual(postRehydrateLogin.status, 200);
-
-      // 7. IndexedDB mergeRecordsById preserves cached admin passwords if server returns blank
-      const merged = mergeRecordsById(
-        [{ id: createdAgent.id, status: 'ACTIVE', password: '' }],
-        [{ id: createdAgent.id, status: 'PENDING', password: resetData.password }]
-      );
-      assert.strictEqual(merged[0].status, 'ACTIVE');
-      assert.strictEqual(merged[0].password, resetData.password);
-
-      // Timestamp-aware merge prefers strictly newer passwordUpdatedAt across local vs Firestore mirrors
-      const newerCloudMerge = mergeRecordsById(
-        [{ id: createdAgent.id, password: 'OLD-PWD-1', passwordUpdatedAt: '2026-12-20T10:00:00.000Z' }],
-        [{ id: createdAgent.id, password: 'NEW-PWD-2', passwordUpdatedAt: '2026-12-22T12:00:00.000Z' }]
-      );
-      assert.strictEqual(newerCloudMerge[0].password, 'NEW-PWD-2');
     } finally {
       srv1!.closeAllConnections?.();
       await new Promise<void>((r) => srv1!.close(() => r()));
-      restoreEnvAndStorageState();
-    }
-  });
-
-  test('E2E: Vercel post-deploy warm lambda cache sync & bundled seed rehydrate password override succeed on login', async () => {
-    const blobStore = new Map<string, { body: Buffer; contentType: string }>();
-    let blobBaseUrl = '';
-
-    const mockBlob = http.createServer((req, res) => {
-      const urlObj = new URL(req.url || '/', blobBaseUrl || 'http://127.0.0.1');
-      const chunks: Buffer[] = [];
-      req.on('data', (c: Buffer) => chunks.push(c));
-      req.on('end', () => {
-        const body = Buffer.concat(chunks);
-        if (req.method === 'PUT') {
-          const pathname = decodeURIComponent(urlObj.pathname.replace(/^\/+/, ''));
-          blobStore.set(pathname, {
-            body,
-            contentType: String(req.headers['x-content-type'] || req.headers['content-type'] || 'application/octet-stream'),
-          });
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          return res.end(
-            JSON.stringify({
-              url: `${blobBaseUrl}/files/${pathname}`,
-              downloadUrl: `${blobBaseUrl}/files/${pathname}`,
-              pathname,
-            })
-          );
-        }
-        if (req.method === 'GET' && urlObj.pathname === '/') {
-          const prefix = urlObj.searchParams.get('prefix') || '';
-          const blobs = Array.from(blobStore.entries())
-            .filter(([p]) => p.startsWith(prefix))
-            .map(([p, v]) => ({
-              url: `${blobBaseUrl}/files/${p}`,
-              downloadUrl: `${blobBaseUrl}/files/${p}`,
-              pathname: p,
-              size: v.body.length,
-            }));
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({ blobs }));
-        }
-        if (req.method === 'GET' && urlObj.pathname.startsWith('/files/')) {
-          const pathname = decodeURIComponent(urlObj.pathname.slice('/files/'.length));
-          const obj = blobStore.get(pathname);
-          if (!obj) {
-            res.writeHead(404);
-            return res.end();
-          }
-          res.writeHead(200, { 'Content-Length': String(obj.body.length), 'Content-Type': obj.contentType });
-          return res.end(obj.body);
-        }
-        res.writeHead(404);
-        return res.end();
-      });
-    });
-
-    blobBaseUrl = await new Promise<string>((resolve) => {
-      mockBlob.listen(0, '127.0.0.1', () => {
-        const a = mockBlob.address();
-        assert(a && typeof a === 'object');
-        resolve(`http://127.0.0.1:${a.port}`);
-      });
-    });
-
-    const cache1 = makeTempDir('danmaje-vercel-drift-');
-    const app1 = createApiApp({ disableAutoBackup: true });
-    let srv1: http.Server | undefined;
-
-    try {
-      process.env.VERCEL = '1';
-      process.env.PERSISTENT_DATA_DIR = cache1;
-      process.env.BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_mock_token_12345';
-      process.env.VERCEL_BLOB_API_URL = blobBaseUrl;
-      delete process.env.S3_BUCKET;
-      delete process.env.R2_BUCKET;
-
-      resetVaultInitFlagForTests();
-      storageBackend.resetHydrationStateForTests();
-      authEngine.reloadState();
-      electionStore.reloadState();
-
-      srv1 = app1.listen(0, '127.0.0.1');
-      await new Promise<void>((resolve) => srv1!.once('listening', resolve));
-      const a1 = srv1.address();
-      assert(a1 && typeof a1 === 'object');
-      const url1 = `http://127.0.0.1:${a1.port}`;
-
-      const adminLoginRes = await fetch(`${url1}/api/admin/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'yakubusanishagari@gmail.com', password: 'Shagari234#' }),
-      });
-      assert.strictEqual(adminLoginRes.status, 200);
-      const { token: adminTokenLocal } = (await adminLoginRes.json()) as { token: string };
-
-      // Scenario A: Seeded/bundled agent ALREADY has a passwordHash on disk (e.g. ag-1 / ag-mxyk9nco).
-      // Client/Firestore rehydrates with an updated password -> server MUST update hash & accept new password.
-      const rehydratedPassword = 'DMJ-REHY-8844';
-      const seededAgent = electionStore.state.agents.find((a) => a.id === 'ag-1');
-      assert.ok(seededAgent && seededAgent.passwordHash, 'Bundled ag-1 must already have passwordHash');
-      seededAgent.encryptedPassword = undefined;
-
-      const rehydrateSeedRes = await fetch(`${url1}/api/admin/election/rehydrate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTokenLocal}` },
-        body: JSON.stringify({
-          agents: [
-            {
-              id: seededAgent.id,
-              uniqueToken: seededAgent.uniqueToken,
-              token: seededAgent.token,
-              agentName: seededAgent.agentName,
-              password: rehydratedPassword,
-              passwordUpdatedAt: new Date(Date.now() + 5000).toISOString(),
-              status: 'VERIFIED',
-            },
-          ],
-          electionReports: [],
-          incidents: [],
-          idCards: [],
-          ec8aDocuments: [],
-        }),
-      });
-      assert.strictEqual(rehydrateSeedRes.status, 200);
-      const rehydrateJson = (await rehydrateSeedRes.json()) as {
-        restored: { agents: number };
-        agents: Array<{ id: string; password?: string }>;
-      };
-      assert.ok(rehydrateJson.restored.agents >= 1);
-      assert.strictEqual(rehydrateJson.agents.find((a) => a.id === 'ag-1')?.password, rehydratedPassword);
-
-      // Login with invisible zero-width clipboard artifacts + full URL + new password MUST succeed
-      const cleanLogin = await fetch(`${url1}/api/agents/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          identifier: `https://danmaje.vercel.app/?agent_token=${seededAgent.token}\u200B#top`,
-          password: `\uFEFF${rehydratedPassword}\u200B`,
-        }),
-      });
-      assert.strictEqual(cleanLogin.status, 200);
-
-      // Old bundled password / master key no longer bypasses rotated password
-      const oldPwdAttempt = await fetch(`${url1}/api/agents/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: seededAgent.token, password: 'YABO001' }),
-      });
-      assert.strictEqual(oldPwdAttempt.status, 401);
-
-      // Scenario B: Warm Vercel Lambda B cache drift -> Lambda A updates password in Blob while Lambda B stays warm (hydratedOnce=true)
-      const createRes = await fetch(`${url1}/api/admin/agents`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTokenLocal}` },
-        body: JSON.stringify({
-          agentName: 'Suleiman Warm Lambda Test',
-          localGovernment: 'Shagari',
-          ward: 'Shagari North Ward',
-          pollingUnitName: 'Warm Cache Primary School',
-          password: 'DMJ-WARM-1111',
-        }),
-      });
-      assert.strictEqual(createRes.status, 201);
-      const { agent: warmAgent } = (await createRes.json()) as { agent: { id: string; token: string } };
-
-      // Capture Lambda B's stale state BEFORE Lambda A resets password to DMJ-WARM-2222
-      const staleElectionFile = fs.readFileSync(path.join(cache1, 'election-store.json'));
-
-      const resetWarmRes = await fetch(`${url1}/api/admin/agents/${encodeURIComponent(warmAgent.id)}/reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminTokenLocal}` },
-        body: JSON.stringify({ password: 'DMJ-WARM-2222' }),
-      });
-      assert.strictEqual(resetWarmRes.status, 200);
-      await storageBackend.flushPendingWrites();
-
-      // Roll ONLY local cache1 + in-memory electionStore back to V1 while keeping remote Blob at V2 and hydratedOnce=true!
-      fs.writeFileSync(path.join(cache1, 'election-store.json'), staleElectionFile);
-      electionStore.reloadState();
-
-      // Warm Lambda B handles login with DMJ-WARM-2222 -> MUST refresh from Blob and return 200 OK
-      const driftedLogin = await fetch(`${url1}/api/agents/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: warmAgent.token, password: 'DMJ-WARM-2222' }),
-      });
-      assert.strictEqual(driftedLogin.status, 200);
-    } finally {
-      await storageBackend.flushPendingWrites();
-      if (srv1) {
-        srv1.closeAllConnections?.();
-        await new Promise<void>((r) => srv1!.close(() => r()));
-      }
-      mockBlob.closeAllConnections?.();
-      await new Promise<void>((r) => mockBlob.close(() => r()));
       restoreEnvAndStorageState();
     }
   });

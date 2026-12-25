@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Project, NewsArticle, EmpowermentProgram, LegislativeRecord, GalleryItem } from '../types';
 import { ConstituencyStats } from '../App';
-import { INITIAL_GALLERY } from '../data/initialData';
 import { YouTubeVideoTheater } from '../components/YouTubeVideoTheater';
 import { 
   ArrowRight, CheckCircle, MapPin, Award, Users, BookOpen, Shield, 
@@ -10,7 +9,7 @@ import {
   ThumbsUp, MessageSquare, Eye, Play
 } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
-import { resolveMediaThumbnail, getYouTubeEmbedUrl, extractYouTubeId } from '../utils/youtube';
+import { resolveMediaThumbnail, getYouTubeEmbedUrl, extractYouTubeId, YOUTUBE_PLACEHOLDER_THUMBNAIL } from '../utils/youtube';
 import { fetchMediaEngagement, submitCitizenApplication, toggleMediaLike } from '../utils/apiSync';
 import { PersistentImg, PersistentVideo } from '../components/PersistentMedia';
 
@@ -33,7 +32,7 @@ export const Home: React.FC<Props> = ({
   news, 
   programs, 
   legislative,
-  gallery = INITIAL_GALLERY,
+  gallery = [],
   stats, 
   currentLang, 
   translations,
@@ -47,9 +46,8 @@ export const Home: React.FC<Props> = ({
   const [activeVideoTheater, setActiveVideoTheater] = useState<GalleryItem | null>(null);
 
   // Dynamic featured video selected by admin or first available video
-  const featuredVideo: GalleryItem = gallery.find(g => (g.type === 'video' || !!g.videoUrl) && g.showOnHomepage)
-    || gallery.find(g => g.type === 'video' || !!g.videoUrl)
-    || INITIAL_GALLERY[0];
+  const featuredVideo: GalleryItem | undefined = gallery.find(g => (g.type === 'video' || !!g.videoUrl) && g.showOnHomepage)
+    || gallery.find(g => g.type === 'video' || !!g.videoUrl);
 
   const [isPlayingInline, setIsPlayingInline] = useState<boolean>(false);
   const [homepageVideoLiked, setHomepageVideoLiked] = useState<boolean>(false);
@@ -59,6 +57,12 @@ export const Home: React.FC<Props> = ({
   useEffect(() => {
     let active = true;
     setIsPlayingInline(false);
+    if (!featuredVideo?.id) {
+      setHomepageVideoLiked(false);
+      setHomepageViewsCount(0);
+      setHomepageLikesCount(0);
+      return;
+    }
     try {
       setHomepageVideoLiked(sessionStorage.getItem(`danmaje_liked_${featuredVideo.id}`) === 'true');
     } catch {
@@ -78,9 +82,10 @@ export const Home: React.FC<Props> = ({
     return () => {
       active = false;
     };
-  }, [featuredVideo.id]);
+  }, [featuredVideo?.id]);
 
   const toggleHomepageLike = async () => {
+    if (!featuredVideo?.id) return;
     const action = homepageVideoLiked ? 'unlike' : 'like';
     try {
       const updated = await toggleMediaLike(featuredVideo.id, action);
@@ -262,7 +267,7 @@ export const Home: React.FC<Props> = ({
                   decoding="sync"
                   className="w-full h-full object-cover object-top transition duration-700 group-hover:scale-105"
                   onError={(e) => {
-                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=800';
+                    (e.target as HTMLImageElement).src = '/official_representative.jpg';
                   }}
                 />
                 
@@ -293,7 +298,7 @@ export const Home: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* 2. KEY INFORMATION AND STATISTICS (24+, 12+, 4500+, 22+) */}
+      {/* 2. KEY INFORMATION AND STATISTICS */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8 -mt-12 sm:-mt-16 relative z-20">
         <div className="bg-white border-t-4 border-t-[#C6A15B] border border-stone-200 rounded-3xl shadow-2xl p-6 sm:p-10">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8 divide-y lg:divide-y-0 lg:divide-x divide-stone-100">
@@ -387,7 +392,7 @@ export const Home: React.FC<Props> = ({
                 alt="National Assembly Representation"
                 className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&q=80&w=1000';
+                  (e.target as HTMLImageElement).src = '/official_logo.png';
                 }}
               />
             </div>
@@ -575,59 +580,67 @@ export const Home: React.FC<Props> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {filteredFeaturedProjects.map((project) => (
-              <div 
-                key={project.id} 
-                className="bg-white rounded-2xl overflow-hidden shadow-sm border border-stone-200 flex flex-col justify-between group hover:shadow-lg transition-all duration-300 hover:-translate-y-1"
-              >
-                <div>
-                  <div className="relative aspect-[16/10] overflow-hidden bg-stone-200">
-                    <PersistentImg
-                      src={project.images[0]}
-                      alt={project.title}
-                      fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    />
-                    <div className="absolute top-3 right-3">
-                      <span className={`px-2.5 py-1 rounded-md text-xs font-bold shadow ${
-                        project.status === 'Completed' ? 'bg-emerald-700 text-white' :
-                        project.status === 'Ongoing' ? 'bg-amber-600 text-white' : 'bg-blue-600 text-white'
-                      }`}>
-                        {project.status}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="p-6 space-y-3">
-                    <div className="text-xs text-stone-500 flex items-center gap-1.5 font-medium">
-                      <span className="text-[#103C2E] font-semibold">{project.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="flex items-center gap-1 truncate">
-                        <MapPin className="w-3 h-3 text-[#C6A15B] shrink-0" /> {project.location}
-                      </span>
-                    </div>
-
-                    <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] line-clamp-2 leading-snug group-hover:text-[#C6A15B] transition-colors">
-                      {project.title}
-                    </h3>
-
-                    <p className="text-xs text-stone-600 line-clamp-3 leading-relaxed">
-                      {project.description}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="px-6 pb-6 pt-2">
-                  <button
-                    onClick={() => setActiveProject(project)}
-                    className="w-full bg-[#103C2E] hover:bg-[#09291F] active:scale-[0.98] text-white py-3 rounded-xl font-bold text-xs transition-all shadow-sm text-center flex items-center justify-center gap-1.5 cursor-pointer uppercase tracking-wider"
-                  >
-                    <span>{t('viewDetails', currentLang, translations).toUpperCase()}</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-[#C6A15B]" />
-                  </button>
-                </div>
+            {filteredFeaturedProjects.length === 0 ? (
+              <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-2 text-stone-500">
+                <Building2 className="w-9 h-9 text-stone-300 mx-auto" />
+                <p className="text-sm font-bold text-[#103C2E]">No constituency projects published yet.</p>
+                <p className="text-xs text-stone-500">Verified infrastructure records will appear here once published.</p>
               </div>
-            ))}
+            ) : (
+              filteredFeaturedProjects.map((project) => (
+                <div 
+                  key={project.id} 
+                  className="bg-white rounded-2xl overflow-hidden shadow-sm border border-stone-200 flex flex-col justify-between group hover:shadow-lg transition-all duration-300 hover:-translate-y-1"
+                >
+                  <div>
+                    <div className="relative aspect-[16/10] overflow-hidden bg-stone-200">
+                      <PersistentImg
+                        src={project.images[0] || '/official_logo.png'}
+                        alt={project.title}
+                        fallbackSrc="/official_logo.png"
+                        className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                      />
+                      <div className="absolute top-3 right-3">
+                        <span className={`px-2.5 py-1 rounded-md text-xs font-bold shadow ${
+                          project.status === 'Completed' ? 'bg-emerald-700 text-white' :
+                          project.status === 'Ongoing' ? 'bg-amber-600 text-white' : 'bg-blue-600 text-white'
+                        }`}>
+                          {project.status}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-6 space-y-3">
+                      <div className="text-xs text-stone-500 flex items-center gap-1.5 font-medium">
+                        <span className="text-[#103C2E] font-semibold">{project.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="flex items-center gap-1 truncate">
+                          <MapPin className="w-3 h-3 text-[#C6A15B] shrink-0" /> {project.location}
+                        </span>
+                      </div>
+
+                      <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] line-clamp-2 leading-snug group-hover:text-[#C6A15B] transition-colors">
+                        {project.title}
+                      </h3>
+
+                      <p className="text-xs text-stone-600 line-clamp-3 leading-relaxed">
+                        {project.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="px-6 pb-6 pt-2">
+                    <button
+                      onClick={() => setActiveProject(project)}
+                      className="w-full bg-[#103C2E] hover:bg-[#09291F] active:scale-[0.98] text-white py-3 rounded-xl font-bold text-xs transition-all shadow-sm text-center flex items-center justify-center gap-1.5 cursor-pointer uppercase tracking-wider"
+                    >
+                      <span>{t('viewDetails', currentLang, translations).toUpperCase()}</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-[#C6A15B]" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </section>
@@ -656,189 +669,216 @@ export const Home: React.FC<Props> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {featuredLegislative.map((item) => (
-            <div key={item.id} className="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-stone-200 flex flex-col justify-between space-y-5 hover:border-[#C6A15B]/50 transition-all hover:shadow-md">
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-xs text-stone-500 font-semibold">
-                  <span className="text-[#103C2E] bg-stone-100 px-2 py-0.5 rounded font-bold">{item.category}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-emerald-700 font-bold">{item.status}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{item.date}</span>
-                </div>
-                <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] leading-snug">
-                  {item.title}
-                </h3>
-                <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-                  {item.description}
-                </p>
-              </div>
-
-              <div className="pt-2">
-                <button
-                  onClick={() => setActiveLegItem(item)}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 bg-emerald-50 hover:bg-[#103C2E] text-[#103C2E] hover:text-white border border-emerald-300 hover:border-[#103C2E] px-4 py-2 rounded-xl font-bold text-xs shadow-xs transition-all uppercase tracking-wider cursor-pointer"
-                >
-                  <span>TRACK BILL PROGRESS & GAZETTE</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
+          {featuredLegislative.length === 0 ? (
+            <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-2 text-stone-500">
+              <Landmark className="w-9 h-9 text-stone-300 mx-auto" />
+              <p className="text-sm font-bold text-[#103C2E]">No legislative records published yet.</p>
+              <p className="text-xs text-stone-500">Bills, motions, and committee activities will appear here once published.</p>
             </div>
-          ))}
+          ) : (
+            featuredLegislative.map((item) => (
+              <div key={item.id} className="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-stone-200 flex flex-col justify-between space-y-5 hover:border-[#C6A15B]/50 transition-all hover:shadow-md">
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 text-xs text-stone-500 font-semibold">
+                    <span className="text-[#103C2E] bg-stone-100 px-2 py-0.5 rounded font-bold">{item.category}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-emerald-700 font-bold">{item.status}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{item.date}</span>
+                  </div>
+                  <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] leading-snug">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+                    {item.description}
+                  </p>
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    onClick={() => setActiveLegItem(item)}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 bg-emerald-50 hover:bg-[#103C2E] text-[#103C2E] hover:text-white border border-emerald-300 hover:border-[#103C2E] px-4 py-2 rounded-xl font-bold text-xs shadow-xs transition-all uppercase tracking-wider cursor-pointer"
+                  >
+                    <span>TRACK BILL PROGRESS & GAZETTE</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </section>
 
       {/* 6B. FEATURED VIDEO & PARLIAMENTARY BROADCAST */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8">
-        <div className="bg-gradient-to-br from-[#072118] via-[#0E3529] to-[#0A261E] rounded-3xl p-6 sm:p-10 lg:p-12 text-white border border-emerald-500/40 shadow-2xl relative overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="absolute right-0 bottom-0 w-80 h-80 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none"></div>
+        {featuredVideo ? (
+          <div className="bg-gradient-to-br from-[#072118] via-[#0E3529] to-[#0A261E] rounded-3xl p-6 sm:p-10 lg:p-12 text-white border border-emerald-500/40 shadow-2xl relative overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="absolute right-0 bottom-0 w-80 h-80 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none"></div>
 
-          <div className="lg:col-span-6 space-y-4 relative z-10">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-semibold text-emerald-200 uppercase tracking-wider">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
-              <span>Official Video Dispatch • {featuredVideo.category || 'Plenary Session'}</span>
-            </div>
+            <div className="lg:col-span-6 space-y-4 relative z-10">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-semibold text-emerald-200 uppercase tracking-wider">
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+                <span>Official Video Dispatch • {featuredVideo.category || 'Plenary Session'}</span>
+              </div>
 
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold font-['Manrope'] leading-tight">
-              {featuredVideo.youtubeTitle || featuredVideo.title}
-            </h2>
+              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold font-['Manrope'] leading-tight">
+                {featuredVideo.youtubeTitle || featuredVideo.title}
+              </h2>
 
-            <p className="text-stone-300 text-xs sm:text-sm leading-relaxed font-light">
-              {featuredVideo.description || 'Watch plenary speeches, constituency inspections, and official debates by Hon. Umar Yusuf (Danmaje Yabo).'}
-            </p>
+              <p className="text-stone-300 text-xs sm:text-sm leading-relaxed font-light">
+                {featuredVideo.description || 'Watch plenary speeches, constituency inspections, and official debates by Hon. Umar Yusuf (Danmaje Yabo).'}
+              </p>
 
-            <div className="pt-2 flex flex-wrap gap-3 items-center">
-              <button
-                onClick={() => {
-                  setActiveVideoTheater(featuredVideo);
-                }}
-                className="bg-white hover:bg-emerald-50 active:scale-[0.98] text-[#09291F] font-extrabold px-6 py-3 rounded-xl shadow-lg transition-all flex items-center gap-2 text-xs sm:text-sm cursor-pointer border border-emerald-400 uppercase tracking-wider"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>WATCH WITH COMMENTS & REACTIONS</span>
-              </button>
-
-              <button
-                onClick={() => navigateTo('gallery')}
-                className="bg-[#0A261E] hover:bg-[#103C2E] active:scale-[0.98] text-[#D4AF37] font-bold px-6 py-3 rounded-xl transition-all flex items-center gap-2 text-xs sm:text-sm cursor-pointer border border-[#C6A15B]/50 shadow-md uppercase tracking-wider"
-              >
-                <span>{t('media', currentLang, translations).toUpperCase()}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Embedded Video Player: Shows authentic YouTube Thumbnail & Real Title BEFORE playing */}
-          <div className="lg:col-span-6 relative z-10 space-y-3">
-            <div className="aspect-[16/9] w-full rounded-2xl overflow-hidden shadow-2xl border-2 border-[#C6A15B]/50 bg-black relative group">
-              {isPlayingInline && featuredVideo.videoUrl ? (
-                extractYouTubeId(featuredVideo.videoUrl) ? (
-                  <iframe
-                    src={getYouTubeEmbedUrl(featuredVideo.videoUrl, true)}
-                    title={featuredVideo.youtubeTitle || featuredVideo.title}
-                    className="w-full h-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  ></iframe>
-                ) : (
-                  <PersistentVideo
-                    src={featuredVideo.videoUrl}
-                    poster={resolveMediaThumbnail(featuredVideo)}
-                    controls
-                    autoPlay
-                    playsInline
-                    className="w-full h-full object-contain bg-black"
-                  />
-                )
-              ) : (
-                <div
-                  onClick={() => setIsPlayingInline(true)}
-                  className="relative w-full h-full cursor-pointer overflow-hidden group select-none"
-                  title="Click to play video"
-                >
-                  <PersistentImg
-                    src={resolveMediaThumbnail(featuredVideo)}
-                    alt={featuredVideo.title}
-                    fallbackSrc="https://img.youtube.com/vi/ScMzIvxBSi4/hqdefault.jpg"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                  />
-
-                  {/* High Visibility Play Overlay */}
-                  <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-colors flex items-center justify-center">
-                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-tr from-[#C6A15B] to-[#F3DB92] text-[#09291F] flex items-center justify-center shadow-2xl group-hover:scale-110 transition-transform duration-300 border-4 border-white/90">
-                      <Play className="w-8 h-8 sm:w-9 sm:h-9 fill-current ml-1" />
-                    </div>
-                  </div>
-
-                  {/* Video Caption Overlay */}
-                  <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent p-4 flex items-center justify-between">
-                    <div className="min-w-0 pr-3">
-                      <p className="text-white font-bold text-xs sm:text-sm truncate">
-                        {featuredVideo.youtubeTitle || featuredVideo.title}
-                      </p>
-                      <span className="text-[11px] text-[#D4AF37] font-semibold flex items-center gap-1">
-                        <Play className="w-3 h-3 fill-current" /> Click to Play Now
-                      </span>
-                    </div>
-                    <span className="bg-[#103C2E]/90 text-[#D4AF37] border border-[#C6A15B]/30 px-2.5 py-1 rounded text-[10px] font-bold shrink-0">
-                      Official HD
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* In-Website YouTube Interaction Toolbar (Views, Likes, Comments) */}
-            <div className="bg-[#051C14]/90 backdrop-blur-md rounded-xl p-3 border border-[#C6A15B]/30 flex flex-wrap items-center justify-between gap-2 shadow-inner">
-              <div className="flex items-center gap-3 text-xs">
-                {/* Views */}
-                <div className="flex items-center gap-1.5 text-stone-300 font-medium">
-                  <Eye className="w-4 h-4 text-[#D4AF37]" />
-                  <span>{homepageViewsCount.toLocaleString()} views</span>
-                </div>
-
-                <div className="w-1 h-1 rounded-full bg-stone-600"></div>
-
-                {/* Like Button */}
-                <button
-                  onClick={toggleHomepageLike}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border shadow-sm ${
-                    homepageVideoLiked
-                      ? 'bg-[#D4AF37] text-[#09291F] border-[#E5C16C] shadow-md'
-                      : 'bg-[#0A261E] hover:bg-[#103C2E] text-stone-100 border-[#C6A15B]/40'
-                  }`}
-                  title="Like this video"
-                >
-                  <ThumbsUp className={`w-3.5 h-3.5 ${homepageVideoLiked ? 'fill-current' : ''}`} />
-                  <span>{homepageLikesCount}</span>
-                </button>
-
-                {/* Comments Trigger */}
+              <div className="pt-2 flex flex-wrap gap-3 items-center">
                 <button
                   onClick={() => {
                     setActiveVideoTheater(featuredVideo);
                   }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#0A261E] hover:bg-[#103C2E] text-[#D4AF37] border border-[#C6A15B]/50 transition cursor-pointer shadow-sm uppercase tracking-wider"
-                  title="View and post comments"
+                  className="bg-white hover:bg-emerald-50 active:scale-[0.98] text-[#09291F] font-extrabold px-6 py-3 rounded-xl shadow-lg transition-all flex items-center gap-2 text-xs sm:text-sm cursor-pointer border border-emerald-400 uppercase tracking-wider"
                 >
-                  <MessageSquare className="w-3.5 h-3.5 text-[#C6A15B]" />
-                  <span>CITIZEN REACTIONS</span>
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>WATCH WITH COMMENTS & REACTIONS</span>
+                </button>
+
+                <button
+                  onClick={() => navigateTo('gallery')}
+                  className="bg-[#0A261E] hover:bg-[#103C2E] active:scale-[0.98] text-[#D4AF37] font-bold px-6 py-3 rounded-xl transition-all flex items-center gap-2 text-xs sm:text-sm cursor-pointer border border-[#C6A15B]/50 shadow-md uppercase tracking-wider"
+                >
+                  <span>{t('media', currentLang, translations).toUpperCase()}</span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
+            </div>
 
-              {/* Theater Mode Action */}
-              <button
-                onClick={() => {
-                  setActiveVideoTheater(featuredVideo);
-                }}
-                className="text-[11px] font-bold text-[#D4AF37] hover:underline flex items-center gap-1 cursor-pointer uppercase tracking-wider"
-              >
-                <span>FULL INTERACTIVE DISCUSSION</span>
-                <ChevronRight className="w-3 h-3" />
-              </button>
+            {/* Embedded Video Player */}
+            <div className="lg:col-span-6 relative z-10 space-y-3">
+              <div className="aspect-[16/9] w-full rounded-2xl overflow-hidden shadow-2xl border-2 border-[#C6A15B]/50 bg-black relative group">
+                {isPlayingInline && featuredVideo.videoUrl ? (
+                  extractYouTubeId(featuredVideo.videoUrl) ? (
+                    <iframe
+                      src={getYouTubeEmbedUrl(featuredVideo.videoUrl, true)}
+                      title={featuredVideo.youtubeTitle || featuredVideo.title}
+                      className="w-full h-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    ></iframe>
+                  ) : (
+                    <PersistentVideo
+                      src={featuredVideo.videoUrl}
+                      poster={resolveMediaThumbnail(featuredVideo)}
+                      controls
+                      autoPlay
+                      playsInline
+                      className="w-full h-full object-contain bg-black"
+                    />
+                  )
+                ) : (
+                  <div
+                    onClick={() => setIsPlayingInline(true)}
+                    className="relative w-full h-full cursor-pointer overflow-hidden group select-none"
+                    title="Click to play video"
+                  >
+                    <PersistentImg
+                      src={resolveMediaThumbnail(featuredVideo)}
+                      alt={featuredVideo.title}
+                      fallbackSrc={YOUTUBE_PLACEHOLDER_THUMBNAIL}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                    />
+
+                    {/* High Visibility Play Overlay */}
+                    <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-colors flex items-center justify-center">
+                      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-tr from-[#C6A15B] to-[#F3DB92] text-[#09291F] flex items-center justify-center shadow-2xl group-hover:scale-110 transition-transform duration-300 border-4 border-white/90">
+                        <Play className="w-8 h-8 sm:w-9 sm:h-9 fill-current ml-1" />
+                      </div>
+                    </div>
+
+                    {/* Video Caption Overlay */}
+                    <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent p-4 flex items-center justify-between">
+                      <div className="min-w-0 pr-3">
+                        <p className="text-white font-bold text-xs sm:text-sm truncate">
+                          {featuredVideo.youtubeTitle || featuredVideo.title}
+                        </p>
+                        <span className="text-[11px] text-[#D4AF37] font-semibold flex items-center gap-1">
+                          <Play className="w-3 h-3 fill-current" /> Click to Play Now
+                        </span>
+                      </div>
+                      <span className="bg-[#103C2E]/90 text-[#D4AF37] border border-[#C6A15B]/30 px-2.5 py-1 rounded text-[10px] font-bold shrink-0">
+                        Official HD
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Interaction Toolbar */}
+              <div className="bg-[#051C14]/90 backdrop-blur-md rounded-xl p-3 border border-[#C6A15B]/30 flex flex-wrap items-center justify-between gap-2 shadow-inner">
+                <div className="flex items-center gap-3 text-xs">
+                  <div className="flex items-center gap-1.5 text-stone-300 font-medium">
+                    <Eye className="w-4 h-4 text-[#D4AF37]" />
+                    <span>{homepageViewsCount.toLocaleString()} views</span>
+                  </div>
+
+                  <div className="w-1 h-1 rounded-full bg-stone-600"></div>
+
+                  <button
+                    onClick={toggleHomepageLike}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border shadow-sm ${
+                      homepageVideoLiked
+                        ? 'bg-[#D4AF37] text-[#09291F] border-[#E5C16C] shadow-md'
+                        : 'bg-[#0A261E] hover:bg-[#103C2E] text-stone-100 border-[#C6A15B]/40'
+                    }`}
+                    title="Like this video"
+                  >
+                    <ThumbsUp className={`w-3.5 h-3.5 ${homepageVideoLiked ? 'fill-current' : ''}`} />
+                    <span>{homepageLikesCount}</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setActiveVideoTheater(featuredVideo);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#0A261E] hover:bg-[#103C2E] text-[#D4AF37] border border-[#C6A15B]/50 transition cursor-pointer shadow-sm uppercase tracking-wider"
+                    title="View and post comments"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 text-[#C6A15B]" />
+                    <span>CITIZEN REACTIONS</span>
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setActiveVideoTheater(featuredVideo);
+                  }}
+                  className="text-[11px] font-bold text-[#D4AF37] hover:underline flex items-center gap-1 cursor-pointer uppercase tracking-wider"
+                >
+                  <span>FULL INTERACTIVE DISCUSSION</span>
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="bg-gradient-to-br from-[#072118] via-[#0E3529] to-[#0A261E] rounded-3xl p-8 sm:p-10 text-white border border-emerald-500/40 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="space-y-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
+                Official Video Dispatch
+              </span>
+              <h2 className="text-xl sm:text-2xl font-extrabold font-['Manrope']">
+                No broadcast videos published yet.
+              </h2>
+              <p className="text-stone-300 text-xs sm:text-sm font-light">
+                Verified parliamentary speeches and constituency broadcast recordings will appear here once published.
+              </p>
+            </div>
+            <button
+              onClick={() => navigateTo('gallery')}
+              className="bg-[#0A261E] hover:bg-[#103C2E] text-[#D4AF37] font-bold px-6 py-3 rounded-xl transition-all flex items-center gap-2 text-xs sm:text-sm cursor-pointer border border-[#C6A15B]/50 uppercase tracking-wider shrink-0"
+            >
+              <span>{t('media', currentLang, translations).toUpperCase()}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </section>
 
       {/* 7. EMPOWERMENT AND COMMUNITY PROGRAMMES */}
@@ -866,48 +906,56 @@ export const Home: React.FC<Props> = ({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {featuredPrograms.map((prog) => (
-              <div key={prog.id} className="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-stone-200 flex flex-col justify-between space-y-4 hover:shadow-md transition">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-xs text-stone-500 font-semibold">
-                    <span className="bg-[#103C2E]/10 text-[#103C2E] px-2.5 py-0.5 rounded font-bold">{prog.category}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-emerald-700 font-bold">{prog.status}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Deadline: {prog.deadline}</span>
-                  </div>
-                  <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] leading-snug">
-                    {prog.title}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-                    {prog.description}
-                  </p>
-                  <p className="text-xs text-[#103C2E] font-medium">
-                    Target Beneficiaries: <strong>{prog.targetBeneficiaries}</strong>
-                  </p>
-                </div>
-
-                <div className="pt-3">
-                  <button
-                    onClick={() => {
-                      onSelectProgram?.(prog.id);
-                      navigateTo('empowerment');
-                    }}
-                    className="w-full bg-[#103C2E] hover:bg-[#09291F] active:scale-[0.98] text-[#D4AF37] hover:text-white border border-[#C6A15B]/50 px-6 py-3.5 rounded-xl font-black text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
-                    title="View full guidelines and apply on empowerment portal"
-                  >
-                    <span>
-                      {currentLang === 'ha' 
-                        ? "DUBA KA'IDOJI" 
-                        : currentLang === 'ar' 
-                        ? 'عرض الشروط والإرشادات' 
-                        : 'VIEW GUIDANCE'}
-                    </span>
-                    <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
-                  </button>
-                </div>
+            {featuredPrograms.length === 0 ? (
+              <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-2 text-stone-500">
+                <HeartHandshake className="w-9 h-9 text-stone-300 mx-auto" />
+                <p className="text-sm font-bold text-[#103C2E]">No empowerment programmes open yet.</p>
+                <p className="text-xs text-stone-500">Community grants, training tracks, and support initiatives will appear here once published.</p>
               </div>
-            ))}
+            ) : (
+              featuredPrograms.map((prog) => (
+                <div key={prog.id} className="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-stone-200 flex flex-col justify-between space-y-4 hover:shadow-md transition">
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2 text-xs text-stone-500 font-semibold">
+                      <span className="bg-[#103C2E]/10 text-[#103C2E] px-2.5 py-0.5 rounded font-bold">{prog.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-emerald-700 font-bold">{prog.status}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Deadline: {prog.deadline}</span>
+                    </div>
+                    <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] leading-snug">
+                      {prog.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+                      {prog.description}
+                    </p>
+                    <p className="text-xs text-[#103C2E] font-medium">
+                      Target Beneficiaries: <strong>{prog.targetBeneficiaries}</strong>
+                    </p>
+                  </div>
+
+                  <div className="pt-3">
+                    <button
+                      onClick={() => {
+                        onSelectProgram?.(prog.id);
+                        navigateTo('empowerment');
+                      }}
+                      className="w-full bg-[#103C2E] hover:bg-[#09291F] active:scale-[0.98] text-[#D4AF37] hover:text-white border border-[#C6A15B]/50 px-6 py-3.5 rounded-xl font-black text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                      title="View full guidelines and apply on empowerment portal"
+                    >
+                      <span>
+                        {currentLang === 'ha' 
+                          ? "DUBA KA'IDOJI" 
+                          : currentLang === 'ar' 
+                          ? 'عرض الشروط والإرشادات' 
+                          : 'VIEW GUIDANCE'}
+                      </span>
+                      <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </section>
@@ -933,57 +981,65 @@ export const Home: React.FC<Props> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          {latestNews.map((article) => (
-            <div 
-              key={article.id} 
-              className="bg-white rounded-2xl overflow-hidden shadow-sm border border-stone-200 flex flex-col justify-between group hover:shadow-md transition-shadow"
-            >
-              <div>
-                <div className="relative aspect-[16/10] overflow-hidden bg-stone-200">
-                  <PersistentImg
-                    src={resolveMediaThumbnail(article)}
-                    alt={article.title}
-                    fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                  />
-                  <div className="absolute top-3 left-3">
-                    <span className="bg-[#103C2E] text-white px-2.5 py-1 rounded text-xs font-bold shadow">
-                      {article.category}
-                    </span>
-                  </div>
-                  {article.videoUrl && (
-                    <div className="absolute inset-0 bg-black/30 group-hover:bg-black/20 transition-colors flex items-center justify-center">
-                      <div className="w-12 h-12 rounded-full bg-[#C6A15B] text-[#09291F] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
-                        <Play className="w-5 h-5 fill-current ml-0.5" />
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="p-6 space-y-2.5">
-                  <p className="text-xs text-stone-500 font-medium">
-                    {article.date} · By {article.author}
-                  </p>
-                  <h3 className="font-['Manrope'] font-bold text-base text-[#103C2E] line-clamp-2 leading-snug group-hover:text-[#C6A15B] transition-colors">
-                    {article.title}
-                  </h3>
-                  <p className="text-xs text-stone-600 line-clamp-3 leading-relaxed">
-                    {article.excerpt}
-                  </p>
-                </div>
-              </div>
-
-              <div className="px-6 pb-6 pt-2">
-                <button
-                  onClick={() => setActiveNews(article)}
-                  className="w-full bg-gradient-to-r from-[#103C2E] to-[#0A261E] hover:from-[#09291F] hover:to-[#061D16] text-white py-3 rounded-xl font-bold text-xs transition-all shadow-md text-center flex items-center justify-center gap-1.5 cursor-pointer uppercase tracking-wider border border-emerald-500/40"
-                >
-                  <span>{t('readMore', currentLang, translations).toUpperCase()}</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-emerald-300" />
-                </button>
-              </div>
+          {latestNews.length === 0 ? (
+            <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-2 text-stone-500">
+              <FileText className="w-9 h-9 text-stone-300 mx-auto" />
+              <p className="text-sm font-bold text-[#103C2E]">No news articles published yet.</p>
+              <p className="text-xs text-stone-500">Official constituency announcements and press releases will appear here once published.</p>
             </div>
-          ))}
+          ) : (
+            latestNews.map((article) => (
+              <div 
+                key={article.id} 
+                className="bg-white rounded-2xl overflow-hidden shadow-sm border border-stone-200 flex flex-col justify-between group hover:shadow-md transition-shadow"
+              >
+                <div>
+                  <div className="relative aspect-[16/10] overflow-hidden bg-stone-200">
+                    <PersistentImg
+                      src={resolveMediaThumbnail(article)}
+                      alt={article.title}
+                      fallbackSrc="/official_logo.png"
+                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                    />
+                    <div className="absolute top-3 left-3">
+                      <span className="bg-[#103C2E] text-white px-2.5 py-1 rounded text-xs font-bold shadow">
+                        {article.category}
+                      </span>
+                    </div>
+                    {article.videoUrl && (
+                      <div className="absolute inset-0 bg-black/30 group-hover:bg-black/20 transition-colors flex items-center justify-center">
+                        <div className="w-12 h-12 rounded-full bg-[#C6A15B] text-[#09291F] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                          <Play className="w-5 h-5 fill-current ml-0.5" />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-6 space-y-2.5">
+                    <p className="text-xs text-stone-500 font-medium">
+                      {article.date} · By {article.author}
+                    </p>
+                    <h3 className="font-['Manrope'] font-bold text-base text-[#103C2E] line-clamp-2 leading-snug group-hover:text-[#C6A15B] transition-colors">
+                      {article.title}
+                    </h3>
+                    <p className="text-xs text-stone-600 line-clamp-3 leading-relaxed">
+                      {article.excerpt}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="px-6 pb-6 pt-2">
+                  <button
+                    onClick={() => setActiveNews(article)}
+                    className="w-full bg-gradient-to-r from-[#103C2E] to-[#0A261E] hover:from-[#09291F] hover:to-[#061D16] text-white py-3 rounded-xl font-bold text-xs transition-all shadow-md text-center flex items-center justify-center gap-1.5 cursor-pointer uppercase tracking-wider border border-emerald-500/40"
+                  >
+                    <span>{t('readMore', currentLang, translations).toUpperCase()}</span>
+                    <ChevronRight className="w-3.5 h-3.5 text-emerald-300" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </section>
 
@@ -1013,6 +1069,22 @@ export const Home: React.FC<Props> = ({
               >
                 <span>{t('applyEmpowermentBtn', currentLang, translations).toUpperCase()}</span>
               </button>
+              <button
+                onClick={() => navigateTo('agent-portal')}
+                className="bg-transparent hover:bg-white/10 active:scale-[0.98] text-emerald-100 font-extrabold px-7 py-4 rounded-xl transition-all transform hover:-translate-y-0.5 text-sm sm:text-base border border-emerald-300/60 cursor-pointer uppercase tracking-wider"
+              >
+                <span>{t('agentPortal', currentLang, translations).toUpperCase()}</span>
+              </button>
+            </div>
+            <div className="pt-1 text-xs text-emerald-100/90">
+              <span>Prospective polling unit agent? </span>
+              <button
+                type="button"
+                onClick={() => navigateTo('agent-register')}
+                className="underline font-bold text-white hover:text-emerald-200 cursor-pointer"
+              >
+                {t('agentRegister', currentLang, translations)}
+              </button>
             </div>
           </div>
         </div>
@@ -1028,7 +1100,7 @@ export const Home: React.FC<Props> = ({
               <PersistentImg
                 src={activeProject.images[0]}
                 alt={activeProject.title}
-                fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
+                fallbackSrc="/official_logo.png"
                 className="w-full h-full object-cover"
               />
               <button
@@ -1132,7 +1204,7 @@ export const Home: React.FC<Props> = ({
               <PersistentImg
                 src={activeNews.imageUrl}
                 alt={activeNews.title}
-                fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
+                fallbackSrc="/official_logo.png"
                 className="w-full h-full object-cover"
               />
               <button
@@ -1443,7 +1515,7 @@ export const Home: React.FC<Props> = ({
           onSelectVideo={(item) => setActiveVideoTheater(item)}
           onClose={() => setActiveVideoTheater(null)}
           onEngagementChange={(item) => {
-            if (item.mediaId === featuredVideo.id) {
+            if (featuredVideo && item.mediaId === featuredVideo.id) {
               setHomepageViewsCount(item.views);
               setHomepageLikesCount(item.likes);
               try {

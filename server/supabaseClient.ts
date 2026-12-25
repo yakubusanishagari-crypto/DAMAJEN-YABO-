@@ -157,6 +157,161 @@ export async function supabaseAuthSignInPassword(
   }
 }
 
+export async function supabaseAdminFindAuthUserByEmail(
+  email: string
+): Promise<{ id: string; email: string } | null> {
+  const cfg = getSupabaseEnvConfig();
+  if (!cfg.url || !cfg.serviceRoleKey || !email) return null;
+  const cleanEmail = email.trim().toLowerCase();
+  try {
+    const listRes = await fetch(
+      `${cfg.url}/auth/v1/admin/users?page=1&per_page=50&filter=${encodeURIComponent(cleanEmail)}`,
+      {
+        headers: {
+          apikey: cfg.serviceRoleKey,
+          Authorization: `Bearer ${cfg.serviceRoleKey}`,
+        },
+        signal: withSupabaseTimeout(undefined, 5000),
+      }
+    );
+    if (!listRes.ok) return null;
+    const listJson = (await listRes.json()) as { users?: Array<{ id?: string; email?: string }> };
+    const match = (listJson.users || []).find((u) => (u.email || '').toLowerCase() === cleanEmail);
+    if (!match?.id) return null;
+    return { id: match.id, email: (match.email || cleanEmail).toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
+export async function supabaseAdminCreateAuthUserStrict(params: {
+  email: string;
+  password: string;
+  fullName?: string;
+  role?: string;
+}): Promise<{ ok: true; id: string; email: string } | { ok: false; exists: boolean; error: string }> {
+  const cfg = getSupabaseEnvConfig();
+  if (!cfg.url || !cfg.serviceRoleKey || !params.email || !params.password) {
+    return { ok: false, exists: false, error: 'Supabase Admin Auth is not configured.' };
+  }
+  const cleanEmail = params.email.trim().toLowerCase();
+  const existing = await supabaseAdminFindAuthUserByEmail(cleanEmail);
+  if (existing) {
+    return { ok: false, exists: true, error: 'An account with this email address already exists.' };
+  }
+  try {
+    const createRes = await fetch(`${cfg.url}/auth/v1/admin/users`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.serviceRoleKey,
+        Authorization: `Bearer ${cfg.serviceRoleKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        email: cleanEmail,
+        password: params.password,
+        email_confirm: true,
+        app_metadata: {
+          portal_role: params.role || 'ELECTION_AGENT',
+        },
+        user_metadata: {
+          full_name: params.fullName || cleanEmail,
+          portal_role: params.role || 'ELECTION_AGENT',
+        },
+      }),
+      signal: withSupabaseTimeout(undefined, 6000),
+    });
+    if (!createRes.ok) {
+      const text = await createRes.text().catch(() => '');
+      const isDuplicate = createRes.status === 422 || /already.*registered|already.*exists/i.test(text);
+      return {
+        ok: false,
+        exists: isDuplicate,
+        error: isDuplicate
+          ? 'An account with this email address already exists.'
+          : text || `Failed to create Auth account (HTTP ${createRes.status}).`,
+      };
+    }
+    const created = (await createRes.json()) as { id?: string; email?: string };
+    if (!created.id) {
+      return { ok: false, exists: false, error: 'Auth account created without a user identifier.' };
+    }
+    return { ok: true, id: created.id, email: (created.email || cleanEmail).toLowerCase() };
+  } catch (err) {
+    return { ok: false, exists: false, error: err instanceof Error ? err.message : 'Auth creation error.' };
+  }
+}
+
+export async function supabaseSendPasswordRecoveryEmail(
+  email: string,
+  redirectTo?: string
+): Promise<boolean> {
+  const cfg = getSupabaseEnvConfig();
+  if (!cfg.url || !cfg.anonKey || !email) return false;
+  const cleanEmail = email.trim().toLowerCase();
+  try {
+    const query = redirectTo ? `?redirect_to=${encodeURIComponent(redirectTo)}` : '';
+    const res = await fetch(`${cfg.url}/auth/v1/recover${query}`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.anonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email: cleanEmail }),
+      signal: withSupabaseTimeout(undefined, 6000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function supabaseGetAuthUserByAccessToken(
+  accessToken: string
+): Promise<{ id: string; email: string } | null> {
+  const cfg = getSupabaseEnvConfig();
+  if (!cfg.url || !cfg.anonKey || !accessToken) return null;
+  try {
+    const res = await fetch(`${cfg.url}/auth/v1/user`, {
+      method: 'GET',
+      headers: {
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      signal: withSupabaseTimeout(undefined, 5000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { id?: string; email?: string };
+    if (!data.id || !data.email) return null;
+    return { id: data.id, email: data.email.toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
+export async function supabaseUpdateUserPasswordByToken(
+  accessToken: string,
+  newPassword: string
+): Promise<boolean> {
+  const cfg = getSupabaseEnvConfig();
+  if (!cfg.url || !cfg.anonKey || !accessToken || !newPassword) return false;
+  try {
+    const res = await fetch(`${cfg.url}/auth/v1/user`, {
+      method: 'PUT',
+      headers: {
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ password: newPassword }),
+      signal: withSupabaseTimeout(undefined, 6000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function supabaseAdminEnsureAuthUser(params: {
   email: string;
   password: string;
@@ -169,22 +324,8 @@ export async function supabaseAdminEnsureAuthUser(params: {
   const cleanEmail = params.email.trim().toLowerCase();
   try {
     // 1. Check if auth user exists by email via Admin API
-    const listRes = await fetch(
-      `${cfg.url}/auth/v1/admin/users?page=1&per_page=50&filter=${encodeURIComponent(cleanEmail)}`,
-      {
-        headers: {
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
-        },
-        signal: withSupabaseTimeout(undefined, 5000),
-      }
-    );
-    let existingId: string | null = null;
-    if (listRes.ok) {
-      const listJson = (await listRes.json()) as { users?: Array<{ id?: string; email?: string }> };
-      const match = (listJson.users || []).find((u) => (u.email || '').toLowerCase() === cleanEmail);
-      if (match?.id) existingId = match.id;
-    }
+    const existing = await supabaseAdminFindAuthUserByEmail(cleanEmail);
+    const existingId = existing?.id || null;
 
     if (existingId) {
       await fetch(`${cfg.url}/auth/v1/admin/users/${encodeURIComponent(existingId)}`, {
@@ -231,6 +372,23 @@ export async function supabaseAdminEnsureAuthUser(params: {
     return { id: created.id, email: created.email || cleanEmail };
   } catch {
     return null;
+  }
+}
+
+export async function supabaseRpc(
+  fnName: string,
+  params: Record<string, unknown>
+): Promise<boolean> {
+  if (!isSupabaseAdminConfigured()) return false;
+  try {
+    const res = await supabaseRestRequest(`/rest/v1/rpc/${encodeURIComponent(fnName)}`, {
+      method: 'POST',
+      body: JSON.stringify(params),
+      useServiceRole: true,
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 

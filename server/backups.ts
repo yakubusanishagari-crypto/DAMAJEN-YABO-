@@ -88,6 +88,8 @@ function buildSnapshot(
   return { full, finalSerialized, meta };
 }
 
+const IS_VERCEL_RUNTIME = Boolean(process.env.VERCEL);
+
 export function createBackupSnapshot(
   storeSnapshot: Record<string, unknown>,
   trigger: BackupMetadata['trigger'],
@@ -95,10 +97,13 @@ export function createBackupSnapshot(
 ): BackupMetadata {
   const { full, finalSerialized, meta } = buildSnapshot(storeSnapshot, trigger, createdBy);
 
-  const dir = getBackupsDir();
-  storageBackend.writeLocalAtomic(path.join(dir, `${full.id}.json`), finalSerialized, 0o600);
-  if (storageBackend.isRemoteEnabled()) {
-    void storageBackend.enqueueRemotePut(`backups/${full.id}.json`, finalSerialized, 'application/json');
+  if (!(IS_VERCEL_RUNTIME && isSupabaseDbReady())) {
+    const dir = getBackupsDir();
+    storageBackend.writeLocalAtomic(path.join(dir, `${full.id}.json`), finalSerialized, 0o600);
+    if (storageBackend.isRemoteEnabled()) {
+      void storageBackend.enqueueRemotePut(`backups/${full.id}.json`, finalSerialized, 'application/json');
+    }
+    pruneOldBackups();
   }
   if (isSupabaseDbReady()) {
     void saveBackupToSupabase(full).catch((err) => {
@@ -106,7 +111,6 @@ export function createBackupSnapshot(
     });
   }
 
-  pruneOldBackups();
   return meta;
 }
 
@@ -117,16 +121,18 @@ export async function createBackupSnapshotAsync(
 ): Promise<BackupMetadata> {
   const { full, finalSerialized, meta } = buildSnapshot(storeSnapshot, trigger, createdBy);
 
-  const dir = getBackupsDir();
-  storageBackend.writeLocalAtomic(path.join(dir, `${full.id}.json`), finalSerialized, 0o600);
-  if (storageBackend.isRemoteEnabled()) {
-    void storageBackend.enqueueRemotePut(`backups/${full.id}.json`, finalSerialized, 'application/json');
+  if (!(IS_VERCEL_RUNTIME && isSupabaseDbReady())) {
+    const dir = getBackupsDir();
+    storageBackend.writeLocalAtomic(path.join(dir, `${full.id}.json`), finalSerialized, 0o600);
+    if (storageBackend.isRemoteEnabled()) {
+      void storageBackend.enqueueRemotePut(`backups/${full.id}.json`, finalSerialized, 'application/json');
+    }
+    pruneOldBackups();
   }
   if (isSupabaseDbReady()) {
     await saveBackupToSupabase(full);
   }
 
-  pruneOldBackups();
   return meta;
 }
 
@@ -183,6 +189,28 @@ export function listBackups(): BackupMetadata[] {
 }
 
 export async function listBackupsAsync(): Promise<BackupMetadata[]> {
+  if (IS_VERCEL_RUNTIME && isSupabaseDbReady()) {
+    try {
+      const remote = await listBackupsFromSupabase();
+      return remote
+        .map((r) => ({
+          ...r,
+          recordCounts: {
+            projects: Number(r.recordCounts.projects || 0),
+            legislative: Number(r.recordCounts.legislative || 0),
+            programs: Number(r.recordCounts.programs || 0),
+            news: Number(r.recordCounts.news || 0),
+            gallery: Number(r.recordCounts.gallery || 0),
+            contacts: Number(r.recordCounts.contacts || 0),
+            applications: Number(r.recordCounts.applications || 0),
+            petitions: Number(r.recordCounts.petitions || 0),
+          },
+        }))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    } catch {
+      return [];
+    }
+  }
   const local = listBackups();
   if (!isSupabaseDbReady()) return local;
   try {

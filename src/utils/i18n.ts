@@ -59,6 +59,21 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ha: 'Tuntubar Mazabu',
     ar: 'اتصال الدائرة'
   },
+  agentPortal: {
+    en: 'Agent Portal',
+    ha: 'Shafin Wakilai',
+    ar: 'بوابة الوكلاء'
+  },
+  agentLogin: {
+    en: 'Election Agent Login',
+    ha: 'Shigar Wakilin Zabe',
+    ar: 'تسجيل دخول وكيل الانتخابات'
+  },
+  agentRegister: {
+    en: 'Agent Registration',
+    ha: 'Rajistar Wakilai',
+    ar: 'تسجيل وكيل جديد'
+  },
   exploreProjects: {
     en: 'EXPLORE PROJECTS',
     ha: 'Bincika Ayruka',
@@ -486,9 +501,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'مشاريع الدائرة'
   },
   footerProjectsSubtitle: {
-    en: 'Track 24+ Capital Works',
-    ha: 'Duba Ayyuka 24+ na Ci Gaba',
-    ar: 'متابعة أكثر من 24 مشروعاً رأسمالياً'
+    en: 'Track Verified Capital Works',
+    ha: 'Duba Ayyukan Ci Gaba',
+    ar: 'متابعة المشاريع الرأسمالية الموثقة'
   },
   footerEmailTitle: {
     en: 'Official Email Desk',

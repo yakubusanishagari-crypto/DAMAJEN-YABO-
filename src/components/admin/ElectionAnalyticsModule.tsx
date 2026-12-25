@@ -26,7 +26,7 @@ export const ElectionAnalyticsModule: React.FC<Props> = ({ agents, electionRepor
   }, [electionReports]);
 
   // Analytics Metrics
-  const totalAssignedPUs = Math.max(agents.length, deduplicatedReports.length, 1);
+  const totalAssignedPUs = Math.max(agents.length, deduplicatedReports.length);
   const totalReportsReceived = deduplicatedReports.length;
   const verifiedReports = deduplicatedReports.filter(r => r.totalValidVotes && r.totalValidVotes > 0);
   const totalVerifiedCount = verifiedReports.length;
@@ -35,7 +35,9 @@ export const ElectionAnalyticsModule: React.FC<Props> = ({ agents, electionRepor
   
   const pusYetToSubmit = Math.max(0, totalAssignedPUs - totalReportsReceived);
   const reportedIncidents = deduplicatedReports.filter(r => r.notes && r.notes.toLowerCase().includes('incident')).length;
-  const coveragePercentage = Math.min(100, Math.round((totalReportsReceived / totalAssignedPUs) * 100));
+  const coveragePercentage = totalAssignedPUs > 0
+    ? Math.min(100, Math.round((totalReportsReceived / totalAssignedPUs) * 100))
+    : 0;
 
   // Voter Turnout Analytics
   const totalRegisteredVoters = deduplicatedReports.reduce((acc, r) => acc + (r.totalRegisteredVoters || 0), 0);
@@ -267,7 +269,7 @@ NOTE: Field observations and agent transmission dockets are compiled for situati
             <div className="flex items-baseline justify-between">
               <span className="font-['Manrope'] font-black text-2xl text-stone-900">{totalReportsReceived}</span>
               <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                100% Synced
+                {totalReportsReceived > 0 ? `${coveragePercentage}% Coverage` : '0 Reports'}
               </span>
             </div>
             <p className="text-[11px] text-stone-500 mt-1">Transmitted polling unit dockets</p>

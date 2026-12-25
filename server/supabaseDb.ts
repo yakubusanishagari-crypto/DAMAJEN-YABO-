@@ -5,6 +5,9 @@ import {
   recordPersistenceError,
   supabaseDeleteEq,
   supabaseInsertIfMissing,
+  supabasePatchEq,
+  supabaseRestRequest,
+  supabaseRpc,
   supabaseSelectAll,
   supabaseUpsert,
 } from './supabaseClient.ts';
@@ -138,6 +141,7 @@ export interface HydratedAuthState {
   blockedIps: BlockedIpRecord[];
   bootstrapClaimed: boolean;
   emergencyLockdown: boolean;
+  revokedSessionIds?: string[];
   failedTables?: string[];
   failedDetails?: string[];
 }
@@ -575,10 +579,19 @@ export function mapRowToAdminUser(r: Record<string, unknown>): StoredAdminUser {
 
 export function mapAgentToRow(
   a: StoredAgentRecord,
-  knownElectionIds?: Set<string>
+  knownElectionIds?: Set<string>,
+  knownTakenAuthEmails?: Set<string>
 ): Record<string, unknown> {
   const emailTrimmed = nullableText(a.email)?.toLowerCase() || null;
-  const authLoginEmail = emailTrimmed || `${a.id}@agents.danmajeyabo.local`;
+  const isDefaultAdminColliding = emailTrimmed === 'yakubusanishagari@gmail.com' && a.id !== 'ag-mxyk9nco';
+  let authLoginEmail = a.authLoginEmail?.trim()?.toLowerCase() || '';
+  if (!authLoginEmail) {
+    if (emailTrimmed && !isDefaultAdminColliding && (!knownTakenAuthEmails || !knownTakenAuthEmails.has(emailTrimmed))) {
+      authLoginEmail = emailTrimmed;
+    } else {
+      authLoginEmail = `${a.id}@agents.danmajeyabo.local`;
+    }
+  }
   const rawElecId = nullableText(a.electionId);
   const safeElecId = rawElecId && (!knownElectionIds || knownElectionIds.has(rawElecId)) ? rawElecId : null;
 
@@ -588,6 +601,7 @@ export function mapAgentToRow(
     created_by_admin_id: null,
     agent_name: cleanText(a.agentName, 'Polling Unit Agent'),
     full_name: nullableText(a.fullName),
+    username: nullableText(a.username)?.toLowerCase() || null,
     gender: a.gender === 'Male' || a.gender === 'Female' || a.gender === 'Other' ? a.gender : null,
     phone: cleanText(a.phone),
     email: emailTrimmed,
@@ -606,6 +620,9 @@ export function mapAgentToRow(
     emergency_contact: nullableText(a.emergencyContact),
     passport_photo_url: nullableText(a.passportPhotoUrl),
     status: cleanText(a.status, 'PENDING'),
+    approval_notes: nullableText(a.approvalNotes),
+    reviewed_by: nullableText(a.reviewedBy),
+    reviewed_at: coerceIsoTimestamp(a.reviewedAt, false),
     id_card_status: cleanText(a.idCardStatus, 'NOT_ENROLLED'),
     id_card_number: nullableText(a.idCardNumber),
     id_card_submitted_at: coerceIsoTimestamp(a.idCardSubmittedAt, false),
@@ -630,8 +647,10 @@ export function mapRowToAgent(r: Record<string, unknown>): StoredAgentRecord {
   return {
     id: cleanText(r.id),
     ...(r.election_id ? { electionId: cleanText(r.election_id) } : {}),
+    ...(r.auth_login_email ? { authLoginEmail: cleanText(r.auth_login_email) } : {}),
     agentName: cleanText(r.agent_name),
     ...(r.full_name ? { fullName: cleanText(r.full_name) } : {}),
+    ...(r.username ? { username: cleanText(r.username).toLowerCase() } : {}),
     ...(r.gender ? { gender: cleanText(r.gender) as 'Male' | 'Female' | 'Other' } : {}),
     phone: cleanText(r.phone),
     ...(r.email ? { email: cleanText(r.email) } : {}),
@@ -652,6 +671,9 @@ export function mapRowToAgent(r: Record<string, unknown>): StoredAgentRecord {
     ...(r.emergency_contact ? { emergencyContact: cleanText(r.emergency_contact) } : {}),
     ...(r.passport_photo_url ? { passportPhotoUrl: cleanText(r.passport_photo_url) } : {}),
     status: cleanText(r.status, 'PENDING') as StoredAgentRecord['status'],
+    ...(r.approval_notes ? { approvalNotes: cleanText(r.approval_notes) } : {}),
+    ...(r.reviewed_by ? { reviewedBy: cleanText(r.reviewed_by) } : {}),
+    ...(r.reviewed_at ? { reviewedAt: cleanText(r.reviewed_at) } : {}),
     idCardStatus: cleanText(r.id_card_status, 'NOT_ENROLLED') as StoredAgentRecord['idCardStatus'],
     ...(r.id_card_number ? { idCardNumber: cleanText(r.id_card_number) } : {}),
     ...(r.id_card_submitted_at ? { idCardSubmittedAt: cleanText(r.id_card_submitted_at) } : {}),
@@ -1048,6 +1070,115 @@ export async function syncAnalyticsToSupabase(
   }
 }
 
+export async function incrementDailyAnalyticsInSupabase(params: {
+  dateKey: string;
+  viewsInc: number;
+  visitsInc: number;
+  desktopInc: number;
+  mobileInc: number;
+  tabletInc: number;
+  analytics: AnalyticsStateShape;
+}): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  const rpcOk = await supabaseRpc('increment_daily_analytics', {
+    p_date_key: params.dateKey,
+    p_views_inc: params.viewsInc,
+    p_visits_inc: params.visitsInc,
+    p_desktop_inc: params.desktopInc,
+    p_mobile_inc: params.mobileInc,
+    p_tablet_inc: params.tabletInc,
+  });
+  await syncPortalSettingToSupabase(
+    'analytics_meta',
+    {
+      baselineDate: params.analytics.baselineDate,
+      totalPageViews: params.analytics.totalPageViews,
+      totalVisits: params.analytics.totalVisits,
+      uniqueVisitors: (params.analytics.uniqueVisitors || []).slice(-500),
+      topPages: params.analytics.topPages || {},
+      deviceCategories: params.analytics.deviceCategories || { desktop: 0, mobile: 0, tablet: 0 },
+      trafficSources: params.analytics.trafficSources || {},
+      recentActivity: (params.analytics.recentActivity || []).slice(0, 50),
+    },
+    'analytics',
+    false
+  );
+  if (!rpcOk) {
+    await syncAnalyticsToSupabase(params.analytics, false);
+    return;
+  }
+  const latestEvent = params.analytics.recentActivity?.[0];
+  if (latestEvent) {
+    await supabaseUpsert('site_analytics_events', {
+      id: latestEvent.id,
+      path: cleanText(latestEvent.path, '/'),
+      title: cleanText(latestEvent.title),
+      device: normalizeDevice(latestEvent.device),
+      source: cleanText(latestEvent.source, 'Direct'),
+      visitor_id_short: cleanText(latestEvent.visitorIdShort),
+      created_at: coerceIsoTimestamp(latestEvent.timestamp, true),
+    });
+  }
+}
+
+export async function persistRevokedSessionToSupabase(
+  sessionId: string,
+  subjectType: 'admin' | 'agent',
+  expiresAtMs: number
+): Promise<void> {
+  if (!isSupabaseDbReady() || !sessionId) return;
+  try {
+    await supabaseUpsert(
+      'revoked_sessions',
+      {
+        session_id: sessionId,
+        subject_type: subjectType,
+        expires_at: new Date(expiresAtMs).toISOString(),
+        revoked_at: new Date().toISOString(),
+      },
+      'session_id'
+    );
+  } catch {
+    // Non-fatal if migration 0008 has not been applied yet
+  }
+}
+
+export async function isSessionRevokedInSupabase(sessionId: string): Promise<boolean> {
+  if (!isSupabaseDbReady() || !sessionId) return false;
+  try {
+    const res = await supabaseRestRequest(
+      `/rest/v1/revoked_sessions?select=session_id&session_id=eq.${encodeURIComponent(sessionId)}&limit=1`,
+      { method: 'GET', useServiceRole: true }
+    );
+    if (!res.ok) return false;
+    const rows = (await res.json().catch(() => [])) as Array<{ session_id?: string }>;
+    return Array.isArray(rows) && rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadActiveRevokedSessionsFromSupabase(
+  subjectType?: 'admin' | 'agent'
+): Promise<string[]> {
+  if (!isSupabaseDbReady()) return [];
+  try {
+    const nowIso = encodeURIComponent(new Date().toISOString());
+    const typeFilter = subjectType ? `&subject_type=eq.${encodeURIComponent(subjectType)}` : '';
+    const res = await supabaseRestRequest(
+      `/rest/v1/revoked_sessions?select=session_id&expires_at=gt.${nowIso}${typeFilter}&limit=500`,
+      { method: 'GET', useServiceRole: true }
+    );
+    if (!res.ok) return [];
+    const rows = (await res.json().catch(() => [])) as Array<{ session_id?: string }>;
+    return Array.isArray(rows)
+      ? rows.map((r) => cleanText(r.session_id)).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function syncAdminUserToSupabase(u: StoredAdminUser): Promise<void> {
   if (!isSupabaseDbReady()) return;
   await supabaseUpsert('admin_users', mapAdminUserToRow(u));
@@ -1155,6 +1286,35 @@ export async function syncElectionMasterToSupabase(
   }
 }
 
+async function upsertAgentRowWithFallbacks(
+  row: Record<string, unknown>,
+  _agent: StoredAgentRecord
+): Promise<void> {
+  try {
+    await supabaseUpsert('polling_unit_agents', row);
+  } catch (err) {
+    if (
+      err instanceof SupabaseOperationError &&
+      err.code === 'PGRST204' &&
+      /encrypted_password|password_hash|password_salt|username|approval_notes|reviewed_by|reviewed_at/i.test(err.pgMessage)
+    ) {
+      const {
+        encrypted_password: _ep,
+        password_hash: _ph,
+        password_salt: _ps,
+        username: _un,
+        approval_notes: _an,
+        reviewed_by: _rb,
+        reviewed_at: _ra,
+        ...coreRow
+      } = row;
+      await supabaseUpsert('polling_unit_agents', coreRow);
+      return;
+    }
+    throw err;
+  }
+}
+
 export async function syncAgentToSupabase(
   agent: StoredAgentRecord,
   assignment?: AgentAssignmentRecord,
@@ -1162,21 +1322,7 @@ export async function syncAgentToSupabase(
 ): Promise<void> {
   if (!isSupabaseDbReady()) return;
   const row = mapAgentToRow(agent, knownElectionIds);
-  try {
-    await supabaseUpsert('polling_unit_agents', row);
-  } catch (err) {
-    // Handle PostgREST PGRST204 when optional credential hash columns (0003) haven't been migrated yet
-    if (
-      err instanceof SupabaseOperationError &&
-      err.code === 'PGRST204' &&
-      /encrypted_password|password_hash|password_salt/i.test(err.pgMessage)
-    ) {
-      const { encrypted_password: _ep, password_hash: _ph, password_salt: _ps, ...coreRow } = row;
-      await supabaseUpsert('polling_unit_agents', coreRow);
-    } else {
-      throw err;
-    }
-  }
+  await upsertAgentRowWithFallbacks(row, agent);
   if (assignment) {
     await supabaseUpsert('agent_assignments', {
       id: assignment.id,
@@ -1190,12 +1336,58 @@ export async function syncAgentToSupabase(
   }
 }
 
+export async function patchAgentFieldsInSupabase(
+  agentId: string,
+  patch: Record<string, unknown>
+): Promise<void> {
+  if (!isSupabaseDbReady() || !agentId) return;
+  try {
+    await supabasePatchEq('polling_unit_agents', 'id', agentId, patch);
+  } catch (err) {
+    if (
+      err instanceof SupabaseOperationError &&
+      err.code === 'PGRST204' &&
+      /username|approval_notes|reviewed_by|reviewed_at/i.test(err.pgMessage)
+    ) {
+      const {
+        username: _un,
+        approval_notes: _an,
+        reviewed_by: _rb,
+        reviewed_at: _ra,
+        ...safePatch
+      } = patch;
+      if (Object.keys(safePatch).length > 0) {
+        await supabasePatchEq('polling_unit_agents', 'id', agentId, safePatch);
+      }
+      return;
+    }
+    throw err;
+  }
+}
+
 export async function updateAgentSubmissionStatusInSupabase(
   agent: StoredAgentRecord,
-  knownElectionIds?: Set<string>
+  _knownElectionIds?: Set<string>
 ): Promise<void> {
-  if (!isSupabaseDbReady()) return;
-  await supabaseUpsert('polling_unit_agents', mapAgentToRow(agent, knownElectionIds));
+  if (!isSupabaseDbReady() || !agent.id) return;
+  // Strictly PATCH existing row by primary key — NEVER UPSERT polling_unit_agents during EC8A/report submission.
+  await patchAgentFieldsInSupabase(agent.id, {
+    is_used: Boolean(agent.isUsed),
+    status: cleanText(agent.status, 'SUBMITTED'),
+    updated_at: new Date().toISOString(),
+  });
+}
+
+export async function updateAgentLoginMetadataInSupabase(
+  agent: StoredAgentRecord
+): Promise<void> {
+  if (!isSupabaseDbReady() || !agent.id) return;
+  await patchAgentFieldsInSupabase(agent.id, {
+    last_login_at: coerceIsoTimestamp(agent.lastLoginAt, true),
+    activated_at: coerceIsoTimestamp(agent.activatedAt, false),
+    ...(agent.ownerUid ? { auth_user_id: agent.ownerUid } : {}),
+    updated_at: new Date().toISOString(),
+  });
 }
 
 export async function deleteAgentFromSupabase(id: string): Promise<void> {
@@ -1231,13 +1423,16 @@ export async function syncPrimaryElectionReportToSupabase(
     if (err instanceof SupabaseOperationError && err.code === '23503') {
       const detailText = `${err.pgMessage} ${err.details || ''}`.toLowerCase();
       if (detailText.includes('election_id') && options?.masterState) {
-        await syncElectionMasterToSupabase(options.masterState);
+        await syncElectionMasterToSupabase(options.masterState).catch(() => undefined);
+        await supabaseUpsert('election_reports', row);
+        return;
       }
-      if (detailText.includes('agent_id') && options?.agentRecord) {
-        await syncAgentToSupabase(options.agentRecord, undefined, options?.knownElectionIds);
+      // Never upsert or recreate a polling_unit_agents row during report submission.
+      if (detailText.includes('agent_id')) {
+        const fallbackRow = { ...row, agent_id: null };
+        await supabaseUpsert('election_reports', fallbackRow);
+        return;
       }
-      await supabaseUpsert('election_reports', row);
-      return;
     }
     throw err;
   }
@@ -1312,16 +1507,27 @@ export async function syncEc8aDocumentToSupabase(
   try {
     await supabaseUpsert('ec8a_documents', row);
   } catch (err) {
+    if (err instanceof SupabaseOperationError && err.code === '23505') {
+      const detailText = `${err.pgMessage} ${err.details || ''}`.toLowerCase();
+      if (detailText.includes('sha256') || detailText.includes('report')) {
+        const { id: _omitId, ...patchWithoutId } = row;
+        await supabaseUpsert('ec8a_documents', patchWithoutId, 'report_id,sha256');
+        return;
+      }
+    }
     if (err instanceof SupabaseOperationError && err.code === '23503') {
       const detailText = `${err.pgMessage} ${err.details || ''}`.toLowerCase();
       if (detailText.includes('election_id') && options?.masterState) {
-        await syncElectionMasterToSupabase(options.masterState);
+        await syncElectionMasterToSupabase(options.masterState).catch(() => undefined);
+        await supabaseUpsert('ec8a_documents', row);
+        return;
       }
-      if (detailText.includes('agent_id') && options?.agentRecord) {
-        await syncAgentToSupabase(options.agentRecord, undefined, options?.knownElectionIds);
+      // Strictly avoid touching polling_unit_agents during EC8A document upload retries/writes.
+      if (detailText.includes('agent_id')) {
+        const fallbackDocRow = { ...row, agent_id: null };
+        await supabaseUpsert('ec8a_documents', fallbackDocRow);
+        return;
       }
-      await supabaseUpsert('ec8a_documents', row);
-      return;
     }
     throw err;
   }
@@ -2019,13 +2225,14 @@ export async function pushInitialPortalStateToSupabase(
 }
 
 export async function loadAuthStateFromSupabase(): Promise<HydratedAuthState> {
-  const results = await Promise.all([
+  const [userRes, logRes, ipRes, settingsRes, revokedSessionIds] = await Promise.all([
     safeSelectAll<Record<string, unknown>>('admin_users'),
     safeSelectAll<Record<string, unknown>>('auth_audit_logs', 'order=created_at.desc'),
     safeSelectAll<Record<string, unknown>>('blocked_ips'),
     safeSelectAll<Record<string, unknown>>('portal_settings', 'key=eq.security_state'),
+    loadActiveRevokedSessionsFromSupabase('admin'),
   ]);
-  const [userRes, logRes, ipRes, settingsRes] = results;
+  const results = [userRes, logRes, ipRes, settingsRes];
   const userRows = userRes.rows;
   const logRows = logRes.rows;
   const ipRows = ipRes.rows;
@@ -2056,6 +2263,7 @@ export async function loadAuthStateFromSupabase(): Promise<HydratedAuthState> {
     })),
     bootstrapClaimed: Boolean(secPayload.bootstrapClaimed),
     emergencyLockdown: Boolean(secPayload.emergencyLockdown),
+    revokedSessionIds,
     failedTables,
     failedDetails,
   };
@@ -2064,23 +2272,26 @@ export async function loadAuthStateFromSupabase(): Promise<HydratedAuthState> {
 export async function loadElectionStateFromSupabase(): Promise<
   Partial<ElectionDatabaseState> & { failedTables?: string[]; failedDetails?: string[] }
 > {
-  const results = await Promise.all([
-    safeSelectAll<Record<string, unknown>>('elections'),
-    safeSelectAll<Record<string, unknown>>('political_parties'),
-    safeSelectAll<Record<string, unknown>>('candidates'),
-    safeSelectAll<Record<string, unknown>>('lgas'),
-    safeSelectAll<Record<string, unknown>>('wards'),
-    safeSelectAll<Record<string, unknown>>('polling_units'),
-    safeSelectAll<Record<string, unknown>>('polling_unit_agents', 'order=created_at.desc'),
-    safeSelectAll<Record<string, unknown>>('agent_assignments'),
-    safeSelectAll<Record<string, unknown>>('agent_id_cards', 'order=created_at.desc'),
-    safeSelectAll<Record<string, unknown>>('election_reports', 'order=submitted_at.desc'),
-    safeSelectAll<Record<string, unknown>>('candidate_vote_scores'),
-    safeSelectAll<Record<string, unknown>>('ec8a_documents', 'order=created_at.desc'),
-    safeSelectAll<Record<string, unknown>>('election_incidents', 'order=created_at.desc'),
-    safeSelectAll<Record<string, unknown>>('notifications', 'order=created_at.desc'),
-    safeSelectAll<Record<string, unknown>>('verification_records', 'order=created_at.desc'),
-    safeSelectAll<Record<string, unknown>>('election_audit_logs', 'order=created_at.desc'),
+  const [results, revokedSessionIds] = await Promise.all([
+    Promise.all([
+      safeSelectAll<Record<string, unknown>>('elections'),
+      safeSelectAll<Record<string, unknown>>('political_parties'),
+      safeSelectAll<Record<string, unknown>>('candidates'),
+      safeSelectAll<Record<string, unknown>>('lgas'),
+      safeSelectAll<Record<string, unknown>>('wards'),
+      safeSelectAll<Record<string, unknown>>('polling_units'),
+      safeSelectAll<Record<string, unknown>>('polling_unit_agents', 'order=created_at.desc'),
+      safeSelectAll<Record<string, unknown>>('agent_assignments'),
+      safeSelectAll<Record<string, unknown>>('agent_id_cards', 'order=created_at.desc'),
+      safeSelectAll<Record<string, unknown>>('election_reports', 'order=submitted_at.desc'),
+      safeSelectAll<Record<string, unknown>>('candidate_vote_scores'),
+      safeSelectAll<Record<string, unknown>>('ec8a_documents', 'order=created_at.desc'),
+      safeSelectAll<Record<string, unknown>>('election_incidents', 'order=created_at.desc'),
+      safeSelectAll<Record<string, unknown>>('notifications', 'order=created_at.desc'),
+      safeSelectAll<Record<string, unknown>>('verification_records', 'order=created_at.desc'),
+      safeSelectAll<Record<string, unknown>>('election_audit_logs', 'order=created_at.desc'),
+    ]),
+    loadActiveRevokedSessionsFromSupabase('agent'),
   ]);
 
   const [
@@ -2123,6 +2334,7 @@ export async function loadElectionStateFromSupabase(): Promise<
   return {
     failedTables,
     failedDetails,
+    revokedSessionIds,
     elections: electionsRows.map((r): ElectionRecord => ({
       id: cleanText(r.id),
       title: cleanText(r.title),
@@ -2297,7 +2509,15 @@ export async function pushFullElectionStateToSupabase(
   await syncElectionMasterToSupabase(state, onlyInsertMissing);
   const elecIds = new Set(state.elections.map((e) => e.id));
   if (state.agents.length > 0) {
-    await writeFn('polling_unit_agents', state.agents.map((a) => mapAgentToRow(a, elecIds)));
+    const takenAuthEmails = new Set<string>();
+    const agentRows = state.agents.map((a) => {
+      const row = mapAgentToRow(a, elecIds, takenAuthEmails);
+      if (typeof row.auth_login_email === 'string' && row.auth_login_email.trim()) {
+        takenAuthEmails.add(row.auth_login_email.trim().toLowerCase());
+      }
+      return row;
+    });
+    await writeFn('polling_unit_agents', agentRows);
   }
   if (state.agentAssignments.length > 0) {
     await writeFn(

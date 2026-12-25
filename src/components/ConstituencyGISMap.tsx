@@ -11,6 +11,7 @@ export const ConstituencyGISMap: React.FC<Props> = ({ projects, currentLang }) =
   const [selectedLGA, setSelectedLGA] = useState<'All' | 'Yabo' | 'Shagari'>('All');
   const [selectedWard, setSelectedWard] = useState('All');
   const [selectedProj, setSelectedProj] = useState<Project | null>(projects[0] || null);
+  const activeProj = selectedProj && projects.some(p => p.id === selectedProj.id) ? selectedProj : projects[0] || null;
 
   const yaboWards = ['Yabo Central', 'Birnin Tudu', 'Kilgori', 'Kuchi', 'Badau', 'Romawa'];
   const shagariWards = ['Shagari Central', 'Dandin Mahe', 'Gangara', 'Lambu', 'Tapkin Alkali', 'Yari'];
@@ -73,71 +74,77 @@ export const ConstituencyGISMap: React.FC<Props> = ({ projects, currentLang }) =
 
           {/* Visual Map Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-h-[500px] overflow-y-auto pr-2">
-            {filteredProjects.map((proj, idx) => (
-              <div
-                key={proj.id}
-                onClick={() => setSelectedProj(proj)}
-                className={`p-5 rounded-2xl border transition-all cursor-pointer space-y-2 ${
-                  selectedProj?.id === proj.id
-                    ? 'bg-emerald-900/90 border-[#D4AF37] shadow-xl ring-2 ring-[#D4AF37]/50'
-                    : 'bg-[#0A261E] border-emerald-500/30 hover:border-emerald-400'
-                }`}
-              >
-                <div className="flex justify-between items-center text-[10px] font-bold uppercase">
-                  <span className="text-emerald-300">{proj.category}</span>
-                  <span className={`px-2 py-0.5 rounded ${proj.status === 'Completed' ? 'bg-emerald-700 text-white' : 'bg-amber-600 text-white'}`}>
-                    {proj.status}
-                  </span>
-                </div>
-                <h4 className="font-bold text-sm text-white">{proj.title}</h4>
-                <div className="flex items-center gap-1.5 text-xs text-stone-300">
-                  <MapPin className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-                  <span>{proj.location}</span>
-                </div>
+            {filteredProjects.length === 0 ? (
+              <div className="col-span-full py-12 text-center text-stone-300 text-xs">
+                No verified constituency project sites recorded yet.
               </div>
-            ))}
+            ) : (
+              filteredProjects.map((proj) => (
+                <div
+                  key={proj.id}
+                  onClick={() => setSelectedProj(proj)}
+                  className={`p-5 rounded-2xl border transition-all cursor-pointer space-y-2 ${
+                    activeProj?.id === proj.id
+                      ? 'bg-emerald-900/90 border-[#D4AF37] shadow-xl ring-2 ring-[#D4AF37]/50'
+                      : 'bg-[#0A261E] border-emerald-500/30 hover:border-emerald-400'
+                  }`}
+                >
+                  <div className="flex justify-between items-center text-[10px] font-bold uppercase">
+                    <span className="text-emerald-300">{proj.category}</span>
+                    <span className={`px-2 py-0.5 rounded ${proj.status === 'Completed' ? 'bg-emerald-700 text-white' : 'bg-amber-600 text-white'}`}>
+                      {proj.status}
+                    </span>
+                  </div>
+                  <h4 className="font-bold text-sm text-white">{proj.title}</h4>
+                  <div className="flex items-center gap-1.5 text-xs text-stone-300">
+                    <MapPin className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+                    <span>{proj.location}</span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
-        {/* Right: Selected Project GIS Telemetry & Details */}
+        {/* Right: Selected Project GIS Details */}
         <div className="lg:col-span-5 space-y-6">
-          {selectedProj ? (
+          {activeProj ? (
             <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-xl border border-stone-200 space-y-5">
               <div className="aspect-video rounded-2xl overflow-hidden border border-stone-200 bg-stone-100 relative">
                 <img
-                  src={selectedProj.images[0] || 'https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=800'}
-                  alt={selectedProj.title}
+                  src={activeProj.images[0] || '/official_logo.png'}
+                  alt={activeProj.title}
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute top-3 left-3 bg-[#103C2E]/90 text-white px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider">
-                  {selectedProj.status}
+                  {activeProj.status}
                 </div>
               </div>
 
               <div className="space-y-2">
-                <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">{selectedProj.category}</span>
-                <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E]">{selectedProj.title}</h3>
-                <p className="text-xs sm:text-sm text-stone-600 leading-relaxed font-light">{selectedProj.description}</p>
+                <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">{activeProj.category}</span>
+                <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E]">{activeProj.title}</h3>
+                <p className="text-xs sm:text-sm text-stone-600 leading-relaxed font-light">{activeProj.description}</p>
               </div>
 
               <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 space-y-2 text-xs font-mono">
                 <div className="flex justify-between">
-                  <span className="text-stone-500 font-bold uppercase">GIS Latitude:</span>
-                  <span className="text-[#103C2E] font-bold">13.0622° N, 5.2330° E</span>
+                  <span className="text-stone-500 font-bold uppercase">Location / Ward:</span>
+                  <span className="text-[#103C2E] font-bold">{activeProj.location}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-stone-500 font-bold uppercase">Location / Ward:</span>
-                  <span className="text-[#103C2E] font-bold">{selectedProj.location}</span>
+                  <span className="text-stone-500 font-bold uppercase">Year / Commencement:</span>
+                  <span className="text-[#103C2E] font-bold">{activeProj.year || activeProj.startDate || 'Not specified'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-stone-500 font-bold uppercase">Allocation / Budget:</span>
-                  <span className="text-emerald-800 font-bold">{selectedProj.expenditure || 'Fully Funded'}</span>
+                  <span className="text-emerald-800 font-bold">{activeProj.expenditure || 'Not specified'}</span>
                 </div>
               </div>
             </div>
           ) : (
             <div className="bg-white p-8 rounded-3xl shadow-xl border border-stone-200 text-center text-stone-500">
-              Select a project from the GIS map grid to inspect geographic telemetry.
+              No verified projects available to display on the GIS map yet.
             </div>
           )}
         </div>

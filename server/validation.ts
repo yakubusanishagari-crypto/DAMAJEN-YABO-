@@ -509,7 +509,6 @@ export function isTrustedCloudMediaUrl(rawUrl: string | undefined | null): boole
     return (
       host.endsWith('.supabase.co') ||
       host.endsWith('.supabase.in') ||
-      host === 'firebasestorage.googleapis.com' ||
       host === 'storage.googleapis.com' ||
       host.endsWith('.public.blob.vercel-storage.com')
     );
@@ -734,23 +733,64 @@ export function formatZodError(err: z.ZodError): string {
 // ==================== ELECTION & AGENT VALIDATION SCHEMAS ====================
 
 export const agentLoginSchema = z.object({
-  identifier: z.string().trim().min(2, 'Agent token, PU code, or phone is required.').max(512),
-  password: z.string().trim().min(3, 'Agent password is required.').max(128),
+  identifier: z.string().trim().min(2, 'Username or email address is required.').max(256),
+  password: z.string().trim().min(3, 'Password is required.').max(128),
 });
 
-export const agentSelfRegisterSchema = z.object({
-  fullName: z.string().trim().min(2, 'Full name is required.').max(120),
-  gender: z.enum(['Male', 'Female', 'Other']).optional().default('Male'),
-  phone: z.string().trim().regex(phoneRegex, 'Please enter a valid contact phone number.'),
-  email: z.string().trim().email('Valid email required.').max(120).optional().or(z.literal('')),
-  localGovernment: z.string().trim().min(2).max(120),
-  ward: z.string().trim().min(2).max(120),
-  pollingUnitName: z.string().trim().min(2).max(160),
-  pollingUnitCode: z.string().trim().max(40).optional().default('01/05/00/000'),
-  partyName: z.string().trim().max(40).optional().default('APC'),
-  designation: z.string().trim().max(80).optional().default('Polling Unit Agent'),
-  password: z.string().trim().min(6, 'Password must be at least 6 characters.').max(128),
-  residentialAddress: cleanText(300).optional().default(''),
+export const agentSelfRegisterSchema = z
+  .object({
+    fullName: z.string().trim().min(2, 'Full name is required.').max(120),
+    username: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9._-]{3,40}$/, 'Username must be 3–40 characters (letters, numbers, dots, underscores, or hyphens).'),
+    email: z.string().trim().toLowerCase().email('Please provide a valid email address.').max(120),
+    gender: z.enum(['Male', 'Female', 'Other']).optional().default('Male'),
+    phone: z
+      .string()
+      .trim()
+      .max(32)
+      .optional()
+      .default('')
+      .refine((val) => !val || phoneRegex.test(val), 'Please enter a valid contact phone number.'),
+    localGovernment: z.string().trim().min(2, 'Local Government Area is required.').max(120),
+    ward: z.string().trim().min(2, 'Ward is required.').max(120),
+    pollingUnitName: z.string().trim().min(2, 'Polling Unit is required.').max(160),
+    pollingUnitCode: z.string().trim().max(40).optional().default(''),
+    partyName: z.string().trim().max(40).optional().default('APC'),
+    designation: z.string().trim().max(80).optional().default('Polling Unit Agent'),
+    password: z.string().trim().min(6, 'Password must be at least 6 characters.').max(128),
+    confirmPassword: z.string().trim().max(128).optional(),
+    residentialAddress: cleanText(300).optional().default(''),
+  })
+  .refine((d) => d.confirmPassword === undefined || d.confirmPassword === d.password, {
+    message: 'Passwords do not match.',
+    path: ['confirmPassword'],
+  });
+
+export const agentForgotPasswordSchema = z.object({
+  identifier: z.string().trim().min(2, 'Username or email address is required.').max(256),
+});
+
+export const agentResetPasswordConfirmSchema = z
+  .object({
+    accessToken: z.string().trim().min(10, 'Valid recovery token is required.').max(4096),
+    newPassword: z.string().trim().min(6, 'New password must be at least 6 characters.').max(128),
+    confirmPassword: z.string().trim().max(128).optional(),
+  })
+  .refine((d) => d.confirmPassword === undefined || d.confirmPassword === d.newPassword, {
+    message: 'Passwords do not match.',
+    path: ['confirmPassword'],
+  });
+
+export const adminReviewAgentApplicationSchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT', 'SUSPEND', 'REACTIVATE']),
+  notes: cleanText(1000).optional().default(''),
+  localGovernment: cleanText(120).optional(),
+  ward: cleanText(120).optional(),
+  pollingUnitName: cleanText(160).optional(),
+  pollingUnitCode: cleanText(40).optional(),
 });
 
 export const adminCreateAgentSchema = z.object({
@@ -768,7 +808,7 @@ export const adminCreateAgentSchema = z.object({
     .optional()
     .default('')
     .refine((val) => !val || val.length >= 4, {
-      message: 'Custom agent password must be at least 4 characters (or leave blank to auto-generate).',
+      message: 'Custom agent password must be at least 4 characters.',
     }),
   partyName: z.string().trim().max(40).optional().default('APC'),
   designation: z.string().trim().max(80).optional().default('Polling Unit Agent'),
@@ -783,16 +823,8 @@ export const adminResetAgentPasswordSchema = z.object({
     .optional()
     .default('')
     .refine((val) => !val || val.length >= 4, {
-      message: 'Password must be at least 4 characters (or leave blank to auto-generate).',
+      message: 'Password must be at least 4 characters.',
     }),
-});
-
-export const adminRehydrateElectionSchema = z.object({
-  agents: z.array(z.record(z.string(), z.unknown())).max(1000).optional().default([]),
-  electionReports: z.array(z.record(z.string(), z.unknown())).max(1000).optional().default([]),
-  incidents: z.array(z.record(z.string(), z.unknown())).max(1000).optional().default([]),
-  idCards: z.array(z.record(z.string(), z.unknown())).max(1000).optional().default([]),
-  ec8aDocuments: z.array(z.record(z.string(), z.unknown())).max(1000).optional().default([]),
 });
 
 export const agentIdEnrollmentSchema = z.object({

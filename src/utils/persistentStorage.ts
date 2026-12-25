@@ -45,46 +45,6 @@ export interface StoredVaultBlobEntry {
   updatedAt: string;
 }
 
-export interface StoredPortalSnapshot {
-  key: string;
-  stats?: {
-    projectsCount: string;
-    billsCount: string;
-    citizensCount: string;
-    wardsCount: string;
-  };
-  translations?: Record<string, unknown>;
-  projects?: unknown[];
-  legislative?: unknown[];
-  programs?: unknown[];
-  news?: unknown[];
-  gallery?: unknown[];
-  savedAt: string;
-  lastLocalMutationAt?: string;
-}
-
-export interface StoredElectionSnapshot {
-  key: string;
-  agents?: Array<Record<string, any>>;
-  electionReports?: Array<Record<string, any>>;
-  incidents?: Array<Record<string, any>>;
-  idCards?: Array<Record<string, any>>;
-  ec8aDocuments?: Array<Record<string, any>>;
-  master?: Record<string, any>;
-  savedAt: string;
-  lastLocalMutationAt?: string;
-}
-
-export interface StoredAdminRecordsSnapshot {
-  key: string;
-  contacts?: Array<Record<string, any>>;
-  applications?: Array<Record<string, any>>;
-  petitions?: Array<Record<string, any>>;
-  townHallTopics?: Array<Record<string, any>>;
-  analytics?: Record<string, any>;
-  savedAt: string;
-}
-
 export function mergeRecordsById<T extends { id?: string; updatedAt?: string; passwordUpdatedAt?: string }>(
   primary: T[],
   secondary: T[]
@@ -240,15 +200,6 @@ class PersistentStorageEngine {
         if (!db.objectStoreNames.contains('vault_tombstones')) {
           db.createObjectStore('vault_tombstones', { keyPath: 'id' });
         }
-        if (!db.objectStoreNames.contains('portal_snapshot')) {
-          db.createObjectStore('portal_snapshot', { keyPath: 'key' });
-        }
-        if (!db.objectStoreNames.contains('election_snapshot')) {
-          db.createObjectStore('election_snapshot', { keyPath: 'key' });
-        }
-        if (!db.objectStoreNames.contains('admin_records')) {
-          db.createObjectStore('admin_records', { keyPath: 'key' });
-        }
       };
     });
 
@@ -301,205 +252,22 @@ class PersistentStorageEngine {
     return { usage: 0, quota: 1024 * 1024 * 1024, percentUsed: 0, persisted };
   }
 
-  // ==================== PORTAL SNAPSHOT (UNLIMITED INDEXEDDB CMS MIRROR) ====================
-
-  public async savePortalSnapshot(
-    snapshot: Omit<StoredPortalSnapshot, 'key' | 'savedAt'> & { lastLocalMutationAt?: string }
-  ): Promise<void> {
-    const existing = await this.loadPortalSnapshot().catch(() => null);
-    const fullItem: StoredPortalSnapshot = {
-      key: 'main',
-      stats: snapshot.stats ?? existing?.stats,
-      translations: snapshot.translations ?? existing?.translations,
-      projects: snapshot.projects ?? existing?.projects,
-      legislative: snapshot.legislative ?? existing?.legislative,
-      programs: snapshot.programs ?? existing?.programs,
-      news: snapshot.news ?? existing?.news,
-      gallery: snapshot.gallery ?? existing?.gallery,
-      lastLocalMutationAt: snapshot.lastLocalMutationAt ?? existing?.lastLocalMutationAt,
-      savedAt: new Date().toISOString(),
-    };
-
+  public purgeLegacyBrowserSnapshots(): void {
     try {
-      const db = await this.initDB();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('portal_snapshot', 'readwrite');
-        tx.objectStore('portal_snapshot').put(fullItem);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    } catch {
-      // Fallback to localStorage below
-    }
-
-    try {
-      window.localStorage.setItem('danmaje_portal_snapshot_v1', JSON.stringify(fullItem));
-    } catch {
-      // Ignore 5MB localStorage limit — IndexedDB already holds the full snapshot
-    }
-  }
-
-  public async loadPortalSnapshot(): Promise<StoredPortalSnapshot | null> {
-    try {
-      const db = await this.initDB();
-      const idbSnap = await new Promise<StoredPortalSnapshot | null>((resolve, reject) => {
-        const tx = db.transaction('portal_snapshot', 'readonly');
-        const req = tx.objectStore('portal_snapshot').get('main');
-        req.onsuccess = () => resolve((req.result as StoredPortalSnapshot) || null);
-        req.onerror = () => reject(req.error);
-      });
-      if (idbSnap) return idbSnap;
-    } catch {
-      // Fallback to localStorage
-    }
-
-    try {
-      const raw = window.localStorage.getItem('danmaje_portal_snapshot_v1');
-      if (raw) {
-        return JSON.parse(raw) as StoredPortalSnapshot;
+      if (typeof window !== 'undefined' && window.localStorage) {
+        for (const k of [
+          'danmaje_portal_snapshot_v1',
+          'danmaje_election_snapshot_v1',
+          'danmaje_admin_records_v1',
+          'danmaje_empowerment_form_v1',
+          'danmaje_agent_token',
+        ]) {
+          window.localStorage.removeItem(k);
+        }
       }
     } catch {
-      // Ignore
+      // Ignore storage access restriction
     }
-    return null;
-  }
-
-  // ==================== ELECTION & ADMIN RECORDS DURABLE SNAPSHOTS ====================
-
-  public async saveElectionSnapshot(
-    snapshot: Omit<StoredElectionSnapshot, 'key' | 'savedAt'> & { lastLocalMutationAt?: string }
-  ): Promise<void> {
-    await this.requestPersistentGrant();
-    const existing = await this.loadElectionSnapshot().catch(() => null);
-
-    // Preserve admin-stored passwords from existing snapshot if incoming agent list lacks them
-    const mergedAgents = snapshot.agents
-      ? mergeRecordsById(
-          snapshot.agents,
-          (existing?.agents as Array<{ id?: string; updatedAt?: string }>) || []
-        )
-      : existing?.agents;
-
-    const fullItem: StoredElectionSnapshot = {
-      key: 'main',
-      agents: mergedAgents,
-      electionReports: snapshot.electionReports ?? existing?.electionReports,
-      incidents: snapshot.incidents ?? existing?.incidents,
-      idCards: snapshot.idCards ?? existing?.idCards,
-      ec8aDocuments: snapshot.ec8aDocuments ?? existing?.ec8aDocuments,
-      master: snapshot.master ?? existing?.master,
-      lastLocalMutationAt: snapshot.lastLocalMutationAt ?? existing?.lastLocalMutationAt,
-      savedAt: new Date().toISOString(),
-    };
-
-    try {
-      const db = await this.initDB();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('election_snapshot', 'readwrite');
-        tx.objectStore('election_snapshot').put(fullItem);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    } catch {
-      // Fallback to compact localStorage below
-    }
-
-    try {
-      const compactItem: StoredElectionSnapshot = {
-        ...fullItem,
-        agents: (fullItem.agents || []).map((a) => ({
-          ...a,
-          passportPhotoUrl:
-            typeof a.passportPhotoUrl === 'string' && a.passportPhotoUrl.startsWith('data:')
-              ? ''
-              : a.passportPhotoUrl,
-        })),
-        idCards: [],
-      };
-      window.localStorage.setItem('danmaje_election_snapshot_v1', JSON.stringify(compactItem));
-    } catch {
-      // Ignore 5MB localStorage limit
-    }
-  }
-
-  public async loadElectionSnapshot(): Promise<StoredElectionSnapshot | null> {
-    try {
-      const db = await this.initDB();
-      const idbSnap = await new Promise<StoredElectionSnapshot | null>((resolve, reject) => {
-        const tx = db.transaction('election_snapshot', 'readonly');
-        const req = tx.objectStore('election_snapshot').get('main');
-        req.onsuccess = () => resolve((req.result as StoredElectionSnapshot) || null);
-        req.onerror = () => reject(req.error);
-      });
-      if (idbSnap) return idbSnap;
-    } catch {
-      // Fallback
-    }
-
-    try {
-      const raw = window.localStorage.getItem('danmaje_election_snapshot_v1');
-      if (raw) return JSON.parse(raw) as StoredElectionSnapshot;
-    } catch {
-      // Ignore
-    }
-    return null;
-  }
-
-  public async saveAdminRecordsSnapshot(
-    snapshot: Omit<StoredAdminRecordsSnapshot, 'key' | 'savedAt'>
-  ): Promise<void> {
-    await this.requestPersistentGrant();
-    const existing = await this.loadAdminRecordsSnapshot().catch(() => null);
-    const fullItem: StoredAdminRecordsSnapshot = {
-      key: 'main',
-      contacts: snapshot.contacts ?? existing?.contacts,
-      applications: snapshot.applications ?? existing?.applications,
-      petitions: snapshot.petitions ?? existing?.petitions,
-      townHallTopics: snapshot.townHallTopics ?? existing?.townHallTopics,
-      analytics: snapshot.analytics ?? existing?.analytics,
-      savedAt: new Date().toISOString(),
-    };
-
-    try {
-      const db = await this.initDB();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('admin_records', 'readwrite');
-        tx.objectStore('admin_records').put(fullItem);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    } catch {
-      // Fallback below
-    }
-
-    try {
-      window.localStorage.setItem('danmaje_admin_records_v1', JSON.stringify(fullItem));
-    } catch {
-      // Ignore
-    }
-  }
-
-  public async loadAdminRecordsSnapshot(): Promise<StoredAdminRecordsSnapshot | null> {
-    try {
-      const db = await this.initDB();
-      const idbSnap = await new Promise<StoredAdminRecordsSnapshot | null>((resolve, reject) => {
-        const tx = db.transaction('admin_records', 'readonly');
-        const req = tx.objectStore('admin_records').get('main');
-        req.onsuccess = () => resolve((req.result as StoredAdminRecordsSnapshot) || null);
-        req.onerror = () => reject(req.error);
-      });
-      if (idbSnap) return idbSnap;
-    } catch {
-      // Fallback
-    }
-
-    try {
-      const raw = window.localStorage.getItem('danmaje_admin_records_v1');
-      if (raw) return JSON.parse(raw) as StoredAdminRecordsSnapshot;
-    } catch {
-      // Ignore
-    }
-    return null;
   }
 
   // ==================== MEDIA VAULT RECORDS, BLOBS & EXPLICIT TOMBSTONES ====================
@@ -976,28 +744,19 @@ class PersistentStorageEngine {
       forms: Record<string, unknown>;
       cache: Record<string, unknown>;
       vaultRecords: PersistentVaultRecord[];
-      portalSnapshot: StoredPortalSnapshot | null;
-      electionSnapshot: StoredElectionSnapshot | null;
-      adminRecordsSnapshot: StoredAdminRecordsSnapshot | null;
       timestamp: string;
     } = {
-      version: 3,
+      version: 4,
       forms: {},
       cache: {},
       vaultRecords: [],
-      portalSnapshot: null,
-      electionSnapshot: null,
-      adminRecordsSnapshot: null,
       timestamp: new Date().toISOString(),
     };
 
     try {
       const db = await this.initDB();
       await new Promise<void>((resolve) => {
-        const tx = db.transaction(
-          ['forms', 'cache', 'vault_records', 'portal_snapshot', 'election_snapshot', 'admin_records'],
-          'readonly'
-        );
+        const tx = db.transaction(['forms', 'cache', 'vault_records'], 'readonly');
 
         const formsReq = tx.objectStore('forms').getAll();
         formsReq.onsuccess = () => {
@@ -1018,35 +777,11 @@ class PersistentStorageEngine {
           backup.vaultRecords = (vaultReq.result as PersistentVaultRecord[]) || [];
         };
 
-        const snapReq = tx.objectStore('portal_snapshot').get('main');
-        snapReq.onsuccess = () => {
-          backup.portalSnapshot = (snapReq.result as StoredPortalSnapshot) || null;
-        };
-
-        const elecReq = tx.objectStore('election_snapshot').get('main');
-        elecReq.onsuccess = () => {
-          backup.electionSnapshot = (elecReq.result as StoredElectionSnapshot) || null;
-        };
-
-        const adminReq = tx.objectStore('admin_records').get('main');
-        adminReq.onsuccess = () => {
-          backup.adminRecordsSnapshot = (adminReq.result as StoredAdminRecordsSnapshot) || null;
-        };
-
         tx.oncomplete = () => resolve();
         tx.onerror = () => resolve();
       });
     } catch {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith('danmaje_')) {
-          try {
-            backup.cache[k] = JSON.parse(localStorage.getItem(k) || '');
-          } catch {
-            // ignore
-          }
-        }
-      }
+      // Ignore
     }
 
     return JSON.stringify(backup, null, 2);
@@ -1057,9 +792,6 @@ class PersistentStorageEngine {
       forms?: Record<string, StoredFormDraft>;
       cache?: Record<string, { key: string; expiry: number; data: unknown }>;
       vaultRecords?: PersistentVaultRecord[];
-      portalSnapshot?: StoredPortalSnapshot | null;
-      electionSnapshot?: StoredElectionSnapshot | null;
-      adminRecordsSnapshot?: StoredAdminRecordsSnapshot | null;
     };
     if (!parsed || typeof parsed !== 'object') {
       throw new Error('Invalid persistent backup JSON format.');
@@ -1069,10 +801,7 @@ class PersistentStorageEngine {
     const db = await this.initDB();
 
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(
-        ['forms', 'cache', 'vault_records', 'portal_snapshot', 'election_snapshot', 'admin_records'],
-        'readwrite'
-      );
+      const tx = db.transaction(['forms', 'cache', 'vault_records'], 'readwrite');
 
       if (parsed.forms && typeof parsed.forms === 'object') {
         const store = tx.objectStore('forms');
@@ -1096,21 +825,6 @@ class PersistentStorageEngine {
           if (rec && rec.id) store.put(rec);
         }
         restoredKeys.push('vaultRecords');
-      }
-
-      if (parsed.portalSnapshot && parsed.portalSnapshot.key) {
-        tx.objectStore('portal_snapshot').put(parsed.portalSnapshot);
-        restoredKeys.push('portalSnapshot');
-      }
-
-      if (parsed.electionSnapshot && parsed.electionSnapshot.key) {
-        tx.objectStore('election_snapshot').put(parsed.electionSnapshot);
-        restoredKeys.push('electionSnapshot');
-      }
-
-      if (parsed.adminRecordsSnapshot && parsed.adminRecordsSnapshot.key) {
-        tx.objectStore('admin_records').put(parsed.adminRecordsSnapshot);
-        restoredKeys.push('adminRecordsSnapshot');
       }
 
       tx.oncomplete = () => resolve();

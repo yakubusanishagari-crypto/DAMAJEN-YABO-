@@ -137,9 +137,9 @@ export const ProjectsPage: React.FC<Props> = ({
               <div>
                 <div className="relative aspect-[16/10] overflow-hidden bg-stone-200">
                   <PersistentImg
-                    src={project.images[0] || '/solar_water_project_1792063316637.jpg'}
+                    src={project.images[0] || '/official_logo.png'}
                     alt={project.title}
-                    fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
+                    fallbackSrc="/official_logo.png"
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
                   />
                   <div className={`absolute top-3 ${isRtl ? 'left-3' : 'right-3'}`}>
@@ -213,7 +213,7 @@ export const ProjectsPage: React.FC<Props> = ({
                     <PersistentImg
                       src={img}
                       alt={`Project site ${i + 1}`}
-                      fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
+                      fallbackSrc="/official_logo.png"
                       className="w-full h-full object-cover"
                     />
                   </div>

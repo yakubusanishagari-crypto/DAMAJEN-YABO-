@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { YouTubeVideoTheater } from '../components/YouTubeVideoTheater';
 import { Language, t, Translations } from '../utils/i18n';
-import { resolveMediaThumbnail } from '../utils/youtube';
+import { resolveMediaThumbnail, YOUTUBE_PLACEHOLDER_THUMBNAIL } from '../utils/youtube';
 import { PersistentImg } from '../components/PersistentMedia';
 
 interface Props {
@@ -174,8 +174,8 @@ export const GalleryPage: React.FC<Props> = ({
                     alt={item.title}
                     fallbackSrc={
                       isVideo
-                        ? 'https://img.youtube.com/vi/ScMzIvxBSi4/hqdefault.jpg'
-                        : 'https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&q=80&w=1000'
+                        ? YOUTUBE_PLACEHOLDER_THUMBNAIL
+                        : '/official_logo.png'
                     }
                     className="w-full h-full object-cover group-hover:scale-105 transition duration-700"
                   />

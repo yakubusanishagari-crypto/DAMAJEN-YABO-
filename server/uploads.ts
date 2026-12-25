@@ -1717,9 +1717,10 @@ export async function initializeAndRepairMediaVault(): Promise<void> {
   const hasSeedMarker = fs.existsSync(markerPath);
   const liveCount = Object.keys(index).length;
 
-  const shouldSeedVault = supaConfigured
-    ? dbFetchSucceeded && supabaseDbEmpty
-    : !hasSeedMarker || liveCount === 0;
+  const isDemoSeedEnabled = process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEMO_SEED === 'true';
+  const shouldSeedVault =
+    isDemoSeedEnabled &&
+    (supaConfigured ? dbFetchSucceeded && supabaseDbEmpty : !hasSeedMarker || liveCount === 0);
 
   if (shouldSeedVault) {
     const publicDir = path.join(process.cwd(), 'public');
@@ -1847,7 +1848,8 @@ export function ensureVaultInitializedSync(): void {
   }
 
   const markerPath = getSeedMarkerPath();
-  if (!fs.existsSync(markerPath) || Object.keys(index).length === 0) {
+  const isDemoSeedEnabled = process.env.NODE_ENV !== 'production' && process.env.ENABLE_DEMO_SEED === 'true';
+  if (isDemoSeedEnabled && (!fs.existsSync(markerPath) || Object.keys(index).length === 0)) {
     const publicDir = path.join(process.cwd(), 'public');
     for (const spec of CONSTITUENCY_SEED_ASSETS) {
       if (index[spec.id]) continue;

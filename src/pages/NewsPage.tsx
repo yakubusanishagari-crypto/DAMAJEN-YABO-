@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NewsArticle } from '../types';
-import { Calendar, User, Search, ArrowRight, X, Tag, Play } from 'lucide-react';
+import { Calendar, User, Search, ArrowRight, X, Tag, Play, Newspaper } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
 import { resolveMediaThumbnail, getYouTubeEmbedUrl, extractYouTubeId } from '../utils/youtube';
 import { PersistentImg, PersistentVideo } from '../components/PersistentMedia';
@@ -107,7 +107,7 @@ export const NewsPage: React.FC<Props> = ({
             <PersistentImg
               src={resolveMediaThumbnail(featured)}
               alt={featured.title}
-              fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
+              fallbackSrc="/official_logo.png"
               className="w-full h-full object-cover hover:scale-105 transition duration-700"
             />
             <div className={`absolute top-4 ${isRtl ? 'right-4' : 'left-4'}`}>
@@ -153,50 +153,58 @@ export const NewsPage: React.FC<Props> = ({
 
       {/* News Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-        {filteredNews.map((article) => (
-          <div key={article.id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-stone-200 flex flex-col group hover:shadow-xl hover:border-[#C6A15B]/50 transition-all duration-300 hover:-translate-y-1">
-            <div className="relative aspect-[16/10] overflow-hidden bg-stone-100">
-              <PersistentImg
-                src={resolveMediaThumbnail(article)}
-                alt={article.title}
-                fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
-                className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-              />
-              <div className={`absolute top-3 ${isRtl ? 'right-3' : 'left-3'}`}>
-                <span className="bg-[#103C2E] text-white px-3 py-1 rounded-md text-xs font-semibold shadow">
-                  {getCategoryLabel(article.category)}
-                </span>
-              </div>
-              {article.videoUrl && (
-                <div className="absolute inset-0 bg-black/30 flex items-center justify-center group-hover:bg-black/20 transition-colors">
-                  <div className="w-10 h-10 rounded-full bg-[#C6A15B] text-[#09291F] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
-              <div className="space-y-2">
-                <div className="text-xs text-stone-500 flex items-center gap-1 font-medium">
-                  <Calendar className="w-3.5 h-3.5 text-[#C6A15B]" /> {article.date}
-                </div>
-                <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] line-clamp-2 group-hover:text-[#C6A15B] transition-colors leading-snug">
-                  {article.title}
-                </h3>
-                <p className="text-xs text-stone-600 line-clamp-3 leading-relaxed font-light">
-                  {article.excerpt}
-                </p>
-              </div>
-              <button
-                onClick={() => setActiveArticle(article)}
-                className="w-full bg-[#103C2E] hover:bg-[#09291F] active:scale-[0.98] text-white py-2.5 px-4 rounded-xl font-bold text-xs transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer uppercase tracking-wider border border-[#C6A15B]/30"
-              >
-                <span>{t('readMore', currentLang, translations).toUpperCase()}</span> 
-                <ArrowRight className={`w-3.5 h-3.5 text-[#C6A15B] ${isRtl ? 'rotate-180' : ''}`} />
-              </button>
-            </div>
+        {filteredNews.length === 0 ? (
+          <div className="col-span-full py-16 text-center text-stone-500 bg-white rounded-2xl border border-stone-200 space-y-2">
+            <Newspaper className="w-10 h-10 text-stone-300 mx-auto" />
+            <p className="text-lg font-semibold text-[#103C2E]">No news articles published yet.</p>
+            <p className="text-xs text-stone-500">Official constituency press releases and announcements will appear here once published.</p>
           </div>
-        ))}
+        ) : (
+          filteredNews.map((article) => (
+            <div key={article.id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-stone-200 flex flex-col group hover:shadow-xl hover:border-[#C6A15B]/50 transition-all duration-300 hover:-translate-y-1">
+              <div className="relative aspect-[16/10] overflow-hidden bg-stone-100">
+                <PersistentImg
+                  src={resolveMediaThumbnail(article)}
+                  alt={article.title}
+                  fallbackSrc="/official_logo.png"
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                />
+                <div className={`absolute top-3 ${isRtl ? 'right-3' : 'left-3'}`}>
+                  <span className="bg-[#103C2E] text-white px-3 py-1 rounded-md text-xs font-semibold shadow">
+                    {getCategoryLabel(article.category)}
+                  </span>
+                </div>
+                {article.videoUrl && (
+                  <div className="absolute inset-0 bg-black/30 flex items-center justify-center group-hover:bg-black/20 transition-colors">
+                    <div className="w-10 h-10 rounded-full bg-[#C6A15B] text-[#09291F] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
+                <div className="space-y-2">
+                  <div className="text-xs text-stone-500 flex items-center gap-1 font-medium">
+                    <Calendar className="w-3.5 h-3.5 text-[#C6A15B]" /> {article.date}
+                  </div>
+                  <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] line-clamp-2 group-hover:text-[#C6A15B] transition-colors leading-snug">
+                    {article.title}
+                  </h3>
+                  <p className="text-xs text-stone-600 line-clamp-3 leading-relaxed font-light">
+                    {article.excerpt}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setActiveArticle(article)}
+                  className="w-full bg-[#103C2E] hover:bg-[#09291F] active:scale-[0.98] text-white py-2.5 px-4 rounded-xl font-bold text-xs transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer uppercase tracking-wider border border-[#C6A15B]/30"
+                >
+                  <span>{t('readMore', currentLang, translations).toUpperCase()}</span> 
+                  <ArrowRight className={`w-3.5 h-3.5 text-[#C6A15B] ${isRtl ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
       </div>
 
       {/* Article Reader Modal */}
@@ -243,7 +251,7 @@ export const NewsPage: React.FC<Props> = ({
                   <PersistentImg
                     src={resolveMediaThumbnail(activeArticle)}
                     alt={activeArticle.title}
-                    fallbackSrc="https://images.unsplash.com/photo-1541888946425-d0fbb18f764c?auto=format&fit=crop&q=80&w=1000"
+                    fallbackSrc="/official_logo.png"
                     className="w-full h-full object-cover"
                   />
                 )}

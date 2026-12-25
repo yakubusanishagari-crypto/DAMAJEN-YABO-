@@ -34,7 +34,6 @@ import {
   downloadAdminVaultFile,
   fetchAdminStoredUploads,
   fetchAdminUploadAccessToken,
-  rehydrateAllPendingAssets,
   updateAdminStoredUpload,
   uploadLargeFileToVault
 } from '../../utils/apiSync';
@@ -176,7 +175,6 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
   const [editTags, setEditTags] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [browserEstimate, setBrowserEstimate] = useState<StorageEstimateResult | null>(null);
-  const [rehydrating, setRehydrating] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -210,25 +208,6 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
       setSuccessMsg('Browser Persistent Storage lock enabled — IndexedDB binaries are protected against eviction.');
     } else {
       setSuccessMsg('Browser storage persistence requested. Keep assets synced to Server/Cloud for full durability.');
-    }
-  };
-
-  const handleManualResync = async () => {
-    setRehydrating(true);
-    setErrorMsg('');
-    setSuccessMsg('');
-    try {
-      const res = await rehydrateAllPendingAssets();
-      await loadFiles();
-      setSuccessMsg(
-        `Vault resync complete: ${res.synced} local asset${res.synced === 1 ? '' : 's'} synchronized${
-          res.failed > 0 ? ` (${res.failed} pending connectivity)` : ''
-        }.`
-      );
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to re-sync vault assets.');
-    } finally {
-      setRehydrating(false);
     }
   };
 
@@ -595,16 +574,6 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
               <span>Table</span>
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => void handleManualResync()}
-            disabled={rehydrating || loading}
-            className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-[#103C2E] border border-emerald-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
-          >
-            <UploadCloud className={`w-3.5 h-3.5 ${rehydrating ? 'animate-pulse' : ''}`} />
-            <span>{rehydrating ? 'Syncing...' : 'Re-sync Vault'}</span>
-          </button>
 
           <button
             type="button"

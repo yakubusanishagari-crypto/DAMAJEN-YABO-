@@ -7,7 +7,9 @@ import { recordPersistenceError } from './supabaseClient.ts';
 import {
   deleteAdminUserFromSupabase,
   deleteBlockedIpFromSupabase,
+  isSessionRevokedInSupabase,
   isSupabaseDbReady,
+  persistRevokedSessionToSupabase,
   syncAdminUserToSupabase,
   syncAuthAuditLogToSupabase,
   syncBlockedIpToSupabase,
@@ -656,11 +658,19 @@ class AuthEngine {
 
     const effectiveUsers = adminUsersFailed ? this.state.users : mergedUsers;
 
+    const mergedRevoked = Array.from(
+      new Set([
+        ...(Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : []),
+        ...(Array.isArray(remote.revokedSessionIds) ? remote.revokedSessionIds : []),
+      ])
+    ).slice(-500);
+
     this.state = {
       ...this.state,
       users: effectiveUsers,
       auditLogs: !failed.has('auth_audit_logs') && remote.auditLogs.length > 0 ? remote.auditLogs : this.state.auditLogs,
       blockedIps: blockedIpsFailed ? this.state.blockedIps : remote.blockedIps,
+      revokedSessionIds: mergedRevoked,
       bootstrapClaimed:
         (!settingsFailed && remote.bootstrapClaimed) ||
         this.state.bootstrapClaimed ||
@@ -689,9 +699,10 @@ class AuthEngine {
   private loadState(): PersistedAuthState {
     const authStorePath = getAuthStorePath();
     const bundledSeedPath = path.join(process.cwd(), 'data', 'auth-store.json');
+    const allowBundledFallback = !isSupabaseDbReady() && !process.env.VERCEL;
     const sourcePath = fs.existsSync(authStorePath)
       ? authStorePath
-      : fs.existsSync(bundledSeedPath)
+      : allowBundledFallback && fs.existsSync(bundledSeedPath)
       ? bundledSeedPath
       : null;
 
@@ -1575,20 +1586,39 @@ class AuthEngine {
     return { session, user };
   }
 
+  public async isSessionRevokedDistributed(sessionId: string): Promise<boolean> {
+    if (!sessionId) return true;
+    const revokedList = Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : [];
+    if (revokedList.includes(sessionId)) return true;
+    if (isSupabaseDbReady()) {
+      const revokedRemote = await isSessionRevokedInSupabase(sessionId).catch(() => false);
+      if (revokedRemote) {
+        this.state.revokedSessionIds = [...revokedList.slice(-499), sessionId];
+        return true;
+      }
+    }
+    return false;
+  }
+
   public revokeSession(rawToken: string | null, ip?: string): void {
     if (!rawToken) return;
     let sessionId: string | null = null;
+    let expiresAtMs = Date.now() + REMEMBER_SESSION_MAX_MS;
     if (rawToken.startsWith('a1.')) {
-      sessionId = verifyAdminStatelessToken(rawToken)?.sid || null;
+      const claims = verifyAdminStatelessToken(rawToken);
+      sessionId = claims?.sid || null;
+      if (claims?.exp) expiresAtMs = claims.exp;
     } else {
       sessionId = verifySignedToken(rawToken);
     }
     if (!sessionId) return;
     const revoked = Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : [];
     if (!revoked.includes(sessionId)) {
-      this.state.revokedSessionIds = [...revoked.slice(-299), sessionId];
+      this.state.revokedSessionIds = [...revoked.slice(-499), sessionId];
     }
     const ses = this.sessions.get(sessionId);
+    if (ses?.expiresAt) expiresAtMs = ses.expiresAt;
+    this.enqueueSupabaseSync(persistRevokedSessionToSupabase(sessionId, 'admin', expiresAtMs), 'revoked_sessions');
     if (ses) {
       this.sessions.delete(sessionId);
       this.logEvent(ses.email, ses.role, 'Administrator Logged Out', 'SUCCESS', ip || ses.ip, 'Session explicitly terminated.');
@@ -1599,13 +1629,22 @@ class AuthEngine {
 
   public revokeUserSessions(userId: string): void {
     let changed = false;
+    const revoked = Array.isArray(this.state.revokedSessionIds) ? [...this.state.revokedSessionIds] : [];
     for (const [sid, ses] of this.sessions.entries()) {
       if (ses.userId === userId) {
         this.sessions.delete(sid);
+        if (!revoked.includes(sid)) {
+          revoked.push(sid);
+        }
+        this.enqueueSupabaseSync(
+          persistRevokedSessionToSupabase(sid, 'admin', ses.expiresAt || Date.now() + REMEMBER_SESSION_MAX_MS),
+          'revoked_sessions'
+        );
         changed = true;
       }
     }
     if (changed) {
+      this.state.revokedSessionIds = revoked.slice(-500);
       this.saveState();
     }
   }
@@ -1761,6 +1800,14 @@ class AuthEngine {
         if (sid === actor.id) {
           return { ok: false, status: 400, error: 'Use Log Out to close your current active session.' };
         }
+        const revoked = Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : [];
+        if (!revoked.includes(sid)) {
+          this.state.revokedSessionIds = [...revoked.slice(-499), sid];
+        }
+        this.enqueueSupabaseSync(
+          persistRevokedSessionToSupabase(sid, 'admin', ses.expiresAt || Date.now() + REMEMBER_SESSION_MAX_MS),
+          'revoked_sessions'
+        );
         this.sessions.delete(sid);
         this.saveState();
         this.logEvent(
@@ -2000,7 +2047,7 @@ export function requireAdminAuth(options: { allowPreChange?: boolean; allowedRol
     await authEngine.ensureFreshFromDatabase().catch(() => undefined);
 
     const { session, user, reason } = authEngine.resolveSessionFromToken(token);
-    if (!session || !user) {
+    if (!session || !user || (await authEngine.isSessionRevokedDistributed(session.id))) {
       if (source === 'cookie') {
         clearSessionCookie(res, req);
       }

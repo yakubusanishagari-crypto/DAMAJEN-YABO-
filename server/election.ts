@@ -2,7 +2,6 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type express from 'express';
-import { INITIAL_AGENTS, MASTER_CAMPAIGN_KEY } from '../src/data/initialAgents.ts';
 import type {
   AgentIncidentReport,
   ElectionReport,
@@ -26,16 +25,22 @@ import { buildAgentIdCardPdf, buildElectionAnalyticsPdf } from './pdfGenerator.t
 import { storageBackend } from './storageBackend.ts';
 import {
   extractSupabaseFailureDetail,
+  isSupabaseAdminConfigured,
   isSupabaseConfigured,
+  supabaseAdminCreateAuthUserStrict,
   supabaseAdminEnsureAuthUser,
   supabaseAuthSignInPassword,
+  supabaseGetAuthUserByAccessToken,
+  supabaseSendPasswordRecoveryEmail,
+  supabaseUpdateUserPasswordByToken,
   type SupabaseFailureDetail,
 } from './supabaseClient.ts';
 import {
   deleteAgentFromSupabase,
+  isSessionRevokedInSupabase,
   isSupabaseDbReady,
   loadElectionStateFromSupabase,
-  pushFullElectionStateToSupabase,
+  persistRevokedSessionToSupabase,
   syncAgentIdCardToSupabase,
   syncAgentToSupabase,
   syncCandidateVoteScoresToSupabase,
@@ -51,13 +56,13 @@ import {
 } from './supabaseDb.ts';
 import { loadStoredUpload, registerCloudBackedUpload, saveValidatedUpload } from './uploads.ts';
 import {
-  adminCreateAgentSchema,
-  adminRehydrateElectionSchema,
-  adminResetAgentPasswordSchema,
+  adminReviewAgentApplicationSchema,
   adminReviewDecisionSchema,
+  agentForgotPasswordSchema,
   agentIdEnrollmentSchema,
   agentIncidentSchema,
   agentLoginSchema,
+  agentResetPasswordConfirmSchema,
   agentSelfRegisterSchema,
   ec8aUploadSchema,
   electionReportSubmitSchema,
@@ -145,6 +150,7 @@ export interface StoredAgentRecord extends PollingUnitAgentLink {
   passwordUpdatedAt?: string;
   ownerUid?: string;
   electionId?: string;
+  authLoginEmail?: string;
   updatedAt?: string;
 }
 
@@ -283,9 +289,12 @@ export interface ElectionDatabaseState {
   storedUploads: Record<string, any>;
 }
 
-// ==================== INITIAL MASTER SEED DATA ====================
+// ==================== AUTHORITATIVE EMPTY STATE ====================
 
-function createInitialSeedState(): ElectionDatabaseState {
+function createStructuralCatalog(): Pick<
+  ElectionDatabaseState,
+  'elections' | 'politicalParties' | 'candidates' | 'lgas' | 'wards'
+> {
   const nowIso = new Date().toISOString();
 
   const elections: ElectionRecord[] = [
@@ -377,249 +386,45 @@ function createInitialSeedState(): ElectionDatabaseState {
     })),
   ];
 
-  const agents: StoredAgentRecord[] = INITIAL_AGENTS.map((ag) => {
-    const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = hashPassword(ag.password || 'DANMAJE2026', salt);
-    return {
-      ...ag,
-      passwordHash,
-      passwordSalt: salt,
-      password: '', // never persist plaintext passwords on disk once hashed
-      partyName: ag.partyName || 'APC',
-      designation: ag.designation || 'Polling Unit Agent',
-      idCardStatus: ag.idCardStatus || 'NOT_ENROLLED',
-      electionId: 'elec-2026-yabo-shagari',
-      updatedAt: nowIso,
-    };
-  });
+  return { elections, politicalParties, candidates, lgas, wards };
+}
 
-  const pollingUnits: PollingUnitRecord[] = agents.map((ag, idx) => ({
-    id: `pu-${idx + 1}`,
-    lgaId: ag.localGovernment.toLowerCase().includes('shagari') ? 'lga-shagari' : 'lga-yabo',
-    wardId: wards.find(w => w.name.toLowerCase() === (ag.ward || '').toLowerCase())?.id || 'ward-yabo-1',
-    lgaName: ag.localGovernment,
-    wardName: ag.ward || ag.wardName || 'Yabo Central Ward',
-    name: ag.pollingUnitName,
-    code: ag.pollingUnitCode || `01/05/00/${String(idx + 1).padStart(3, '0')}`,
-    registeredVoters: 1100,
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  }));
-
-  const agentAssignments: AgentAssignmentRecord[] = agents.map((ag, idx) => ({
-    id: `assign-${ag.id}`,
-    agentId: ag.id,
-    electionId: 'elec-2026-yabo-shagari',
-    lgaId: ag.localGovernment.toLowerCase().includes('shagari') ? 'lga-shagari' : 'lga-yabo',
-    wardId: wards.find(w => w.name.toLowerCase() === (ag.ward || '').toLowerCase())?.id || 'ward-yabo-1',
-    pollingUnitId: pollingUnits[idx]?.id || `pu-${idx + 1}`,
-    status: 'ACTIVE',
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  }));
-
-  const initialReports: ElectionReport[] = [
-    {
-      id: 'rep-1',
-      linkId: 'yabo-central-001',
-      agentName: 'Aliyu Dan-Yabo',
-      ward: 'Yabo Central Ward',
-      localGovernment: 'Yabo',
-      pollingUnitName: 'Town Hall Polling Unit 001',
-      pollingUnitCode: '01/05/02/001',
-      phone: '+234 803 456 7890',
-      totalRegisteredVoters: 1250,
-      totalAccreditedVoters: 780,
-      totalValidVotes: 760,
-      rejectedVotes: 20,
-      danmajeVotes: 495,
-      danmajePartyName: 'APC',
-      opponentVotes: 240,
-      opponentPartyName: 'PDP',
-      otherPartyVotes: 25,
-      otherPartyName: 'Other Parties',
-      notes: 'Peaceful voting process. High turnout recorded. All party agents present during count.',
-      verificationStatus: 'VERIFIED',
-      submittedAt: '2026-10-18 15:30',
-    },
-    {
-      id: 'rep-2',
-      linkId: 'yabo-central-002',
-      agentName: 'Sani Shehu',
-      ward: 'Yabo Central Ward',
-      localGovernment: 'Yabo',
-      pollingUnitName: 'Primary School Gate PU 002',
-      pollingUnitCode: '01/05/02/002',
-      phone: '+234 802 333 4455',
-      totalRegisteredVoters: 980,
-      totalAccreditedVoters: 620,
-      totalValidVotes: 610,
-      rejectedVotes: 10,
-      danmajeVotes: 380,
-      danmajePartyName: 'APC',
-      opponentVotes: 200,
-      opponentPartyName: 'PDP',
-      otherPartyVotes: 30,
-      otherPartyName: 'Other Parties',
-      notes: 'Smooth exercise. Zero incident reported.',
-      verificationStatus: 'VERIFIED',
-      submittedAt: '2026-10-18 16:05',
-    },
-    {
-      id: 'rep-3',
-      linkId: 'kuchi-001',
-      agentName: 'Musa Garba Kuchi',
-      ward: 'Kuchi Ward',
-      localGovernment: 'Yabo',
-      pollingUnitName: 'Market Square PU 001',
-      pollingUnitCode: '01/05/01/001',
-      phone: '+234 805 111 2233',
-      totalRegisteredVoters: 1400,
-      totalAccreditedVoters: 890,
-      totalValidVotes: 875,
-      rejectedVotes: 15,
-      danmajeVotes: 560,
-      danmajePartyName: 'APC',
-      opponentVotes: 285,
-      opponentPartyName: 'PDP',
-      otherPartyVotes: 30,
-      otherPartyName: 'Other Parties',
-      notes: 'Voters came out en masse. Result signed by INEC official and all agents.',
-      verificationStatus: 'VERIFIED',
-      submittedAt: '2026-10-18 16:40',
-    },
-    {
-      id: 'rep-4',
-      linkId: 'shagari-south-001',
-      agentName: 'Garba Shagari',
-      ward: 'Shagari South Ward',
-      localGovernment: 'Shagari',
-      pollingUnitName: 'Magajin Gari Open Space',
-      pollingUnitCode: '01/06/01/001',
-      phone: '+234 803 999 1122',
-      totalRegisteredVoters: 1100,
-      totalAccreditedVoters: 700,
-      totalValidVotes: 685,
-      rejectedVotes: 15,
-      danmajeVotes: 430,
-      danmajePartyName: 'APC',
-      opponentVotes: 225,
-      opponentPartyName: 'PDP',
-      otherPartyVotes: 30,
-      otherPartyName: 'Other Parties',
-      notes: 'Collation completed successfully. Hon. Umar Yusuf leads comfortably.',
-      verificationStatus: 'VERIFIED',
-      submittedAt: '2026-10-18 17:10',
-    },
-  ];
-
-  const candidateVoteScores: CandidateVoteScoreRecord[] = initialReports.flatMap((rep) => [
-    {
-      id: `score-${rep.id}-danmaje`,
-      reportId: rep.id,
-      electionId: 'elec-2026-yabo-shagari',
-      candidateId: 'cand-danmaje',
-      partyCode: rep.danmajePartyName || 'APC',
-      votes: rep.danmajeVotes,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: `score-${rep.id}-opponent`,
-      reportId: rep.id,
-      electionId: 'elec-2026-yabo-shagari',
-      candidateId: 'cand-opponent',
-      partyCode: rep.opponentPartyName || 'PDP',
-      votes: rep.opponentVotes,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-    {
-      id: `score-${rep.id}-others`,
-      reportId: rep.id,
-      electionId: 'elec-2026-yabo-shagari',
-      candidateId: 'cand-others',
-      partyCode: 'OTHERS',
-      votes: rep.otherPartyVotes || 0,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    },
-  ]);
-
+function createEmptyElectionState(): ElectionDatabaseState {
+  const catalog = createStructuralCatalog();
   return {
-    elections,
-    politicalParties,
-    candidates,
-    lgas,
-    wards,
-    pollingUnits,
-    agents,
-    agentAssignments,
+    ...catalog,
+    pollingUnits: [],
+    agents: [],
+    agentAssignments: [],
     agentIdCards: [],
-    electionReports: initialReports,
-    candidateVoteScores,
+    electionReports: [],
+    candidateVoteScores: [],
     ec8aDocuments: [],
     electionIncidents: [],
     notifications: [],
     verificationRecords: [],
-    auditLogs: [
-      {
-        id: `eaud_${Date.now().toString(36)}`,
-        actorEmail: 'system@danmayeyabo.gov.ng',
-        actorRole: 'System',
-        action: 'Election Database Initialized',
-        entityType: 'system',
-        entityId: 'elec-2026-yabo-shagari',
-        status: 'SUCCESS',
-        ip: '127.0.0.1',
-        details: 'Initialized 17-collection constituency election and agent registry schema.',
-        createdAt: nowIso,
-      },
-    ],
+    auditLogs: [],
     agentSessions: [],
     revokedSessionIds: [],
     storedUploads: {},
   };
 }
 
-// ==================== CRYPTOGRAPHIC & CREDENTIAL HELPERS ====================
+// ==================== CRYPTOGRAPHIC & IDENTIFIER HELPERS ====================
 
-function generateUniqueAgentToken(ward: string, agents: StoredAgentRecord[]): string {
-  const cleanWard = ward.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pu';
+function generateUniqueAgentToken(wardOrUsername: string, agents: StoredAgentRecord[]): string {
+  const cleanBase = wardOrUsername.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent';
   const taken = new Set(
     agents.flatMap((a) => [String(a.token || '').toLowerCase(), String(a.uniqueToken || '').toLowerCase()]).filter(Boolean)
   );
   for (let attempt = 0; attempt < 16; attempt++) {
     const suffixLen = attempt < 8 ? 2 : 3;
-    const candidate = `${cleanWard}-${crypto.randomBytes(suffixLen).toString('hex')}`;
+    const candidate = `${cleanBase}-${crypto.randomBytes(suffixLen).toString('hex')}`;
     if (!taken.has(candidate.toLowerCase())) {
       return candidate;
     }
   }
-  return `${cleanWard}-${Date.now().toString(36).slice(-4)}${crypto.randomBytes(1).toString('hex')}`;
-}
-
-function generateStrongAgentPassword(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = crypto.randomBytes(8);
-  let p1 = '';
-  let p2 = '';
-  for (let i = 0; i < 4; i++) {
-    p1 += alphabet[bytes[i] % alphabet.length];
-    p2 += alphabet[bytes[i + 4] % alphabet.length];
-  }
-  return `DMJ-${p1}-${p2}`;
-}
-
-function generateUniquePollingUnitCode(lga: string, agents: StoredAgentRecord[]): string {
-  const prefix = lga.toLowerCase().includes('shagari') ? 'SHG' : 'YAB';
-  const taken = new Set(agents.map((a) => String(a.pollingUnitCode || '').toUpperCase()));
-  for (let attempt = 0; attempt < 25; attempt++) {
-    const num = String((crypto.randomBytes(2).readUInt16BE(0) % 899) + 100);
-    const code = `${prefix}/PU/${num}`;
-    if (!taken.has(code)) return code;
-  }
-  return `${prefix}/PU/${Date.now().toString().slice(-4)}`;
+  return `${cleanBase}-${Date.now().toString(36).slice(-4)}${crypto.randomBytes(1).toString('hex')}`;
 }
 
 // ==================== INTERNAL STORE MANAGER ====================
@@ -707,21 +512,9 @@ export class ElectionBackendStore {
     remote: Partial<ElectionDatabaseState> & { failedTables?: string[] }
   ): Promise<void> {
     const failedTables = remote.failedTables || [];
-    const hasSeededMaster =
-      (Array.isArray(remote.agents) && remote.agents.length > 0) ||
-      (Array.isArray(remote.electionReports) && remote.electionReports.length > 0) ||
-      (Array.isArray(remote.elections) &&
-        remote.elections.length > 0 &&
-        Array.isArray(remote.lgas) &&
-        remote.lgas.length > 0);
-
-    if (!hasSeededMaster && failedTables.length === 0) {
-      await pushFullElectionStateToSupabase(this.state, { onlyInsertMissing: true });
-      return;
-    }
 
     const failedSet = new Set(failedTables);
-    const seed = createInitialSeedState();
+    const catalog = createStructuralCatalog();
     const agentsList = Array.isArray(remote.agents) ? remote.agents : [];
     const cardsList = Array.isArray(remote.agentIdCards) ? remote.agentIdCards : [];
     const cardsByAgentId = new Map(cardsList.map((c) => [c.agentId, c]));
@@ -770,63 +563,54 @@ export class ElectionBackendStore {
       };
     });
 
-    const mergeById = <T extends { id: string }>(localList: T[], remoteList: T[]): T[] => {
-      const map = new Map<string, T>();
-      for (const item of remoteList) map.set(item.id, item);
-      for (const item of localList) {
-        if (!map.has(item.id)) {
-          map.set(item.id, item);
-        }
-      }
-      return Array.from(map.values());
-    };
-
     this.state = {
       ...this.state,
       elections: failedSet.has('elections')
         ? this.state.elections
         : remote.elections && remote.elections.length > 0
           ? remote.elections
-          : seed.elections,
+          : catalog.elections,
       politicalParties: failedSet.has('political_parties')
         ? this.state.politicalParties
         : remote.politicalParties && remote.politicalParties.length > 0
           ? remote.politicalParties
-          : seed.politicalParties,
+          : catalog.politicalParties,
       candidates: failedSet.has('candidates')
         ? this.state.candidates
         : remote.candidates && remote.candidates.length > 0
           ? remote.candidates
-          : seed.candidates,
+          : catalog.candidates,
       lgas: failedSet.has('lgas')
         ? this.state.lgas
         : remote.lgas && remote.lgas.length > 0
           ? remote.lgas
-          : seed.lgas,
+          : catalog.lgas,
       wards: failedSet.has('wards')
         ? this.state.wards
         : remote.wards && remote.wards.length > 0
           ? remote.wards
-          : seed.wards,
-      pollingUnits: failedSet.has('polling_units')
-        ? this.state.pollingUnits
-        : remote.pollingUnits && remote.pollingUnits.length > 0
-          ? remote.pollingUnits
-          : seed.pollingUnits,
-      agents: failedSet.has('polling_unit_agents') ? this.state.agents : mergeById(this.state.agents, enrichedAgents),
-      agentAssignments: failedSet.has('agent_assignments')
-        ? this.state.agentAssignments
-        : remote.agentAssignments && remote.agentAssignments.length > 0
-          ? remote.agentAssignments
-          : seed.agentAssignments,
-      agentIdCards: failedSet.has('agent_id_cards') ? this.state.agentIdCards : mergeById(this.state.agentIdCards, cardsList),
-      electionReports: failedSet.has('election_reports') ? this.state.electionReports : mergeById(this.state.electionReports, remote.electionReports || []),
-      candidateVoteScores: failedSet.has('candidate_vote_scores') ? this.state.candidateVoteScores : mergeById(this.state.candidateVoteScores, remote.candidateVoteScores || []),
-      ec8aDocuments: failedSet.has('ec8a_documents') ? this.state.ec8aDocuments : mergeById(this.state.ec8aDocuments, remote.ec8aDocuments || []),
-      electionIncidents: failedSet.has('election_incidents') ? this.state.electionIncidents : mergeById(this.state.electionIncidents, enrichedIncidents),
-      notifications: failedSet.has('notifications') ? this.state.notifications : mergeById(this.state.notifications, remote.notifications || []),
-      verificationRecords: failedSet.has('verification_records') ? this.state.verificationRecords : mergeById(this.state.verificationRecords, remote.verificationRecords || []),
-      auditLogs: failedSet.has('election_audit_logs') ? this.state.auditLogs : mergeById(this.state.auditLogs, remote.auditLogs || []),
+          : catalog.wards,
+      pollingUnits: failedSet.has('polling_units') ? this.state.pollingUnits : remote.pollingUnits || [],
+      agents: failedSet.has('polling_unit_agents') ? this.state.agents : enrichedAgents,
+      agentAssignments: failedSet.has('agent_assignments') ? this.state.agentAssignments : remote.agentAssignments || [],
+      agentIdCards: failedSet.has('agent_id_cards') ? this.state.agentIdCards : cardsList,
+      electionReports: failedSet.has('election_reports') ? this.state.electionReports : remote.electionReports || [],
+      candidateVoteScores: failedSet.has('candidate_vote_scores')
+        ? this.state.candidateVoteScores
+        : remote.candidateVoteScores || [],
+      ec8aDocuments: failedSet.has('ec8a_documents') ? this.state.ec8aDocuments : remote.ec8aDocuments || [],
+      electionIncidents: failedSet.has('election_incidents') ? this.state.electionIncidents : enrichedIncidents,
+      notifications: failedSet.has('notifications') ? this.state.notifications : remote.notifications || [],
+      verificationRecords: failedSet.has('verification_records')
+        ? this.state.verificationRecords
+        : remote.verificationRecords || [],
+      auditLogs: failedSet.has('election_audit_logs') ? this.state.auditLogs : remote.auditLogs || [],
+      revokedSessionIds: Array.from(
+        new Set([
+          ...(Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : []),
+          ...(Array.isArray(remote.revokedSessionIds) ? remote.revokedSessionIds : []),
+        ])
+      ).slice(-500),
     };
     this.saveState();
   }
@@ -836,37 +620,47 @@ export class ElectionBackendStore {
   }
 
   private loadState(): ElectionDatabaseState {
-    const seed = createInitialSeedState();
+    const emptyBase = createEmptyElectionState();
+    if (process.env.VERCEL && isSupabaseDbReady()) {
+      return emptyBase;
+    }
     const storePath = getElectionStorePath();
+    const allowBundledFallback = !isSupabaseDbReady() && !process.env.VERCEL;
     const bundledSeedPath = path.join(process.cwd(), 'data', 'election-store.json');
     const sourcePath = fs.existsSync(storePath)
       ? storePath
-      : fs.existsSync(bundledSeedPath)
+      : allowBundledFallback && fs.existsSync(bundledSeedPath)
         ? bundledSeedPath
         : null;
     try {
       if (sourcePath) {
         const raw = fs.readFileSync(sourcePath, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<ElectionDatabaseState>;
-        const hydrated = {
-          ...seed,
+        const hydrated: ElectionDatabaseState = {
+          ...emptyBase,
           ...parsed,
-          elections: Array.isArray(parsed.elections) && parsed.elections.length > 0 ? parsed.elections : seed.elections,
-          politicalParties: Array.isArray(parsed.politicalParties) && parsed.politicalParties.length > 0 ? parsed.politicalParties : seed.politicalParties,
-          candidates: Array.isArray(parsed.candidates) && parsed.candidates.length > 0 ? parsed.candidates : seed.candidates,
-          lgas: Array.isArray(parsed.lgas) && parsed.lgas.length > 0 ? parsed.lgas : seed.lgas,
-          wards: Array.isArray(parsed.wards) && parsed.wards.length > 0 ? parsed.wards : seed.wards,
-          pollingUnits: Array.isArray(parsed.pollingUnits) && parsed.pollingUnits.length > 0 ? parsed.pollingUnits : seed.pollingUnits,
-          agents: Array.isArray(parsed.agents) && parsed.agents.length > 0 ? parsed.agents : seed.agents,
-          agentAssignments: Array.isArray(parsed.agentAssignments) ? parsed.agentAssignments : seed.agentAssignments,
+          elections: Array.isArray(parsed.elections) && parsed.elections.length > 0 ? parsed.elections : emptyBase.elections,
+          politicalParties:
+            Array.isArray(parsed.politicalParties) && parsed.politicalParties.length > 0
+              ? parsed.politicalParties
+              : emptyBase.politicalParties,
+          candidates:
+            Array.isArray(parsed.candidates) && parsed.candidates.length > 0 ? parsed.candidates : emptyBase.candidates,
+          lgas: Array.isArray(parsed.lgas) && parsed.lgas.length > 0 ? parsed.lgas : emptyBase.lgas,
+          wards: Array.isArray(parsed.wards) && parsed.wards.length > 0 ? parsed.wards : emptyBase.wards,
+          pollingUnits: Array.isArray(parsed.pollingUnits) ? parsed.pollingUnits : emptyBase.pollingUnits,
+          agents: Array.isArray(parsed.agents) ? parsed.agents : emptyBase.agents,
+          agentAssignments: Array.isArray(parsed.agentAssignments) ? parsed.agentAssignments : emptyBase.agentAssignments,
           agentIdCards: Array.isArray(parsed.agentIdCards) ? parsed.agentIdCards : [],
-          electionReports: Array.isArray(parsed.electionReports) ? parsed.electionReports : seed.electionReports,
-          candidateVoteScores: Array.isArray(parsed.candidateVoteScores) ? parsed.candidateVoteScores : seed.candidateVoteScores,
+          electionReports: Array.isArray(parsed.electionReports) ? parsed.electionReports : emptyBase.electionReports,
+          candidateVoteScores: Array.isArray(parsed.candidateVoteScores)
+            ? parsed.candidateVoteScores
+            : emptyBase.candidateVoteScores,
           ec8aDocuments: Array.isArray(parsed.ec8aDocuments) ? parsed.ec8aDocuments : [],
           electionIncidents: Array.isArray(parsed.electionIncidents) ? parsed.electionIncidents : [],
           notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
           verificationRecords: Array.isArray(parsed.verificationRecords) ? parsed.verificationRecords : [],
-          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : seed.auditLogs,
+          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : emptyBase.auditLogs,
           agentSessions: Array.isArray(parsed.agentSessions) ? parsed.agentSessions : [],
           revokedSessionIds: Array.isArray(parsed.revokedSessionIds) ? parsed.revokedSessionIds : [],
           storedUploads: parsed.storedUploads && typeof parsed.storedUploads === 'object' ? parsed.storedUploads : {},
@@ -877,10 +671,10 @@ export class ElectionBackendStore {
         return hydrated;
       }
     } catch {
-      // Fallback to seed state
+      // Fallback to authoritative empty base state
     }
-    this.saveState(seed);
-    return seed;
+    this.saveState(emptyBase);
+    return emptyBase;
   }
 
   public saveState(targetState = this.state): void {
@@ -1035,15 +829,32 @@ export class ElectionBackendStore {
     return { token: statelessToken, session };
   }
 
-  public revokeAgentSession(sessionId: string): void {
+  public async isAgentSessionRevokedDistributed(sessionId: string): Promise<boolean> {
+    if (!sessionId) return true;
+    const revokedList = Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : [];
+    if (revokedList.includes(sessionId)) return true;
+    if (isSupabaseDbReady()) {
+      const revokedRemote = await isSessionRevokedInSupabase(sessionId).catch(() => false);
+      if (revokedRemote) {
+        this.state.revokedSessionIds = [...revokedList.slice(-499), sessionId];
+        return true;
+      }
+    }
+    return false;
+  }
+
+  public revokeAgentSession(sessionId: string, expiresAtMs?: number): void {
     const now = Date.now();
+    const target = this.state.agentSessions.find((s) => s.id === sessionId);
+    const expiry = expiresAtMs || target?.expiresAt || now + 24 * 60 * 60 * 1000;
     this.state.agentSessions = this.state.agentSessions.filter((s) => s.id !== sessionId);
     const revoked = Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : [];
     if (!revoked.includes(sessionId)) {
-      this.state.revokedSessionIds = [...revoked.slice(-400), sessionId];
+      this.state.revokedSessionIds = [...revoked.slice(-499), sessionId];
     }
     this.state.agentSessions = this.state.agentSessions.filter((s) => s.expiresAt > now);
     this.saveState();
+    this.enqueueSupabaseSync(persistRevokedSessionToSupabase(sessionId, 'agent', expiry));
   }
 
   public resolveAgentSession(req: express.Request): { session: AgentSessionRecord | null; agent: StoredAgentRecord | null } {
@@ -1174,6 +985,17 @@ export async function ensureElectionFreshFromSupabase(): Promise<void> {
       try {
         const remote = await loadElectionStateFromSupabase();
         await electionStore.hydrateFromSupabase(remote);
+        const criticalTables = [
+          'polling_unit_agents',
+          'election_reports',
+          'ec8a_documents',
+          'agent_id_cards',
+          'election_incidents',
+        ];
+        const failedCritical = (remote.failedTables || []).filter((t) => criticalTables.includes(t));
+        if (failedCritical.length > 0) {
+          throw new Error(`Supabase read failure on table(s): ${failedCritical.join(', ')}`);
+        }
       } finally {
         inFlightElectionRefresh = null;
       }
@@ -1183,19 +1005,26 @@ export async function ensureElectionFreshFromSupabase(): Promise<void> {
 }
 
 async function requireAgentAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
-  await ensureElectionFreshFromSupabase().catch(() => undefined);
+  try {
+    await ensureElectionFreshFromSupabase();
+  } catch (err: any) {
+    return res.status(503).json({
+      error: err?.message || 'Unable to verify agent records against database.',
+      code: 'DATABASE_UNAVAILABLE',
+    });
+  }
   let resolved = electionStore.resolveAgentSession(req);
   if ((!resolved.session || !resolved.agent) && storageBackend.isRemoteEnabled()) {
     await storageBackend.refreshStateNow('election-store.json').catch(() => false);
     resolved = electionStore.resolveAgentSession(req);
   }
-  if (!resolved.session || !resolved.agent) {
+  if (!resolved.session || !resolved.agent || (await electionStore.isAgentSessionRevokedDistributed(resolved.session.id))) {
     return res.status(401).json({
       error: 'Agent session required. Please log in with your Polling Unit Agent credentials.',
       code: 'AGENT_UNAUTHENTICATED',
     });
   }
-  if (resolved.agent.status === 'REVOKED' || resolved.agent.status === 'SUSPENDED') {
+  if (resolved.agent.status === 'REVOKED' || resolved.agent.status === 'SUSPENDED' || resolved.agent.status === 'REJECTED') {
     return res.status(403).json({
       error: `Your agent accreditation is currently ${resolved.agent.status}. Contact Central Election Command.`,
       code: 'AGENT_REVOKED',
@@ -1209,8 +1038,17 @@ async function provisionAgentSupabaseSession(agent: StoredAgentRecord, plainPass
   if (!isSupabaseConfigured()) return null;
   const adminEmails = new Set(authEngine.listUsers().map(u => u.email.trim().toLowerCase()));
   const agentEmailLower = (agent.email || '').trim().toLowerCase();
-  const isColliding = agentEmailLower && adminEmails.has(agentEmailLower);
-  const loginEmail = (isColliding || !agent.email ? `${agent.id}@agents.danmajeyabo.local` : agent.email).trim().toLowerCase();
+  const isColliding = Boolean(
+    agentEmailLower && (
+      adminEmails.has(agentEmailLower) ||
+      (agentEmailLower === 'yakubusanishagari@gmail.com' && agent.id !== 'ag-mxyk9nco') ||
+      electionStore.state.agents.some((other) => other.id !== agent.id && (other.email || '').trim().toLowerCase() === agentEmailLower)
+    )
+  );
+  const loginEmail = (
+    agent.authLoginEmail ||
+    (isColliding || !agent.email ? `${agent.id}@agents.danmajeyabo.local` : agent.email)
+  ).trim().toLowerCase();
   const effectivePwd = plainPassword || decryptAdminSecret(agent.encryptedPassword) || agent.password;
   if (!effectivePwd) return null;
   try {
@@ -1234,7 +1072,14 @@ export function mountElectionRoutes(app: express.Application) {
 
   // 1. Public Master Catalog (Elections, Parties, Candidates, LGAs, Wards, Polling Units, Non-PII Assigned PU Tokens)
   app.get('/api/election/master', async (_req, res) => {
-    await ensureElectionFreshFromSupabase().catch(() => undefined);
+    try {
+      await ensureElectionFreshFromSupabase();
+    } catch (err: any) {
+      return res.status(503).json({
+        error: err?.message || 'Unable to load election catalog from database.',
+        code: 'DATABASE_UNAVAILABLE',
+      });
+    }
     return res.json({
       elections: electionStore.state.elections,
       politicalParties: electionStore.state.politicalParties,
@@ -1325,7 +1170,7 @@ export function mountElectionRoutes(app: express.Application) {
     });
   });
 
-  // 3. Agent Self-Registration (Pending Admin Approval)
+  // 3. Public Agent Registration (Username + Email + Supabase Auth, Pending Admin Review)
   app.post('/api/agents/register', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'agent-register', 10, 15 * 60 * 1000);
@@ -1346,46 +1191,97 @@ export function mountElectionRoutes(app: express.Application) {
     }
 
     const d = parsed.data;
-    const normPhone = d.phone.replace(/\D/g, '').slice(-10);
-    const duplicate = electionStore.state.agents.find(
-      (a) => a.phone.replace(/\D/g, '').slice(-10) === normPhone
+    const normUsername = d.username.trim().toLowerCase();
+    const normEmail = d.email.trim().toLowerCase();
+    const normPhone = (d.phone || '').replace(/\D/g, '').slice(-10);
+
+    const duplicateUsername = electionStore.state.agents.find(
+      (a) => (a.username || '').trim().toLowerCase() === normUsername
     );
-    if (duplicate) {
+    if (duplicateUsername) {
       return res.status(409).json({
-        error: 'An agent account with this phone number already exists. Please sign in with your assigned token.',
+        error: 'That username is already taken. Please choose a different unique username.',
+        code: 'USERNAME_TAKEN',
       });
     }
 
-    const token = generateUniqueAgentToken(d.ward, electionStore.state.agents);
+    const adminEmails = new Set(authEngine.listUsers().map((u) => u.email.trim().toLowerCase()));
+    const duplicateEmail =
+      adminEmails.has(normEmail) ||
+      electionStore.state.agents.some(
+        (a) =>
+          (a.email || '').trim().toLowerCase() === normEmail ||
+          (a.authLoginEmail || '').trim().toLowerCase() === normEmail
+      );
+    if (duplicateEmail) {
+      return res.status(409).json({
+        error: 'An account with this email address already exists. Please sign in or use Forgot Password.',
+        code: 'EMAIL_TAKEN',
+      });
+    }
+
+    if (normPhone.length >= 7) {
+      const duplicatePhone = electionStore.state.agents.find(
+        (a) => (a.phone || '').replace(/\D/g, '').slice(-10) === normPhone
+      );
+      if (duplicatePhone) {
+        return res.status(409).json({
+          error: 'An agent account with this phone number already exists.',
+          code: 'PHONE_TAKEN',
+        });
+      }
+    }
+
     const plainPassword = normalizeCredentialInput(d.password);
     const salt = crypto.randomBytes(16).toString('hex');
     const passwordHash = hashPassword(plainPassword, salt);
-    const encryptedPassword = encryptAdminSecret(plainPassword);
     const nowDisplay = new Date().toLocaleString();
     const nowIso = new Date().toISOString();
     const id = `ag-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
+    const internalToken = generateUniqueAgentToken(normUsername, electionStore.state.agents);
+
+    let ownerUid: string | undefined;
+    let supabaseSession: Awaited<ReturnType<typeof supabaseAuthSignInPassword>> = null;
+    if (isSupabaseAdminConfigured()) {
+      const authCreated = await supabaseAdminCreateAuthUserStrict({
+        email: normEmail,
+        password: plainPassword,
+        fullName: d.fullName,
+        role: 'ELECTION_AGENT',
+      });
+      if (!authCreated.ok) {
+        return res.status(authCreated.exists ? 409 : 502).json({
+          error: authCreated.error,
+          code: authCreated.exists ? 'AUTH_EMAIL_EXISTS' : 'AUTH_CREATE_FAILED',
+        });
+      }
+      ownerUid = authCreated.id;
+      supabaseSession = await supabaseAuthSignInPassword(normEmail, plainPassword);
+    }
 
     const newAgent: StoredAgentRecord = {
       id,
-      uniqueToken: token,
-      token,
+      uniqueToken: internalToken,
+      token: internalToken,
+      username: normUsername,
       password: '',
       passwordHash,
       passwordSalt: salt,
-      encryptedPassword,
       passwordUpdatedAt: nowIso,
+      ownerUid,
       agentName: d.fullName,
       fullName: d.fullName,
       gender: d.gender,
-      phone: d.phone,
-      email: d.email || undefined,
+      phone: (d.phone || '').trim(),
+      email: normEmail,
+      authLoginEmail: normEmail,
       localGovernment: d.localGovernment,
       ward: d.ward,
       wardName: d.ward,
       pollingUnitName: d.pollingUnitName,
-      pollingUnitCode: d.pollingUnitCode,
-      partyName: d.partyName.toUpperCase(),
-      designation: d.designation,
+      pollingUnitCode: (d.pollingUnitCode || '').trim(),
+      partyName: (d.partyName || 'APC').toUpperCase(),
+      designation: d.designation || 'Polling Unit Agent',
       residentialAddress: d.residentialAddress,
       status: 'PENDING',
       isUsed: false,
@@ -1407,31 +1303,6 @@ export function mountElectionRoutes(app: express.Application) {
       updatedAt: nowIso,
     };
 
-    const supabaseSession = await provisionAgentSupabaseSession(newAgent, plainPassword);
-    electionStore.state.agents.unshift(newAgent);
-    electionStore.state.agentAssignments.unshift(assignment);
-    electionStore.saveState();
-
-    electionStore.pushNotification({
-      recipientId: 'admin',
-      recipientRole: 'ADMIN',
-      title: 'New Agent Registration',
-      message: `${d.fullName} registered for ${d.pollingUnitName} (${d.ward}, ${d.localGovernment}) and awaits verification.`,
-      category: 'AGENT_REGISTRATION',
-    });
-
-    electionStore.logAudit({
-      actorEmail: d.email || d.phone,
-      actorRole: 'Agent',
-      action: 'Agent Self-Registered',
-      entityType: 'agent',
-      entityId: id,
-      status: 'SUCCESS',
-      ip,
-      details: `Registered ${d.fullName} for ${d.pollingUnitName} (${token}).`,
-    });
-
-    const { token: sessionToken } = electionStore.createAgentSession(newAgent, ip);
     try {
       await syncAgentToSupabase(newAgent, assignment);
       await electionStore.flushSupabaseSyncs();
@@ -1440,12 +1311,36 @@ export function mountElectionRoutes(app: express.Application) {
         error: err instanceof Error ? err.message : 'Unable to persist agent registration to PostgreSQL.',
       });
     }
+
+    electionStore.state.agents.unshift(newAgent);
+    electionStore.state.agentAssignments.unshift(assignment);
+    electionStore.saveState();
+
+    electionStore.pushNotification({
+      recipientId: 'admin',
+      recipientRole: 'ADMIN',
+      title: 'New Agent Registration Application',
+      message: `${d.fullName} (@${normUsername}) applied for ${d.pollingUnitName} (${d.ward}, ${d.localGovernment}) and awaits Admin review.`,
+      category: 'AGENT_REGISTRATION',
+    });
+
+    electionStore.logAudit({
+      actorEmail: normEmail,
+      actorRole: 'Agent',
+      action: 'Agent Registration Application Submitted',
+      entityType: 'agent',
+      entityId: id,
+      status: 'SUCCESS',
+      ip,
+      details: `Registered ${d.fullName} (@${normUsername}) for ${d.pollingUnitName}.`,
+    });
+
+    const { token: sessionToken } = electionStore.createAgentSession(newAgent, ip);
     await storageBackend.flushPendingWrites();
     setAgentCookie(res, sessionToken, req);
 
     return res.status(201).json({
       agentToken: sessionToken,
-      assignedToken: token,
       agent: electionStore.sanitizeAgentForClient(newAgent),
       supabaseSession,
       reports: [],
@@ -1454,7 +1349,7 @@ export function mountElectionRoutes(app: express.Application) {
     });
   });
 
-  // 4. Agent Secure Login
+  // 4. Agent Secure Login (Username or Email + Password via Supabase Auth)
   app.post('/api/agents/login', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'agent-login', 25, 5 * 60 * 1000);
@@ -1474,70 +1369,31 @@ export function mountElectionRoutes(app: express.Application) {
       await storageBackend.refreshStateNow('election-store.json').catch(() => false);
     }
 
-    let rawIdentifier = normalizeCredentialInput(parsed.data.identifier);
-    let rawPassword = normalizeCredentialInput(parsed.data.password);
+    const rawIdentifier = normalizeCredentialInput(parsed.data.identifier);
+    const rawPassword = normalizeCredentialInput(parsed.data.password);
+    const normLower = rawIdentifier.toLowerCase();
+    const normAlpha = normLower.replace(/[^a-z0-9]/g, '');
 
-    if (rawIdentifier.includes('agent_token=') || rawIdentifier.includes('http')) {
-      try {
-        const noHash = rawIdentifier.split('#')[0];
-        const q = noHash.includes('?') ? noHash.split('?')[1] : noHash;
-        const sp = new URLSearchParams(q);
-        const t = sp.get('agent_token') || sp.get('token');
-        const p = sp.get('pwd') || sp.get('password');
-        if (t) rawIdentifier = normalizeCredentialInput(t);
-        if (p && !rawPassword) rawPassword = normalizeCredentialInput(p);
-      } catch {
-        // ignore URL parse error
-      }
-    }
-
-    const normAlpha = rawIdentifier.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const normEmail = rawIdentifier.toLowerCase();
-    const normDigits = rawIdentifier.replace(/\D/g, '').replace(/^234/, '').replace(/^0/, '');
-
-    // Match in deterministic priority order so placeholder dummy PU codes/phones never shadow exact matches:
-    // 1. Exact uniqueToken / token
+    // Match order: (1) exact username, (2) exact email, (3) legacy token/uniqueToken (for pre-existing records)
     let matched =
-      electionStore.state.agents.find((ag) => {
-        const t1 = (ag.uniqueToken || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        const t2 = (ag.token || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        return Boolean(normAlpha) && (t1 === normAlpha || t2 === normAlpha);
-      }) || null;
+      electionStore.state.agents.find((ag) => (ag.username || '').trim().toLowerCase() === normLower) || null;
 
-    // 2. Exact case-insensitive email
-    if (!matched && normEmail.includes('@')) {
-      matched =
-        electionStore.state.agents.find((ag) => (ag.email || '').trim().toLowerCase() === normEmail) || null;
-    }
-
-    // 3. Exact ID card number
-    if (!matched && normAlpha.length >= 4) {
+    if (!matched && normLower.includes('@')) {
       matched =
         electionStore.state.agents.find(
-          (ag) => (ag.idCardNumber || '').toLowerCase().replace(/[^a-z0-9]/g, '') === normAlpha
+          (ag) =>
+            (ag.email || '').trim().toLowerCase() === normLower ||
+            (ag.authLoginEmail || '').trim().toLowerCase() === normLower
         ) || null;
     }
 
-    // 4. Unique non-placeholder polling unit code
-    if (!matched && normAlpha.length >= 4 && normAlpha !== '010500000') {
-      const puMatches = electionStore.state.agents.filter((ag) => {
-        const pu = (ag.pollingUnitCode || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-        return pu.length >= 4 && pu !== '010500000' && pu === normAlpha;
-      });
-      if (puMatches.length === 1) {
-        matched = puMatches[0];
-      }
-    }
-
-    // 5. Unique non-placeholder phone number
-    if (!matched && normDigits.length >= 7 && normDigits !== '8030000000') {
-      const phoneMatches = electionStore.state.agents.filter((ag) => {
-        const phone = (ag.phone || '').replace(/\D/g, '').replace(/^234/, '').replace(/^0/, '');
-        return phone.length >= 7 && phone !== '8030000000' && (phone === normDigits || phone.endsWith(normDigits));
-      });
-      if (phoneMatches.length === 1) {
-        matched = phoneMatches[0];
-      }
+    if (!matched && normAlpha) {
+      matched =
+        electionStore.state.agents.find((ag) => {
+          const t1 = (ag.uniqueToken || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          const t2 = (ag.token || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          return t1 === normAlpha || t2 === normAlpha;
+        }) || null;
     }
 
     if (!matched) {
@@ -1549,11 +1405,11 @@ export function mountElectionRoutes(app: express.Application) {
         entityId: 'unknown',
         status: 'WARNING',
         ip,
-        details: `Unknown agent identifier attempted login: ${rawIdentifier}.`,
+        details: `Unknown username or email attempted login: ${rawIdentifier}.`,
       });
       return res.status(401).json({
-        error: 'Unrecognized Agent Username/Token, Email, Polling Unit Code, or Phone Number.',
-        code: 'AGENT_NOT_FOUND',
+        error: 'Invalid username/email or password.',
+        code: 'INVALID_CREDENTIALS',
       });
     }
 
@@ -1564,30 +1420,30 @@ export function mountElectionRoutes(app: express.Application) {
       });
     }
 
-    const isSeededInitial = INITIAL_AGENTS.find((i) => i.id === matched.id || i.token === matched.token);
-    const pwdValid =
+    if (matched.status === 'REJECTED') {
+      return res.status(403).json({
+        error: matched.approvalNotes
+          ? `Your registration application was rejected: ${matched.approvalNotes}`
+          : 'Your registration application was rejected by the administrator.',
+        code: 'AGENT_REJECTED',
+      });
+    }
+
+    let supabaseSession: Awaited<ReturnType<typeof supabaseAuthSignInPassword>> = null;
+    const authEmail = (matched.authLoginEmail || matched.email || '').trim().toLowerCase();
+    if (isSupabaseConfigured() && authEmail) {
+      supabaseSession = await supabaseAuthSignInPassword(authEmail, rawPassword);
+    }
+
+    const localPwdValid =
       (matched.passwordHash && matched.passwordSalt
         ? verifyPasswordHash(rawPassword, matched.passwordSalt, matched.passwordHash)
         : false) ||
-      (matched.password && matched.password === rawPassword) ||
-      (isSeededInitial && !matched.passwordUpdatedAt && rawPassword.toUpperCase() === MASTER_CAMPAIGN_KEY);
+      Boolean(matched.password && matched.password === rawPassword);
 
-    let supaAuthValid = false;
-    if (!pwdValid && isSupabaseConfigured()) {
-      const adminEmails = new Set(authEngine.listUsers().map(u => u.email.trim().toLowerCase()));
-      const agentEmailLower = (matched.email || '').trim().toLowerCase();
-      const isColliding = agentEmailLower && adminEmails.has(agentEmailLower);
-      const loginEmail = (isColliding || !matched.email ? `${matched.id}@agents.danmajeyabo.local` : matched.email).trim().toLowerCase();
-      const supaRes = await supabaseAuthSignInPassword(loginEmail, rawPassword);
-      if (supaRes) {
-        supaAuthValid = true;
-      }
-    }
-
-    const pwdValidFinal = pwdValid || supaAuthValid;
-    if (!pwdValidFinal) {
+    if (!supabaseSession && !localPwdValid) {
       electionStore.logAudit({
-        actorEmail: matched.token || matched.id,
+        actorEmail: matched.username || matched.email || matched.id,
         actorRole: 'Agent',
         action: 'Agent Login Failed',
         entityType: 'agent',
@@ -1597,22 +1453,22 @@ export function mountElectionRoutes(app: express.Application) {
         details: 'Incorrect password entered for agent account.',
       });
       return res.status(401).json({
-        error: 'Incorrect Agent Password. Please check uppercase/lowercase characters or request a password reset from Admin.',
+        error: 'Invalid username/email or password.',
         code: 'INVALID_CREDENTIALS',
       });
     }
 
-    if (supaAuthValid && (!matched.passwordHash || !matched.passwordSalt)) {
+    if (supabaseSession && !localPwdValid) {
       const salt = crypto.randomBytes(16).toString('hex');
       matched.passwordSalt = salt;
       matched.passwordHash = hashPassword(rawPassword, salt);
-      matched.encryptedPassword = encryptAdminSecret(rawPassword);
       matched.passwordUpdatedAt = new Date().toISOString();
-      electionStore.saveState();
-      await syncAgentToSupabase(matched).catch(() => undefined);
     }
 
-    const supabaseSession = await provisionAgentSupabaseSession(matched, rawPassword);
+    if (!supabaseSession && localPwdValid && isSupabaseAdminConfigured()) {
+      supabaseSession = await provisionAgentSupabaseSession(matched, rawPassword);
+    }
+
     matched.lastLoginAt = new Date().toISOString();
     const { token: sessionToken } = electionStore.createAgentSession(matched, ip);
     await syncAgentToSupabase(matched).catch((err) => {
@@ -1623,7 +1479,7 @@ export function mountElectionRoutes(app: express.Application) {
     setAgentCookie(res, sessionToken, req);
 
     electionStore.logAudit({
-      actorEmail: matched.token || matched.id,
+      actorEmail: matched.username || matched.email || matched.id,
       actorRole: 'Agent',
       action: 'Agent Login Successful',
       entityType: 'agent',
@@ -1654,10 +1510,90 @@ export function mountElectionRoutes(app: express.Application) {
     });
   });
 
+  // 4b. Agent Forgot Password (resolves username or email -> real recovery email via Supabase Auth)
+  app.post('/api/agents/forgot-password', async (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'agent-forgot', 10, 15 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Too many password reset requests. Try again in ${rate.retryAfterSeconds} seconds.`,
+      });
+    }
+
+    const parsed = agentForgotPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
+    const identifier = parsed.data.identifier.trim().toLowerCase();
+    const matched = electionStore.state.agents.find(
+      (a) =>
+        (a.username || '').trim().toLowerCase() === identifier ||
+        (a.email || '').trim().toLowerCase() === identifier
+    );
+    const targetEmail = (matched?.email || (identifier.includes('@') ? identifier : '')).trim().toLowerCase();
+
+    if (targetEmail && isSupabaseConfigured() && !targetEmail.endsWith('.local')) {
+      const origin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+      await supabaseSendPasswordRecoveryEmail(targetEmail, `${origin}/?portal=agent`);
+    }
+
+    return res.json({
+      success: true,
+      message: 'If an account matches that username or email, a password reset link has been sent to the registered email address.',
+    });
+  });
+
+  // 4c. Agent Confirm Password Reset (from Supabase recovery link access token)
+  app.post('/api/agents/reset-password', async (req, res) => {
+    const parsed = agentResetPasswordConfirmSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+
+    const user = await supabaseGetAuthUserByAccessToken(parsed.data.accessToken);
+    if (!user) {
+      return res.status(401).json({ error: 'Invalid or expired password recovery link. Please request a new reset link.' });
+    }
+
+    const updated = await supabaseUpdateUserPasswordByToken(parsed.data.accessToken, parsed.data.newPassword);
+    if (!updated) {
+      return res.status(502).json({ error: 'Unable to update password right now. Please try again.' });
+    }
+
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
+    const idx = electionStore.state.agents.findIndex(
+      (a) =>
+        a.ownerUid === user.id ||
+        (a.authLoginEmail || '').trim().toLowerCase() === user.email ||
+        (a.email || '').trim().toLowerCase() === user.email
+    );
+    if (idx >= 0) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      electionStore.state.agents[idx] = {
+        ...electionStore.state.agents[idx],
+        password: '',
+        passwordSalt: salt,
+        passwordHash: hashPassword(parsed.data.newPassword, salt),
+        passwordUpdatedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      electionStore.saveState();
+      await syncAgentToSupabase(electionStore.state.agents[idx]).catch(() => undefined);
+    }
+
+    return res.json({
+      success: true,
+      message: 'Your password has been updated. You can now sign in with your new password.',
+    });
+  });
+
   app.post('/api/agents/logout', async (req, res) => {
     const resolved = electionStore.resolveAgentSession(req);
     if (resolved.session) {
-      electionStore.revokeAgentSession(resolved.session.id);
+      electionStore.revokeAgentSession(resolved.session.id, resolved.session.expiresAt);
+      await electionStore.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
     }
     clearAgentCookie(res, req);
@@ -2632,9 +2568,13 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/election/overview',
     requireAdminAuth(),
     async (_req, res) => {
-      await ensureElectionFreshFromSupabase().catch(() => undefined);
-      if (storageBackend.isRemoteEnabled()) {
-        await storageBackend.refreshStateNow('election-store.json').catch(() => false);
+      try {
+        await ensureElectionFreshFromSupabase();
+      } catch (err: any) {
+        return res.status(503).json({
+          error: err?.message || 'Unable to load election overview from database.',
+          code: 'DATABASE_UNAVAILABLE',
+        });
       }
       const analytics = electionStore.computeAnalyticsSummary();
       return res.json({
@@ -2661,354 +2601,115 @@ export function mountElectionRoutes(app: express.Application) {
     }
   );
 
-  // Admin creates & assigns a new Polling Unit Agent
+  // Deprecated: Admin no longer creates agent accounts, passwords, or activation links
   app.post(
     '/api/admin/agents',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    async (req: AuthenticatedRequest, res) => {
-      const ip = authEngine.getClientIp(req);
-      await ensureElectionFreshFromSupabase().catch(() => undefined);
-      const parsed = adminCreateAgentSchema.safeParse(req.body);
-      if (!parsed.success) {
-        return res.status(400).json({ error: formatZodError(parsed.error) });
-      }
-
-      const d = parsed.data;
-      const token = generateUniqueAgentToken(d.ward, electionStore.state.agents);
-      const plainPassword = (d.password || '').trim() || generateStrongAgentPassword();
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = hashPassword(plainPassword, salt);
-      const encryptedPassword = encryptAdminSecret(plainPassword);
-      const id = `ag-${Date.now().toString(36)}-${crypto.randomBytes(2).toString('hex')}`;
-      const nowIso = new Date().toISOString();
-      const puCode = (d.pollingUnitCode || '').trim() || generateUniquePollingUnitCode(d.localGovernment, electionStore.state.agents);
-
-      const created: StoredAgentRecord = {
-        id,
-        uniqueToken: token,
-        token,
-        password: '',
-        passwordHash,
-        passwordSalt: salt,
-        encryptedPassword,
-        passwordUpdatedAt: nowIso,
-        localGovernment: d.localGovernment,
-        ward: d.ward,
-        wardName: d.ward,
-        pollingUnitName: d.pollingUnitName,
-        pollingUnitCode: puCode,
-        agentName: d.agentName,
-        fullName: d.agentName,
-        phone: (d.phone || '').trim(),
-        email: (d.email || '').trim() || undefined,
-        partyName: d.partyName.toUpperCase(),
-        designation: d.designation,
-        status: d.status || 'ACTIVE',
-        isUsed: false,
-        idCardStatus: 'NOT_ENROLLED',
-        electionId: 'elec-2026-yabo-shagari',
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-
-      const assignment: AgentAssignmentRecord = {
-        id: `assign-${id}`,
-        agentId: id,
-        electionId: 'elec-2026-yabo-shagari',
-        lgaId: d.localGovernment.toLowerCase().includes('shagari') ? 'lga-shagari' : 'lga-yabo',
-        wardId: electionStore.state.wards.find((w) => w.name.toLowerCase() === d.ward.toLowerCase())?.id || 'ward-yabo-1',
-        pollingUnitId: `pu-${id}`,
-        status: 'ACTIVE',
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-
-      await provisionAgentSupabaseSession(created, plainPassword);
-      electionStore.state.agents.unshift(created);
-      electionStore.state.agentAssignments.unshift(assignment);
-      electionStore.saveState();
-
-      electionStore.logAudit({
-        actorEmail: req.adminSession!.email,
-        actorRole: req.adminSession!.role,
-        action: 'Admin Assigned Polling Unit Agent',
-        entityType: 'agent',
-        entityId: id,
-        status: 'SUCCESS',
-        ip,
-        details: `Created token ${token} (${created.status}) for ${d.agentName} at ${d.pollingUnitName}.`,
-      });
-
-      try {
-        await syncAgentToSupabase(created, assignment);
-        await electionStore.flushSupabaseSyncs();
-      } catch (err) {
-        return res.status(500).json({
-          error: err instanceof Error ? err.message : 'Unable to save new agent to PostgreSQL.',
-        });
-      }
-      await storageBackend.flushPendingWrites();
-
-      const safeAdminAgent = electionStore.sanitizeAgentForAdmin(created);
-      return res.status(201).json({
-        agent: {
-          ...safeAdminAgent,
-          password: plainPassword,
-        },
-        loginPath: `/?agent_token=${encodeURIComponent(token)}`,
+    (_req, res) => {
+      return res.status(410).json({
+        error: 'Manual agent account creation and activation links have been retired. Prospective agents must self-register via the public registration page and be reviewed here.',
+        code: 'AGENT_CREATION_DEPRECATED',
       });
     }
   );
 
-  // Admin resets or sets an agent's password cleanly (hashes with scrypt + updates encrypted admin vault)
+  // Deprecated: Agents reset their own passwords via Forgot Password email recovery
   app.post(
     '/api/admin/agents/:id/reset-password',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    (_req, res) => {
+      return res.status(410).json({
+        error: 'Admin password assignment has been disabled. Agents reset their own password using the Forgot Password recovery link.',
+        code: 'PASSWORD_RESET_DEPRECATED',
+      });
+    }
+  );
+
+  // Admin reviews agent registration applications (Approve / Reject / Suspend / Reactivate)
+  app.post(
+    '/api/admin/agents/:id/review',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req: AuthenticatedRequest, res) => {
       await ensureElectionFreshFromSupabase().catch(() => undefined);
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.id);
-      if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
+      if (idx === -1) return res.status(404).json({ error: 'Agent application not found.' });
 
-      const parsed = adminResetAgentPasswordSchema.safeParse(req.body || {});
+      const parsed = adminReviewAgentApplicationSchema.safeParse(req.body || {});
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
 
-      const plainPassword = (parsed.data.password || '').trim() || generateStrongAgentPassword();
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = hashPassword(plainPassword, salt);
-      const encryptedPassword = encryptAdminSecret(plainPassword);
+      const existing = electionStore.state.agents[idx];
+      const { decision, notes, localGovernment, ward, pollingUnitName, pollingUnitCode } = parsed.data;
       const nowIso = new Date().toISOString();
 
-      electionStore.state.agents[idx] = {
-        ...electionStore.state.agents[idx],
-        password: '',
-        passwordHash,
-        passwordSalt: salt,
-        encryptedPassword,
-        passwordUpdatedAt: nowIso,
+      let nextStatus = existing.status || 'PENDING';
+      if (decision === 'APPROVE') nextStatus = 'ACTIVE';
+      else if (decision === 'REJECT') nextStatus = 'REJECTED';
+      else if (decision === 'SUSPEND') nextStatus = 'SUSPENDED';
+      else if (decision === 'REACTIVATE') nextStatus = 'ACTIVE';
+
+      const updated: StoredAgentRecord = {
+        ...existing,
+        status: nextStatus,
+        approvalNotes: notes || existing.approvalNotes,
+        reviewedBy: req.adminSession!.email,
+        reviewedAt: nowIso,
+        ...(localGovernment ? { localGovernment } : {}),
+        ...(ward ? { ward, wardName: ward } : {}),
+        ...(pollingUnitName ? { pollingUnitName } : {}),
+        ...(pollingUnitCode !== undefined ? { pollingUnitCode } : {}),
         updatedAt: nowIso,
       };
-      await provisionAgentSupabaseSession(electionStore.state.agents[idx], plainPassword);
-      electionStore.saveState();
-
-      electionStore.logAudit({
-        actorEmail: req.adminSession!.email,
-        actorRole: req.adminSession!.role,
-        action: 'Admin Reset Agent Password',
-        entityType: 'agent',
-        entityId: electionStore.state.agents[idx].id,
-        status: 'SUCCESS',
-        ip: authEngine.getClientIp(req),
-        details: `Updated login password for agent ${electionStore.state.agents[idx].token}.`,
-      });
 
       try {
-        await syncAgentToSupabase(electionStore.state.agents[idx]);
+        await syncAgentToSupabase(updated);
         await electionStore.flushSupabaseSyncs();
       } catch (err) {
         return res.status(500).json({
-          error: err instanceof Error ? err.message : 'Unable to save updated agent password to PostgreSQL.',
+          error: err instanceof Error ? err.message : 'Unable to save application review decision to PostgreSQL.',
         });
       }
+
+      electionStore.state.agents[idx] = updated;
+      electionStore.saveState();
+
+      electionStore.recordVerification({
+        targetType: 'AGENT',
+        targetId: updated.id,
+        agentId: updated.id,
+        decision,
+        reviewerEmail: req.adminSession!.email,
+        notes: notes || `Application ${decision.toLowerCase()}d by administrator.`,
+      });
+      electionStore.pushNotification({
+        recipientId: updated.id,
+        recipientRole: 'AGENT',
+        title: `Registration Application ${decision === 'APPROVE' ? 'Approved' : decision === 'REJECT' ? 'Rejected' : decision === 'SUSPEND' ? 'Suspended' : 'Reactivated'}`,
+        message:
+          notes ||
+          (decision === 'APPROVE'
+            ? `Your agent account for ${updated.pollingUnitName} is approved and active.`
+            : decision === 'REJECT'
+            ? 'Your agent registration application was rejected. Contact the constituency office for details.'
+            : decision === 'SUSPEND'
+            ? 'Your agent account has been temporarily suspended.'
+            : 'Your agent account has been reactivated.'),
+        category: `AGENT_${decision}`,
+      });
+      electionStore.logAudit({
+        actorEmail: req.adminSession!.email,
+        actorRole: req.adminSession!.role,
+        action: `Agent Application ${decision}`,
+        entityType: 'agent',
+        entityId: updated.id,
+        status: decision === 'REJECT' || decision === 'SUSPEND' ? 'WARNING' : 'SUCCESS',
+        ip: authEngine.getClientIp(req),
+        details: `${decision} for ${updated.fullName || updated.agentName} (@${updated.username || updated.token}). ${notes || ''}`.trim(),
+      });
+
       await storageBackend.flushPendingWrites();
-
-      return res.json({
-        agent: {
-          ...electionStore.sanitizeAgentForAdmin(electionStore.state.agents[idx]),
-          password: plainPassword,
-        },
-        password: plainPassword,
-      });
-    }
-  );
-
-  // Admin rehydrates server election database from durable IndexedDB/Firestore mirror after serverless cold start
-  app.post(
-    '/api/admin/election/rehydrate',
-    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    async (req: AuthenticatedRequest, res) => {
-      const parsed = adminRehydrateElectionSchema.safeParse(req.body || {});
-      if (!parsed.success) {
-        return res.status(400).json({ error: formatZodError(parsed.error) });
-      }
-
-      await ensureElectionFreshFromSupabase().catch(() => undefined);
-      if (storageBackend.isRemoteEnabled()) {
-        await storageBackend.refreshStateNow('election-store.json').catch(() => false);
-      }
-
-      const d = parsed.data;
-      let restoredAgents = 0;
-      let restoredReports = 0;
-      let restoredIncidents = 0;
-      let restoredCards = 0;
-      let restoredEc8a = 0;
-
-      for (const raw of d.agents) {
-        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
-        const tok = typeof raw.uniqueToken === 'string' ? raw.uniqueToken.trim() : typeof raw.token === 'string' ? raw.token.trim() : '';
-        const name = typeof raw.agentName === 'string' ? raw.agentName.trim() : typeof raw.fullName === 'string' ? raw.fullName.trim() : '';
-        if (!id || !tok || !name) continue;
-
-        const existingIdx = electionStore.state.agents.findIndex((a) => a.id === id || a.token === tok || a.uniqueToken === tok);
-        const rawPwd = normalizeCredentialInput(typeof raw.password === 'string' ? raw.password : '');
-        if (existingIdx === -1) {
-          const salt = rawPwd.length >= 4 ? crypto.randomBytes(16).toString('hex') : undefined;
-          const passwordHash = rawPwd.length >= 4 && salt ? hashPassword(rawPwd, salt) : undefined;
-          const encryptedPassword = rawPwd.length >= 4 ? encryptAdminSecret(rawPwd) : undefined;
-          const nowIso = new Date().toISOString();
-          const newAgent: StoredAgentRecord = {
-            id,
-            agentName: name,
-            fullName: (typeof raw.fullName === 'string' && raw.fullName.trim()) || name,
-            localGovernment: typeof raw.localGovernment === 'string' ? raw.localGovernment.trim() : 'Yabo',
-            ward: typeof raw.ward === 'string' ? raw.ward.trim() : 'Yabo Central',
-            wardName: typeof raw.wardName === 'string' ? raw.wardName.trim() : (typeof raw.ward === 'string' ? raw.ward.trim() : 'Yabo Central'),
-            pollingUnitName: typeof raw.pollingUnitName === 'string' ? raw.pollingUnitName.trim() : 'Polling Unit',
-            pollingUnitCode: typeof raw.pollingUnitCode === 'string' ? raw.pollingUnitCode.trim() : '',
-            phone: typeof raw.phone === 'string' ? raw.phone.trim() : '',
-            email: typeof raw.email === 'string' && raw.email.trim() ? raw.email.trim() : undefined,
-            uniqueToken: tok,
-            token: typeof raw.token === 'string' && raw.token.trim() ? raw.token.trim() : tok,
-            password: '',
-            passwordHash,
-            passwordSalt: salt,
-            encryptedPassword,
-            passwordUpdatedAt: encryptedPassword
-              ? (typeof raw.passwordUpdatedAt === 'string' && raw.passwordUpdatedAt) || nowIso
-              : undefined,
-            partyName: typeof raw.partyName === 'string' && raw.partyName.trim() ? raw.partyName.trim() : 'APC',
-            designation: typeof raw.designation === 'string' && raw.designation.trim() ? raw.designation.trim() : 'Polling Unit Agent',
-            status: typeof raw.status === 'string' && raw.status.trim() ? raw.status.trim() : 'ACTIVE',
-            isUsed: Boolean(raw.isUsed),
-            idCardStatus: (typeof raw.idCardStatus === 'string' ? raw.idCardStatus : 'NOT_ENROLLED') as IdCardEnrollmentStatus,
-            idCardNumber: typeof raw.idCardNumber === 'string' ? raw.idCardNumber : undefined,
-            passportPhotoUrl: typeof raw.passportPhotoUrl === 'string' ? raw.passportPhotoUrl : undefined,
-            electionId: 'elec-2026-yabo-shagari',
-            createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : nowIso,
-            updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : nowIso,
-          };
-          electionStore.state.agents.push(newAgent);
-          restoredAgents++;
-        } else {
-          // Synchronize credentials cleanly even when bundled seed or prior deploy already had an older passwordHash
-          const existing = electionStore.state.agents[existingIdx];
-          let modified = false;
-          if (rawPwd.length >= 4) {
-            const currentPlain = existing.encryptedPassword ? decryptAdminSecret(existing.encryptedPassword) : '';
-            const alreadyMatchesHash = Boolean(
-              existing.passwordHash &&
-                existing.passwordSalt &&
-                verifyPasswordHash(rawPwd, existing.passwordSalt, existing.passwordHash)
-            );
-            const incomingPwdTime = Date.parse(String(raw.passwordUpdatedAt || raw.updatedAt || '')) || 0;
-            const existingPwdTime = Date.parse(String(existing.passwordUpdatedAt || '')) || 0;
-
-            if (!alreadyMatchesHash && (!existing.encryptedPassword || incomingPwdTime >= existingPwdTime)) {
-              const salt = crypto.randomBytes(16).toString('hex');
-              existing.passwordSalt = salt;
-              existing.passwordHash = hashPassword(rawPwd, salt);
-              existing.encryptedPassword = encryptAdminSecret(rawPwd);
-              existing.passwordUpdatedAt =
-                (typeof raw.passwordUpdatedAt === 'string' && raw.passwordUpdatedAt) || new Date().toISOString();
-              existing.updatedAt = new Date().toISOString();
-              modified = true;
-            } else if (alreadyMatchesHash && currentPlain !== rawPwd) {
-              existing.encryptedPassword = encryptAdminSecret(rawPwd);
-              if (!existing.passwordUpdatedAt && typeof raw.passwordUpdatedAt === 'string' && raw.passwordUpdatedAt) {
-                existing.passwordUpdatedAt = raw.passwordUpdatedAt;
-              }
-              modified = true;
-            }
-          }
-
-          const incomingUpdated = Date.parse(String(raw.updatedAt || '')) || 0;
-          const existingUpdated = Date.parse(String(existing.updatedAt || '')) || 0;
-          if (incomingUpdated > existingUpdated) {
-            if (typeof raw.status === 'string' && raw.status.trim() && existing.status !== 'VERIFIED') {
-              existing.status = raw.status.trim();
-            }
-            if (typeof raw.idCardNumber === 'string' && raw.idCardNumber.trim() && !existing.idCardNumber) {
-              existing.idCardNumber = raw.idCardNumber.trim();
-            }
-            if (typeof raw.passportPhotoUrl === 'string' && raw.passportPhotoUrl.trim() && !existing.passportPhotoUrl) {
-              existing.passportPhotoUrl = raw.passportPhotoUrl.trim();
-            }
-            existing.updatedAt = String(raw.updatedAt);
-            modified = true;
-          }
-
-          if (modified) {
-            restoredAgents++;
-          }
-        }
-      }
-
-      for (const raw of d.electionReports) {
-        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
-        if (!id || electionStore.state.electionReports.some((r) => r.id === id)) continue;
-        electionStore.state.electionReports.push(raw as unknown as ElectionReport);
-        restoredReports++;
-      }
-
-      for (const raw of d.incidents) {
-        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
-        if (!id || electionStore.state.electionIncidents.some((i) => i.id === id)) continue;
-        electionStore.state.electionIncidents.push(raw as unknown as AgentIncidentReport);
-        restoredIncidents++;
-      }
-
-      for (const raw of d.idCards) {
-        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
-        if (!id || electionStore.state.agentIdCards.some((c) => c.id === id)) continue;
-        electionStore.state.agentIdCards.push(raw as unknown as AgentIdCardRecord);
-        restoredCards++;
-      }
-
-      for (const raw of d.ec8aDocuments) {
-        const id = typeof raw.id === 'string' ? raw.id.trim() : '';
-        if (!id || electionStore.state.ec8aDocuments.some((doc) => doc.id === id)) continue;
-        electionStore.state.ec8aDocuments.push(raw as unknown as Ec8aDocumentRecord);
-        restoredEc8a++;
-      }
-
-      if (restoredAgents + restoredReports + restoredIncidents + restoredCards + restoredEc8a > 0) {
-        electionStore.saveState();
-        electionStore.logAudit({
-          actorEmail: req.adminSession!.email,
-          actorRole: req.adminSession!.role,
-          action: 'Rehydrated Election Registry from Persistent Storage',
-          entityType: 'system',
-          entityId: 'rehydrate',
-          status: 'SUCCESS',
-          ip: authEngine.getClientIp(req),
-          details: `Merged ${restoredAgents} agents, ${restoredReports} reports, ${restoredIncidents} incidents, ${restoredCards} cards, ${restoredEc8a} EC8A docs.`,
-        });
-        await pushFullElectionStateToSupabase(electionStore.state, { onlyInsertMissing: true }).catch((err) => {
-          console.warn('Supabase election rehydrate sync warning:', err instanceof Error ? err.message : err);
-        });
-        await electionStore.flushSupabaseSyncs();
-        await storageBackend.flushPendingWrites();
-      }
-
-      const analytics = electionStore.computeAnalyticsSummary();
-      return res.json({
-        success: true,
-        restored: {
-          agents: restoredAgents,
-          reports: restoredReports,
-          incidents: restoredIncidents,
-          idCards: restoredCards,
-          ec8aDocuments: restoredEc8a,
-        },
-        agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForAdmin(a)),
-        electionReports: electionStore.state.electionReports,
-        incidents: electionStore.state.electionIncidents,
-        idCards: electionStore.state.agentIdCards,
-        ec8aDocuments: electionStore.state.ec8aDocuments,
-        analytics,
-      });
+      return res.json(electionStore.sanitizeAgentForAdmin(updated));
     }
   );
 

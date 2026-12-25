@@ -24,7 +24,6 @@ import {
   downloadAdminBackupFile,
   fetchAdminBackups,
   fetchSystemHealthStatus,
-  rehydrateAllPendingAssets,
   restoreAdminBackup,
 } from '../../utils/apiSync';
 import { persistentStorage } from '../../utils/persistentStorage';
@@ -112,15 +111,10 @@ export const AdminSettingsTab: React.FC<Props> = ({
     setCloudSyncErr('');
     setCloudSyncMsg('');
     try {
-      const [snap, vaultRes] = await Promise.all([
-        createAdminBackup(),
-        rehydrateAllPendingAssets().catch(() => ({ synced: 0, failed: 0 })),
-      ]);
+      const snap = await createAdminBackup();
       await loadSupabaseHealthAndBackups();
       setCloudSyncMsg(
-        `Saved PostgreSQL backup snapshot ${snap.id} (${(snap.sizeBytes / 1024).toFixed(1)} KB)${
-          vaultRes.synced > 0 ? ` and verified ${vaultRes.synced} media asset(s)` : ''
-        }.`
+        `Saved PostgreSQL backup snapshot ${snap.id} (${(snap.sizeBytes / 1024).toFixed(1)} KB).`
       );
       onLogLocalActivity(`Created PostgreSQL backup snapshot ${snap.id}`);
     } catch (err) {

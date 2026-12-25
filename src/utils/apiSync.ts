@@ -61,14 +61,9 @@ async function parseJsonOrThrow<T>(res: Response, fallbackMessage: string): Prom
   return payload as T;
 }
 
-async function fetchPublicJson<T>(url: string): Promise<T | undefined> {
-  try {
-    const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) return undefined;
-    return (await res.json()) as T;
-  } catch {
-    return undefined;
-  }
+async function fetchPublicJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, { cache: 'no-store' });
+  return parseJsonOrThrow<T>(res, `Unable to load portal data (${url})`);
 }
 
 export async function fetchPublicPortalBootstrap(): Promise<PublicPortalBootstrap> {
@@ -1070,45 +1065,6 @@ async function rehydrateVaultAssetToServer(
   }
 }
 
-export async function rehydrateAllPendingAssets(): Promise<{ synced: number; failed: number }> {
-  let synced = 0;
-  let failed = 0;
-  const supaCfg = getClientSupabaseConfig();
-  const localRecords = await persistentStorage.listVaultRecords();
-  for (const rec of localRecords) {
-    const blob = await persistentStorage.getVaultBlob(rec.id, rec.blobHash || rec.sha256);
-    if (!blob) continue;
-
-    let cloudUrl = rec.cloudUrl;
-    let cloudPath = rec.cloudPath;
-    if (supaCfg.isConfigured && !cloudPath) {
-      const supaRes = await uploadFileDirectToSupabaseStorage(blob, {
-        fileName: rec.originalName,
-        visibility: rec.visibility || 'public',
-        folder: rec.folder || rec.category || 'general',
-        scopePrefix: 'admin',
-        authBearer: getInMemoryAuthToken(),
-      }).catch(() => null);
-      if (supaRes) {
-        cloudUrl = supaRes.publicUrl;
-        cloudPath = supaRes.path;
-      }
-    }
-
-    const updatedRec: StoredUploadRecord = {
-      ...rec,
-      ...(cloudUrl ? { cloudUrl } : {}),
-      ...(cloudPath ? { cloudPath } : {}),
-    };
-    const res = await rehydrateVaultAssetToServer(updatedRec, blob);
-    if (res) {
-      synced += 1;
-    } else {
-      failed += 1;
-    }
-  }
-  return { synced, failed };
-}
 
 export async function fetchAdminStoredUploads(): Promise<AdminUploadVaultResponse> {
   const res = await adminFetch('/api/admin/uploads', { cache: 'no-store' });

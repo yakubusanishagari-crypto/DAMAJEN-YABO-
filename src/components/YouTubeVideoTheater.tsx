@@ -4,7 +4,7 @@ import {
   X, ThumbsUp, MessageSquare, Share2, Eye, 
   Calendar, Send, Play, Check, AlertCircle
 } from 'lucide-react';
-import { extractYouTubeId, getYouTubeEmbedUrl, resolveMediaThumbnail, fetchYouTubeMetadata } from '../utils/youtube';
+import { extractYouTubeId, getYouTubeEmbedUrl, resolveMediaThumbnail, fetchYouTubeMetadata, YOUTUBE_PLACEHOLDER_THUMBNAIL } from '../utils/youtube';
 import { addMediaComment, recordMediaView, toggleMediaLike } from '../utils/apiSync';
 import { PersistentImg, PersistentVideo } from './PersistentMedia';
 
@@ -399,7 +399,7 @@ export const YouTubeVideoTheater: React.FC<Props> = ({
                         <PersistentImg
                           src={itemThumb}
                           alt={item.title}
-                          fallbackSrc="https://img.youtube.com/vi/ScMzIvxBSi4/hqdefault.jpg"
+                          fallbackSrc={YOUTUBE_PLACEHOLDER_THUMBNAIL}
                           className="w-full h-full object-cover"
                         />
                         <div className="absolute inset-0 bg-black/40 flex items-center justify-center">

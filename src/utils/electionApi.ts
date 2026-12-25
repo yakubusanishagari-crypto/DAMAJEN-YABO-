@@ -122,38 +122,14 @@ export interface QrVerificationResponse {
   error?: string;
 }
 
-const AGENT_TOKEN_KEY = 'danmaje_agent_token';
 let inMemoryAgentToken: string | null = null;
 
 export function getAgentSessionToken(): string | null {
-  if (inMemoryAgentToken) return inMemoryAgentToken;
-  try {
-    const saved =
-      localStorage.getItem(AGENT_TOKEN_KEY) ||
-      sessionStorage.getItem(AGENT_TOKEN_KEY);
-    if (saved) {
-      inMemoryAgentToken = saved;
-      return saved;
-    }
-  } catch {
-    // Ignore storage access errors
-  }
-  return null;
+  return inMemoryAgentToken;
 }
 
 export function setAgentSessionToken(token: string | null): void {
   inMemoryAgentToken = token;
-  try {
-    if (token) {
-      localStorage.setItem(AGENT_TOKEN_KEY, token);
-      sessionStorage.setItem(AGENT_TOKEN_KEY, token);
-    } else {
-      localStorage.removeItem(AGENT_TOKEN_KEY);
-      sessionStorage.removeItem(AGENT_TOKEN_KEY);
-    }
-  } catch {
-    // Ignore storage access errors
-  }
 }
 
 export async function agentFetch(url: string, options: RequestInit = {}): Promise<Response> {
@@ -227,9 +203,10 @@ export async function verifyAgentQrApi(idOrToken: { id?: string; token?: string 
 
 export async function registerAgentApi(payload: {
   fullName: string;
-  gender: 'Male' | 'Female' | 'Other';
-  phone: string;
-  email?: string;
+  username: string;
+  email: string;
+  gender?: 'Male' | 'Female' | 'Other';
+  phone?: string;
   localGovernment: string;
   ward: string;
   pollingUnitName: string;
@@ -237,6 +214,7 @@ export async function registerAgentApi(payload: {
   partyName?: string;
   designation?: string;
   password: string;
+  confirmPassword?: string;
   residentialAddress?: string;
 }): Promise<AgentSessionPayload> {
   const res = await fetch('/api/agents/register', {
@@ -264,6 +242,30 @@ export async function loginAgentApi(identifier: string, password: string): Promi
   return data;
 }
 
+export async function requestAgentPasswordResetApi(identifier: string): Promise<{ success: boolean; message: string }> {
+  const res = await fetch('/api/agents/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ identifier }),
+  });
+  return parseJsonOrThrow<{ success: boolean; message: string }>(res);
+}
+
+export async function confirmAgentPasswordResetApi(
+  accessToken: string,
+  newPassword: string,
+  confirmPassword?: string
+): Promise<{ success: boolean; message: string }> {
+  const res = await fetch('/api/agents/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ accessToken, newPassword, confirmPassword }),
+  });
+  return parseJsonOrThrow<{ success: boolean; message: string }>(res);
+}
+
 export async function logoutAgentApi(): Promise<void> {
   try {
     await agentFetch('/api/agents/logout', { method: 'POST' });
@@ -276,6 +278,7 @@ export async function logoutAgentApi(): Promise<void> {
 export async function fetchAgentSessionApi(): Promise<AgentSessionPayload> {
   const res = await agentFetch('/api/agents/session', { cache: 'no-store' });
   const data = await parseJsonOrThrow<AgentSessionPayload>(res);
+  if (data.agentToken) setAgentSessionToken(data.agentToken);
   if (data.supabaseSession) void applySupabaseBackendSession(data.supabaseSession);
   return data;
 }
@@ -622,58 +625,22 @@ export async function fetchAdminElectionOverviewApi(): Promise<AdminElectionOver
   return parseJsonOrThrow<AdminElectionOverviewPayload>(res);
 }
 
-export async function createAdminAgentApi(payload: {
-  localGovernment: string;
-  ward: string;
-  pollingUnitName: string;
-  pollingUnitCode?: string;
-  agentName: string;
-  phone?: string;
-  email?: string;
-  password?: string;
-  partyName?: string;
-  designation?: string;
-  status?: 'ACTIVE' | 'PENDING' | 'VERIFIED';
-}): Promise<{ agent: PollingUnitAgentLink; loginPath?: string }> {
-  const res = await adminFetch('/api/admin/agents', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return parseJsonOrThrow<{ agent: PollingUnitAgentLink; loginPath?: string }>(res);
-}
-
-export async function resetAdminAgentPasswordApi(
+export async function reviewAdminAgentApplicationApi(
   agentId: string,
-  password?: string
-): Promise<{ agent: PollingUnitAgentLink; password: string }> {
-  const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}/reset-password`, {
-    method: 'POST',
-    body: JSON.stringify({ password: password || '' }),
-  });
-  return parseJsonOrThrow<{ agent: PollingUnitAgentLink; password: string }>(res);
-}
-
-export async function rehydrateAdminElectionApi(payload: {
-  agents?: Array<Record<string, any>>;
-  electionReports?: Array<Record<string, any>>;
-  incidents?: Array<Record<string, any>>;
-  idCards?: Array<Record<string, any>>;
-  ec8aDocuments?: Array<Record<string, any>>;
-}): Promise<{
-  success: boolean;
-  restored: Record<string, number>;
-  agents: PollingUnitAgentLink[];
-  electionReports: ElectionReport[];
-  incidents: AgentIncidentReport[];
-  idCards: Array<Record<string, any>>;
-  ec8aDocuments: Array<Record<string, any>>;
-  analytics: Record<string, any>;
-}> {
-  const res = await adminFetch('/api/admin/election/rehydrate', {
+  payload: {
+    decision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE';
+    notes?: string;
+    localGovernment?: string;
+    ward?: string;
+    pollingUnitName?: string;
+    pollingUnitCode?: string;
+  }
+): Promise<PollingUnitAgentLink> {
+  const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}/review`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
-  return parseJsonOrThrow(res);
+  return parseJsonOrThrow<PollingUnitAgentLink>(res);
 }
 
 export async function updateAdminAgentApi(

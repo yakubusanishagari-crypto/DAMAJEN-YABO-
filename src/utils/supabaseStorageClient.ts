@@ -560,7 +560,7 @@ export async function uploadFileDirectToSupabaseStorage(
       onProgress: options.onProgress,
     });
   } else {
-    // Prefer server-signed direct upload URL if available (works cleanly for citizens, agents, and admins)
+    // Prefer server-signed direct upload URL (handles citizens, agents, admins, and >6MB uploads cleanly without exposing keys)
     const signed = await requestServerSignedUploadUrl({
       bucket,
       storagePath: objectPath,
@@ -593,26 +593,9 @@ export async function uploadFileDirectToSupabaseStorage(
           });
         },
       });
-    } else if (useTus) {
-      // Attempt TUS with active token or anon (for citizen dropbox folder if RLS permits)
-      uploadMethod = 'tus-resumable';
-      await tusResumableUpload({
-        supabaseUrl: cfg.url,
-        anonKey: cfg.anonKey,
-        authBearer: supabaseAccessToken || cfg.anonKey,
-        bucket,
-        objectPath,
-        file,
-        mimeType,
-        upsert: true,
-        resumeKey: `${bucket}_${sanitizedName}_${file.size}_${sha256.slice(0, 12)}`,
-        signal: options.signal,
-        onProgress: options.onProgress,
-      });
-    } else {
+    } else if (supabaseAccessToken) {
       uploadMethod = 'direct-xhr';
       const encodedPath = encodeObjectPath(objectPath);
-      const bearer = supabaseAccessToken || cfg.anonKey;
       await xhrUploadSingleDirect({
         url: `${cfg.url}/storage/v1/object/${bucket}/${encodedPath}`,
         method: 'POST',
@@ -620,7 +603,7 @@ export async function uploadFileDirectToSupabaseStorage(
         useFormData: false,
         headers: {
           apikey: cfg.anonKey,
-          Authorization: `Bearer ${bearer}`,
+          Authorization: `Bearer ${supabaseAccessToken}`,
           'Content-Type': mimeType,
           'x-upsert': 'true',
         },
@@ -636,6 +619,12 @@ export async function uploadFileDirectToSupabaseStorage(
           });
         },
       });
+    } else {
+      throw new Error(
+        useTus
+          ? 'Files larger than 6 MB require an active authenticated session or a server-signed upload URL.'
+          : 'Unable to authorize direct Supabase Storage upload. Please sign in or retry when connected to the portal backend.'
+      );
     }
   }
 

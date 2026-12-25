@@ -1,13 +1,12 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  AlertCircle, Users, MapPin, Send, Shield, ArrowRight, Award,
-  Lock, KeyRound, ArrowLeft, RefreshCw, ChevronDown, CheckCircle2,
+  AlertCircle, MapPin, Send, Shield, ArrowRight, Award,
+  Lock, KeyRound, ArrowLeft, RefreshCw, CheckCircle2,
   Home, UserCheck, CreditCard, Camera, FolderCheck, AlertTriangle,
-  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, Sparkles, UserPlus, Eye, EyeOff
+  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, Sparkles, UserPlus, Eye, EyeOff, Mail
 } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
 import { Language, Translations } from '../utils/i18n';
-import { INITIAL_AGENTS } from '../data/initialAgents';
 import { AgentAnalyticsView } from './AgentAnalyticsView';
 import { AgentDigitalIdCard } from './agent/AgentDigitalIdCard';
 import { ResultSheetCameraCapture } from './agent/ResultSheetCameraCapture';
@@ -16,24 +15,25 @@ import {
   AgentNotificationItem,
   ElectionMasterCatalog,
   SecondarySyncFailure,
+  confirmAgentPasswordResetApi,
   fetchAgentSessionApi,
   fetchElectionMasterApi,
-  getAgentSessionToken,
   loginAgentApi,
   logoutAgentApi,
   markAgentNotificationReadApi,
   registerAgentApi,
+  requestAgentPasswordResetApi,
   retryAgentReportSecondarySyncApi,
-  setAgentSessionToken,
   submitAgentIncidentApi,
   submitAgentReportApi
 } from '../utils/electionApi';
 
 interface Props {
-  initialToken?: string;
+  initialMode?: 'login' | 'register' | 'recovery';
   currentLang?: Language;
   translations?: Translations;
   onBackToHome?: () => void;
+  embedded?: boolean;
 }
 
 function sanitizeCredentialInput(raw: string): string {
@@ -43,26 +43,52 @@ function sanitizeCredentialInput(raw: string): string {
     .trim();
 }
 
+function parseRecoveryTokenFromHash(): string {
+  if (typeof window === 'undefined') return '';
+  const hash = window.location.hash.replace(/^#/, '');
+  if (!hash) return '';
+  const params = new URLSearchParams(hash);
+  const type = params.get('type');
+  const accessToken = params.get('access_token') || '';
+  if (type === 'recovery' && accessToken.length >= 10) {
+    return accessToken;
+  }
+  return '';
+}
+
 export const AgentElectionPortal: React.FC<Props> = ({ 
-  initialToken = '',
+  initialMode = 'login',
   currentLang: _currentLang = 'en',
-  onBackToHome
+  onBackToHome,
+  embedded = false
 }) => {
-  const [tokenInput, setTokenInput] = useState(() => sanitizeCredentialInput(initialToken));
+  const [identifierInput, setIdentifierInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [showRegPassword, setShowRegPassword] = useState(false);
+  const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'recovery'>(() => {
+    if (parseRecoveryTokenFromHash()) return 'recovery';
+    return initialMode;
+  });
+  const [authInfoMessage, setAuthInfoMessage] = useState('');
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
+  const [recoveryAccessToken, setRecoveryAccessToken] = useState(() => parseRecoveryTokenFromHash());
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [verifiedAgentLink, setVerifiedAgentLink] = useState<PollingUnitAgentLink | null>(null);
-  const [showQuickSelect, setShowQuickSelect] = useState(true);
   const [masterCatalog, setMasterCatalog] = useState<ElectionMasterCatalog | null>(null);
 
   const [regForm, setRegForm] = useState({
     fullName: '',
+    username: '',
+    email: '',
     gender: 'Male' as 'Male' | 'Female' | 'Other',
     phone: '',
-    email: '',
     localGovernment: 'Yabo',
     ward: '',
     pollingUnitName: '',
@@ -70,13 +96,9 @@ export const AgentElectionPortal: React.FC<Props> = ({
     partyName: 'APC',
     designation: 'Polling Unit Agent',
     password: '',
+    confirmPassword: '',
     residentialAddress: ''
   });
-
-  // Safe quick-select polling unit metadata (no plaintext passwords stored or rendered)
-  const [availableAgents, setAvailableAgents] = useState<PollingUnitAgentLink[]>(() =>
-    INITIAL_AGENTS.map(ag => ({ ...ag, password: '' }))
-  );
 
   // Form states with manual party name customization
   const [formData, setFormData] = useState({
@@ -112,38 +134,15 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
   const applyMasterCatalog = useCallback((catalog: ElectionMasterCatalog) => {
     setMasterCatalog(catalog);
-    if (Array.isArray(catalog.assignedUnits) && catalog.assignedUnits.length > 0) {
-      setAvailableAgents(
-        catalog.assignedUnits.map((u) => ({
-          id: u.id,
-          agentName: u.pollingUnitName,
-          localGovernment: u.localGovernment,
-          ward: u.ward,
-          wardName: u.ward,
-          pollingUnitName: u.pollingUnitName,
-          pollingUnitCode: u.pollingUnitCode,
-          phone: '',
-          uniqueToken: u.token,
-          token: u.token,
-          password: '',
-          createdAt: '',
-          isUsed: false,
-          status: u.status,
-        }))
-      );
-    }
   }, []);
-
   const syncPortalData = useCallback(async (showFeedback = false) => {
     try {
       const catalog = await fetchElectionMasterApi();
       applyMasterCatalog(catalog);
-    } catch {
-      // Master catalog retry silently handled
-    }
-
-    if (!getAgentSessionToken()) {
-      return;
+    } catch (err: any) {
+      if (showFeedback) {
+        setError(err?.message || 'Unable to load polling unit directory from server.');
+      }
     }
 
     try {
@@ -164,41 +163,39 @@ export const AgentElectionPortal: React.FC<Props> = ({
   }, [applyMasterCatalog]);
 
   useEffect(() => {
-    const cleanInitToken = sanitizeCredentialInput(initialToken || '').split('#')[0];
-    setTokenInput(cleanInitToken);
+    const hashToken = parseRecoveryTokenFromHash();
+    if (hashToken) {
+      setRecoveryAccessToken(hashToken);
+      setAuthMode('recovery');
+    } else {
+      setAuthMode(initialMode);
+    }
     setPasswordInput('');
 
     void fetchElectionMasterApi()
       .then((catalog) => applyMasterCatalog(catalog))
       .catch(() => undefined);
 
-    if (getAgentSessionToken()) {
-      setLoading(true);
-      void fetchAgentSessionApi()
-        .then(session => {
-          const activeToken = (session.agent.token || session.agent.uniqueToken || '').toLowerCase();
-          if (cleanInitToken && activeToken !== cleanInitToken.toLowerCase()) {
-            // URL explicitly targets a different agent token (e.g. Admin "Test Portal" or 1-click link)
-            setAgentSessionToken(null);
-            setVerifiedAgentLink(null);
-            setElectionReports([]);
-            setIncidents([]);
-            setServerNotifications([]);
-            return;
-          }
-          setVerifiedAgentLink(session.agent);
-          setElectionReports(session.reports || []);
-          setIncidents(session.incidents || []);
-          setServerNotifications(session.notifications || []);
-        })
-        .catch(() => undefined)
-        .finally(() => setLoading(false));
+    if (hashToken) {
+      return;
     }
-  }, [initialToken, applyMasterCatalog]);
+
+    setLoading(true);
+    void fetchAgentSessionApi()
+      .then((session) => {
+        setVerifiedAgentLink(session.agent);
+        setElectionReports(session.reports || []);
+        setIncidents(session.incidents || []);
+        setServerNotifications(session.notifications || []);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoading(false));
+  }, [initialMode, applyMasterCatalog]);
 
   useEffect(() => {
+    if (!verifiedAgentLink) return;
     const syncWhenActive = () => {
-      if (document.visibilityState === 'visible' && getAgentSessionToken()) {
+      if (document.visibilityState === 'visible') {
         void syncPortalData(false);
       }
     };
@@ -212,47 +209,33 @@ export const AgentElectionPortal: React.FC<Props> = ({
       document.removeEventListener('visibilitychange', syncWhenActive);
       window.removeEventListener('online', syncWhenActive);
     };
-  }, [syncPortalData]);
+  }, [verifiedAgentLink, syncPortalData]);
 
   const handleAgentUpdated = (updated: PollingUnitAgentLink) => {
     setVerifiedAgentLink(updated);
-    setAvailableAgents(prev => prev.map(a => (a.id === updated.id ? { ...updated, password: '' } : a)));
   };
 
-  const handleVerifyToken = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setAuthInfoMessage('');
 
-    let rawToken = sanitizeCredentialInput(tokenInput);
-    let rawPassword = sanitizeCredentialInput(passwordInput);
+    const rawIdentifier = sanitizeCredentialInput(identifierInput);
+    const rawPassword = sanitizeCredentialInput(passwordInput);
 
-    if (rawToken.includes('agent_token=') || rawToken.includes('token=') || rawToken.includes('http')) {
-      try {
-        const noHash = rawToken.split('#')[0];
-        const queryStr = noHash.includes('?') ? noHash.split('?')[1] : noHash;
-        const search = new URLSearchParams(queryStr);
-        const extractedToken = search.get('agent_token') || search.get('token') || search.get('user');
-        const extractedPwd = search.get('pwd') || search.get('password');
-        if (extractedToken) rawToken = sanitizeCredentialInput(extractedToken);
-        if (extractedPwd && !rawPassword) rawPassword = sanitizeCredentialInput(extractedPwd);
-      } catch {
-        // Ignore URL parsing issue
-      }
-    }
-
-    if (!rawToken) {
-      setError('Please enter your Assigned Agent Token, Polling Unit Code, or Phone Number.');
+    if (!rawIdentifier) {
+      setError('Please enter your registered Username or Email address.');
       return;
     }
 
     if (!rawPassword) {
-      setError('Please enter your assigned Agent Password.');
+      setError('Please enter your account password.');
       return;
     }
 
     setLoading(true);
     try {
-      const session = await loginAgentApi(rawToken, rawPassword);
+      const session = await loginAgentApi(rawIdentifier, rawPassword);
       setVerifiedAgentLink(session.agent);
       setElectionReports(session.reports || []);
       setIncidents(session.incidents || []);
@@ -260,7 +243,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
       setPasswordInput('');
       setError('');
     } catch (err: any) {
-      setError(err?.message || 'Unrecognized Agent Token or Password.');
+      setError(err?.message || 'Invalid username/email or password.');
     } finally {
       setLoading(false);
     }
@@ -269,29 +252,110 @@ export const AgentElectionPortal: React.FC<Props> = ({
   const handleSelfRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setAuthInfoMessage('');
+
+    const cleanUsername = sanitizeCredentialInput(regForm.username).toLowerCase();
+    const cleanEmail = sanitizeCredentialInput(regForm.email).toLowerCase();
+    const cleanPhone = sanitizeCredentialInput(regForm.phone);
+    if (!/^[a-z0-9._-]{3,40}$/.test(cleanUsername)) {
+      setError('Username must be 3–40 characters using letters, numbers, dots, underscores, or hyphens.');
+      return;
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address for account recovery and notifications.');
+      return;
+    }
+    if (regForm.password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (regForm.password !== regForm.confirmPassword) {
+      setError('Password and Confirm Password do not match.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const session = await registerAgentApi(regForm);
+      const session = await registerAgentApi({
+        ...regForm,
+        username: cleanUsername,
+        email: cleanEmail,
+        phone: cleanPhone,
+      });
       setVerifiedAgentLink(session.agent);
       setElectionReports(session.reports || []);
       setIncidents(session.incidents || []);
       setServerNotifications(session.notifications || []);
       setSyncNotice(
-        `Registration completed! Your assigned Agent Token is ${session.assignedToken || session.agent.token}. Complete Digital ID Enrollment to receive your card.`
+        `Registration application submitted for @${session.agent.username || cleanUsername}. Your application is awaiting Admin review. You may enroll your Digital ID Card now.`
       );
       setAgentTab('id_card');
     } catch (err: any) {
-      setError(err?.message || 'Failed to register polling unit agent account.');
+      setError(err?.message || 'Failed to submit agent registration application.');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleQuickSelectAgent = (agent: PollingUnitAgentLink) => {
-    setTokenInput(agent.token || agent.uniqueToken);
-    setPasswordInput('');
-    setVerifiedAgentLink(null);
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
     setError('');
+    setAuthInfoMessage('');
+    const cleanId = sanitizeCredentialInput(forgotIdentifier);
+    if (!cleanId) {
+      setError('Please enter your registered username or email address.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await requestAgentPasswordResetApi(cleanId);
+      setAuthInfoMessage(
+        res.message ||
+          'If an account matches that username or email, a password reset link has been sent to the registered email address.'
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Unable to process password reset request right now.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setAuthInfoMessage('');
+    if (!recoveryAccessToken) {
+      setError('Recovery token is missing or expired. Please request a new password reset link.');
+      return;
+    }
+    if (newPasswordInput.length < 6) {
+      setError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPasswordInput !== confirmNewPasswordInput) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await confirmAgentPasswordResetApi(
+        recoveryAccessToken,
+        newPasswordInput,
+        confirmNewPasswordInput
+      );
+      setRecoveryAccessToken('');
+      setNewPasswordInput('');
+      setConfirmNewPasswordInput('');
+      if (window.location.hash) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      setAuthMode('login');
+      setAuthInfoMessage(res.message || 'Password updated successfully. You can now sign in with your new password.');
+    } catch (err: any) {
+      setError(err?.message || 'Unable to reset password. Your recovery link may have expired.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSubmitReport = async (e: React.FormEvent) => {
@@ -465,6 +529,11 @@ export const AgentElectionPortal: React.FC<Props> = ({
   }, [verifiedAgentLink, serverNotifications, agentReports, agentIncidents]);
 
   const handleReturnHome = async () => {
+    if (embedded && onBackToHome) {
+      onBackToHome();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     await handleAgentSignOut();
     if (onBackToHome) {
       onBackToHome();
@@ -473,7 +542,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
   };
 
   return (
-    <div className={`min-h-screen bg-[#FAF9F5] py-6 sm:py-10 px-4 sm:px-8 ${verifiedAgentLink && !submittedSuccess ? 'pb-28' : ''}`}>
+    <div className={`${embedded ? 'py-8 sm:py-12' : 'min-h-screen py-6 sm:py-10'} bg-[#FAF9F5] px-4 sm:px-8 ${verifiedAgentLink && !submittedSuccess ? 'pb-28' : ''}`}>
       <div className={`${verifiedAgentLink ? 'max-w-5xl' : 'max-w-xl'} mx-auto space-y-6 transition-all`}>
         
         {/* Navigation Bar / Return */}
@@ -622,36 +691,50 @@ export const AgentElectionPortal: React.FC<Props> = ({
             </div>
           ) : !verifiedAgentLink ? (
             
-            /* STATE 2: AGENT LOGIN & SELF-REGISTRATION */
+            /* STATE 2: AGENT LOGIN, REGISTRATION & PASSWORD RECOVERY */
             <div className="space-y-5">
-              <div className="flex items-center gap-2 bg-stone-100 p-1.5 rounded-2xl">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('login');
-                    setError('');
-                  }}
-                  className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    authMode === 'login' ? 'bg-[#103C2E] text-white shadow' : 'text-stone-600 hover:text-[#103C2E]'
-                  }`}
-                >
-                  <KeyRound className="w-3.5 h-3.5 text-[#D4AF37]" />
-                  <span>Agent Login</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('register');
-                    setError('');
-                  }}
-                  className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                    authMode === 'register' ? 'bg-[#103C2E] text-white shadow' : 'text-stone-600 hover:text-[#103C2E]'
-                  }`}
-                >
-                  <UserPlus className="w-3.5 h-3.5 text-[#D4AF37]" />
-                  <span>Register New Agent</span>
-                </button>
-              </div>
+              {(authMode === 'login' || authMode === 'register') && (
+                <div className="flex items-center gap-2 bg-stone-100 p-1.5 rounded-2xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setError('');
+                      setAuthInfoMessage('');
+                    }}
+                    className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      authMode === 'login' ? 'bg-[#103C2E] text-white shadow' : 'text-stone-600 hover:text-[#103C2E]'
+                    }`}
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <span>Agent Login</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('register');
+                      setError('');
+                      setAuthInfoMessage('');
+                    }}
+                    className={`flex-1 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      authMode === 'register' ? 'bg-[#103C2E] text-white shadow' : 'text-stone-600 hover:text-[#103C2E]'
+                    }`}
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <span>Register</span>
+                  </button>
+                </div>
+              )}
+
+              {authInfoMessage && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 p-3.5 rounded-xl text-xs space-y-1">
+                  <div className="flex items-center gap-2 font-bold">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+                    <span>Notice</span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed">{authInfoMessage}</p>
+                </div>
+              )}
 
               {error && (
                 <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3.5 rounded-xl text-xs space-y-1">
@@ -663,53 +746,67 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 </div>
               )}
 
-              {authMode === 'login' ? (
-                <form onSubmit={handleVerifyToken} className="space-y-5">
+              {authMode === 'login' && (
+                <form onSubmit={handleLogin} className="space-y-5">
                   <div className="space-y-1.5">
                     <h2 className="font-['Manrope'] font-bold text-lg text-[#103C2E] flex items-center gap-2">
                       <KeyRound className="w-5 h-5 text-[#C6A15B]" />
-                      <span>Agent Portal Login</span>
+                      <span>Agent Login</span>
                     </h2>
                     <p className="text-xs text-stone-600 leading-relaxed">
-                      Enter your unique Polling Unit Token or Phone Number, and your assigned Agent Password to unlock the election reporting portal.
+                      Sign in using the username or email address and password you created during registration.
                     </p>
                   </div>
 
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-[#103C2E] uppercase">
-                      Unique Agent Token / Polling Unit Code / Phone *
+                      Username or Email *
                     </label>
                     <input
                       type="text"
                       required
-                      placeholder="e.g. yabo-central-001 or 01/05/02/001"
-                      value={tokenInput}
-                      onChange={(e) => setTokenInput(e.target.value)}
-                      className="w-full px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm font-mono text-[#103C2E] focus:outline-none focus:border-[#103C2E] focus:ring-1 focus:ring-[#103C2E]"
+                      autoComplete="username"
+                      placeholder="Enter your username or email address"
+                      value={identifierInput}
+                      onChange={(e) => setIdentifierInput(e.target.value)}
+                      className="w-full px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm text-[#103C2E] focus:outline-none focus:border-[#103C2E] focus:ring-1 focus:ring-[#103C2E]"
                     />
-                    <span className="text-[10px] text-stone-400">
-                      Tip: You can use your Token, Polling Unit Code, or Registered Phone Number
-                    </span>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#103C2E] uppercase">
-                      Agent Password *
-                    </label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-[#103C2E] uppercase">
+                        Password *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForgotIdentifier(identifierInput);
+                          setError('');
+                          setAuthInfoMessage('');
+                          setAuthMode('forgot');
+                        }}
+                        className="text-[11px] font-bold text-emerald-800 hover:text-[#103C2E] hover:underline cursor-pointer"
+                      >
+                        Forgot Password?
+                      </button>
+                    </div>
                     <div className="relative">
                       <input
                         type={showPassword ? 'text' : 'password'}
                         required
-                        placeholder="Enter assigned password"
+                        autoComplete="current-password"
+                        placeholder="Enter your password"
                         value={passwordInput}
                         onChange={(e) => setPasswordInput(e.target.value)}
-                        className="w-full px-4 py-3 pr-11 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm font-mono text-[#103C2E] focus:outline-none focus:border-[#103C2E] focus:ring-1 focus:ring-[#103C2E]"
+                        className="w-full px-4 py-3 pr-11 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm text-[#103C2E] focus:outline-none focus:border-[#103C2E] focus:ring-1 focus:ring-[#103C2E]"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
                         title={showPassword ? 'Hide Password' : 'Show Password'}
+                        aria-label={showPassword ? 'Hide Password' : 'Show Password'}
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -722,58 +819,36 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-4 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
                   >
                     <Lock className="w-4 h-4 text-[#C6A15B]" />
-                    <span>{loading ? 'AUTHENTICATING...' : 'AUTHENTICATE & ACCESS PORTAL'}</span>
+                    <span>{loading ? 'SIGNING IN...' : 'LOGIN'}</span>
                     <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
                   </button>
 
-                  {/* QUICK AGENT POLLING UNIT SELECTOR */}
-                  <div className="border-t border-stone-200 pt-4 mt-4">
+                  <p className="text-center text-xs text-stone-600 pt-1">
+                    New Polling Unit Agent?{' '}
                     <button
                       type="button"
-                      onClick={() => setShowQuickSelect(!showQuickSelect)}
-                      className="w-full flex items-center justify-between text-xs font-bold text-stone-600 hover:text-[#103C2E] py-1 cursor-pointer"
+                      onClick={() => {
+                        setError('');
+                        setAuthInfoMessage('');
+                        setAuthMode('register');
+                      }}
+                      className="font-bold text-[#103C2E] underline hover:text-emerald-800 cursor-pointer"
                     >
-                      <span className="flex items-center gap-1.5">
-                        <Users className="w-3.5 h-3.5 text-[#C6A15B]" />
-                        <span>Quick-Select Assigned Polling Unit Token</span>
-                      </span>
-                      <ChevronDown className={`w-4 h-4 transition-transform ${showQuickSelect ? 'rotate-180' : ''}`} />
+                      Register your account
                     </button>
-
-                    {showQuickSelect && (
-                      <div className="mt-3 space-y-2 bg-stone-50 p-3 rounded-2xl border border-stone-200 max-h-56 overflow-y-auto">
-                        <p className="text-[10px] text-stone-500 mb-2">
-                          Select an assigned polling unit to fill its Agent Token, then enter your assigned password:
-                        </p>
-                        {availableAgents.map(ag => (
-                          <div
-                            key={ag.id}
-                            onClick={() => handleQuickSelectAgent(ag)}
-                            className="bg-white hover:bg-emerald-50 p-2.5 rounded-xl border border-stone-200 hover:border-emerald-300 transition flex items-center justify-between cursor-pointer"
-                          >
-                            <div className="min-w-0 pr-2">
-                              <strong className="text-xs text-[#103C2E] block truncate">{ag.pollingUnitName}</strong>
-                              <span className="text-[10px] text-stone-500 block">{ag.agentName} • {ag.ward || ag.wardName}</span>
-                              <span className="text-[10px] font-mono text-stone-400">Token: {ag.token} • Code: {ag.pollingUnitCode}</span>
-                            </div>
-                            <span className="bg-[#103C2E] text-white text-[10px] font-bold px-2 py-1 rounded-lg shrink-0 uppercase">
-                              Select
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                  </p>
                 </form>
-              ) : (
+              )}
+
+              {authMode === 'register' && (
                 <form onSubmit={handleSelfRegister} className="space-y-4 text-xs">
                   <div className="space-y-1">
                     <h2 className="font-['Manrope'] font-bold text-lg text-[#103C2E] flex items-center gap-2">
                       <UserPlus className="w-5 h-5 text-[#C6A15B]" />
-                      <span>Agent Self-Registration</span>
+                      <span>Election Agent Registration</span>
                     </h2>
                     <p className="text-xs text-stone-600 leading-relaxed">
-                      Register your accredited agent account for Yabo / Shagari Federal Constituency. You will immediately receive a unique Agent Token for Digital ID enrollment and Form EC8A uploads.
+                      Create your own Election Agent account without an activation code. New registrations are submitted for Administrator review and polling unit verification.
                     </p>
                   </div>
 
@@ -785,45 +860,96 @@ export const AgentElectionPortal: React.FC<Props> = ({
                         required
                         value={regForm.fullName}
                         onChange={(e) => setRegForm({ ...regForm, fullName: e.target.value })}
-                        placeholder="e.g. Malam Bello Sani"
+                        placeholder="Enter full legal name"
                         className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
                       />
                     </div>
                     <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Gender *</label>
-                      <select
-                        value={regForm.gender}
-                        onChange={(e) => setRegForm({ ...regForm, gender: e.target.value as 'Male' | 'Female' | 'Other' })}
-                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
-                      >
-                        <option value="Male">Male</option>
-                        <option value="Female">Female</option>
-                        <option value="Other">Other</option>
-                      </select>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Username *</label>
+                      <input
+                        type="text"
+                        required
+                        autoComplete="username"
+                        value={regForm.username}
+                        onChange={(e) => setRegForm({ ...regForm, username: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, '') })}
+                        placeholder="e.g. bello.sani"
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-mono"
+                      />
+                      <span className="text-[10px] text-stone-500 mt-0.5 block">Unique, 3–40 chars (letters, numbers, ., _, -)</span>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Phone Number *</label>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Email Address *</label>
                       <input
-                        type="tel"
+                        type="email"
                         required
-                        value={regForm.phone}
-                        onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
-                        placeholder="+234 803 000 0000"
+                        autoComplete="email"
+                        value={regForm.email}
+                        onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
+                        placeholder="name@example.com"
                         className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
                       />
                     </div>
                     <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Email (Optional)</label>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Phone Number (Optional)</label>
                       <input
-                        type="email"
-                        value={regForm.email}
-                        onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
-                        placeholder="agent@example.com"
+                        type="tel"
+                        value={regForm.phone}
+                        onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
+                        placeholder="e.g. +234..."
                         className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
                       />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Password (min 6 chars) *</label>
+                      <div className="relative">
+                        <input
+                          type={showRegPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={regForm.password}
+                          onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                          placeholder="Create password"
+                          className="w-full px-3.5 py-2.5 pr-10 bg-stone-50 border border-stone-200 rounded-xl"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRegPassword(!showRegPassword)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                          aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Confirm Password *</label>
+                      <div className="relative">
+                        <input
+                          type={showRegConfirmPassword ? 'text' : 'password'}
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={regForm.confirmPassword}
+                          onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })}
+                          placeholder="Re-enter password"
+                          className="w-full px-3.5 py-2.5 pr-10 bg-stone-50 border border-stone-200 rounded-xl"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRegConfirmPassword(!showRegConfirmPassword)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                          aria-label={showRegConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                        >
+                          {showRegConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -841,7 +967,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Constituency Ward *</label>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Ward *</label>
                       <input
                         type="text"
                         required
@@ -863,7 +989,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Polling Unit Name *</label>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Polling Unit *</label>
                       <input
                         type="text"
                         required
@@ -878,7 +1004,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                             pollingUnitCode: matchedPu?.code || regForm.pollingUnitCode
                           });
                         }}
-                        placeholder="e.g. Town Hall PU 001"
+                        placeholder="Enter polling unit name"
                         className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
                       />
                       <datalist id="reg-pu-list">
@@ -888,18 +1014,30 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       </datalist>
                     </div>
                     <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Polling Unit Code</label>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Polling Unit Code (Optional)</label>
                       <input
                         type="text"
                         value={regForm.pollingUnitCode}
                         onChange={(e) => setRegForm({ ...regForm, pollingUnitCode: e.target.value })}
-                        placeholder="e.g. 01/05/02/001"
+                        placeholder="INEC PU Code"
                         className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-mono"
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Gender</label>
+                      <select
+                        value={regForm.gender}
+                        onChange={(e) => setRegForm({ ...regForm, gender: e.target.value as 'Male' | 'Female' | 'Other' })}
+                        className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      >
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
                     <div>
                       <label className="font-bold text-[#103C2E] uppercase block mb-1">Political Party</label>
                       <input
@@ -911,7 +1049,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       />
                     </div>
                     <div>
-                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Role / Designation</label>
+                      <label className="font-bold text-[#103C2E] uppercase block mb-1">Designation</label>
                       <select
                         value={regForm.designation}
                         onChange={(e) => setRegForm({ ...regForm, designation: e.target.value })}
@@ -924,16 +1062,40 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <div>
-                    <label className="font-bold text-[#103C2E] uppercase block mb-1">Create Account Password (min 6 characters) *</label>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-3.5 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                  >
+                    <UserPlus className="w-4 h-4 text-[#D4AF37]" />
+                    <span>{loading ? 'SUBMITTING APPLICATION...' : 'SUBMIT REGISTRATION APPLICATION'}</span>
+                  </button>
+                </form>
+              )}
+
+              {authMode === 'forgot' && (
+                <form onSubmit={handleForgotPassword} className="space-y-5">
+                  <div className="space-y-1.5">
+                    <h2 className="font-['Manrope'] font-bold text-lg text-[#103C2E] flex items-center gap-2">
+                      <Mail className="w-5 h-5 text-[#C6A15B]" />
+                      <span>Forgot Password</span>
+                    </h2>
+                    <p className="text-xs text-stone-600 leading-relaxed">
+                      Enter your registered username or email address. We will send a password recovery link to the email address on file.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-[#103C2E] uppercase">
+                      Username or Email *
+                    </label>
                     <input
-                      type="password"
+                      type="text"
                       required
-                      minLength={6}
-                      value={regForm.password}
-                      onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
-                      placeholder="Create a secure password"
-                      className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                      placeholder="Enter your username or email address"
+                      value={forgotIdentifier}
+                      onChange={(e) => setForgotIdentifier(e.target.value)}
+                      className="w-full px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm text-[#103C2E] focus:outline-none focus:border-[#103C2E]"
                     />
                   </div>
 
@@ -942,8 +1104,96 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     disabled={loading}
                     className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-3.5 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
                   >
-                    <UserPlus className="w-4 h-4 text-[#D4AF37]" />
-                    <span>{loading ? 'REGISTERING AGENT...' : 'CREATE AGENT ACCOUNT & CONTINUE TO ID ENROLLMENT'}</span>
+                    <Mail className="w-4 h-4 text-[#D4AF37]" />
+                    <span>{loading ? 'SENDING RESET LINK...' : 'SEND PASSWORD RESET LINK'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError('');
+                      setAuthInfoMessage('');
+                      setAuthMode('login');
+                    }}
+                    className="w-full text-xs font-bold text-stone-600 hover:text-[#103C2E] py-2 cursor-pointer"
+                  >
+                    ← Back to Agent Login
+                  </button>
+                </form>
+              )}
+
+              {authMode === 'recovery' && (
+                <form onSubmit={handleConfirmPasswordReset} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <h2 className="font-['Manrope'] font-bold text-lg text-[#103C2E] flex items-center gap-2">
+                      <Lock className="w-5 h-5 text-[#C6A15B]" />
+                      <span>Set New Password</span>
+                    </h2>
+                    <p className="text-xs text-stone-600 leading-relaxed">
+                      Create a new password for your Election Agent account.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-[#103C2E] uppercase">
+                      New Password (min 6 chars) *
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showNewPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        autoComplete="new-password"
+                        placeholder="Enter new password"
+                        value={newPasswordInput}
+                        onChange={(e) => setNewPasswordInput(e.target.value)}
+                        className="w-full px-4 py-3 pr-11 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm text-[#103C2E] focus:outline-none focus:border-[#103C2E]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword(!showNewPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                        aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-[#103C2E] uppercase">
+                      Confirm New Password *
+                    </label>
+                    <input
+                      type={showNewPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      placeholder="Re-enter new password"
+                      value={confirmNewPasswordInput}
+                      onChange={(e) => setConfirmNewPasswordInput(e.target.value)}
+                      className="w-full px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-xs sm:text-sm text-[#103C2E] focus:outline-none focus:border-[#103C2E]"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-3.5 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-[#D4AF37]" />
+                    <span>{loading ? 'UPDATING PASSWORD...' : 'UPDATE PASSWORD'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError('');
+                      setAuthMode('login');
+                    }}
+                    className="w-full text-xs font-bold text-stone-600 hover:text-[#103C2E] py-2 cursor-pointer"
+                  >
+                    ← Back to Agent Login
                   </button>
                 </form>
               )}
@@ -970,18 +1220,30 @@ export const AgentElectionPortal: React.FC<Props> = ({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900">
-                        {verifiedAgentLink.status === 'REVOKED' || verifiedAgentLink.status === 'SUSPENDED'
+                        {verifiedAgentLink.status === 'PENDING'
+                          ? 'Application Pending Review'
+                          : verifiedAgentLink.status === 'REVOKED' || verifiedAgentLink.status === 'SUSPENDED' || verifiedAgentLink.status === 'REJECTED'
                           ? `Account ${verifiedAgentLink.status}`
-                          : 'Verified Polling Unit Agent'}
+                          : 'Approved Polling Unit Agent'}
                       </span>
-                      <span className="text-stone-300">•</span>
-                      <span className="text-[11px] font-mono text-stone-600 tabular-nums">{verifiedAgentLink.pollingUnitCode}</span>
+                      {verifiedAgentLink.username && (
+                        <>
+                          <span className="text-stone-300">•</span>
+                          <span className="text-[11px] font-mono text-stone-600">@{verifiedAgentLink.username}</span>
+                        </>
+                      )}
+                      {verifiedAgentLink.pollingUnitCode && (
+                        <>
+                          <span className="text-stone-300">•</span>
+                          <span className="text-[11px] font-mono text-stone-600 tabular-nums">{verifiedAgentLink.pollingUnitCode}</span>
+                        </>
+                      )}
                     </div>
                     <h3 className="font-['Manrope'] font-extrabold text-base text-[#103C2E] truncate">
                       {verifiedAgentLink.fullName || verifiedAgentLink.agentName} — {verifiedAgentLink.pollingUnitName}
                     </h3>
                     <p className="text-xs text-stone-600 truncate">
-                      {verifiedAgentLink.ward || verifiedAgentLink.wardName} • {verifiedAgentLink.localGovernment} LGA • {verifiedAgentLink.phone}
+                      {verifiedAgentLink.ward || verifiedAgentLink.wardName} • {verifiedAgentLink.localGovernment} LGA{verifiedAgentLink.phone ? ` • ${verifiedAgentLink.phone}` : ''}
                     </p>
                   </div>
                 </div>
@@ -1000,10 +1262,34 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     onClick={() => void handleAgentSignOut()}
                     className="bg-white hover:bg-rose-50 text-stone-700 hover:text-rose-700 border border-stone-200 px-3 py-2 rounded-xl text-[11px] font-bold uppercase cursor-pointer"
                   >
-                    Switch Account
+                    Sign Out
                   </button>
                 </div>
               </div>
+
+              {verifiedAgentLink.status === 'PENDING' && (
+                <div className="bg-amber-50 border border-amber-300 text-amber-950 px-4 py-3 rounded-2xl text-xs space-y-1">
+                  <strong className="uppercase text-[11px] font-black flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-amber-700" />
+                    <span>Registration Pending Administrator Verification</span>
+                  </strong>
+                  <p className="leading-relaxed">
+                    Your account has been registered and is waiting for Admin review and polling unit verification. You can complete your Digital ID Card enrollment while your application is reviewed.
+                  </p>
+                </div>
+              )}
+
+              {(verifiedAgentLink.status === 'SUSPENDED' || verifiedAgentLink.status === 'REJECTED' || verifiedAgentLink.status === 'REVOKED') && (
+                <div className="bg-rose-50 border border-rose-300 text-rose-950 px-4 py-3 rounded-2xl text-xs space-y-1">
+                  <strong className="uppercase text-[11px] font-black flex items-center gap-1.5">
+                    <XCircle className="w-4 h-4 text-rose-700" />
+                    <span>Account Status: {verifiedAgentLink.status}</span>
+                  </strong>
+                  <p className="leading-relaxed">
+                    {verifiedAgentLink.approvalNotes || 'Please contact the Constituency Administration office for assistance with your account status.'}
+                  </p>
+                </div>
+              )}
 
               {syncNotice && (
                 <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2">
@@ -1726,19 +2012,17 @@ export const AgentElectionPortal: React.FC<Props> = ({
                         Help & Situation Room Support Desk
                       </h3>
                     </div>
-                    <p className="text-stone-600">Need technical assistance, ID card approval help, or legal guidance during voting? Contact the Central Collation Headquarters:</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 font-mono font-bold text-[#103C2E]">
-                      <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200">
-                        <span className="text-[10px] text-stone-400 uppercase font-sans block">Hotline</span>
-                        <span>+234 800 000 0000</span>
+                    <p className="text-stone-600">Need technical assistance, ID card approval help, or guidance during voting? Use the direct Situation Room Incident Desk to reach the Constituency Administration team.</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[#103C2E]">
+                      <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 space-y-1">
+                        <span className="text-[10px] text-stone-500 uppercase font-bold block">Direct Escalation</span>
+                        <span className="font-bold block">Situation Room Incident Desk</span>
+                        <span className="text-[11px] text-stone-600 block">Tracked replies directly inside your Alerts tab</span>
                       </div>
-                      <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200">
-                        <span className="text-[10px] text-stone-400 uppercase font-sans block">Support Email</span>
-                        <span className="break-all">support@danmayeyabo.gov.ng</span>
-                      </div>
-                      <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200">
-                        <span className="text-[10px] text-stone-400 uppercase font-sans block">Situation Room</span>
-                        <span>+234 803 000 0000</span>
+                      <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 space-y-1">
+                        <span className="text-[10px] text-stone-500 uppercase font-bold block">Account &amp; Password Help</span>
+                        <span className="font-bold block">Self-Service Password Recovery</span>
+                        <span className="text-[11px] text-stone-600 block">Use Forgot Password on the Agent Login page anytime</span>
                       </div>
                     </div>
                     <button
@@ -1758,15 +2042,15 @@ export const AgentElectionPortal: React.FC<Props> = ({
                         ACCOUNT PROTECTION
                       </span>
                       <h3 className="font-['Manrope'] font-extrabold text-xl text-[#103C2E] uppercase mt-1">
-                        Account Security & Credentials
+                        Account Security &amp; Session
                       </h3>
                     </div>
                     <p className="text-stone-600 leading-relaxed">
-                      Your agent token{' '}
-                      <code className="bg-stone-100 px-1.5 py-0.5 rounded font-mono font-bold text-[#103C2E]">
-                        {verifiedAgentLink.token || verifiedAgentLink.uniqueToken}
-                      </code>{' '}
-                      and credentials are restricted to manual login for polling unit security. Never share your token or password with unauthorized persons.
+                      Signed in as{' '}
+                      <strong className="text-[#103C2E]">
+                        {verifiedAgentLink.username ? `@${verifiedAgentLink.username}` : verifiedAgentLink.email || verifiedAgentLink.agentName}
+                      </strong>
+                      {verifiedAgentLink.email ? ` (${verifiedAgentLink.email})` : ''}. Your password is managed securely by authentication services and is never visible to administrators. Never share your password with anyone.
                     </p>
                     <button
                       type="button"
@@ -1774,13 +2058,13 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       className="bg-rose-700 hover:bg-rose-800 text-white px-5 py-2.5 rounded-xl font-bold uppercase flex items-center gap-2 cursor-pointer"
                     >
                       <LogOut className="w-4 h-4" />
-                      <span>Sign Out & Lock Agent Portal</span>
+                      <span>Sign Out &amp; Lock Agent Portal</span>
                     </button>
                   </div>
                 )}
 
                 {agentTab === 'report' && (
-                  (verifiedAgentLink.status === 'REVOKED' || verifiedAgentLink.status === 'SUSPENDED') ? (
+                  (verifiedAgentLink.status === 'REVOKED' || verifiedAgentLink.status === 'SUSPENDED' || verifiedAgentLink.status === 'REJECTED') ? (
                     <div className="bg-rose-50 border border-rose-200 text-rose-900 p-6 rounded-2xl space-y-2 text-xs">
                       <strong className="text-sm uppercase block">Account {verifiedAgentLink.status}</strong>
                       <p>Your account is currently {verifiedAgentLink.status.toLowerCase()} by the Administrator. Result submissions are paused until reactivation.</p>

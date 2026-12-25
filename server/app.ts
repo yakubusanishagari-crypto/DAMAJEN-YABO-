@@ -1,14 +1,6 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import {
-  INITIAL_PROJECTS,
-  INITIAL_LEGISLATIVE,
-  INITIAL_PROGRAMS,
-  INITIAL_NEWS,
-  INITIAL_GALLERY,
-  INITIAL_CONTACTS
-} from '../src/data/initialData.ts';
 import type {
   Project,
   LegislativeRecord,
@@ -97,7 +89,6 @@ import {
 } from './backups.ts';
 import { electionStore, ensureElectionFreshFromSupabase, mountElectionRoutes } from './election.ts';
 import { runServerPersistenceDiagnostics } from './diagnostics.ts';
-import { verifyFirebaseIdToken } from './firebaseToken.ts';
 import {
   getSupabaseEnvConfig,
   getSupabaseStatusSummary,
@@ -136,6 +127,7 @@ import {
   fetchProgramsFromSupabase,
   fetchProjectsFromSupabase,
   fetchTownHallFromSupabase,
+  incrementDailyAnalyticsInSupabase,
   isSupabaseDbReady,
   loadAuthStateFromSupabase,
   loadElectionStateFromSupabase,
@@ -158,157 +150,6 @@ import {
 
 function getAppStorePath(): string {
   return storageBackend.getStoreFilePath('app-store.json');
-}
-
-const INITIAL_APPLICATIONS: ProgramApplication[] = [
-  {
-    id: 'app-1',
-    referenceNumber: 'DAN-EMP-2026-88192',
-    programId: 'prog-1',
-    programTitle: 'Constituency Solar Water & Agricultural Support',
-    applicantName: 'Malam Ibrahim Bello',
-    email: 'ibrahimbello@gmail.com',
-    phone: '+234 803 123 4567',
-    wardOrTown: 'Yabo Central Ward',
-    qualifications: 'OND Agriculture, 3 Years Farming',
-    statement: 'Seeking modern agricultural equipment and fertilizer support.',
-    date: '2026-10-14',
-    status: 'SUBMITTED',
-    notes: 'Initial verification pending'
-  }
-];
-
-const INITIAL_PETITIONS: ProgramApplication[] = [
-  {
-    id: 'pet-1',
-    referenceNumber: 'DAN-PET-2026-99211',
-    programId: 'prog-ticket-1',
-    programTitle: 'Solar Borehole Maintenance & Rehabilitation Request',
-    programCategory: 'Constituency Petition',
-    applicantName: 'Malam Aliyu Dan-Yabo',
-    email: 'aliyu@danmayeyabo.gov.ng',
-    phone: '+234 803 555 7890',
-    wardOrTown: 'Yabo Central Ward',
-    qualifications: 'Community Request',
-    statement: 'Requesting urgent repair of community solar borehole in Yabo Central sector.',
-    date: '2026-10-18',
-    status: 'SUBMITTED',
-    notes: 'Initial committee logging complete.'
-  }
-];
-
-const INITIAL_TOWNHALL_TOPICS: TownHallTopic[] = [
-  {
-    id: 'th-1',
-    title: 'Expansion of Solar Powered Water Boreholes in Yabo Rural Wards',
-    category: 'Water & Infrastructure',
-    description:
-      'Proposal to prioritize solar borehole installations across Birnin Tudu, Gandi, and Yabo rural farming settlements for dry-season irrigation and clean domestic water supply.',
-    author: 'Alhaji Bello Yabo',
-    date: '2026-10-18',
-    votes: 342,
-    commentsCount: 2,
-    status: 'Scheduled for Debate',
-    comments: [
-      {
-        id: 'c-1',
-        author: 'Mallam Shehu Shagari',
-        text: 'This will greatly assist dry season farmers in our ward. Full support!',
-        date: '2026-10-19',
-        isVerifiedConstituent: true
-      },
-      {
-        id: 'c-2',
-        author: 'Dr. Zaynab Aliyu',
-        text: 'Clean water access reduces waterborne diseases significantly. Excellent priority.',
-        date: '2026-10-19',
-        isVerifiedConstituent: true
-      }
-    ]
-  },
-  {
-    id: 'th-2',
-    title: 'Establishment of ICT & Digital Skills Hub for Youth in Shagari',
-    category: 'Youth Empowerment',
-    description:
-      'Creation of a dedicated computer training and computer-based test (CBT) center to prepare secondary school graduates for JAMB and remote tech careers.',
-    author: 'Ibrahim Dan-Shagari',
-    date: '2026-10-19',
-    votes: 289,
-    commentsCount: 1,
-    status: 'Open',
-    comments: [
-      {
-        id: 'c-3',
-        author: 'Mustapha Yabo',
-        text: 'Youth empowerment in technology is urgently needed in our constituency.',
-        date: '2026-10-20',
-        isVerifiedConstituent: true
-      }
-    ]
-  }
-];
-
-function createInitialMediaEngagement(): Record<string, MediaEngagementItem> {
-  const now = new Date().toISOString();
-  return {
-    'gal-vid-1': {
-      mediaId: 'gal-vid-1',
-      views: 14820,
-      likes: 486,
-      updatedAt: now,
-      comments: [
-        {
-          id: 'c1',
-          author: 'Malam Ibrahim Bello',
-          ward: 'Yabo Central Ward',
-          text: 'Masha Allah! This speech at the Green Chamber regarding the Federal College of Agricultural Technology Bill will completely transform youth employment in Sokoto State.',
-          date: '1 day ago',
-          likes: 42
-        },
-        {
-          id: 'c2',
-          author: 'Amina Shagari',
-          ward: 'Shagari LGA',
-          text: 'Proud of our representative Hon. Umar Yusuf Danmaje. Highly articulate delivery and passionate advocacy for our farmers.',
-          date: '3 days ago',
-          likes: 29
-        },
-        {
-          id: 'c3',
-          author: 'Dr. Usman Danladi',
-          ward: 'Sokoto Metropolis / Academic Observer',
-          text: 'A well-researched parliamentary bill. Middle-level agricultural manpower is precisely what the North-West zone needs.',
-          date: '5 days ago',
-          likes: 18
-        }
-      ]
-    },
-    'gal-vid-2': {
-      mediaId: 'gal-vid-2',
-      views: 9650,
-      likes: 312,
-      updatedAt: now,
-      comments: [
-        {
-          id: 'c4',
-          author: 'Alhaji Sanusi Kuchi',
-          ward: 'Kuchi Ward, Yabo',
-          text: 'The solar motorized water borehole commissioned in our community has ended decades of water scarcity. May Almighty Allah reward Danmaje Yabo abundantly.',
-          date: '2 days ago',
-          likes: 38
-        },
-        {
-          id: 'c5',
-          author: 'Fatima Abubakar',
-          ward: 'Dandin Mahe Ward',
-          text: 'Our women and children no longer trek miles to fetch river water. Clean potable water is now at our doorsteps.',
-          date: '4 days ago',
-          likes: 21
-        }
-      ]
-    }
-  };
 }
 
 function maskPhone(phone?: string): string {
@@ -424,76 +265,49 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           }
           const allFailedDetails = Array.from(failedDetailByTable.values());
 
-          const hasLivePortalData =
-            portalRemote.projects.length > 0 ||
-            portalRemote.legislative.length > 0 ||
-            portalRemote.programs.length > 0 ||
-            portalRemote.news.length > 0 ||
-            portalRemote.gallery.length > 0 ||
-            portalRemote.contacts.length > 0 ||
-            portalRemote.applications.length > 0 ||
-            portalRemote.petitions.length > 0 ||
-            portalRemote.townHallTopics.length > 0 ||
-            Boolean(portalRemote.stats) ||
-            Boolean(portalRemote.translations) ||
-            Boolean(portalRemote.analytics);
-
-          if (failedPortal.size === 0 && !portalRemote.seeded && !hasLivePortalData) {
-            await pushInitialPortalStateToSupabase(store, { onlyInsertMissing: true });
-          } else {
-            if (!failedPortal.has('portal_settings') && !portalRemote.seeded && hasLivePortalData) {
-              await syncPortalSettingToSupabase(
-                'portal_seeded_v1',
-                { seeded: true, seededAt: new Date().toISOString(), repairedMarker: true },
-                'system',
-                true
-              ).catch(() => undefined);
-            }
-            if (!failedPortal.has('projects')) store.projects = portalRemote.projects;
-            if (!failedPortal.has('legislative_records')) store.legislative = portalRemote.legislative;
-            if (!failedPortal.has('empowerment_programs')) store.programs = portalRemote.programs;
-            if (!failedPortal.has('news_articles')) store.news = portalRemote.news;
-            if (!failedPortal.has('gallery_items')) store.gallery = sanitizeGalleryList(portalRemote.gallery);
-            if (!failedPortal.has('contact_submissions')) store.contacts = portalRemote.contacts;
-            if (!failedPortal.has('program_applications')) store.applications = portalRemote.applications;
-            if (!failedPortal.has('citizen_petitions')) store.petitions = portalRemote.petitions;
-            if (!failedPortal.has('town_hall_topics') && !failedPortal.has('town_hall_comments')) {
-              store.townHallTopics = portalRemote.townHallTopics;
-            }
-            if (!failedPortal.has('media_engagement') && !failedPortal.has('media_comments')) {
-              store.mediaEngagement = {
-                ...createInitialMediaEngagement(),
-                ...portalRemote.mediaEngagement,
-              };
-            }
-            if (!failedPortal.has('application_drafts')) {
-              store.applicationDrafts = portalRemote.applicationDrafts || {};
-            }
-            if (!failedPortal.has('portal_settings') && portalRemote.stats) {
-              store.stats = { ...store.stats, ...portalRemote.stats };
-            }
-            if (!failedPortal.has('portal_settings') && portalRemote.translations) {
-              const mergedTranslations: Translations = { ...DEFAULT_TRANSLATIONS };
-              for (const [key, value] of Object.entries(portalRemote.translations)) {
-                if (value) {
-                  mergedTranslations[key] = value;
-                }
-              }
-              store.translations = mergedTranslations;
-            }
-            if (
-              !failedPortal.has('portal_settings') &&
-              !failedPortal.has('site_analytics_daily') &&
-              !failedPortal.has('site_analytics_events') &&
-              portalRemote.analytics
-            ) {
-              store.analytics = {
-                ...createEmptyAnalytics(portalRemote.analytics.baselineDate),
-                ...portalRemote.analytics,
-              };
-            }
-            persistAppStore();
+          if (!failedPortal.has('projects')) store.projects = portalRemote.projects;
+          if (!failedPortal.has('legislative_records')) store.legislative = portalRemote.legislative;
+          if (!failedPortal.has('empowerment_programs')) store.programs = portalRemote.programs;
+          if (!failedPortal.has('news_articles')) store.news = portalRemote.news;
+          if (!failedPortal.has('gallery_items')) store.gallery = sanitizeGalleryList(portalRemote.gallery);
+          if (!failedPortal.has('contact_submissions')) store.contacts = portalRemote.contacts;
+          if (!failedPortal.has('program_applications')) store.applications = portalRemote.applications;
+          if (!failedPortal.has('citizen_petitions')) store.petitions = portalRemote.petitions;
+          if (!failedPortal.has('town_hall_topics') && !failedPortal.has('town_hall_comments')) {
+            store.townHallTopics = portalRemote.townHallTopics;
           }
+          if (!failedPortal.has('media_engagement') && !failedPortal.has('media_comments')) {
+            store.mediaEngagement = {
+              ...portalRemote.mediaEngagement,
+            };
+          }
+          if (!failedPortal.has('application_drafts')) {
+            store.applicationDrafts = portalRemote.applicationDrafts || {};
+          }
+          if (!failedPortal.has('portal_settings') && portalRemote.stats) {
+            store.stats = { ...store.stats, ...portalRemote.stats };
+          }
+          if (!failedPortal.has('portal_settings') && portalRemote.translations) {
+            const mergedTranslations: Translations = { ...DEFAULT_TRANSLATIONS };
+            for (const [key, value] of Object.entries(portalRemote.translations)) {
+              if (value) {
+                mergedTranslations[key] = value;
+              }
+            }
+            store.translations = mergedTranslations;
+          }
+          if (
+            !failedPortal.has('portal_settings') &&
+            !failedPortal.has('site_analytics_daily') &&
+            !failedPortal.has('site_analytics_events') &&
+            portalRemote.analytics
+          ) {
+            store.analytics = {
+              ...createEmptyAnalytics(portalRemote.analytics.baselineDate),
+              ...portalRemote.analytics,
+            };
+          }
+          persistAppStore();
 
           await initializeAndRepairMediaVault();
           if (allFailedDetails.length > 0) {
@@ -580,41 +394,39 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }>
   });
 
-  function createSeedAppStore() {
+  function createEmptyAppStore() {
     return {
-      projects: [...INITIAL_PROJECTS],
-      legislative: [...INITIAL_LEGISLATIVE],
-      programs: [...INITIAL_PROGRAMS],
-      news: [...INITIAL_NEWS],
-      gallery: sanitizeGalleryList([...INITIAL_GALLERY]),
-      contacts: [...INITIAL_CONTACTS],
-      applications: [...INITIAL_APPLICATIONS],
-      petitions: [...INITIAL_PETITIONS],
-      townHallTopics: [...INITIAL_TOWNHALL_TOPICS],
-      mediaEngagement: createInitialMediaEngagement(),
+      projects: [] as Project[],
+      legislative: [] as LegislativeRecord[],
+      programs: [] as EmpowermentProgram[],
+      news: [] as NewsArticle[],
+      gallery: [] as GalleryItem[],
+      contacts: [] as ContactSubmission[],
+      applications: [] as ProgramApplication[],
+      petitions: [] as ProgramApplication[],
+      townHallTopics: [] as TownHallTopic[],
+      mediaEngagement: {} as Record<string, MediaEngagementItem>,
       applicationDrafts: {} as Record<string, { draftKey: string; programId: string; step: number; data: Record<string, unknown>; savedAt: string }>,
       translations: { ...DEFAULT_TRANSLATIONS } as Translations,
       stats: {
-        projectsCount: '24+',
-        billsCount: '12+',
-        citizensCount: '4,500+',
+        projectsCount: '0',
+        billsCount: '0',
+        citizensCount: '0',
         wardsCount: '22'
       },
       analytics: createEmptyAnalytics()
     };
   }
 
-  type AppStoreState = ReturnType<typeof createSeedAppStore>;
+  type AppStoreState = ReturnType<typeof createEmptyAppStore>;
 
   function loadAppStoreFromDisk(): AppStoreState {
-    const base = createSeedAppStore();
+    const base = createEmptyAppStore();
+    if (process.env.VERCEL && isSupabaseDbReady()) {
+      return base;
+    }
     const storePath = getAppStorePath();
-    const bundledPath = path.join(process.cwd(), 'data', 'app-store.json');
-    const sourcePath = fs.existsSync(storePath)
-      ? storePath
-      : fs.existsSync(bundledPath)
-        ? bundledPath
-        : null;
+    const sourcePath = fs.existsSync(storePath) ? storePath : null;
 
     try {
       if (sourcePath) {
@@ -629,7 +441,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           townHallTopics: Array.isArray(parsed.townHallTopics) ? parsed.townHallTopics : base.townHallTopics,
           mediaEngagement:
             parsed.mediaEngagement && typeof parsed.mediaEngagement === 'object'
-              ? { ...createInitialMediaEngagement(), ...parsed.mediaEngagement }
+              ? { ...parsed.mediaEngagement }
               : base.mediaEngagement,
           applicationDrafts:
             parsed.applicationDrafts && typeof parsed.applicationDrafts === 'object'
@@ -664,7 +476,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
               townHallTopics: Array.isArray(parsed.townHallTopics) ? parsed.townHallTopics : base.townHallTopics,
               mediaEngagement:
                 parsed.mediaEngagement && typeof parsed.mediaEngagement === 'object'
-                  ? { ...createInitialMediaEngagement(), ...parsed.mediaEngagement }
+                  ? { ...parsed.mediaEngagement }
                   : base.mediaEngagement,
               applicationDrafts:
                 parsed.applicationDrafts && typeof parsed.applicationDrafts === 'object'
@@ -731,7 +543,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     await storageBackend.flushPendingWrites();
   }
 
-  if (!options?.disableAutoBackup) {
+  if (!options?.disableAutoBackup && !process.env.VERCEL) {
     ensureDailyBackup(() => store as unknown as Record<string, unknown>);
     const backupTimer = setInterval(() => {
       ensureDailyBackup(() => store as unknown as Record<string, unknown>);
@@ -828,7 +640,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }
 
     const { session, user, reason } = authEngine.resolveSessionFromToken(token);
-    if (!session || !user) {
+    if (!session || !user || (await authEngine.isSessionRevokedDistributed(session.id))) {
       if (source === 'cookie') {
         clearSessionCookie(res, req);
       }
@@ -1310,7 +1122,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // ==================== PORTAL VISITOR ANALYTICS ROUTES ====================
 
-  app.post('/api/analytics/track', (req, res) => {
+  app.post('/api/analytics/track', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'analytics-track', 120, 5 * 60 * 1000);
     if (!rate.allowed) {
@@ -1395,7 +1207,15 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
     persistAppStore();
     if (isSupabaseDbReady()) {
-      void syncAnalyticsToSupabase(store.analytics).catch((err) => {
+      await incrementDailyAnalyticsInSupabase({
+        dateKey: dateStr,
+        viewsInc: 1,
+        visitsInc: isNewSession ? 1 : 0,
+        desktopInc: rawDevice === 'Desktop' ? 1 : 0,
+        mobileInc: rawDevice === 'Mobile' ? 1 : 0,
+        tabletInc: rawDevice === 'Tablet' ? 1 : 0,
+        analytics: store.analytics,
+      }).catch((err) => {
         console.warn('Supabase analytics sync warning:', err instanceof Error ? err.message : err);
       });
     }
@@ -1449,11 +1269,15 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   // Stats
   app.get('/api/stats', async (_req, res) => {
     if (isSupabaseDbReady()) {
-      const map = await fetchPortalSettingsMapFromSupabase().catch(() => null);
-      const liveStats = map?.get('stats') as AppStoreState['stats'] | undefined;
-      if (liveStats) store.stats = { ...store.stats, ...liveStats };
+      try {
+        const map = await fetchPortalSettingsMapFromSupabase();
+        const liveStats = map?.get('stats') as AppStoreState['stats'] | undefined;
+        if (liveStats) store.stats = { ...store.stats, ...liveStats };
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to load statistics from database.' });
+      }
     }
-    res.json(store.stats);
+    return res.json(store.stats);
   });
   app.put(
     '/api/stats',
@@ -1477,9 +1301,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   // Projects
   app.get('/api/projects', async (_req, res) => {
     if (isSupabaseDbReady()) {
-      store.projects = await fetchProjectsFromSupabase().catch(() => store.projects);
+      try {
+        store.projects = await fetchProjectsFromSupabase();
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to load projects from database.' });
+      }
     }
-    res.json(store.projects);
+    return res.json(store.projects);
   });
   app.post(
     '/api/projects',
@@ -1547,9 +1375,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   // Legislative
   app.get('/api/legislative', async (_req, res) => {
     if (isSupabaseDbReady()) {
-      store.legislative = await fetchLegislativeFromSupabase().catch(() => store.legislative);
+      try {
+        store.legislative = await fetchLegislativeFromSupabase();
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to load legislative records from database.' });
+      }
     }
-    res.json(store.legislative);
+    return res.json(store.legislative);
   });
   app.post(
     '/api/legislative',
@@ -1613,9 +1445,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   // Programs
   app.get('/api/programs', async (_req, res) => {
     if (isSupabaseDbReady()) {
-      store.programs = await fetchProgramsFromSupabase().catch(() => store.programs);
+      try {
+        store.programs = await fetchProgramsFromSupabase();
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to load empowerment programs from database.' });
+      }
     }
-    res.json(store.programs);
+    return res.json(store.programs);
   });
   app.post(
     '/api/programs',
@@ -1679,9 +1515,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   // News
   app.get('/api/news', async (_req, res) => {
     if (isSupabaseDbReady()) {
-      store.news = await fetchNewsFromSupabase().catch(() => store.news);
+      try {
+        store.news = await fetchNewsFromSupabase();
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to load news articles from database.' });
+      }
     }
-    res.json(store.news);
+    return res.json(store.news);
   });
   app.post(
     '/api/news',
@@ -1748,10 +1588,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   // Gallery
   app.get('/api/gallery', async (_req, res) => {
     if (isSupabaseDbReady()) {
-      const liveGallery = await fetchGalleryFromSupabase().catch(() => null);
-      if (liveGallery) store.gallery = sanitizeGalleryList(liveGallery);
+      try {
+        const liveGallery = await fetchGalleryFromSupabase();
+        if (liveGallery) store.gallery = sanitizeGalleryList(liveGallery);
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to load gallery items from database.' });
+      }
     }
-    res.json(store.gallery);
+    return res.json(store.gallery);
   });
   app.post(
     '/api/gallery',
@@ -1828,9 +1672,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     async (_req, res) => {
       if (isSupabaseDbReady()) {
-        store.contacts = await fetchContactsFromSupabase().catch(() => store.contacts);
+        try {
+          store.contacts = await fetchContactsFromSupabase();
+        } catch (err: any) {
+          return res.status(503).json({ error: err?.message || 'Unable to load contact enquiries from database.' });
+        }
       }
-      res.json(store.contacts);
+      return res.json(store.contacts);
     }
   );
   app.post('/api/contacts', requirePublicWritesOpen, async (req, res) => {
@@ -1917,17 +1765,21 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   // Translations
   app.get('/api/translations', async (_req, res) => {
     if (isSupabaseDbReady()) {
-      const map = await fetchPortalSettingsMapFromSupabase().catch(() => null);
-      const liveTrans = map?.get('translations') as Partial<Translations> | undefined;
-      if (liveTrans) {
-        const mergedTranslations: Translations = { ...DEFAULT_TRANSLATIONS };
-        for (const [key, value] of Object.entries(liveTrans)) {
-          if (value) mergedTranslations[key] = value;
+      try {
+        const map = await fetchPortalSettingsMapFromSupabase();
+        const liveTrans = map?.get('translations') as Partial<Translations> | undefined;
+        if (liveTrans) {
+          const mergedTranslations: Translations = { ...DEFAULT_TRANSLATIONS };
+          for (const [key, value] of Object.entries(liveTrans)) {
+            if (value) mergedTranslations[key] = value;
+          }
+          store.translations = mergedTranslations;
         }
-        store.translations = mergedTranslations;
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to load translations from database.' });
       }
     }
-    res.json(store.translations);
+    return res.json(store.translations);
   });
   app.put(
     '/api/translations',
@@ -1996,9 +1848,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (_req, res) => {
       if (isSupabaseDbReady()) {
-        store.applications = await fetchApplicationsFromSupabase().catch(() => store.applications);
+        try {
+          store.applications = await fetchApplicationsFromSupabase();
+        } catch (err: any) {
+          return res.status(503).json({ error: err?.message || 'Unable to load applications from database.' });
+        }
       }
-      res.json(store.applications);
+      return res.json(store.applications);
     }
   );
   app.post('/api/applications', requirePublicWritesOpen, async (req, res) => {
@@ -2173,9 +2029,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (_req, res) => {
       if (isSupabaseDbReady()) {
-        store.petitions = await fetchPetitionsFromSupabase().catch(() => store.petitions);
+        try {
+          store.petitions = await fetchPetitionsFromSupabase();
+        } catch (err: any) {
+          return res.status(503).json({ error: err?.message || 'Unable to load petitions from database.' });
+        }
       }
-      res.json(store.petitions);
+      return res.json(store.petitions);
     }
   );
   app.post('/api/petitions', requirePublicWritesOpen, async (req, res) => {
@@ -2275,9 +2135,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   app.get('/api/townhall', async (_req, res) => {
     if (isSupabaseDbReady()) {
-      store.townHallTopics = await fetchTownHallFromSupabase().catch(() => store.townHallTopics);
+      try {
+        store.townHallTopics = await fetchTownHallFromSupabase();
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to load town hall topics from database.' });
+      }
     }
-    res.json(store.townHallTopics);
+    return res.json(store.townHallTopics);
   });
 
   app.post('/api/townhall', requirePublicWritesOpen, async (req, res) => {
@@ -2459,29 +2323,31 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   app.get('/api/media/engagement', async (_req, res) => {
     if (isSupabaseDbReady()) {
-      const liveEngagement = await fetchMediaEngagementFromSupabase().catch(() => null);
-      if (liveEngagement) {
-        store.mediaEngagement = {
-          ...createInitialMediaEngagement(),
-          ...liveEngagement,
-        };
+      try {
+        const liveEngagement = await fetchMediaEngagementFromSupabase();
+        if (liveEngagement) {
+          store.mediaEngagement = { ...liveEngagement };
+        }
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to load media engagement from database.' });
       }
     }
-    res.json(store.mediaEngagement);
+    return res.json(store.mediaEngagement);
   });
 
   app.get('/api/media/:id/engagement', async (req, res) => {
     if (isSupabaseDbReady()) {
-      const liveEngagement = await fetchMediaEngagementFromSupabase().catch(() => null);
-      if (liveEngagement) {
-        store.mediaEngagement = {
-          ...createInitialMediaEngagement(),
-          ...liveEngagement,
-        };
+      try {
+        const liveEngagement = await fetchMediaEngagementFromSupabase();
+        if (liveEngagement) {
+          store.mediaEngagement = { ...liveEngagement };
+        }
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to load media metrics from database.' });
       }
     }
     const item = getOrCreateMediaRecord(req.params.id);
-    res.json(item);
+    return res.json(item);
   });
 
   app.post('/api/media/:id/view', async (req, res) => {
@@ -2491,12 +2357,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.status(429).json({ error: 'View tracking rate limit reached.' });
     }
     if (isSupabaseDbReady()) {
-      const liveEngagement = await fetchMediaEngagementFromSupabase().catch(() => null);
-      if (liveEngagement) {
-        store.mediaEngagement = {
-          ...createInitialMediaEngagement(),
-          ...liveEngagement,
-        };
+      try {
+        const liveEngagement = await fetchMediaEngagementFromSupabase();
+        if (liveEngagement) {
+          store.mediaEngagement = { ...liveEngagement };
+        }
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to sync media metrics from database.' });
       }
     }
     const item = getOrCreateMediaRecord(req.params.id);
@@ -2522,12 +2389,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.status(400).json({ error: formatZodError(parsed.error) });
     }
     if (isSupabaseDbReady()) {
-      const liveEngagement = await fetchMediaEngagementFromSupabase().catch(() => null);
-      if (liveEngagement) {
-        store.mediaEngagement = {
-          ...createInitialMediaEngagement(),
-          ...liveEngagement,
-        };
+      try {
+        const liveEngagement = await fetchMediaEngagementFromSupabase();
+        if (liveEngagement) {
+          store.mediaEngagement = { ...liveEngagement };
+        }
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to sync media metrics from database.' });
       }
     }
     const item = getOrCreateMediaRecord(req.params.id);
@@ -2560,12 +2428,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.status(400).json({ error: formatZodError(parsed.error) });
     }
     if (isSupabaseDbReady()) {
-      const liveEngagement = await fetchMediaEngagementFromSupabase().catch(() => null);
-      if (liveEngagement) {
-        store.mediaEngagement = {
-          ...createInitialMediaEngagement(),
-          ...liveEngagement,
-        };
+      try {
+        const liveEngagement = await fetchMediaEngagementFromSupabase();
+        if (liveEngagement) {
+          store.mediaEngagement = { ...liveEngagement };
+        }
+      } catch (err: any) {
+        return res.status(503).json({ error: err?.message || 'Unable to sync media metrics from database.' });
       }
     }
     const item = getOrCreateMediaRecord(req.params.id);
@@ -2912,7 +2781,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
     if (delivery.source === 'supabase') {
       const VERCEL_SAFE_STREAM_MAX_BYTES = 3.8 * 1024 * 1024;
-      if (!rangeHeader && fileSize > VERCEL_SAFE_STREAM_MAX_BYTES) {
+      if (rangeHeader || fileSize > VERCEL_SAFE_STREAM_MAX_BYTES) {
         if (
           meta.visibility === 'public' &&
           delivery.bucket === 'portal-public-media' &&
@@ -3512,7 +3381,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
             effectiveMode === 'merge_safe' ? mergeById(d.townHallTopics, store.townHallTopics).merged : d.townHallTopics;
         }
         if (d.mediaEngagement && typeof d.mediaEngagement === 'object') {
-          store.mediaEngagement = { ...createInitialMediaEngagement(), ...store.mediaEngagement, ...d.mediaEngagement };
+          store.mediaEngagement = { ...store.mediaEngagement, ...d.mediaEngagement };
         }
         if (d.applicationDrafts && typeof d.applicationDrafts === 'object') {
           store.applicationDrafts = { ...store.applicationDrafts, ...d.applicationDrafts };
@@ -3591,18 +3460,6 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.json({ success: true, backups: await listBackupsAsync() });
     }
   );
-
-  // Zero-IAM Firebase Auth ID token verifier
-
-  app.post('/api/auth/firebase-verify', async (req, res) => {
-    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
-    if (!idToken) return res.status(400).json({ error: 'Firebase idToken is required.' });
-    const verified = await verifyFirebaseIdToken(idToken);
-    if (!verified) {
-      return res.status(401).json({ error: 'Invalid or expired Firebase authentication token.' });
-    }
-    return res.json({ verified: true, user: verified });
-  });
 
   // Server-Side Production Persistence & Split-Brain Diagnostics
   app.get(

@@ -10,7 +10,6 @@ import { Language, t, Translations } from '../utils/i18n';
 import { ApplicationSlipModal } from '../components/ApplicationSlipModal';
 import { ApplicationTracker } from '../components/ApplicationTracker';
 import { submitCitizenApplication, uploadValidatedMedia, prepareAndUploadImageFile, inferUploadMimeType, saveApplicationDraft, loadApplicationDraft } from '../utils/apiSync';
-import { persistentStorage } from '../utils/persistentStorage';
 import { PersistentImg, openPersistentDocument } from '../components/PersistentMedia';
 
 interface Props {
@@ -77,61 +76,7 @@ export const EmpowermentPage: React.FC<Props> = ({
     attestationAgreed: false
   };
 
-  const draftHydratedRef = useRef(false);
-
-  const [formData, setFormData] = useState(() => {
-    try {
-      const cached = window.localStorage.getItem('danmaje_empowerment_form_v1');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed && typeof parsed === 'object') {
-          return { ...initialForm, ...(parsed as Partial<typeof initialForm>) };
-        }
-      }
-    } catch {
-      // Ignore
-    }
-    return initialForm;
-  });
-
-  useEffect(() => {
-    let active = true;
-    void persistentStorage
-      .loadFormDraft('empowerment_form_v1')
-      .then((draft) => {
-        if (!active) return;
-        if (draft?.data && typeof draft.data === 'object') {
-          setFormData((prev) => ({
-            ...initialForm,
-            ...prev,
-            ...(draft.data as Partial<typeof initialForm>),
-          }));
-          if (draft.step && draft.step >= 1 && draft.step <= 5) {
-            setCurrentStep(draft.step);
-          }
-        }
-      })
-      .finally(() => {
-        draftHydratedRef.current = true;
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!draftHydratedRef.current) return;
-    void persistentStorage.saveFormDraft(
-      'empowerment_form_v1',
-      formData as unknown as Record<string, unknown>,
-      currentStep
-    );
-    try {
-      window.localStorage.setItem('danmaje_empowerment_form_v1', JSON.stringify(formData));
-    } catch {
-      // IndexedDB holds full draft even when localStorage quota fills
-    }
-  }, [formData, currentStep]);
+  const [formData, setFormData] = useState(initialForm);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -346,22 +291,6 @@ export const EmpowermentPage: React.FC<Props> = ({
     }));
   };
 
-  // Add sample placeholder doc for ease of testing
-  const handleAddSampleDoc = (docType: string, label: string) => {
-    const sampleDoc: AttachedDocument = {
-      id: `doc-${Date.now()}`,
-      name: `${docType.toLowerCase().replace(/\s+/g, '_')}_verified.pdf`,
-      type: docType,
-      size: '142.0 KB',
-      dataUrl: 'data:application/pdf;base64,JVBERi0xLjQKJSDi488KMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCg==',
-      uploadedAt: new Date().toISOString().split('T')[0]
-    };
-    setFormData(prev => ({
-      ...prev,
-      documents: [...prev.documents.filter(d => d.type !== docType), sampleDoc]
-    }));
-  };
-
   const runPassportUpload = async (file: File) => {
     setUploadError('');
     setLastFailedUpload(null);
@@ -425,30 +354,6 @@ export const EmpowermentPage: React.FC<Props> = ({
     e.target.value = '';
     if (!file) return;
     await runPassportUpload(file);
-  };
-
-  const handleUseSamplePassport = () => {
-    const samplePassportDataUrl = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
-      <svg xmlns="http://www.w3.org/2000/svg" width="300" height="360" viewBox="0 0 300 360">
-        <rect width="300" height="360" fill="#f0f4f2"/>
-        <rect x="8" y="8" width="284" height="344" fill="#e8f0ec" stroke="#103C2E" stroke-width="2"/>
-        <circle cx="150" cy="120" r="50" fill="#c79c5e"/>
-        <path d="M80 270 C80 195, 220 195, 220 270 Z" fill="#103C2E"/>
-        <path d="M105 100 Q150 65 195 100 Q150 85 105 100 Z" fill="#0c2c22" stroke="#D4AF37" stroke-width="2.5"/>
-        <ellipse cx="134" cy="116" rx="5" ry="3" fill="#2d1c0b"/>
-        <ellipse cx="166" cy="116" rx="5" ry="3" fill="#2d1c0b"/>
-        <path d="M150 120 L150 134 L145 136" stroke="#2d1c0b" stroke-width="2" fill="none"/>
-        <path d="M138 147 Q150 153 162 147" stroke="#2d1c0b" stroke-width="2" fill="none"/>
-        <path d="M132 205 L150 240 L168 205" stroke="#D4AF37" stroke-width="2.5" fill="none"/>
-        <rect x="18" y="285" width="264" height="40" rx="6" fill="#103C2E"/>
-        <text x="150" y="310" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="#D4AF37" text-anchor="middle" letter-spacing="1">OFFICIAL CITIZEN PASSPORT</text>
-      </svg>
-    `);
-    setPassportPreviewUrl(samplePassportDataUrl);
-    setFormData(prev => ({
-      ...prev,
-      passportPhoto: samplePassportDataUrl
-    }));
   };
 
   const categories = [
@@ -589,10 +494,6 @@ export const EmpowermentPage: React.FC<Props> = ({
           : savedRecord
       );
       setShowSlipModal(true);
-      void persistentStorage.removeFormDraft('empowerment_form_v1');
-      try {
-        window.localStorage.removeItem('danmaje_empowerment_form_v1');
-      } catch {}
       setFormData(initialForm);
       setPassportPreviewUrl('');
       setCurrentStep(1);
@@ -697,98 +598,106 @@ export const EmpowermentPage: React.FC<Props> = ({
 
           {/* Programs Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {filteredPrograms.map((program) => (
-              <div 
-                key={program.id} 
-                className="bg-white rounded-3xl shadow-md border border-stone-200/90 p-8 flex flex-col justify-between space-y-6 hover:shadow-2xl hover:border-[#C6A15B]/60 transition-all duration-300 hover:-translate-y-1.5"
-              >
-                <div className="space-y-4">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="bg-[#103C2E]/10 text-[#103C2E] px-3 py-1 rounded-lg font-black uppercase tracking-wider text-[11px]">
-                      {getCategoryLabel(program.category)}
-                    </span>
-                    <span className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider ${
-                      program.status === 'Active' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
-                      program.status === 'Upcoming' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-stone-100 text-stone-700'
-                    }`}>
-                      {getStatusLabel(program.status)}
-                    </span>
-                  </div>
-
-                  <h3 className="font-['Manrope'] font-black text-xl text-[#103C2E] leading-snug uppercase tracking-tight">
-                    {program.title}
-                  </h3>
-
-                  <p className="text-xs sm:text-sm text-stone-600 leading-relaxed font-light">
-                    {program.description}
-                  </p>
-
-                  <div className="space-y-2 text-xs pt-3 border-t border-stone-100">
-                    <div className="flex justify-between">
-                      <span className="text-stone-500 font-bold uppercase text-[10px]">Target Beneficiaries:</span>
-                      <span className="font-extrabold text-[#103C2E]">{program.targetBeneficiaries}</span>
+            {filteredPrograms.length === 0 ? (
+              <div className="col-span-full py-16 text-center text-stone-500 bg-white rounded-3xl border border-stone-200 space-y-2">
+                <Award className="w-10 h-10 text-stone-300 mx-auto" />
+                <p className="text-lg font-semibold text-[#103C2E]">No empowerment programmes available yet.</p>
+                <p className="text-xs text-stone-500">Published constituent support schemes and application openings will appear here.</p>
+              </div>
+            ) : (
+              filteredPrograms.map((program) => (
+                <div 
+                  key={program.id} 
+                  className="bg-white rounded-3xl shadow-md border border-stone-200/90 p-8 flex flex-col justify-between space-y-6 hover:shadow-2xl hover:border-[#C6A15B]/60 transition-all duration-300 hover:-translate-y-1.5"
+                >
+                  <div className="space-y-4">
+                    <div className="flex justify-between items-center text-xs">
+                      <span className="bg-[#103C2E]/10 text-[#103C2E] px-3 py-1 rounded-lg font-black uppercase tracking-wider text-[11px]">
+                        {getCategoryLabel(program.category)}
+                      </span>
+                      <span className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider ${
+                        program.status === 'Active' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
+                        program.status === 'Upcoming' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-stone-100 text-stone-700'
+                      }`}>
+                        {getStatusLabel(program.status)}
+                      </span>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-stone-500 font-bold uppercase text-[10px]">Application Deadline:</span>
-                      <span className="font-extrabold text-rose-600">{program.deadline}</span>
-                    </div>
-                    {program.slotsAvailable && (
+
+                    <h3 className="font-['Manrope'] font-black text-xl text-[#103C2E] leading-snug uppercase tracking-tight">
+                      {program.title}
+                    </h3>
+
+                    <p className="text-xs sm:text-sm text-stone-600 leading-relaxed font-light">
+                      {program.description}
+                    </p>
+
+                    <div className="space-y-2 text-xs pt-3 border-t border-stone-100">
                       <div className="flex justify-between">
-                        <span className="text-stone-500 font-bold uppercase text-[10px]">Available Slots:</span>
-                        <span className="font-extrabold text-emerald-700">{program.slotsAvailable} Beneficiaries</span>
+                        <span className="text-stone-500 font-bold uppercase text-[10px]">Target Beneficiaries:</span>
+                        <span className="font-extrabold text-[#103C2E]">{program.targetBeneficiaries}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-stone-500 font-bold uppercase text-[10px]">Application Deadline:</span>
+                        <span className="font-extrabold text-rose-600">{program.deadline}</span>
+                      </div>
+                      {program.slotsAvailable && (
+                        <div className="flex justify-between">
+                          <span className="text-stone-500 font-bold uppercase text-[10px]">Available Slots:</span>
+                          <span className="font-extrabold text-emerald-700">{program.slotsAvailable} Beneficiaries</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5 pt-2">
+                      <span className="text-xs font-black text-[#103C2E] block uppercase tracking-wider">
+                        ELIGIBILITY REQUIREMENTS:
+                      </span>
+                      <ul className="list-disc list-inside text-xs text-stone-600 space-y-1 font-light">
+                        {program.requirements.map((req, i) => (
+                          <li key={i}>{req}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {/* Required Documents Badge List */}
+                    {program.requiredDocs && program.requiredDocs.length > 0 && (
+                      <div className="space-y-1 pt-2">
+                        <span className="text-[11px] font-black text-[#8C6D2B] block uppercase tracking-wider">
+                          REQUIRED DOCUMENTS:
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {program.requiredDocs.map((doc, idx) => (
+                            <span key={idx} className="bg-amber-50 text-amber-900 border border-amber-200 text-[10px] px-2 py-0.5 rounded-md font-semibold">
+                              {doc}
+                            </span>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
 
-                  <div className="space-y-1.5 pt-2">
-                    <span className="text-xs font-black text-[#103C2E] block uppercase tracking-wider">
-                      ELIGIBILITY REQUIREMENTS:
-                    </span>
-                    <ul className="list-disc list-inside text-xs text-stone-600 space-y-1 font-light">
-                      {program.requirements.map((req, i) => (
-                        <li key={i}>{req}</li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {/* Required Documents Badge List */}
-                  {program.requiredDocs && program.requiredDocs.length > 0 && (
-                    <div className="space-y-1 pt-2">
-                      <span className="text-[11px] font-black text-[#8C6D2B] block uppercase tracking-wider">
-                        REQUIRED DOCUMENTS:
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {program.requiredDocs.map((doc, idx) => (
-                          <span key={idx} className="bg-amber-50 text-amber-900 border border-amber-200 text-[10px] px-2 py-0.5 rounded-md font-semibold">
-                            {doc}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
+                  {program.status === 'Closed' ? (
+                    <button
+                      disabled
+                      className="w-full bg-stone-200 text-stone-500 py-3.5 rounded-2xl font-bold text-xs cursor-not-allowed text-center uppercase tracking-wider"
+                    >
+                      APPLICATIONS CLOSED
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        setSelectedProgram(program);
+                        setCurrentStep(1);
+                      }}
+                      className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-3.5 rounded-2xl font-black text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                    >
+                      <span>APPLY FOR THIS PROGRAMME</span>
+                      <ArrowRight className={`w-4 h-4 text-[#C6A15B] ${isRtl ? 'rotate-180' : ''}`} />
+                    </button>
                   )}
                 </div>
-
-                {program.status === 'Closed' ? (
-                  <button
-                    disabled
-                    className="w-full bg-stone-200 text-stone-500 py-3.5 rounded-2xl font-bold text-xs cursor-not-allowed text-center uppercase tracking-wider"
-                  >
-                    APPLICATIONS CLOSED
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => {
-                      setSelectedProgram(program);
-                      setCurrentStep(1);
-                    }}
-                    className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-3.5 rounded-2xl font-black text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
-                  >
-                    <span>APPLY FOR THIS PROGRAMME</span>
-                    <ArrowRight className={`w-4 h-4 text-[#C6A15B] ${isRtl ? 'rotate-180' : ''}`} />
-                  </button>
-                )}
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       )}
@@ -926,15 +835,6 @@ export const EmpowermentPage: React.FC<Props> = ({
                               className="hidden"
                             />
                           </label>
-
-                          <button
-                            type="button"
-                            onClick={handleUseSamplePassport}
-                            className="bg-emerald-50 hover:bg-emerald-100 text-[#103C2E] border border-emerald-300 px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition uppercase shadow-xs flex items-center gap-1"
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-[#C6A15B]" />
-                            <span>+ USE VERIFIED SAMPLE PHOTO</span>
-                          </button>
 
                           {formData.passportPhoto && (
                             <button
@@ -1342,13 +1242,6 @@ export const EmpowermentPage: React.FC<Props> = ({
                             className="hidden"
                           />
                         </label>
-                        <button
-                          type="button"
-                          onClick={handleUseSamplePassport}
-                          className="text-[#103C2E] border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition uppercase shadow-xs"
-                        >
-                          + ATTACH VERIFIED SAMPLE PHOTO
-                        </button>
                       </div>
                     )}
                   </div>
@@ -1413,13 +1306,6 @@ export const EmpowermentPage: React.FC<Props> = ({
                             className="hidden"
                           />
                         </label>
-                        <button
-                          type="button"
-                          onClick={() => handleAddSampleDoc('National ID', 'NIN Slip')}
-                          className="text-[#103C2E] border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition uppercase shadow-xs"
-                        >
-                          + ATTACH VERIFIED SAMPLE NIN
-                        </button>
                       </div>
                     )}
                   </div>
@@ -1484,13 +1370,6 @@ export const EmpowermentPage: React.FC<Props> = ({
                             className="hidden"
                           />
                         </label>
-                        <button
-                          type="button"
-                          onClick={() => handleAddSampleDoc('Indigene Certificate', 'Indigene Certificate')}
-                          className="text-[#103C2E] border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition uppercase shadow-xs"
-                        >
-                          + ATTACH VERIFIED SAMPLE INDIGENE CERTIFICATE
-                        </button>
                       </div>
                     )}
                   </div>
@@ -1555,13 +1434,6 @@ export const EmpowermentPage: React.FC<Props> = ({
                             className="hidden"
                           />
                         </label>
-                        <button
-                          type="button"
-                          onClick={() => handleAddSampleDoc('Educational Credential', 'Credential')}
-                          className="text-[#103C2E] border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition uppercase shadow-xs"
-                        >
-                          + ATTACH VERIFIED SAMPLE CREDENTIAL
-                        </button>
                       </div>
                     )}
                   </div>

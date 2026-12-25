@@ -102,7 +102,6 @@ import { AdminEnquiriesTab } from '../components/admin/AdminEnquiriesTab';
 import { AdminTownHallTab } from '../components/admin/AdminTownHallTab';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import { DossierReviewModal } from '../components/admin/DossierReviewModal';
-import { persistentStorage } from '../utils/persistentStorage';
 import { signOutSupabaseClient } from '../utils/supabaseStorageClient';
 
 export type { DashboardTab };
@@ -249,7 +248,7 @@ export const AdminDashboard: React.FC<Props> = ({
   );
 
   const persistCmsSnapshot = useCallback(
-    (patch: {
+    (_patch: {
       projects?: Project[];
       legislative?: LegislativeRecord[];
       programs?: EmpowermentProgram[];
@@ -258,26 +257,9 @@ export const AdminDashboard: React.FC<Props> = ({
       stats?: ConstituencyStats;
       translations?: Translations;
     }) => {
-      const nextProjects = patch.projects ?? projects;
-      const nextLegislative = patch.legislative ?? legislative;
-      const nextPrograms = patch.programs ?? programs;
-      const nextNews = patch.news ?? news;
-      const nextGallery = patch.gallery ?? gallery;
-      const nextStats = patch.stats ?? stats;
-      const nextTranslations = patch.translations ?? translations;
-
-      void persistentStorage.savePortalSnapshot({
-        projects: nextProjects,
-        legislative: nextLegislative,
-        programs: nextPrograms,
-        news: nextNews,
-        gallery: nextGallery,
-        stats: nextStats,
-        translations: nextTranslations as unknown as Record<string, unknown>,
-        lastLocalMutationAt: new Date().toISOString(),
-      });
+      // CMS datasets are persisted directly in Supabase PostgreSQL via Admin API mutations.
     },
-    [projects, legislative, programs, news, gallery, stats, translations]
+    []
   );
 
   // Server-Synced Analytics State
@@ -394,8 +376,8 @@ export const AdminDashboard: React.FC<Props> = ({
         if (bootstrap.programs) setPrograms(bootstrap.programs);
         if (bootstrap.news) setNews(bootstrap.news);
         if (bootstrap.gallery) setGallery(bootstrap.gallery);
-      } catch {
-        // Public bootstrap failure handled individually below
+      } catch (err: any) {
+        setCmsError(err?.message || 'Unable to synchronize public portal data from database.');
       }
 
       if (['Chief Administrator', 'Content Manager', 'News Editor'].includes(user.role)) {
@@ -406,16 +388,8 @@ export const AdminDashboard: React.FC<Props> = ({
           ]);
           setContacts(contactRows);
           setTownHallTopics(topicRows);
-        } catch {
-          const cachedAdmin = await persistentStorage.loadAdminRecordsSnapshot().catch(() => null);
-          if (cachedAdmin) {
-            if (Array.isArray(cachedAdmin.contacts) && cachedAdmin.contacts.length > 0) {
-              setContacts(cachedAdmin.contacts as ContactSubmission[]);
-            }
-            if (Array.isArray(cachedAdmin.townHallTopics) && cachedAdmin.townHallTopics.length > 0) {
-              setTownHallTopics(cachedAdmin.townHallTopics as TownHallTopic[]);
-            }
-          }
+        } catch (err: any) {
+          setCmsError(err?.message || 'Unable to load contacts and town hall records from database.');
         }
       }
 
@@ -427,58 +401,19 @@ export const AdminDashboard: React.FC<Props> = ({
           ]);
           setApplications(appRows);
           setPetitions(petRows);
-        } catch {
-          const cachedAdmin = await persistentStorage.loadAdminRecordsSnapshot().catch(() => null);
-          if (cachedAdmin) {
-            if (Array.isArray(cachedAdmin.applications) && cachedAdmin.applications.length > 0) {
-              setApplications(cachedAdmin.applications as ProgramApplication[]);
-            }
-            if (Array.isArray(cachedAdmin.petitions) && cachedAdmin.petitions.length > 0) {
-              setPetitions(cachedAdmin.petitions as ProgramApplication[]);
-            }
-          }
+        } catch (err: any) {
+          setCmsError(err?.message || 'Unable to load applications and petitions from database.');
         }
       }
 
       if (getAllowedTabsForRole(user.role).includes('election')) {
         try {
-          const [electionData, localSnap] = await Promise.all([
-            fetchAdminElectionOverviewApi(),
-            persistentStorage.loadElectionSnapshot().catch(() => null),
-          ]);
-
-          const localPwdMap = new Map<string, string>();
-          for (const a of (localSnap?.agents || []) as PollingUnitAgentLink[]) {
-            if (a.id && a.password) localPwdMap.set(a.id, a.password);
-          }
-
-          const authoritativeAgents: PollingUnitAgentLink[] = (electionData.agents || []).map((a) => ({
-            ...a,
-            password: a.password || localPwdMap.get(a.id) || '',
-          }));
-
-          setAgents(authoritativeAgents);
+          const electionData = await fetchAdminElectionOverviewApi();
+          setAgents(electionData.agents || []);
           setElectionReports(electionData.electionReports || []);
           setOpenElectionIncidents((electionData.incidents || []).filter(i => i.status === 'OPEN').length);
-
-          await persistentStorage.saveElectionSnapshot({
-            agents: authoritativeAgents,
-            electionReports: electionData.electionReports || [],
-            incidents: electionData.incidents || [],
-            idCards: electionData.idCards || [],
-            ec8aDocuments: electionData.ec8aDocuments || [],
-            master: electionData.master,
-          });
-        } catch {
-          const cachedElection = await persistentStorage.loadElectionSnapshot().catch(() => null);
-          if (cachedElection) {
-            if (Array.isArray(cachedElection.agents) && cachedElection.agents.length > 0) {
-              setAgents(cachedElection.agents as PollingUnitAgentLink[]);
-            }
-            if (Array.isArray(cachedElection.electionReports) && cachedElection.electionReports.length > 0) {
-              setElectionReports(cachedElection.electionReports as ElectionReport[]);
-            }
-          }
+        } catch (err: any) {
+          setCmsError(err?.message || 'Unable to load election overview from database.');
         }
       }
     },
@@ -524,29 +459,6 @@ export const AdminDashboard: React.FC<Props> = ({
   useEffect(() => {
     purgeLegacyClientSecrets();
   }, []);
-
-  // Automatically mirror authenticated admin queues & analytics into persistent IndexedDB storage
-  useEffect(() => {
-    if (!authenticatedUser) return;
-    if (
-      contacts.length === 0 &&
-      applications.length === 0 &&
-      petitions.length === 0 &&
-      townHallTopics.length === 0 &&
-      (analyticsStore?.totalPageViews || 0) === 0
-    ) {
-      return;
-    }
-    void persistentStorage
-      .saveAdminRecordsSnapshot({
-        contacts,
-        applications,
-        petitions,
-        townHallTopics,
-        analytics: analyticsStore as unknown as Record<string, unknown>,
-      })
-      .catch(() => undefined);
-  }, [authenticatedUser, contacts, applications, petitions, townHallTopics, analyticsStore]);
 
   useEffect(() => {
     if (!authenticatedUser) {

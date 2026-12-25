@@ -19,8 +19,50 @@
       "isFeatured": false
     }
   ],
-  "legislative": [],
-  "programs": [],
+  "legislative": [
+    {
+      "id": "leg-1798177121823",
+      "title": "Was find",
+      "category": "Motion",
+      "status": "Passed",
+      "date": "2026-12-25",
+      "description": "Wanna yayi kyau sosai",
+      "documentUrl": "/api/files/upl_my2k7fer_6uup8za3",
+      "coSponsors": [
+        "Hon. Umar Yusuf Danmaje"
+      ]
+    }
+  ],
+  "programs": [
+    {
+      "id": "prog-1798141799580",
+      "title": "SCHOLARSHIP",
+      "category": "Youth Development",
+      "eligibility": "Yabo and Shagari DCHOLIndigenes (All Federal Constituency (Yabo & Shagari))",
+      "targetBeneficiaries": "500 Beneficiaries",
+      "startDate": "2026-12-24",
+      "deadline": "2026-12-31",
+      "status": "Active",
+      "isPublished": true,
+      "description": "Student Grant",
+      "requirements": [
+        "Applicant must be an indigene of Yabo or Shagari LGA",
+        "Must possess a valid National Identity Number (NIN)",
+        "Committed to designated training, trade, or farming activity"
+      ],
+      "slotsAvailable": 500,
+      "requiredDocs": [
+        "Biometric Passport Photograph",
+        "National Identity Card (NIN)",
+        "LGA Indigene Certificate",
+        "Educational / Trade Credential"
+      ],
+      "stages": [],
+      "grantPackage": "₦150,000 Direct Seed Capital + Vocational Starter Kit",
+      "requirePassportPhoto": true,
+      "submissionInstructions": "Complete all steps of the online form. Upload a recent passport photo and your National Identity Number (NIN). Print and preserve your official application slip for constituency physical accreditation."
+    }
+  ],
   "news": [
     {
       "id": "news-1798107417824",
@@ -42,13 +84,25 @@
   ],
   "gallery": [
     {
+      "id": "gal-1798141716200",
+      "title": "Profile of Umar Yusuf Yabo, Member, House of Representatives, Yabo/Shagari, Sokoto State.",
+      "type": "video",
+      "category": "National Assembly",
+      "imageUrl": "https://img.youtube.com/vi/tXwdb_h2NWU/hqdefault.jpg",
+      "videoUrl": "https://www.youtube.com/watch?v=tXwdb_h2NWU",
+      "showOnHomepage": true,
+      "youtubeTitle": "Profile of Umar Yusuf Yabo, Member, House of Representatives, Yabo/Shagari, Sokoto State.",
+      "date": "2026-12-24",
+      "description": "Profile of Umar Yusuf Yabo, Member, House of Representatives, Yabo/Shagari, Sokoto State."
+    },
+    {
       "id": "gal-1798116862045",
       "title": "SABUWAR WAKAR UMAR YUSUF YABO BY GANDU OFFICIAL VIDEO 2026",
       "type": "video",
       "category": "National Assembly",
       "imageUrl": "https://img.youtube.com/vi/Yn2cLnadz0U/hqdefault.jpg",
       "videoUrl": "https://www.youtube.com/watch?v=Yn2cLnadz0U",
-      "showOnHomepage": true,
+      "showOnHomepage": false,
       "youtubeTitle": "SABUWAR WAKAR UMAR YUSUF YABO BY GANDU OFFICIAL VIDEO 2026",
       "date": "2026-12-24",
       "description": "SABUWAR WAKAR UMAR YUSUF YABO BY GANDU OFFICIAL VIDEO 2026"
@@ -107,65 +161,75 @@
     }
   ],
   "contacts": [],
-  "applications": [],
+  "applications": [
+    {
+      "id": "app-1798144113507",
+      "referenceNumber": "DAN-EMP-2026-17108",
+      "programId": "prog-1798141799580",
+      "programTitle": "SCHOLARSHIP",
+      "programCategory": "Youth Development",
+      "applicantName": "YAKUBU SANI",
+      "gender": "Male",
+      "dob": "2003-04-25",
+      "nin": "12553480908",
+      "email": "yakubusanishagari@gmail.com",
+      "phone": "09039692811",
+      "lga": "Yabo",
+      "wardOrTown": "Shagari",
+      "residentialAddress": "Kaneuri area shagari",
+      "passportPhoto": "/api/files/upl_my1z8dj9_5a13b2597e43",
+      "awardGrantPackage": "₦150,000 Direct Seed Capital + Vocational Starter Kit",
+      "highestEducation": "SSCE / WAEC / NECO",
+      "employmentStatus": "Student",
+      "monthlyIncome": "Below ₦50,000",
+      "qualifications": "Web developer secondary school",
+      "statement": "I want to gain support to pursue my studies",
+      "targetGrantUse": "To pay  school fees",
+      "hasReceivedPreviousSupport": "No",
+      "bankName": "Access Bank",
+      "accountNumber": "1512279867",
+      "accountName": "Yakubu Sani",
+      "documents": [],
+      "date": "2026-12-24",
+      "submissionTime": "21:28 WAT",
+      "status": "APPROVED",
+      "currentStage": "APPROVED",
+      "timeline": [
+        {
+          "note": "Online submission recorded into the constituency database.",
+          "actor": "Citizen Portal",
+          "stage": "SUBMITTED",
+          "title": "Application Form Received",
+          "timestamp": "2026-12-24 21:28"
+        },
+        {
+          "note": "Your application is registered. Please keep your printed slip safe for upcoming constituency screening dates.",
+          "actor": "Chief Administrator",
+          "stage": "APPROVED",
+          "title": "Stage transitioned to APPROVED",
+          "timestamp": "2026-12-24 21:29"
+        }
+      ],
+      "publicFeedback": "Your application is registered. Please keep your printed slip safe for upcoming constituency screening dates.",
+      "notes": "Submitted via citizen portal. Full bio and attached credentials registered."
+    }
+  ],
   "petitions": [],
   "townHallTopics": [],
   "mediaEngagement": {
-    "gal-vid-1": {
-      "mediaId": "gal-vid-1",
-      "views": 14820,
-      "likes": 486,
-      "updatedAt": "2026-12-24T14:48:23.137Z",
-      "comments": [
-        {
-          "id": "c1",
-          "author": "Malam Ibrahim Bello",
-          "ward": "Yabo Central Ward",
-          "text": "Masha Allah! This speech at the Green Chamber regarding the Federal College of Agricultural Technology Bill will completely transform youth employment in Sokoto State.",
-          "date": "1 day ago",
-          "likes": 42
-        },
-        {
-          "id": "c2",
-          "author": "Amina Shagari",
-          "ward": "Shagari LGA",
-          "text": "Proud of our representative Hon. Umar Yusuf Danmaje. Highly articulate delivery and passionate advocacy for our farmers.",
-          "date": "3 days ago",
-          "likes": 29
-        },
-        {
-          "id": "c3",
-          "author": "Dr. Usman Danladi",
-          "ward": "Sokoto Metropolis / Academic Observer",
-          "text": "A well-researched parliamentary bill. Middle-level agricultural manpower is precisely what the North-West zone needs.",
-          "date": "5 days ago",
-          "likes": 18
-        }
-      ]
+    "gal-1798116862045": {
+      "mediaId": "gal-1798116862045",
+      "views": 1,
+      "likes": 0,
+      "updatedAt": "2026-12-24T19:56:09.166296+00:00",
+      "comments": []
     },
-    "gal-vid-2": {
-      "mediaId": "gal-vid-2",
-      "views": 9650,
-      "likes": 312,
-      "updatedAt": "2026-12-24T14:48:23.137Z",
-      "comments": [
-        {
-          "id": "c4",
-          "author": "Alhaji Sanusi Kuchi",
-          "ward": "Kuchi Ward, Yabo",
-          "text": "The solar motorized water borehole commissioned in our community has ended decades of water scarcity. May Almighty Allah reward Danmaje Yabo abundantly.",
-          "date": "2 days ago",
-          "likes": 38
-        },
-        {
-          "id": "c5",
-          "author": "Fatima Abubakar",
-          "ward": "Dandin Mahe Ward",
-          "text": "Our women and children no longer trek miles to fetch river water. Clean potable water is now at our doorsteps.",
-          "date": "4 days ago",
-          "likes": 21
-        }
-      ]
+    "gal-1798141716200": {
+      "mediaId": "gal-1798141716200",
+      "views": 0,
+      "likes": 0,
+      "comments": [],
+      "updatedAt": "2026-12-25T11:42:51.509Z"
     }
   },
   "applicationDrafts": {},
@@ -646,9 +710,9 @@
       "ar": "مشاريع الدائرة"
     },
     "footerProjectsSubtitle": {
-      "en": "Track 24+ Capital Works",
-      "ha": "Duba Ayyuka 24+ na Ci Gaba",
-      "ar": "متابعة أكثر من 24 مشروعاً رأسمالياً"
+      "en": "Track Verified Capital Works",
+      "ha": "Duba Ayyukan Ci Gaba",
+      "ar": "متابعة المشاريع الرأسمالية الموثقة"
     },
     "footerEmailTitle": {
       "en": "Official Email Desk",
@@ -1347,15 +1411,15 @@
     }
   },
   "stats": {
-    "projectsCount": "24+",
-    "billsCount": "12+",
-    "citizensCount": "4,500+",
+    "projectsCount": "1",
+    "billsCount": "1",
+    "citizensCount": "1",
     "wardsCount": "22"
   },
   "analytics": {
     "baselineDate": "2026-12-16T22:24:59.027Z",
-    "totalPageViews": 42,
-    "totalVisits": 5,
+    "totalPageViews": 125,
+    "totalVisits": 17,
     "uniqueVisitors": [
       "vis_gs72gkbh",
       "vis_1ghsszf6",
@@ -1367,36 +1431,80 @@
       "vis_jv3ly9q8",
       "vis_opf3g9kv",
       "vis_hxmdtta2",
-      "vis_npqw5i5h"
+      "vis_npqw5i5h",
+      "vis_v1okjr1k",
+      "vis_ytj5z59k",
+      "vis_d2ims0s7",
+      "vis_rjtww2vy",
+      "vis_2tkxdqd3",
+      "vis_6nwgeqwl",
+      "vis_gmy1zzw7",
+      "vis_5efmohw0",
+      "vis_7q3f6o0t",
+      "vis_nealehtp",
+      "vis_bnnp5op4",
+      "vis_m5uie4iu",
+      "vis_kv2rap80",
+      "vis_7yzkuujl"
     ],
     "topPages": {
       "/": {
         "path": "/",
         "title": "Official Home Portal",
-        "views": 41,
-        "lastVisited": "2026-12-24 14:48:03"
+        "views": 117,
+        "lastVisited": "2026-12-25 11:42:50"
+      },
+      "/about": {
+        "path": "/about",
+        "title": "About the Representative",
+        "views": 1,
+        "lastVisited": "2026-12-25 10:23:18"
+      },
+      "/gallery": {
+        "path": "/gallery",
+        "title": "Constituency Media, Photos & Speeches",
+        "views": 1,
+        "lastVisited": "2026-12-24 19:56:07"
       },
       "/biography": {
         "path": "/biography",
         "title": "Hon. Umar Yusuf Biography & Profile",
         "views": 1,
         "lastVisited": "2026-12-21 20:41:48"
+      },
+      "/empowerment": {
+        "path": "/empowerment",
+        "title": "Empowerment & Welfare Grant Portal",
+        "views": 4,
+        "lastVisited": "2026-12-25 11:43:08"
+      },
+      "/news": {
+        "path": "/news",
+        "title": "Official News & Press Releases",
+        "views": 1,
+        "lastVisited": "2026-12-25 11:31:14"
       }
     },
     "deviceCategories": {
-      "mobile": 37,
-      "tablet": 5,
+      "mobile": 83,
+      "tablet": 42,
       "desktop": 0
     },
     "trafficSources": {
-      "Google Search": 33,
-      "Internal Navigation": 9
+      "Google Search": 98,
+      "Internal Navigation": 26,
+      "Direct / Liaison Desk": 1
     },
     "dailyVisits": {
+      "2026-12-25": {
+        "date": "2026-12-25",
+        "views": 35,
+        "visits": 5
+      },
       "2026-12-24": {
         "date": "2026-12-24",
-        "views": 2,
-        "visits": 0
+        "views": 49,
+        "visits": 7
       },
       "2026-12-23": {
         "date": "2026-12-23",
@@ -1431,22 +1539,454 @@
     },
     "recentActivity": [
       {
-        "id": "evt_my1oey0c_kinr",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-24T14:48:03+00:00",
+        "id": "evt_my2x8zat_995t",
+        "path": "/empowerment",
+        "title": "Empowerment & Welfare Grant Portal",
+        "timestamp": "2026-12-25 11:43:08",
         "device": "Mobile",
         "source": "Google Search",
-        "visitorIdShort": "vis_npqw5i5h"
+        "visitorIdShort": "vis_7yzkuujl"
       },
       {
-        "id": "evt_my1ob14e_dk04",
+        "id": "evt_my2x8lv0_3qit",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-24T14:45:01+00:00",
+        "timestamp": "2026-12-25 11:42:50",
         "device": "Mobile",
         "source": "Google Search",
-        "visitorIdShort": "vis_npqw5i5h"
+        "visitorIdShort": "vis_7yzkuujl"
+      },
+      {
+        "id": "evt_my2x7h46_3wg7",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25 11:41:57",
+        "device": "Mobile",
+        "source": "Internal Navigation",
+        "visitorIdShort": "vis_7yzkuujl"
+      },
+      {
+        "id": "evt_my2x72ez_r514",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25 11:41:38",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_7yzkuujl"
+      },
+      {
+        "id": "evt_my2x5zqd_bd4q",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25 11:40:48",
+        "device": "Tablet",
+        "source": "Internal Navigation",
+        "visitorIdShort": "vis_7yzkuujl"
+      },
+      {
+        "id": "evt_my2x5pvl_t1nq",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25 11:40:36",
+        "device": "Tablet",
+        "source": "Internal Navigation",
+        "visitorIdShort": "vis_7yzkuujl"
+      },
+      {
+        "id": "evt_my2x1qzd_1w8z",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25 11:37:30",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_7yzkuujl"
+      },
+      {
+        "id": "evt_my2wtowb_0u1d",
+        "path": "/news",
+        "title": "Official News & Press Releases",
+        "timestamp": "2026-12-25 11:31:14",
+        "device": "Mobile",
+        "source": "Internal Navigation",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2wtkz3_88n6",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25 11:31:09",
+        "device": "Mobile",
+        "source": "Internal Navigation",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2wsdm1_gig9",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T11:30:13+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2wpik9_e5zw",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T11:28:00+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2wgcp3_32au",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T11:20:52+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2wayzp_zxnc",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T11:16:41+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2vxww8_gkw9",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T11:06:32+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2vdhkz_qakn",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T10:50:39+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2v8ri5_pgu2",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T10:46:58+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2uvl51_un9t",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T10:36:44+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2utcrp_7o7q",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T10:34:59+00:00",
+        "device": "Tablet",
+        "source": "Internal Navigation",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2uqug6_t306",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T10:33:02+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2um6ur_s2fb",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T10:29:25+00:00",
+        "device": "Tablet",
+        "source": "Internal Navigation",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2ujvv9_tjk2",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T10:27:38+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2uebma_a8b3",
+        "path": "/about",
+        "title": "About the Representative",
+        "timestamp": "2026-12-25T10:23:18+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2ucona_uah7",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T10:22:02+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2tub0e_by7v",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T10:07:44+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2tjrey_ed35",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T09:59:32+00:00",
+        "device": "Tablet",
+        "source": "Internal Navigation",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2tj73t_lm31",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T09:59:06+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2tc6w1_cj5c",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T09:53:39+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2szy92_dn3p",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T09:44:08+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2sul4l_tpu4",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T09:39:58+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_kv2rap80"
+      },
+      {
+        "id": "evt_my2s928z_dakx",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T09:23:13+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_m5uie4iu"
+      },
+      {
+        "id": "evt_my2s5wsg_80x5",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T09:20:46+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_m5uie4iu"
+      },
+      {
+        "id": "evt_my2kf2wn_w22m",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T05:43:57+00:00",
+        "device": "Tablet",
+        "source": "Internal Navigation",
+        "visitorIdShort": "vis_bnnp5op4"
+      },
+      {
+        "id": "evt_my2k4zwn_ko3g",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T05:36:07+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_bnnp5op4"
+      },
+      {
+        "id": "evt_my2js1jz_eprv",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-25T05:26:02+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_nealehtp"
+      },
+      {
+        "id": "evt_my22m1jf_4esk",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T21:25:29+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_7q3f6o0t"
+      },
+      {
+        "id": "evt_my20ptmo_dxd2",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T20:32:26+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_5efmohw0"
+      },
+      {
+        "id": "evt_my20lm2y_fwrt",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T20:29:10+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_5efmohw0"
+      },
+      {
+        "id": "evt_my20j35u_o1pc",
+        "path": "/empowerment",
+        "title": "Empowerment & Welfare Grant Portal",
+        "timestamp": "2026-12-24T20:27:12+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_5efmohw0"
+      },
+      {
+        "id": "evt_my20iqwv_555e",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T20:26:56+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_5efmohw0"
+      },
+      {
+        "id": "evt_my20bz3v_zq68",
+        "path": "/empowerment",
+        "title": "Empowerment & Welfare Grant Portal",
+        "timestamp": "2026-12-24T20:21:40+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_5efmohw0"
+      },
+      {
+        "id": "evt_my20bwm1_bmfo",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T20:21:37+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_5efmohw0"
+      },
+      {
+        "id": "evt_my209sga_y5vk",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T20:19:58+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_5efmohw0"
+      },
+      {
+        "id": "evt_my206r3t_0m4l",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T20:17:36+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_5efmohw0"
+      },
+      {
+        "id": "evt_my1zf44p_2lh3",
+        "path": "/gallery",
+        "title": "Constituency Media, Photos & Speeches",
+        "timestamp": "2026-12-24T19:56:07+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_gmy1zzw7"
+      },
+      {
+        "id": "evt_my1zbock_qcbq",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T19:53:27+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_gmy1zzw7"
+      },
+      {
+        "id": "evt_my1z7nwb_ddz6",
+        "path": "/empowerment",
+        "title": "Empowerment & Welfare Grant Portal",
+        "timestamp": "2026-12-24T19:50:19+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_gmy1zzw7"
+      },
+      {
+        "id": "evt_my1z7lrs_9yre",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T19:50:17+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_gmy1zzw7"
+      },
+      {
+        "id": "evt_my1z42mu_cb0k",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T19:47:32+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_gmy1zzw7"
+      },
+      {
+        "id": "evt_my1z3n4i_i72x",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T19:47:12+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_gmy1zzw7"
+      },
+      {
+        "id": "evt_my1ywg5e_m6c9",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-24T19:41:36+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_gmy1zzw7"
       }
     ]
   }

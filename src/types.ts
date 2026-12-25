@@ -202,7 +202,11 @@ export interface PollingUnitAgentLink {
   createdAt: string;
   updatedAt?: string;
   isUsed: boolean;
-  status?: 'PENDING' | 'SUBMITTED' | 'VERIFIED' | 'REVOKED' | 'SUSPENDED' | string;
+  status?: 'PENDING' | 'ACTIVE' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED' | 'SUSPENDED' | string;
+  username?: string;
+  approvalNotes?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
   // Agent ID Card Enrollment & Admin Approval Fields
   fullName?: string;
   gender?: 'Male' | 'Female' | string;

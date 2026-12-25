@@ -709,7 +709,7 @@ export const AdminGalleryTab: React.FC<Props> = ({
                           fallbackSrc={
                             isVid
                               ? YOUTUBE_PLACEHOLDER_THUMBNAIL
-                              : 'https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&q=80&w=200'
+                              : '/official_logo.png'
                           }
                           className="w-full h-full object-cover"
                         />

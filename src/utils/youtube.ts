@@ -100,7 +100,7 @@ export const YOUTUBE_PLACEHOLDER_THUMBNAIL = `data:image/svg+xml;utf8,<svg xmlns
  */
 export function resolveMediaThumbnail(item?: { imageUrl?: string; videoUrl?: string; type?: string } | null): string {
   if (!item) {
-    return 'https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&q=80&w=1000';
+    return '/official_logo.png';
   }
 
   const isVideo = item.type === 'video' || !!item.videoUrl;
@@ -128,7 +128,7 @@ export function resolveMediaThumbnail(item?: { imageUrl?: string; videoUrl?: str
     return item.imageUrl.trim();
   }
 
-  return 'https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&q=80&w=1000';
+  return '/official_logo.png';
 }
 
 /**
