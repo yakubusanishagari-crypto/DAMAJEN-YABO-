@@ -1445,6 +1445,15 @@
       "lastActivityAt": 1797935816189,
       "expiresAt": 1798022216180,
       "ip": "127.0.0.1"
+    },
+    {
+      "id": "43eb9422fdfad7828a32e11e160503d48c451b71ea88a704",
+      "agentId": "ag-my2xpbul-fa97",
+      "token": "yusuf-sani-fc4e",
+      "createdAt": 1798199879353,
+      "lastActivityAt": 1798209527666,
+      "expiresAt": 1798286279353,
+      "ip": "2c0f:f5c0:800:1370:20ed:fc7c:5341:9a8f"
     }
   ],
   "revokedSessionIds": [

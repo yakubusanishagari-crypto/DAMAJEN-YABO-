@@ -25,7 +25,7 @@
   "auditLogs": [
     {
       "id": "aud-1798208919609-05acda",
-      "timestamp": "2026-12-25T14:28:39.609Z",
+      "timestamp": "2026-12-25T14:28:39.609+00:00",
       "email": "nonexistent-probe@example.invalid",
       "role": "Unknown",
       "action": "Failed Login Attempt",
