@@ -131,6 +131,14 @@ export const AdminAuthPortal: React.FC<Props> = ({
           if (parsedStatus?.lockoutRemainingSeconds && parsedStatus.lockoutRemainingSeconds > 0) {
             setLockoutSeconds(parsedStatus.lockoutRemainingSeconds);
           }
+        } else {
+          const errPayload = await safeParseJson(statusRes);
+          setErrorMsg(
+            errPayload?.error ||
+              'Authentication service is temporarily unavailable. Please verify server configuration and retry.'
+          );
+          setView('login');
+          return;
         }
 
         if (sessionRes.ok) {
@@ -151,7 +159,13 @@ export const AdminAuthPortal: React.FC<Props> = ({
           }
         }
 
-        if (parsedStatus?.needsBootstrap) {
+        if (parsedStatus?.serviceUnavailable) {
+          setErrorMsg(
+            parsedStatus.error ||
+              'Authentication database is temporarily unavailable. Please retry in a moment.'
+          );
+          setView('login');
+        } else if (parsedStatus?.needsBootstrap) {
           setView('bootstrap');
         } else {
           setView('login');

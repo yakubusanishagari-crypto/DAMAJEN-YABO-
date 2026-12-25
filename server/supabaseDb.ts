@@ -1942,6 +1942,60 @@ async function safeSelectAll<T = Record<string, unknown>>(
   }
 }
 
+async function safeSelectLimited<T = Record<string, unknown>>(
+  table: string,
+  extraQuery = '',
+  limit = 250,
+  timeoutMs = 8000
+): Promise<SafeSelectResult<T>> {
+  try {
+    const suffix = extraQuery ? (extraQuery.startsWith('&') ? extraQuery : `&${extraQuery}`) : '';
+    const res = await supabaseRestRequest(
+      `/rest/v1/${table}?select=*${suffix}&limit=${Math.max(1, Math.floor(limit))}`,
+      {
+        method: 'GET',
+        useServiceRole: true,
+        timeoutMs,
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      return {
+        table,
+        ok: false,
+        rows: [],
+        detail: `${table}: HTTP ${res.status} (${errText.slice(0, 180) || 'Read failed'})`,
+      };
+    }
+    const rows = (await res.json()) as T[];
+    return { table, ok: true, rows: Array.isArray(rows) ? rows : [] };
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const codePart = err.code ? ` code=${err.code}` : '';
+      const hintPart = err.hint ? ` hint=${err.hint}` : '';
+      return {
+        table,
+        ok: false,
+        rows: [],
+        detail: `${table}: HTTP ${err.status}${codePart} (${err.pgMessage})${hintPart}`,
+      };
+    }
+    const msg = err instanceof Error ? err.message : 'Unknown error reading table.';
+    recordPersistenceError({
+      operation: 'SELECT',
+      table,
+      status: 500,
+      message: msg,
+    });
+    return {
+      table,
+      ok: false,
+      rows: [],
+      detail: `${table}: ${msg}`,
+    };
+  }
+}
+
 function collectFailedTables(results: Array<SafeSelectResult<unknown>>): {
   failedTables: string[];
   failedDetails: string[];
@@ -2227,7 +2281,7 @@ export async function pushInitialPortalStateToSupabase(
 export async function loadAuthStateFromSupabase(): Promise<HydratedAuthState> {
   const [userRes, logRes, ipRes, settingsRes, revokedSessionIds] = await Promise.all([
     safeSelectAll<Record<string, unknown>>('admin_users'),
-    safeSelectAll<Record<string, unknown>>('auth_audit_logs', 'order=created_at.desc'),
+    safeSelectLimited<Record<string, unknown>>('auth_audit_logs', 'order=created_at.desc', 250, 8000),
     safeSelectAll<Record<string, unknown>>('blocked_ips'),
     safeSelectAll<Record<string, unknown>>('portal_settings', 'key=eq.security_state'),
     loadActiveRevokedSessionsFromSupabase('admin'),

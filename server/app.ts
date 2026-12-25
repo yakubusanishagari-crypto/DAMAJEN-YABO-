@@ -204,30 +204,47 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   let supabaseHydratingPromise: Promise<void> | null = null;
   let lastHydrationAttemptAt = 0;
   let lastHydrationError: string | null = null;
-  let authFreshSyncPromise: Promise<void> | null = null;
+  type AuthSyncResult = { ok: boolean; adminUsersLoaded: boolean; error?: string };
+  let authFreshSyncPromise: Promise<AuthSyncResult> | null = null;
   const HYDRATION_RETRY_COOLDOWN_MS = 30_000;
 
-  async function ensureAuthFreshFromSupabase(): Promise<void> {
-    if (!isSupabaseDbReady()) return;
+  async function ensureAuthFreshFromSupabase(): Promise<AuthSyncResult> {
+    if (!isSupabaseDbReady()) {
+      return { ok: false, adminUsersLoaded: false, error: 'Supabase database credentials are not configured on the server.' };
+    }
     if (!authFreshSyncPromise) {
-      authFreshSyncPromise = (async () => {
+      authFreshSyncPromise = (async (): Promise<AuthSyncResult> => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           const timeoutPromise = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error('Supabase auth hydration timed out (4s)')), 4000);
+            timer = setTimeout(() => reject(new Error('Supabase auth hydration timed out (10s)')), 10000);
           });
           const authRemote = await Promise.race([loadAuthStateFromSupabase(), timeoutPromise]);
           await authEngine.hydrateFromSupabase(authRemote);
+          const adminUsersFailed = (authRemote.failedTables || []).includes('admin_users');
+          if (adminUsersFailed) {
+            const detail =
+              (authRemote.failedDetails || []).find((d) => d.startsWith('admin_users:')) ||
+              'Failed to read admin_users from Supabase.';
+            return { ok: false, adminUsersLoaded: false, error: detail };
+          }
+          return { ok: true, adminUsersLoaded: true };
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Supabase auth hydration failed.';
+          authEngine.setSupabaseAuthLoadResult(false, msg);
+          return { ok: false, adminUsersLoaded: false, error: msg };
         } finally {
           if (timer) clearTimeout(timer);
           authFreshSyncPromise = null;
         }
       })();
     }
-    await authFreshSyncPromise;
+    return authFreshSyncPromise;
   }
 
-  authEngine.registerFreshSyncHook(ensureAuthFreshFromSupabase);
+  authEngine.registerFreshSyncHook(async () => {
+    await ensureAuthFreshFromSupabase();
+  });
 
   async function ensureSupabaseHydrated() {
     if (supabaseHydrated || !isSupabaseDbReady()) return;
@@ -601,7 +618,22 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // 1. Auth Initialization & Lockout Status (no secrets exposed)
   app.get('/api/admin/auth/status', async (_req, res) => {
-    await ensureAuthFreshFromSupabase().catch(() => undefined);
+    if (process.env.VERCEL && !isSupabaseDbReady()) {
+      return res.status(503).json({
+        error: 'Supabase server environment variables (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) are missing on this deployment.',
+        needsBootstrap: false,
+        serviceUnavailable: true,
+      });
+    }
+    const syncRes = await ensureAuthFreshFromSupabase();
+    if (isSupabaseDbReady() && !syncRes.adminUsersLoaded && !authEngine.hasAnyPasswordConfigured()) {
+      console.warn('[Auth] Status check could not load admin_users from Supabase:', syncRes.error);
+      return res.status(503).json({
+        error: 'Unable to load administrator records from Supabase right now. Please verify server connectivity and retry.',
+        needsBootstrap: false,
+        serviceUnavailable: true,
+      });
+    }
     res.json(authEngine.getStatus());
   });
 
@@ -613,6 +645,18 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.status(429).json({
         error: `Too many requests. Please try again in ${rate.retryAfterSeconds} seconds.`,
         retryAfterSeconds: rate.retryAfterSeconds
+      });
+    }
+
+    if (process.env.VERCEL && !isSupabaseDbReady()) {
+      return res.status(503).json({
+        error: 'Supabase server environment variables are missing on this deployment. Initial setup is disabled until database connectivity is restored.',
+      });
+    }
+    const syncRes = await ensureAuthFreshFromSupabase();
+    if (isSupabaseDbReady() && !syncRes.adminUsersLoaded) {
+      return res.status(503).json({
+        error: 'Unable to verify existing administrator records in Supabase right now. Initial setup is blocked to protect existing accounts.',
       });
     }
 
@@ -633,20 +677,37 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // 3. Verify Current Session (supports Bearer header or HttpOnly Remember Me cookie)
   app.get('/api/admin/auth/session', async (req, res) => {
-    await ensureAuthFreshFromSupabase().catch(() => undefined);
+    const syncRes = await ensureAuthFreshFromSupabase();
     const { token, source } = extractAuthFromRequest(req);
     if (!token || !source) {
       return res.json({ authenticated: false });
     }
 
     const { session, user, reason } = authEngine.resolveSessionFromToken(token);
-    if (!session || !user || (await authEngine.isSessionRevokedDistributed(session.id))) {
+    if (!session || !user) {
+      if (isSupabaseDbReady() && !syncRes.adminUsersLoaded) {
+        return res.status(503).json({
+          authenticated: false,
+          serviceUnavailable: true,
+          error: 'Unable to verify admin session with Supabase right now.',
+        });
+      }
       if (source === 'cookie') {
         clearSessionCookie(res, req);
       }
       return res.json({
         authenticated: false,
         expired: reason === 'EXPIRED'
+      });
+    }
+
+    if (await authEngine.isSessionRevokedDistributed(session.id)) {
+      if (source === 'cookie') {
+        clearSessionCookie(res, req);
+      }
+      return res.json({
+        authenticated: false,
+        expired: false
       });
     }
 
@@ -684,12 +745,21 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         });
       }
 
-      await ensureAuthFreshFromSupabase().catch((err) => {
-        console.warn(
-          '[Auth] Non-fatal Supabase auth refresh warning during login:',
-          err instanceof Error ? err.message : err
-        );
-      });
+      if (process.env.VERCEL && !isSupabaseDbReady()) {
+        return res.status(503).json({
+          error: 'Supabase server environment variables (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY) are missing on this deployment.',
+        });
+      }
+
+      const syncRes = await ensureAuthFreshFromSupabase();
+      if (!syncRes.adminUsersLoaded && isSupabaseDbReady()) {
+        console.warn('[Auth] Supabase auth refresh warning during login:', syncRes.error);
+        if (!authEngine.hasAnyPasswordConfigured()) {
+          return res.status(503).json({
+            error: 'Unable to reach Supabase to verify administrator credentials. Please verify deployment environment variables and retry.',
+          });
+        }
+      }
       if (storageBackend.isRemoteEnabled()) {
         await storageBackend.refreshStateNow('auth-store.json').catch(() => false);
       }
@@ -714,15 +784,10 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         clearSessionCookie(res, req);
       }
 
+      // Attempt read-only Supabase Auth sign-in without overwriting or recreating existing Auth users
       let supabaseSession: { accessToken: string; refreshToken: string; expiresIn: number } | undefined;
       if (!result.requiresPasswordChange && result.user && isSupabaseConfigured() && typeof password === 'string') {
         try {
-          await supabaseAdminEnsureAuthUser({
-            email: result.user.email,
-            password,
-            fullName: result.user.name,
-            role: result.user.role,
-          });
           const signedIn = await supabaseAuthSignInPassword(result.user.email, password);
           if (signedIn) {
             supabaseSession = {
@@ -732,7 +797,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
             };
           }
         } catch {
-          // Non-fatal Supabase Auth provisioning fallback
+          // Non-fatal Supabase Auth session lookup fallback
         }
       }
 

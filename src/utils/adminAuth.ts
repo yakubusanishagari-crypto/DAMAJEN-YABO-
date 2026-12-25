@@ -35,6 +35,8 @@ export interface AuthStatusResponse {
   sessionIdleTimeoutMinutes: number;
   rememberSessionDays: number;
   envOverrideActive: boolean;
+  serviceUnavailable?: boolean;
+  error?: string;
 }
 
 export interface SessionInfo {

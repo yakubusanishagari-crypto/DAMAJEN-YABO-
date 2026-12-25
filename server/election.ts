@@ -1536,7 +1536,7 @@ export function mountElectionRoutes(app: express.Application) {
 
     if (targetEmail && isSupabaseConfigured() && !targetEmail.endsWith('.local')) {
       const origin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
-      await supabaseSendPasswordRecoveryEmail(targetEmail, `${origin}/?portal=agent`);
+      await supabaseSendPasswordRecoveryEmail(targetEmail, `${origin}/agentportal`);
     }
 
     return res.json({

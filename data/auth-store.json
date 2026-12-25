@@ -23,6 +23,156 @@
   ],
   "auditLogs": [
     {
+      "id": "aud-1798207607990-0fa47f",
+      "timestamp": "2026-12-25T14:06:47.99+00:00",
+      "email": "nonexistent-probe@example.invalid",
+      "role": "Unknown",
+      "action": "Failed Login Attempt",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Unrecognized administrator email."
+    },
+    {
+      "id": "aud-1798207448707-d6d268",
+      "timestamp": "2026-12-25T14:04:08.707+00:00",
+      "email": "nonexistent-probe@example.invalid",
+      "role": "Unknown",
+      "action": "Failed Login Attempt",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Unrecognized administrator email."
+    },
+    {
+      "id": "aud-1798206118454-4e0510",
+      "timestamp": "2026-12-25T13:41:58.454+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "102.89.46.200",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798205943694-d20f7e",
+      "timestamp": "2026-12-25T13:39:03.694+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Failed Login Attempt",
+      "status": "WARNING",
+      "ip": "102.89.46.200",
+      "details": "Incorrect password (4 attempts remaining before lockout)."
+    },
+    {
+      "id": "aud-1798205930397-19d424",
+      "timestamp": "2026-12-25T13:38:50.397+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Failed Login Attempt",
+      "status": "WARNING",
+      "ip": "102.89.46.200",
+      "details": "Incorrect password (4 attempts remaining before lockout)."
+    },
+    {
+      "id": "aud-1798205663121-75497a",
+      "timestamp": "2026-12-25T13:34:23.121+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Backup Recovery Codes Regenerated",
+      "status": "SUCCESS",
+      "ip": "102.89.46.200",
+      "details": "6 new single-use recovery codes issued."
+    },
+    {
+      "id": "aud-1798205487309-9ccdca",
+      "timestamp": "2026-12-25T13:31:27.309+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "102.89.46.200",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798204622248-9f5da2",
+      "timestamp": "2026-12-25T13:17:02.248+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Emergency Write Lockdown Lifted",
+      "status": "SUCCESS",
+      "ip": "2c0f:f5c0:814:160:cefa:808f:5e11:abd6",
+      "details": "Public form submission endpoints restored to normal operation."
+    },
+    {
+      "id": "aud-1798204612781-d13da1",
+      "timestamp": "2026-12-25T13:16:52.781+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Emergency Write Lockdown Activated",
+      "status": "WARNING",
+      "ip": "2c0f:f5c0:814:160:cefa:808f:5e11:abd6",
+      "details": "Public form submissions (applications, petitions, enquiries) suspended at Express API layer."
+    },
+    {
+      "id": "aud-1798204595752-621d82",
+      "timestamp": "2026-12-25T13:16:35.752+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "2c0f:f5c0:814:160:cefa:808f:5e11:abd6",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798201273176-e71796",
+      "timestamp": "2026-12-25T12:21:13.176+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "102.89.83.75",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798201223398-640460",
+      "timestamp": "2026-12-25T12:20:23.398+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Failed Login Attempt",
+      "status": "WARNING",
+      "ip": "102.89.83.75",
+      "details": "Incorrect password (4 attempts remaining before lockout)."
+    },
+    {
+      "id": "aud-1798199782711-749f62",
+      "timestamp": "2026-12-25T11:56:22.711+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "102.89.83.75",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
+      "id": "aud-1798199262408-726e06",
+      "timestamp": "2026-12-25T11:47:42.408+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Logged Out",
+      "status": "SUCCESS",
+      "ip": "102.89.83.75",
+      "details": "Session explicitly terminated."
+    },
+    {
+      "id": "aud-1798199169550-6f302a",
+      "timestamp": "2026-12-25T11:46:09.55+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Administrator Login Successful",
+      "status": "SUCCESS",
+      "ip": "102.89.83.75",
+      "details": "Authenticated session issued (Standard 30m idle)."
+    },
+    {
       "id": "aud-1798196810185-232ebd",
       "timestamp": "2026-12-25T11:06:50.185+00:00",
       "email": "yakubusanishagari@gmail.com",

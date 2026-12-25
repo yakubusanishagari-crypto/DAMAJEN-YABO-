@@ -722,5 +722,24 @@
     "cloudPath": "agents/ag-my2tn3av-c272/ec8a/sup_1798194625734_463q81/17981945908798696666561010016400.jpg",
     "createdAt": "2026-12-25T10:30:33.278+00:00",
     "updatedAt": "2026-12-25T10:30:33.316511+00:00"
+  },
+  "upl_my31h0vi_69dee728301e": {
+    "id": "upl_my31h0vi_69dee728301e",
+    "originalName": "form-ec8a.jpg",
+    "mimeType": "image/jpeg",
+    "assetKind": "image",
+    "sizeBytes": 185559,
+    "sha256": "da8ebb5727368e518ee4e2d87f731490722c29e795d63a186572d6500f1fe48d",
+    "blobHash": "da8ebb5727368e518ee4e2d87f731490722c29e795d63a186572d6500f1fe48d",
+    "visibility": "private",
+    "category": "ec8a-evidence",
+    "folder": "Election & Agents",
+    "uploadedBy": "yusuf-sani-fc4e",
+    "ownerAgentId": "ag-my2xpbul-fa97",
+    "storageBucket": "media-vault",
+    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my2xpbul-fa97/ec8a/sup_1798206075758_fe32uo/form-ec8a.jpg",
+    "cloudPath": "agents/ag-my2xpbul-fa97/ec8a/sup_1798206075758_fe32uo/form-ec8a.jpg",
+    "createdAt": "2026-12-25T13:41:21.966+00:00",
+    "updatedAt": "2026-12-25T13:41:22.037638+00:00"
   }
 }

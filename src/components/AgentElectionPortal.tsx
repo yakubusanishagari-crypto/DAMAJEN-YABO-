@@ -83,6 +83,13 @@ export const AgentElectionPortal: React.FC<Props> = ({
   const [verifiedAgentLink, setVerifiedAgentLink] = useState<PollingUnitAgentLink | null>(null);
   const [masterCatalog, setMasterCatalog] = useState<ElectionMasterCatalog | null>(null);
 
+  useEffect(() => {
+    if (verifiedAgentLink || recoveryAccessToken) return;
+    if (initialMode === 'login' || initialMode === 'register' || initialMode === 'recovery') {
+      setAuthMode(initialMode);
+    }
+  }, [initialMode, verifiedAgentLink, recoveryAccessToken]);
+
   const [regForm, setRegForm] = useState({
     fullName: '',
     username: '',

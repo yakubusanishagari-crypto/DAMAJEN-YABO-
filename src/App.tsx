@@ -46,6 +46,41 @@ export interface ConstituencyStats {
   wardsCount: string;
 }
 
+function isRecoveryHash(hash: string): boolean {
+  const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
+  return (
+    hashParams.get('type') === 'recovery' ||
+    Boolean(hashParams.get('access_token') && hash.includes('recovery'))
+  );
+}
+
+function resolveTabFromLocation(loc: Location): string {
+  const params = new URLSearchParams(loc.search);
+  const pathLower = loc.pathname.toLowerCase();
+  if (params.get('register') === 'agent' || params.get('mode') === 'register') {
+    if (
+      params.get('register') === 'agent' ||
+      pathLower.startsWith('/agentportal') ||
+      pathLower.includes('agent') ||
+      params.get('portal') === 'agent'
+    ) {
+      return 'agent-register';
+    }
+  }
+  if (
+    isRecoveryHash(loc.hash) ||
+    params.get('portal') === 'agent' ||
+    params.get('agent') === 'true' ||
+    pathLower === '/agentportal' ||
+    pathLower === '/agentportal/' ||
+    pathLower.startsWith('/agentportal/') ||
+    pathLower.includes('agent')
+  ) {
+    return 'agent-portal';
+  }
+  return 'home';
+}
+
 export default function App() {
   const urlParams = new URLSearchParams(window.location.search);
   const [qrVerifyParams, setQrVerifyParams] = useState<{ agentId?: string; token?: string } | null>(() => {
@@ -57,27 +92,48 @@ export default function App() {
     return null;
   });
 
-  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const isInitialRecoveryRoute =
-    hashParams.get('type') === 'recovery' ||
-    Boolean(hashParams.get('access_token') && window.location.hash.includes('recovery'));
+  const isInitialRecoveryRoute = isRecoveryHash(window.location.hash);
 
-  const [currentTab, setCurrentTab] = useState(() => {
-    if (urlParams.get('register') === 'agent') return 'agent-register';
-    if (
-      isInitialRecoveryRoute ||
-      urlParams.get('portal') === 'agent' ||
-      urlParams.get('agent') === 'true' ||
-      window.location.pathname.toLowerCase().includes('agent')
-    ) {
-      return 'agent-portal';
-    }
-    return 'home';
-  });
+  const [currentTab, setCurrentTab] = useState(() => resolveTabFromLocation(window.location));
   const [currentLang, setCurrentLang] = useState<Language>('en');
   const [adminOpen, setAdminOpen] = useState(false);
   const [targetProgramId, setTargetProgramId] = useState<string | null>(null);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+
+  const navigateTab = useCallback((nextTab: string) => {
+    setCurrentTab(nextTab);
+    if (nextTab === 'agent-portal') {
+      const target = '/agentportal';
+      if (window.location.pathname !== target || window.location.search) {
+        window.history.pushState({ tab: nextTab }, '', target);
+      }
+      return;
+    }
+    if (nextTab === 'agent-register') {
+      const target = '/agentportal?mode=register';
+      if (`${window.location.pathname}${window.location.search}` !== target) {
+        window.history.pushState({ tab: nextTab }, '', target);
+      }
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const isOnAgentUrl =
+      window.location.pathname.toLowerCase().includes('agent') ||
+      params.get('portal') === 'agent' ||
+      params.get('register') === 'agent' ||
+      params.get('agent') === 'true';
+    if (isOnAgentUrl) {
+      window.history.pushState({ tab: nextTab }, '', '/');
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentTab(resolveTabFromLocation(window.location));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Track genuine public visitor navigation events directly on backend
   useEffect(() => {
@@ -193,7 +249,7 @@ export default function App() {
         <OfflineIndicator />
         <Navbar
           currentTab={currentTab}
-          setCurrentTab={setCurrentTab}
+          setCurrentTab={navigateTab}
           currentLang={currentLang}
           setCurrentLang={setCurrentLang}
           translations={translations}
@@ -217,7 +273,7 @@ export default function App() {
         )}
         {currentTab === 'home' && (
           <Home
-            setCurrentTab={setCurrentTab}
+            setCurrentTab={navigateTab}
             projects={projects}
             news={news}
             programs={programs}
@@ -231,7 +287,7 @@ export default function App() {
         )}
         {(currentTab === 'biography' || currentTab === 'about') && (
           <BiographyPage 
-            setCurrentTab={setCurrentTab}
+            setCurrentTab={navigateTab}
             currentLang={currentLang}
             translations={translations}
           />
@@ -239,7 +295,7 @@ export default function App() {
         {currentTab === 'projects' && (
           <ProjectsPage 
             projects={projects} 
-            setCurrentTab={setCurrentTab}
+            setCurrentTab={navigateTab}
             currentLang={currentLang}
             translations={translations}
           />
@@ -247,7 +303,7 @@ export default function App() {
         {currentTab === 'legislative' && (
           <LegislativePage 
             legislative={legislative} 
-            setCurrentTab={setCurrentTab}
+            setCurrentTab={navigateTab}
             currentLang={currentLang}
             translations={translations}
           />
@@ -255,7 +311,7 @@ export default function App() {
         {currentTab === 'empowerment' && (
           <EmpowermentPage 
             programs={programs} 
-            setCurrentTab={setCurrentTab}
+            setCurrentTab={navigateTab}
             currentLang={currentLang}
             translations={translations}
             targetProgramId={targetProgramId}
@@ -265,7 +321,7 @@ export default function App() {
         {currentTab === 'news' && (
           <NewsPage 
             news={news} 
-            setCurrentTab={setCurrentTab}
+            setCurrentTab={navigateTab}
             currentLang={currentLang}
             translations={translations}
           />
@@ -273,7 +329,7 @@ export default function App() {
         {currentTab === 'gallery' && (
           <GalleryPage 
             gallery={gallery} 
-            setCurrentTab={setCurrentTab}
+            setCurrentTab={navigateTab}
             currentLang={currentLang}
             translations={translations}
           />
@@ -307,19 +363,14 @@ export default function App() {
               initialMode={currentTab === 'agent-register' ? 'register' : isInitialRecoveryRoute ? 'recovery' : 'login'}
               currentLang={currentLang}
               translations={translations}
-              onBackToHome={() => {
-                setCurrentTab('home');
-                if (window.location.search || window.location.pathname.toLowerCase().includes('agent')) {
-                  window.history.replaceState({}, '', '/');
-                }
-              }}
+              onBackToHome={() => navigateTab('home')}
             />
           </Suspense>
         )}
         {(currentTab === 'privacy' || currentTab === 'terms' || currentTab === 'accessibility') && (
           <LegalPage
             type={currentTab as 'privacy' | 'terms' | 'accessibility'}
-            setCurrentTab={setCurrentTab}
+            setCurrentTab={navigateTab}
             currentLang={currentLang}
             translations={translations}
           />
@@ -328,7 +379,7 @@ export default function App() {
 
       {!adminOpen && (
         <Footer
-          setCurrentTab={setCurrentTab}
+          setCurrentTab={navigateTab}
           currentLang={currentLang}
           translations={translations}
           onOpenAdmin={() => setAdminOpen(true)}

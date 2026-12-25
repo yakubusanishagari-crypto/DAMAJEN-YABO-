@@ -540,6 +540,8 @@ class AuthEngine {
   private rateLimits = new Map<string, number[]>();
   private pendingSupabaseSyncs: Promise<void>[] = [];
   private freshSyncHook: (() => Promise<void>) | null = null;
+  private lastSupabaseAuthLoadOk: boolean | null = null;
+  private lastSupabaseAuthError: string | null = null;
 
   constructor() {
     this.state = this.loadState();
@@ -557,6 +559,19 @@ class AuthEngine {
   public async ensureFreshFromDatabase(): Promise<void> {
     if (!this.freshSyncHook) return;
     await this.freshSyncHook();
+  }
+
+  public setSupabaseAuthLoadResult(ok: boolean, error?: string | null): void {
+    this.lastSupabaseAuthLoadOk = ok;
+    this.lastSupabaseAuthError = ok ? null : (error || 'Failed to load administrator records from Supabase.');
+  }
+
+  public getSupabaseAuthLoadStatus(): { ok: boolean | null; error: string | null } {
+    return { ok: this.lastSupabaseAuthLoadOk, error: this.lastSupabaseAuthError };
+  }
+
+  public hasAnyPasswordConfigured(): boolean {
+    return this.state.users.some((u) => Boolean(u.passwordHash && u.salt));
   }
 
   public isChiefAdminAccount(u: Pick<StoredAdminUser, 'id' | 'role'>): boolean {
@@ -610,6 +625,13 @@ class AuthEngine {
     const blockedIpsFailed = failed.has('blocked_ips');
     const settingsFailed = failed.has('portal_settings');
 
+    if (adminUsersFailed) {
+      const detail = (remote.failedDetails || []).find((d) => d.startsWith('admin_users:'));
+      this.setSupabaseAuthLoadResult(false, detail || 'Failed to read admin_users from Supabase.');
+    } else {
+      this.setSupabaseAuthLoadResult(true, null);
+    }
+
     for (const u of remoteUsers) {
       if (!u.permissions) {
         u.permissions = rolePermissionsSummary(u.role);
@@ -636,27 +658,28 @@ class AuthEngine {
       byEmail.set(emailKey, mergedRemote);
     }
 
-    const missingInitial: StoredAdminUser[] = [];
-    if (!adminUsersFailed) {
+    if (!adminUsersFailed && !isSupabaseDbReady()) {
       if (remoteUsers.length === 0) {
         for (const initUser of getInitialUsers()) {
           const emailKey = initUser.email.trim().toLowerCase();
           const localMatch = this.state.users.find((lu) => lu.email.trim().toLowerCase() === emailKey || lu.id === initUser.id);
           const toAdd = localMatch || initUser;
           byEmail.set(toAdd.email.trim().toLowerCase(), toAdd);
-          missingInitial.push(toAdd);
         }
       } else if (!remoteUsers.some((u) => this.isChiefAdminAccount(u))) {
         const localChief = this.state.users.find((lu) => this.isChiefAdminAccount(lu)) || getInitialUsers()[0];
         byEmail.set(localChief.email.trim().toLowerCase(), localChief);
-        missingInitial.push(localChief);
       }
     }
 
     const mergedUsers = migrateLegacyUsers(Array.from(byEmail.values()));
     mergedUsers.sort((a, b) => (this.isChiefAdminAccount(a) ? -1 : this.isChiefAdminAccount(b) ? 1 : 0));
 
-    const effectiveUsers = adminUsersFailed ? this.state.users : mergedUsers;
+    const effectiveUsers = adminUsersFailed
+      ? this.state.users
+      : mergedUsers.length > 0
+      ? mergedUsers
+      : this.state.users;
 
     const mergedRevoked = Array.from(
       new Set([
@@ -678,10 +701,6 @@ class AuthEngine {
       emergencyLockdown: settingsFailed ? this.state.emergencyLockdown : remote.emergencyLockdown,
     };
     this.saveState();
-
-    for (const mu of missingInitial) {
-      await syncAdminUserToSupabase(mu).catch(() => undefined);
-    }
   }
 
   public reloadState(): void {
@@ -2044,16 +2063,40 @@ export function requireAdminAuth(options: { allowPreChange?: boolean; allowedRol
       return res.status(403).json({ error: 'Cross-site request blocked by CSRF protection.' });
     }
 
+    if (process.env.VERCEL && !isSupabaseDbReady()) {
+      return res.status(503).json({
+        error: 'Authentication database is not configured on this deployment server.',
+        code: 'AUTH_DB_UNCONFIGURED'
+      });
+    }
+
     await authEngine.ensureFreshFromDatabase().catch(() => undefined);
 
     const { session, user, reason } = authEngine.resolveSessionFromToken(token);
-    if (!session || !user || (await authEngine.isSessionRevokedDistributed(session.id))) {
+    if (!session || !user) {
+      const loadStatus = authEngine.getSupabaseAuthLoadStatus();
+      if (isSupabaseDbReady() && loadStatus.ok === false) {
+        return res.status(503).json({
+          error: 'Unable to verify admin session with Supabase right now. Please retry.',
+          code: 'AUTH_DB_UNAVAILABLE'
+        });
+      }
       if (source === 'cookie') {
         clearSessionCookie(res, req);
       }
       return res.status(401).json({
         error: reason === 'EXPIRED' ? 'Your admin session has expired. Please sign in again.' : 'Invalid or revoked session.',
         code: reason === 'EXPIRED' ? 'SESSION_EXPIRED' : 'INVALID_SESSION'
+      });
+    }
+
+    if (await authEngine.isSessionRevokedDistributed(session.id)) {
+      if (source === 'cookie') {
+        clearSessionCookie(res, req);
+      }
+      return res.status(401).json({
+        error: 'Invalid or revoked session.',
+        code: 'INVALID_SESSION'
       });
     }
 
