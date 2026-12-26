@@ -327,7 +327,8 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
             <tbody className="divide-y divide-stone-100">
               {filteredAgents.map(ag => {
                 const enrollStatus = ag.idCardStatus || 'NOT_ENROLLED';
-                const isRevoked = ag.status === 'REVOKED' || ag.status === 'SUSPENDED';
+                const isRevoked =
+                  ag.status === 'REVOKED' || ag.status === 'SUSPENDED' || ag.status === 'REJECTED';
                 return (
                   <tr key={ag.id} className="hover:bg-stone-50 transition">
                     <td className="p-4">

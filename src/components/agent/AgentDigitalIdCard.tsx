@@ -138,7 +138,8 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
     enrollmentStatus === 'NOT_ENROLLED' ||
     (enrollmentStatus === 'REJECTED' && isEditingEnrollment);
 
-  const isSuspended = agent.status === 'REVOKED' || agent.status === 'SUSPENDED';
+  const isSuspended =
+    agent.status === 'REVOKED' || agent.status === 'SUSPENDED' || agent.status === 'REJECTED';
   const agentIdNumber =
     agent.idCardNumber ||
     `DAN-${(agent.localGovernment || 'YAB').substring(0, 3).toUpperCase()}-${(agent.id || '0001').slice(-4).toUpperCase()}`;

@@ -784,6 +784,94 @@ export const agentResetPasswordConfirmSchema = z
     path: ['confirmPassword'],
   });
 
+export const ALLOWED_AGENT_STATUSES = [
+  'PENDING',
+  'ACTIVE',
+  'SUBMITTED',
+  'VERIFIED',
+  'REJECTED',
+  'REVOKED',
+  'SUSPENDED',
+] as const;
+
+export type AgentAccountStatus = (typeof ALLOWED_AGENT_STATUSES)[number];
+
+export const ALLOWED_ID_CARD_STATUSES = [
+  'NOT_ENROLLED',
+  'PENDING_APPROVAL',
+  'APPROVED',
+  'REJECTED',
+] as const;
+
+export type AgentIdCardStatus = (typeof ALLOWED_ID_CARD_STATUSES)[number];
+
+export const ALLOWED_CARD_VERIFICATION_STATUSES = [
+  'PENDING_APPROVAL',
+  'APPROVED',
+  'REJECTED',
+  'REVOKED',
+  'SUSPENDED',
+] as const;
+
+export type AgentCardVerificationStatus = (typeof ALLOWED_CARD_VERIFICATION_STATUSES)[number];
+
+export function normalizeAgentStatusStrict(
+  raw: unknown
+): { ok: true; value: AgentAccountStatus } | { ok: false; error: string } {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return {
+      ok: false,
+      error: `Invalid or missing agent account status. Allowed values: ${ALLOWED_AGENT_STATUSES.join(', ')}.`,
+    };
+  }
+  const normalized = raw.trim().toUpperCase();
+  if ((ALLOWED_AGENT_STATUSES as readonly string[]).includes(normalized)) {
+    return { ok: true, value: normalized as AgentAccountStatus };
+  }
+  return {
+    ok: false,
+    error: `Invalid agent account status "${raw.trim()}". Allowed values: ${ALLOWED_AGENT_STATUSES.join(', ')}.`,
+  };
+}
+
+export function normalizeIdCardStatusStrict(
+  raw: unknown
+): { ok: true; value: AgentIdCardStatus } | { ok: false; error: string } {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return {
+      ok: false,
+      error: `Invalid or missing ID card status. Allowed values: ${ALLOWED_ID_CARD_STATUSES.join(', ')}.`,
+    };
+  }
+  const normalized = raw.trim().toUpperCase();
+  if ((ALLOWED_ID_CARD_STATUSES as readonly string[]).includes(normalized)) {
+    return { ok: true, value: normalized as AgentIdCardStatus };
+  }
+  return {
+    ok: false,
+    error: `Invalid ID card status "${raw.trim()}". Allowed values: ${ALLOWED_ID_CARD_STATUSES.join(', ')}.`,
+  };
+}
+
+export function normalizeCardVerificationStatusStrict(
+  raw: unknown
+): { ok: true; value: AgentCardVerificationStatus } | { ok: false; error: string } {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return {
+      ok: false,
+      error: `Invalid or missing ID card verification status. Allowed values: ${ALLOWED_CARD_VERIFICATION_STATUSES.join(', ')}.`,
+    };
+  }
+  const normalized = raw.trim().toUpperCase();
+  if ((ALLOWED_CARD_VERIFICATION_STATUSES as readonly string[]).includes(normalized)) {
+    return { ok: true, value: normalized as AgentCardVerificationStatus };
+  }
+  return {
+    ok: false,
+    error: `Invalid ID card verification status "${raw.trim()}". Allowed values: ${ALLOWED_CARD_VERIFICATION_STATUSES.join(', ')}.`,
+  };
+}
+
 export const adminReviewAgentApplicationSchema = z.object({
   decision: z.enum(['APPROVE', 'REJECT', 'SUSPEND', 'REACTIVATE']),
   notes: cleanText(1000).optional().default(''),
@@ -791,6 +879,22 @@ export const adminReviewAgentApplicationSchema = z.object({
   ward: cleanText(120).optional(),
   pollingUnitName: cleanText(160).optional(),
   pollingUnitCode: cleanText(40).optional(),
+  pollingUnitId: cleanText(120).optional(),
+  electionId: cleanText(120).optional(),
+});
+
+export const adminUpdateAgentSchema = z.object({
+  agentName: cleanText(120).optional(),
+  phone: cleanText(32).optional(),
+  email: cleanText(120).optional(),
+  partyName: cleanText(40).optional(),
+  localGovernment: cleanText(120).optional(),
+  ward: cleanText(120).optional(),
+  pollingUnitName: cleanText(160).optional(),
+  pollingUnitCode: cleanText(40).optional(),
+  designation: cleanText(80).optional(),
+  status: z.string().optional(),
+  idCardStatus: z.string().optional(),
   pollingUnitId: cleanText(120).optional(),
   electionId: cleanText(120).optional(),
 });

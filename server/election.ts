@@ -59,6 +59,7 @@ import { loadStoredUpload, registerCloudBackedUpload, saveValidatedUpload } from
 import {
   adminReviewAgentApplicationSchema,
   adminReviewDecisionSchema,
+  adminUpdateAgentSchema,
   agentForgotPasswordSchema,
   agentIdEnrollmentSchema,
   agentIncidentSchema,
@@ -69,6 +70,8 @@ import {
   electionReportSubmitSchema,
   formatZodError,
   isTrustedCloudMediaUrl,
+  normalizeAgentStatusStrict,
+  normalizeIdCardStatusStrict,
   verifyMagicBytes,
 } from './validation.ts';
 
@@ -1089,7 +1092,7 @@ export function mountElectionRoutes(app: express.Application) {
       wards: electionStore.state.wards,
       pollingUnits: electionStore.state.pollingUnits,
       assignedUnits: electionStore.state.agents
-        .filter((a) => a.status !== 'REVOKED' && a.status !== 'SUSPENDED')
+        .filter((a) => a.status !== 'REVOKED' && a.status !== 'SUSPENDED' && a.status !== 'REJECTED')
         .map((a) => ({
           id: a.id,
           token: a.token || a.uniqueToken,
@@ -1097,7 +1100,7 @@ export function mountElectionRoutes(app: express.Application) {
           pollingUnitCode: a.pollingUnitCode || '',
           ward: a.ward || a.wardName || '',
           localGovernment: a.localGovernment,
-          status: a.status || 'ACTIVE',
+          status: a.status,
         })),
     });
   });
@@ -1131,7 +1134,8 @@ export function mountElectionRoutes(app: express.Application) {
     }
 
     const card = electionStore.state.agentIdCards.find((c) => c.agentId === matched.id);
-    const isRevoked = matched.status === 'REVOKED' || matched.status === 'SUSPENDED';
+    const isRevoked =
+      matched.status === 'REVOKED' || matched.status === 'SUSPENDED' || matched.status === 'REJECTED';
     const effectiveStatus = isRevoked
       ? matched.status
       : matched.idCardStatus || 'NOT_ENROLLED';
@@ -1713,8 +1717,25 @@ export function mountElectionRoutes(app: express.Application) {
     const idx = electionStore.state.agents.findIndex((a) => a.id === agent.id);
     if (idx === -1) return res.status(404).json({ error: 'Agent record not found.' });
 
+    const currentAgent = electionStore.state.agents[idx];
+    if (
+      currentAgent.status === 'REJECTED' ||
+      currentAgent.status === 'REVOKED' ||
+      currentAgent.status === 'SUSPENDED'
+    ) {
+      return res.status(403).json({
+        error: `Cannot submit ID card enrollment while agent account status is ${currentAgent.status}.`,
+        code: 'AGENT_ACCOUNT_BLOCKED',
+      });
+    }
+    const statusCheck = normalizeAgentStatusStrict(currentAgent.status);
+    if (!statusCheck.ok) {
+      return res.status(400).json({ error: statusCheck.error, code: 'INVALID_AGENT_STATUS' });
+    }
+
     const updatedAgent: StoredAgentRecord = {
-      ...electionStore.state.agents[idx],
+      ...currentAgent,
+      status: statusCheck.value,
       agentName: d.fullName,
       fullName: d.fullName,
       gender: d.gender,
@@ -1760,6 +1781,18 @@ export function mountElectionRoutes(app: express.Application) {
       updatedAt: nowIso,
     };
 
+    try {
+      await syncAgentToSupabase(updatedAgent);
+      await syncAgentIdCardToSupabase(cardRecord);
+      await electionStore.flushSupabaseSyncs();
+    } catch (err: any) {
+      const codeNum = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+      return res.status(codeNum).json({
+        error: err instanceof Error ? err.message : 'Unable to save ID card enrollment to PostgreSQL.',
+        ...(err?.code ? { code: err.code } : {}),
+      });
+    }
+
     electionStore.state.agents[idx] = updatedAgent;
     if (existingCardIdx >= 0) {
       electionStore.state.agentIdCards[existingCardIdx] = cardRecord;
@@ -1785,16 +1818,6 @@ export function mountElectionRoutes(app: express.Application) {
       ip,
       details: `Agent ${d.fullName} enrolled ID card ${cardNumber} pending approval.`,
     });
-
-    try {
-      await syncAgentToSupabase(updatedAgent);
-      await syncAgentIdCardToSupabase(cardRecord);
-      await electionStore.flushSupabaseSyncs();
-    } catch (err) {
-      return res.status(500).json({
-        error: err instanceof Error ? err.message : 'Unable to save ID card enrollment to PostgreSQL.',
-      });
-    }
 
     await storageBackend.flushPendingWrites();
     return res.json({
@@ -1879,7 +1902,9 @@ export function mountElectionRoutes(app: express.Application) {
       pollingUnitName: targetAgent.pollingUnitName,
       pollingUnitCode: targetAgent.pollingUnitCode || '01/05/00/000',
       verificationStatus:
-        targetAgent.status === 'REVOKED' || targetAgent.status === 'SUSPENDED'
+        targetAgent.status === 'REVOKED' ||
+        targetAgent.status === 'SUSPENDED' ||
+        targetAgent.status === 'REJECTED'
           ? targetAgent.status
           : targetAgent.idCardStatus || 'APPROVED',
       issueDate: targetAgent.idCardReviewedAt || targetAgent.createdAt || '2026-10-18',
@@ -2886,11 +2911,21 @@ export function mountElectionRoutes(app: express.Application) {
         parsed.data;
       const nowIso = new Date().toISOString();
 
-      let nextStatus = existing.status || 'PENDING';
-      if (decision === 'APPROVE') nextStatus = 'ACTIVE';
-      else if (decision === 'REJECT') nextStatus = 'REJECTED';
-      else if (decision === 'SUSPEND') nextStatus = 'SUSPENDED';
-      else if (decision === 'REACTIVATE') nextStatus = 'ACTIVE';
+      let nextStatusRaw: string;
+      if (decision === 'APPROVE') nextStatusRaw = 'ACTIVE';
+      else if (decision === 'REJECT') nextStatusRaw = 'REJECTED';
+      else if (decision === 'SUSPEND') nextStatusRaw = 'SUSPENDED';
+      else if (decision === 'REACTIVATE') {
+        nextStatusRaw = existing.idCardStatus === 'APPROVED' ? 'VERIFIED' : 'ACTIVE';
+      } else {
+        return res.status(400).json({ error: `Unsupported review decision "${String(decision)}".`, code: 'INVALID_REVIEW_DECISION' });
+      }
+
+      const nextStatusCheck = normalizeAgentStatusStrict(nextStatusRaw);
+      if (!nextStatusCheck.ok) {
+        return res.status(400).json({ error: nextStatusCheck.error, code: 'INVALID_AGENT_STATUS' });
+      }
+      const nextStatus = nextStatusCheck.value;
 
       const shouldVerifyAndAssign =
         decision === 'APPROVE' || (decision === 'REACTIVATE' && Boolean(pollingUnitId?.trim()));
@@ -3032,26 +3067,51 @@ export function mountElectionRoutes(app: express.Application) {
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.id);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const existing = electionStore.state.agents[idx];
+      const parsedUpdate = adminUpdateAgentSchema.safeParse(req.body || {});
+      if (!parsedUpdate.success) {
+        return res.status(400).json({ error: formatZodError(parsedUpdate.error) });
+      }
+
       const allowedUpdates: Partial<StoredAgentRecord> = {};
-      if (typeof req.body.agentName === 'string' && req.body.agentName.trim()) {
+      if (typeof req.body?.agentName === 'string' && req.body.agentName.trim()) {
         allowedUpdates.agentName = req.body.agentName.trim().slice(0, 120);
         allowedUpdates.fullName = allowedUpdates.agentName;
       }
-      if (typeof req.body.phone === 'string') allowedUpdates.phone = req.body.phone.trim().slice(0, 32);
-      if (typeof req.body.email === 'string') allowedUpdates.email = req.body.email.trim().slice(0, 120) || undefined;
-      if (typeof req.body.partyName === 'string' && req.body.partyName.trim()) allowedUpdates.partyName = req.body.partyName.trim().toUpperCase().slice(0, 40);
-      if (typeof req.body.localGovernment === 'string') allowedUpdates.localGovernment = req.body.localGovernment.trim().slice(0, 120);
-      if (typeof req.body.ward === 'string') {
+      if (typeof req.body?.phone === 'string') allowedUpdates.phone = req.body.phone.trim().slice(0, 32);
+      if (typeof req.body?.email === 'string') allowedUpdates.email = req.body.email.trim().slice(0, 120) || undefined;
+      if (typeof req.body?.partyName === 'string' && req.body.partyName.trim()) allowedUpdates.partyName = req.body.partyName.trim().toUpperCase().slice(0, 40);
+      if (typeof req.body?.localGovernment === 'string') allowedUpdates.localGovernment = req.body.localGovernment.trim().slice(0, 120);
+      if (typeof req.body?.ward === 'string') {
         allowedUpdates.ward = req.body.ward.trim().slice(0, 120);
         allowedUpdates.wardName = allowedUpdates.ward;
       }
-      if (typeof req.body.pollingUnitName === 'string') allowedUpdates.pollingUnitName = req.body.pollingUnitName.trim().slice(0, 160);
-      if (typeof req.body.pollingUnitCode === 'string') allowedUpdates.pollingUnitCode = req.body.pollingUnitCode.trim().slice(0, 40);
-      if (typeof req.body.designation === 'string') allowedUpdates.designation = req.body.designation.trim().slice(0, 80);
-      if (typeof req.body.status === 'string') allowedUpdates.status = req.body.status.trim().slice(0, 24);
+      if (typeof req.body?.pollingUnitName === 'string') allowedUpdates.pollingUnitName = req.body.pollingUnitName.trim().slice(0, 160);
+      if (typeof req.body?.pollingUnitCode === 'string') allowedUpdates.pollingUnitCode = req.body.pollingUnitCode.trim().slice(0, 40);
+      if (typeof req.body?.designation === 'string') allowedUpdates.designation = req.body.designation.trim().slice(0, 80);
 
-      const suppliedPuId = typeof req.body.pollingUnitId === 'string' ? req.body.pollingUnitId.trim() : '';
-      const suppliedElectionId = typeof req.body.electionId === 'string' ? req.body.electionId.trim() : undefined;
+      if (req.body?.status !== undefined) {
+        const statusCheck = normalizeAgentStatusStrict(req.body.status);
+        if (!statusCheck.ok) {
+          return res.status(400).json({ error: statusCheck.error, code: 'INVALID_AGENT_STATUS' });
+        }
+        allowedUpdates.status = statusCheck.value;
+      } else {
+        const existingStatusCheck = normalizeAgentStatusStrict(existing.status);
+        if (!existingStatusCheck.ok) {
+          return res.status(400).json({ error: existingStatusCheck.error, code: 'INVALID_AGENT_STATUS' });
+        }
+      }
+
+      if (req.body?.idCardStatus !== undefined) {
+        const idCardCheck = normalizeIdCardStatusStrict(req.body.idCardStatus);
+        if (!idCardCheck.ok) {
+          return res.status(400).json({ error: idCardCheck.error, code: 'INVALID_ID_CARD_STATUS' });
+        }
+        allowedUpdates.idCardStatus = idCardCheck.value;
+      }
+
+      const suppliedPuId = typeof req.body?.pollingUnitId === 'string' ? req.body.pollingUnitId.trim() : '';
+      const suppliedElectionId = typeof req.body?.electionId === 'string' ? req.body.electionId.trim() : undefined;
 
       let verifiedResult:
         | {
@@ -3193,6 +3253,21 @@ export function mountElectionRoutes(app: express.Application) {
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.agentId);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const agent = electionStore.state.agents[idx];
+      const currentStatusCheck = normalizeAgentStatusStrict(agent.status);
+      if (!currentStatusCheck.ok) {
+        return res.status(400).json({ error: currentStatusCheck.error, code: 'INVALID_AGENT_STATUS' });
+      }
+      if (
+        currentStatusCheck.value === 'REJECTED' ||
+        currentStatusCheck.value === 'REVOKED' ||
+        currentStatusCheck.value === 'SUSPENDED'
+      ) {
+        return res.status(409).json({
+          error: `Cannot approve ID card while agent account status is ${currentStatusCheck.value}. Reactivate the agent account first.`,
+          code: 'AGENT_ACCOUNT_BLOCKED',
+        });
+      }
+
       const nowDisplay = new Date().toLocaleString();
       const nowIso = new Date().toISOString();
       const cardNumber =
@@ -3220,7 +3295,6 @@ export function mountElectionRoutes(app: express.Application) {
         idCardHistory: [...(agent.idCardHistory || []), historyEvent],
         updatedAt: nowIso,
       };
-      electionStore.state.agents[idx] = updated;
 
       const cIdx = electionStore.state.agentIdCards.findIndex((c) => c.agentId === agent.id);
       const cardRecord: AgentIdCardRecord = cIdx >= 0
@@ -3256,6 +3330,20 @@ export function mountElectionRoutes(app: express.Application) {
             createdAt: nowIso,
             updatedAt: nowIso,
           };
+
+      try {
+        await syncAgentToSupabase(updated);
+        await syncAgentIdCardToSupabase(cardRecord);
+        await electionStore.flushSupabaseSyncs();
+      } catch (err: any) {
+        const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Unable to save ID card approval to PostgreSQL.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+
+      electionStore.state.agents[idx] = updated;
       if (cIdx >= 0) {
         electionStore.state.agentIdCards[cIdx] = cardRecord;
       } else {
@@ -3289,16 +3377,6 @@ export function mountElectionRoutes(app: express.Application) {
         details: `Approved ID card ${cardNumber} for ${updated.fullName || updated.agentName}.`,
       });
 
-      try {
-        await syncAgentToSupabase(updated);
-        await syncAgentIdCardToSupabase(cardRecord);
-        await electionStore.flushSupabaseSyncs();
-      } catch (err) {
-        return res.status(500).json({
-          error: err instanceof Error ? err.message : 'Unable to save ID card approval to PostgreSQL.',
-        });
-      }
-
       await storageBackend.flushPendingWrites();
       return res.json(electionStore.sanitizeAgentForAdmin(updated));
     }
@@ -3312,6 +3390,11 @@ export function mountElectionRoutes(app: express.Application) {
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.agentId);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const agent = electionStore.state.agents[idx];
+      const currentStatusCheck = normalizeAgentStatusStrict(agent.status);
+      if (!currentStatusCheck.ok) {
+        return res.status(400).json({ error: currentStatusCheck.error, code: 'INVALID_AGENT_STATUS' });
+      }
+
       const nowDisplay = new Date().toLocaleString();
       const nowIso = new Date().toISOString();
       const note =
@@ -3325,8 +3408,11 @@ export function mountElectionRoutes(app: express.Application) {
         note,
       };
 
+      // Rejecting an ID card updates ONLY idCardStatus and ID card review metadata;
+      // the agent's account status is explicitly preserved intact.
       const updated: StoredAgentRecord = {
         ...agent,
+        status: currentStatusCheck.value,
         idCardStatus: 'REJECTED',
         idCardReviewedAt: nowDisplay,
         idCardReviewedBy: req.adminSession!.email,
@@ -3334,7 +3420,6 @@ export function mountElectionRoutes(app: express.Application) {
         idCardHistory: [...(agent.idCardHistory || []), historyEvent],
         updatedAt: nowIso,
       };
-      electionStore.state.agents[idx] = updated;
 
       const cIdx = electionStore.state.agentIdCards.findIndex((c) => c.agentId === agent.id);
       let updatedCard: AgentIdCardRecord | undefined;
@@ -3346,6 +3431,22 @@ export function mountElectionRoutes(app: express.Application) {
           history: updated.idCardHistory || [historyEvent],
           updatedAt: nowIso,
         };
+      }
+
+      try {
+        await syncAgentToSupabase(updated);
+        if (updatedCard) await syncAgentIdCardToSupabase(updatedCard);
+        await electionStore.flushSupabaseSyncs();
+      } catch (err: any) {
+        const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Unable to save ID card rejection to PostgreSQL.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+
+      electionStore.state.agents[idx] = updated;
+      if (cIdx >= 0 && updatedCard) {
         electionStore.state.agentIdCards[cIdx] = updatedCard;
       }
 
@@ -3373,18 +3474,8 @@ export function mountElectionRoutes(app: express.Application) {
         entityId: agent.id,
         status: 'WARNING',
         ip: authEngine.getClientIp(req),
-        details: `Rejected enrollment for ${agent.fullName || agent.agentName}: ${note}`,
+        details: `Rejected ID card enrollment for ${agent.fullName || agent.agentName} (account status preserved: ${updated.status}): ${note}`,
       });
-
-      try {
-        await syncAgentToSupabase(updated);
-        if (updatedCard) await syncAgentIdCardToSupabase(updatedCard);
-        await electionStore.flushSupabaseSyncs();
-      } catch (err) {
-        return res.status(500).json({
-          error: err instanceof Error ? err.message : 'Unable to save ID card rejection to PostgreSQL.',
-        });
-      }
 
       await storageBackend.flushPendingWrites();
       return res.json(electionStore.sanitizeAgentForAdmin(updated));
@@ -3399,8 +3490,24 @@ export function mountElectionRoutes(app: express.Application) {
       const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.agentId);
       if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
       const agent = electionStore.state.agents[idx];
-      const currentlyRevoked = agent.status === 'REVOKED' || agent.status === 'SUSPENDED';
-      const nextStatus = currentlyRevoked ? 'VERIFIED' : 'REVOKED';
+      const currentStatusCheck = normalizeAgentStatusStrict(agent.status);
+      if (!currentStatusCheck.ok) {
+        return res.status(400).json({ error: currentStatusCheck.error, code: 'INVALID_AGENT_STATUS' });
+      }
+      if (currentStatusCheck.value === 'REJECTED') {
+        return res.status(409).json({
+          error: 'Cannot toggle ID card revocation on a rejected agent application. Review or reactivate the agent application instead.',
+          code: 'AGENT_APPLICATION_REJECTED',
+        });
+      }
+
+      const currentlyRevoked =
+        currentStatusCheck.value === 'REVOKED' || currentStatusCheck.value === 'SUSPENDED';
+      const nextStatus = currentlyRevoked
+        ? agent.idCardStatus === 'APPROVED'
+          ? 'VERIFIED'
+          : 'ACTIVE'
+        : 'REVOKED';
       const nowDisplay = new Date().toLocaleString();
       const nowIso = new Date().toISOString();
       const note = currentlyRevoked
@@ -3422,7 +3529,6 @@ export function mountElectionRoutes(app: express.Application) {
         ],
         updatedAt: nowIso,
       };
-      electionStore.state.agents[idx] = updated;
 
       const cIdx = electionStore.state.agentIdCards.findIndex((c) => c.agentId === agent.id);
       let updatedCard: AgentIdCardRecord | undefined;
@@ -3433,6 +3539,22 @@ export function mountElectionRoutes(app: express.Application) {
           adminNotes: note,
           updatedAt: nowIso,
         };
+      }
+
+      try {
+        await syncAgentToSupabase(updated);
+        if (updatedCard) await syncAgentIdCardToSupabase(updatedCard);
+        await electionStore.flushSupabaseSyncs();
+      } catch (err: any) {
+        const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Unable to save revocation status to PostgreSQL.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+
+      electionStore.state.agents[idx] = updated;
+      if (cIdx >= 0 && updatedCard) {
         electionStore.state.agentIdCards[cIdx] = updatedCard;
       }
 
@@ -3463,16 +3585,6 @@ export function mountElectionRoutes(app: express.Application) {
         details: note,
       });
 
-      try {
-        await syncAgentToSupabase(updated);
-        if (updatedCard) await syncAgentIdCardToSupabase(updatedCard);
-        await electionStore.flushSupabaseSyncs();
-      } catch (err) {
-        return res.status(500).json({
-          error: err instanceof Error ? err.message : 'Unable to save revocation status to PostgreSQL.',
-        });
-      }
-
       await storageBackend.flushPendingWrites();
       return res.json(electionStore.sanitizeAgentForAdmin(updated));
     }
@@ -3488,9 +3600,17 @@ export function mountElectionRoutes(app: express.Application) {
       let issuedCount = 0;
       const updatedAgents: StoredAgentRecord[] = [];
       const updatedCards: AgentIdCardRecord[] = [];
+      const nextCardsSnapshot = [...electionStore.state.agentIdCards];
 
-      electionStore.state.agents = electionStore.state.agents.map((ag) => {
-        if (ag.idCardStatus === 'PENDING_APPROVAL' && ag.passportPhotoUrl) {
+      const nextAgentsSnapshot = electionStore.state.agents.map((ag) => {
+        const statusCheck = normalizeAgentStatusStrict(ag.status);
+        const eligibleAccount =
+          statusCheck.ok &&
+          statusCheck.value !== 'REJECTED' &&
+          statusCheck.value !== 'REVOKED' &&
+          statusCheck.value !== 'SUSPENDED';
+
+        if (eligibleAccount && ag.idCardStatus === 'PENDING_APPROVAL' && ag.passportPhotoUrl) {
           issuedCount += 1;
           const cardNumber =
             ag.idCardNumber ||
@@ -3515,10 +3635,10 @@ export function mountElectionRoutes(app: express.Application) {
             updatedAt: nowIso,
           };
           updatedAgents.push(nextAg);
-          const cIdx = electionStore.state.agentIdCards.findIndex((c) => c.agentId === ag.id);
+          const cIdx = nextCardsSnapshot.findIndex((c) => c.agentId === ag.id);
           if (cIdx >= 0) {
             const card: AgentIdCardRecord = {
-              ...electionStore.state.agentIdCards[cIdx],
+              ...nextCardsSnapshot[cIdx],
               cardNumber,
               verificationStatus: 'APPROVED',
               issueDate: nowDisplay,
@@ -3526,13 +3646,28 @@ export function mountElectionRoutes(app: express.Application) {
               history: nextAg.idCardHistory || [],
               updatedAt: nowIso,
             };
-            electionStore.state.agentIdCards[cIdx] = card;
+            nextCardsSnapshot[cIdx] = card;
             updatedCards.push(card);
           }
           return nextAg;
         }
         return ag;
       });
+
+      try {
+        for (const ag of updatedAgents) await syncAgentToSupabase(ag);
+        for (const card of updatedCards) await syncAgentIdCardToSupabase(card);
+        await electionStore.flushSupabaseSyncs();
+      } catch (err: any) {
+        const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Unable to save bulk ID card issuance to PostgreSQL.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+
+      electionStore.state.agents = nextAgentsSnapshot;
+      electionStore.state.agentIdCards = nextCardsSnapshot;
       electionStore.saveState();
       electionStore.logAudit({
         actorEmail: req.adminSession!.email,
@@ -3544,16 +3679,6 @@ export function mountElectionRoutes(app: express.Application) {
         ip: authEngine.getClientIp(req),
         details: `Approved and issued ${issuedCount} pending agent ID cards.`,
       });
-
-      try {
-        for (const ag of updatedAgents) await syncAgentToSupabase(ag);
-        for (const card of updatedCards) await syncAgentIdCardToSupabase(card);
-        await electionStore.flushSupabaseSyncs();
-      } catch (err) {
-        return res.status(500).json({
-          error: err instanceof Error ? err.message : 'Unable to save bulk ID card issuance to PostgreSQL.',
-        });
-      }
 
       await storageBackend.flushPendingWrites();
       return res.json({
@@ -4004,7 +4129,7 @@ export function mountElectionRoutes(app: express.Application) {
       a.partyName || 'APC',
       a.designation || 'Polling Unit Agent',
       a.idCardStatus || 'NOT_ENROLLED',
-      a.status || 'PENDING',
+      a.status || '',
       a.idCardSubmittedAt || '',
       a.idCardReviewedAt || '',
     ]);

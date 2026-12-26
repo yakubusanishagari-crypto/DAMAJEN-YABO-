@@ -41,6 +41,11 @@ import type {
   VerificationRecordEntry,
   WardRecord,
 } from './election.ts';
+import {
+  normalizeAgentStatusStrict,
+  normalizeCardVerificationStatusStrict,
+  normalizeIdCardStatusStrict,
+} from './validation.ts';
 
 // ==================== SAFE DATE & CONSTRAINT COERCION ====================
 
@@ -596,6 +601,32 @@ export function mapAgentToRow(
   const rawElecId = nullableText(a.electionId);
   const safeElecId = rawElecId && (!knownElectionIds || knownElectionIds.has(rawElecId)) ? rawElecId : null;
 
+  const statusCheck = normalizeAgentStatusStrict(a.status);
+  if (!statusCheck.ok) {
+    throw new SupabaseOperationError({
+      table: 'polling_unit_agents',
+      operation: 'UPSERT',
+      status: 400,
+      code: 'INVALID_AGENT_STATUS',
+      pgMessage: statusCheck.error,
+    });
+  }
+
+  let validatedIdCardStatus = 'NOT_ENROLLED';
+  if (a.idCardStatus !== undefined) {
+    const idCardCheck = normalizeIdCardStatusStrict(a.idCardStatus);
+    if (!idCardCheck.ok) {
+      throw new SupabaseOperationError({
+        table: 'polling_unit_agents',
+        operation: 'UPSERT',
+        status: 400,
+        code: 'INVALID_ID_CARD_STATUS',
+        pgMessage: idCardCheck.error,
+      });
+    }
+    validatedIdCardStatus = idCardCheck.value;
+  }
+
   return {
     id: a.id,
     election_id: safeElecId,
@@ -620,11 +651,11 @@ export function mapAgentToRow(
     residential_address: nullableText(a.residentialAddress),
     emergency_contact: nullableText(a.emergencyContact),
     passport_photo_url: nullableText(a.passportPhotoUrl),
-    status: cleanText(a.status, 'PENDING'),
+    status: statusCheck.value,
     approval_notes: nullableText(a.approvalNotes),
     reviewed_by: nullableText(a.reviewedBy),
     reviewed_at: coerceIsoTimestamp(a.reviewedAt, false),
-    id_card_status: cleanText(a.idCardStatus, 'NOT_ENROLLED'),
+    id_card_status: validatedIdCardStatus,
     id_card_number: nullableText(a.idCardNumber),
     id_card_submitted_at: coerceIsoTimestamp(a.idCardSubmittedAt, false),
     id_card_reviewed_at: coerceIsoTimestamp(a.idCardReviewedAt, false),
@@ -671,7 +702,7 @@ export function mapRowToAgent(r: Record<string, unknown>): StoredAgentRecord {
     ...(r.residential_address ? { residentialAddress: cleanText(r.residential_address) } : {}),
     ...(r.emergency_contact ? { emergencyContact: cleanText(r.emergency_contact) } : {}),
     ...(r.passport_photo_url ? { passportPhotoUrl: cleanText(r.passport_photo_url) } : {}),
-    status: cleanText(r.status, 'PENDING') as StoredAgentRecord['status'],
+    status: cleanText(r.status) as StoredAgentRecord['status'],
     ...(r.approval_notes ? { approvalNotes: cleanText(r.approval_notes) } : {}),
     ...(r.reviewed_by ? { reviewedBy: cleanText(r.reviewed_by) } : {}),
     ...(r.reviewed_at ? { reviewedAt: cleanText(r.reviewed_at) } : {}),
@@ -695,6 +726,16 @@ export function mapRowToAgent(r: Record<string, unknown>): StoredAgentRecord {
 }
 
 export function mapIdCardToRow(c: AgentIdCardRecord): Record<string, unknown> {
+  const statusCheck = normalizeCardVerificationStatusStrict(c.verificationStatus);
+  if (!statusCheck.ok) {
+    throw new SupabaseOperationError({
+      table: 'agent_id_cards',
+      operation: 'UPSERT',
+      status: 400,
+      code: 'INVALID_ID_CARD_STATUS',
+      pgMessage: statusCheck.error,
+    });
+  }
   return {
     id: c.id,
     agent_id: c.agentId,
@@ -709,7 +750,7 @@ export function mapIdCardToRow(c: AgentIdCardRecord): Record<string, unknown> {
     polling_unit_name: cleanText(c.pollingUnitName, 'Polling Unit'),
     polling_unit_code: cleanText(c.pollingUnitCode, c.agentId),
     passport_photo_url: cleanText(c.passportPhotoUrl),
-    verification_status: cleanText(c.verificationStatus, 'PENDING_APPROVAL'),
+    verification_status: statusCheck.value,
     issue_date: coerceIsoDate(c.issueDate, 0),
     expiry_date: coerceIsoDate(c.expiryDate, 730),
     qr_verification_token: c.qrVerificationToken,
@@ -720,6 +761,16 @@ export function mapIdCardToRow(c: AgentIdCardRecord): Record<string, unknown> {
 }
 
 export function mapIdCardToVerificationRow(c: AgentIdCardRecord): Record<string, unknown> {
+  const statusCheck = normalizeCardVerificationStatusStrict(c.verificationStatus);
+  if (!statusCheck.ok) {
+    throw new SupabaseOperationError({
+      table: 'agent_card_verifications',
+      operation: 'UPSERT',
+      status: 400,
+      code: 'INVALID_ID_CARD_STATUS',
+      pgMessage: statusCheck.error,
+    });
+  }
   return {
     token: c.qrVerificationToken,
     card_number: c.cardNumber,
@@ -729,7 +780,7 @@ export function mapIdCardToVerificationRow(c: AgentIdCardRecord): Record<string,
     local_government: cleanText(c.localGovernment, 'Yabo'),
     ward: cleanText(c.ward, 'Yabo Central Ward'),
     polling_unit_name: cleanText(c.pollingUnitName, 'Polling Unit'),
-    verification_status: cleanText(c.verificationStatus, 'PENDING_APPROVAL'),
+    verification_status: statusCheck.value,
     issue_date: coerceIsoDate(c.issueDate, 0),
     expiry_date: coerceIsoDate(c.expiryDate, 730),
   };
@@ -1422,8 +1473,35 @@ export async function patchAgentFieldsInSupabase(
   patch: Record<string, unknown>
 ): Promise<void> {
   if (!isSupabaseDbReady() || !agentId) return;
+  const validatedPatch: Record<string, unknown> = { ...patch };
+  if ('status' in validatedPatch) {
+    const statusCheck = normalizeAgentStatusStrict(validatedPatch.status);
+    if (!statusCheck.ok) {
+      throw new SupabaseOperationError({
+        table: 'polling_unit_agents',
+        operation: 'UPDATE',
+        status: 400,
+        code: 'INVALID_AGENT_STATUS',
+        pgMessage: statusCheck.error,
+      });
+    }
+    validatedPatch.status = statusCheck.value;
+  }
+  if ('id_card_status' in validatedPatch) {
+    const idCardCheck = normalizeIdCardStatusStrict(validatedPatch.id_card_status);
+    if (!idCardCheck.ok) {
+      throw new SupabaseOperationError({
+        table: 'polling_unit_agents',
+        operation: 'UPDATE',
+        status: 400,
+        code: 'INVALID_ID_CARD_STATUS',
+        pgMessage: idCardCheck.error,
+      });
+    }
+    validatedPatch.id_card_status = idCardCheck.value;
+  }
   try {
-    await supabasePatchEq('polling_unit_agents', 'id', agentId, patch);
+    await supabasePatchEq('polling_unit_agents', 'id', agentId, validatedPatch);
   } catch (err) {
     if (
       err instanceof SupabaseOperationError &&
@@ -1436,7 +1514,7 @@ export async function patchAgentFieldsInSupabase(
         reviewed_by: _rb,
         reviewed_at: _ra,
         ...safePatch
-      } = patch;
+      } = validatedPatch;
       if (Object.keys(safePatch).length > 0) {
         await supabasePatchEq('polling_unit_agents', 'id', agentId, safePatch);
       }
@@ -1451,10 +1529,20 @@ export async function updateAgentSubmissionStatusInSupabase(
   _knownElectionIds?: Set<string>
 ): Promise<void> {
   if (!isSupabaseDbReady() || !agent.id) return;
+  const statusCheck = normalizeAgentStatusStrict(agent.status);
+  if (!statusCheck.ok) {
+    throw new SupabaseOperationError({
+      table: 'polling_unit_agents',
+      operation: 'UPDATE',
+      status: 400,
+      code: 'INVALID_AGENT_STATUS',
+      pgMessage: statusCheck.error,
+    });
+  }
   // Strictly PATCH existing row by primary key — NEVER UPSERT polling_unit_agents during EC8A/report submission.
   await patchAgentFieldsInSupabase(agent.id, {
     is_used: Boolean(agent.isUsed),
-    status: cleanText(agent.status, 'SUBMITTED'),
+    status: statusCheck.value,
     updated_at: new Date().toISOString(),
   });
 }
