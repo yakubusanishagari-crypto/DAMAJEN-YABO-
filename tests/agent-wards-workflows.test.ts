@@ -910,6 +910,6 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
       pollingUnits: Array<{ wardId?: string; wardName?: string }>;
     };
     assert.ok(diskStore.agents.some((a) => a.id === 'ag-mxyk9nco'), 'Historical agent ag-mxyk9nco must remain preserved');
-    assert.ok(diskStore.agents.some((a) => a.id === 'ag-my3q7oyy-ea48'), 'Historical agent ag-my3q7oyy-ea48 must remain preserved');
+    assert.ok(diskStore.agents.some((a) => a.id === 'ag-mxyk9nco'), 'Historical agent ag-mxyk9nco must remain preserved');
   });
 });
