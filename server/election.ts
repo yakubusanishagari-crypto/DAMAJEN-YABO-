@@ -981,6 +981,9 @@ export async function ensureElectionFreshFromSupabase(): Promise<void> {
         const remote = await loadElectionStateFromSupabase();
         await electionStore.hydrateFromSupabase(remote);
         const criticalTables = [
+          'lgas',
+          'wards',
+          'polling_units',
           'polling_unit_agents',
           'election_reports',
           'ec8a_documents',
@@ -1224,6 +1227,18 @@ export function mountElectionRoutes(app: express.Application) {
         return res.status(puCheck.status).json({ error: puCheck.error, code: puCheck.code });
       }
       resolvedPuRecord = puCheck.pollingUnit;
+    } else {
+      const wardHasOfficialPus = electionStore.state.pollingUnits.some(
+        (pu) =>
+          pu.lgaId === wardHierarchyCheck.lga.id &&
+          pu.wardId === wardHierarchyCheck.ward.id
+      );
+      if (wardHasOfficialPus) {
+        return res.status(400).json({
+          error: `Please select an official polling unit from the database dropdown for ${wardHierarchyCheck.ward.name}. Manual polling unit entry is not permitted.`,
+          code: 'POLLING_UNIT_SELECTION_REQUIRED',
+        });
+      }
     }
 
     const normUsername = d.username.trim().toLowerCase();
@@ -3104,7 +3119,8 @@ export function mountElectionRoutes(app: express.Application) {
           reactivateAssignmentId = priorAssignment?.id;
         }
       } else {
-        // REJECT / SUSPEND: validate any supplied location overrides against canonical LGA -> Ward hierarchy
+        // REJECT / SUSPEND: never block plain { decision, notes } rejections on an applicant's bad location.
+        // Only validate if the admin explicitly supplied a pollingUnitId or location override fields.
         if (hasExplicitPuId) {
           const puCheck = resolveVerifiedElectionAndPollingUnit({
             agentId: existing.id,
@@ -3122,6 +3138,7 @@ export function mountElectionRoutes(app: express.Application) {
             return res.status(puCheck.status).json({ error: puCheck.error, code: puCheck.code });
           }
           canonicalNonActiveWard = { lga: puCheck.lga, ward: puCheck.ward };
+          verifiedResult = null;
         } else if (lgaId?.trim() || localGovernment?.trim() || wardId?.trim() || ward?.trim()) {
           const wardCheck = resolveCanonicalWard(
             {
@@ -3155,17 +3172,15 @@ export function mountElectionRoutes(app: express.Application) {
               pollingUnitName: verifiedResult.pollingUnit.name,
               pollingUnitCode: verifiedResult.pollingUnit.code,
             }
-          : {
-              ...(canonicalNonActiveWard
-                ? {
-                    localGovernment: canonicalNonActiveWard.lga.name,
-                    ward: canonicalNonActiveWard.ward.name,
-                    wardName: canonicalNonActiveWard.ward.name,
-                  }
-                : {}),
-              ...(pollingUnitName ? { pollingUnitName } : {}),
-              ...(pollingUnitCode !== undefined ? { pollingUnitCode } : {}),
-            }),
+          : canonicalNonActiveWard
+          ? {
+              localGovernment: canonicalNonActiveWard.lga.name,
+              ward: canonicalNonActiveWard.ward.name,
+              wardName: canonicalNonActiveWard.ward.name,
+              ...(hasExplicitPuId && pollingUnitName ? { pollingUnitName } : {}),
+              ...(hasExplicitPuId && pollingUnitCode !== undefined ? { pollingUnitCode } : {}),
+            }
+          : {}),
         updatedAt: nowIso,
       };
 

@@ -83,6 +83,8 @@ export const AgentElectionPortal: React.FC<Props> = ({
   const [error, setError] = useState('');
   const [verifiedAgentLink, setVerifiedAgentLink] = useState<PollingUnitAgentLink | null>(null);
   const [masterCatalog, setMasterCatalog] = useState<ElectionMasterCatalog | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
 
   useEffect(() => {
     if (verifiedAgentLink || recoveryAccessToken) return;
@@ -97,7 +99,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
     email: '',
     gender: 'Male' as 'Male' | 'Female' | 'Other',
     phone: '',
-    localGovernment: 'Yabo',
+    localGovernment: '',
     ward: '',
     pollingUnitName: '',
     pollingUnitCode: '',
@@ -108,8 +110,8 @@ export const AgentElectionPortal: React.FC<Props> = ({
     residentialAddress: ''
   });
   const [regLocation, setRegLocation] = useState<ConstituencyLocationValue>({
-    lgaId: 'lga-yabo',
-    localGovernment: 'Yabo',
+    lgaId: '',
+    localGovernment: '',
     wardId: '',
     ward: '',
     pollingUnitId: '',
@@ -151,15 +153,29 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
   const applyMasterCatalog = useCallback((catalog: ElectionMasterCatalog) => {
     setMasterCatalog(catalog);
+    setCatalogError(null);
   }, []);
-  const syncPortalData = useCallback(async (showFeedback = false) => {
+
+  const loadMasterCatalog = useCallback(async () => {
+    setCatalogLoading(true);
+    setCatalogError(null);
     try {
       const catalog = await fetchElectionMasterApi();
       applyMasterCatalog(catalog);
+      return catalog;
     } catch (err: any) {
-      if (showFeedback) {
-        setError(err?.message || 'Unable to load polling unit directory from server.');
-      }
+      const msg = err?.message || 'Unable to load polling unit directory from database.';
+      setCatalogError(msg);
+      return null;
+    } finally {
+      setCatalogLoading(false);
+    }
+  }, [applyMasterCatalog]);
+
+  const syncPortalData = useCallback(async (showFeedback = false) => {
+    const catalog = await loadMasterCatalog();
+    if (!catalog && showFeedback) {
+      setError('Unable to load polling unit directory from server database.');
     }
 
     try {
@@ -177,7 +193,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
         setError(err?.message || 'Unable to refresh session from server.');
       }
     }
-  }, [applyMasterCatalog]);
+  }, [loadMasterCatalog]);
 
   useEffect(() => {
     const hashToken = parseRecoveryTokenFromHash();
@@ -189,9 +205,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
     }
     setPasswordInput('');
 
-    void fetchElectionMasterApi()
-      .then((catalog) => applyMasterCatalog(catalog))
-      .catch(() => undefined);
+    void loadMasterCatalog();
 
     if (hashToken) {
       return;
@@ -207,7 +221,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
       })
       .catch(() => undefined)
       .finally(() => setLoading(false));
-  }, [initialMode, applyMasterCatalog]);
+  }, [initialMode, loadMasterCatalog]);
 
   useEffect(() => {
     if (!verifiedAgentLink) return;
@@ -291,16 +305,16 @@ export const AgentElectionPortal: React.FC<Props> = ({
       return;
     }
 
-    if (!regForm.localGovernment.trim()) {
-      setError('Please select your Local Government Area (Yabo or Shagari).');
+    if (!regLocation.lgaId || !regForm.localGovernment.trim()) {
+      setError('Please select your Local Government Area (Yabo or Shagari) from the database dropdown.');
       return;
     }
-    if (!regForm.ward.trim()) {
-      setError('Please select your Ward from the dropdown list.');
+    if (!regLocation.wardId || !regForm.ward.trim()) {
+      setError('Please select your Ward from the database dropdown list.');
       return;
     }
-    if (!regForm.pollingUnitName.trim()) {
-      setError('Please select or enter your Polling Unit name for admin review.');
+    if (!regLocation.pollingUnitId.trim()) {
+      setError('Please select an official Polling Unit from the database dropdown list. Manual polling unit entry is disabled.');
       return;
     }
 
@@ -308,13 +322,13 @@ export const AgentElectionPortal: React.FC<Props> = ({
     try {
       const session = await registerAgentApi({
         ...regForm,
-        lgaId: regLocation.lgaId || undefined,
-        localGovernment: regLocation.localGovernment || regForm.localGovernment,
-        wardId: regLocation.wardId || undefined,
-        ward: regLocation.ward || regForm.ward,
-        pollingUnitId: regLocation.pollingUnitId || undefined,
-        pollingUnitName: regLocation.pollingUnitName || regForm.pollingUnitName,
-        pollingUnitCode: regLocation.pollingUnitCode || regForm.pollingUnitCode,
+        lgaId: regLocation.lgaId,
+        localGovernment: regLocation.localGovernment,
+        wardId: regLocation.wardId,
+        ward: regLocation.ward,
+        pollingUnitId: regLocation.pollingUnitId,
+        pollingUnitName: regLocation.pollingUnitName,
+        pollingUnitCode: regLocation.pollingUnitCode,
         username: cleanUsername,
         email: cleanEmail,
         phone: cleanPhone,
@@ -995,6 +1009,9 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     lgas={masterCatalog?.lgas}
                     wards={masterCatalog?.wards}
                     pollingUnits={masterCatalog?.pollingUnits || []}
+                    loading={catalogLoading}
+                    loadError={catalogError}
+                    onRetryLoad={() => void loadMasterCatalog()}
                     value={regLocation}
                     mode="registration"
                     required

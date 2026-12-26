@@ -143,8 +143,7 @@ BEGIN
   UPDATE public.polling_unit_agents
   SET
     last_login_at = now(),
-    activated_at = COALESCE(activated_at, now()),
-    status = CASE WHEN status = 'PENDING' THEN 'ACTIVE' ELSE status END
+    activated_at = CASE WHEN status IN ('ACTIVE', 'SUBMITTED', 'VERIFIED') THEN COALESCE(activated_at, now()) ELSE activated_at END
   WHERE id = p_agent_id
     AND (auth_user_id = (SELECT auth.uid()) OR public.is_admin())
     AND status NOT IN ('REJECTED', 'REVOKED', 'SUSPENDED');

@@ -8,6 +8,7 @@ import http from 'node:http';
 import { createApiApp } from '../server/app.ts';
 import { authEngine } from '../server/auth.ts';
 import { electionStore, type StoredAgentRecord } from '../server/election.ts';
+import { mapAgentToRow } from '../server/supabaseDb.ts';
 import { storageBackend } from '../server/storageBackend.ts';
 import { resetVaultInitFlagForTests } from '../server/uploads.ts';
 import {
@@ -1414,14 +1415,14 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     const shagariAgent = ((await shagariRegRes.json()) as { agent: StoredAgentRecord }).agent;
     assert.strictEqual(shagariAgent.status, 'PENDING');
 
-    // 4. Mismatched agent registers (non-existent PU code)
-    const mismatchRegRes = await fetch(`${appUrl}/api/agents/register`, {
+    // 4. Manual PU registration in a ward with verified PUs MUST be rejected with 400 POLLING_UNIT_SELECTION_REQUIRED
+    const manualRegRes = await fetch(`${appUrl}/api/agents/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        fullName: 'Mismatched Applicant',
-        username: 'mismatch.applicant',
-        email: 'mismatch.applicant@example.com',
+        fullName: 'Manual Entry Blocked',
+        username: 'manual.blocked',
+        email: 'manual.blocked@example.com',
         gender: 'Female',
         phone: '+2348037778899',
         lgaId: 'lga-yabo',
@@ -1433,8 +1434,53 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
         confirmPassword: 'Password123!',
       }),
     });
-    assert.strictEqual(mismatchRegRes.status, 201);
-    const mismatchAgent = ((await mismatchRegRes.json()) as { agent: StoredAgentRecord }).agent;
+    assert.strictEqual(manualRegRes.status, 400);
+    const manualRegJson = (await manualRegRes.json()) as { code?: string };
+    assert.strictEqual(manualRegJson.code, 'POLLING_UNIT_SELECTION_REQUIRED');
+
+    // Legacy pre-existing mismatched agent already in database (simulating historical pending record)
+    const legacyMismatchId = 'ag-legacy-mismatch-test';
+    const mismatchAgent: StoredAgentRecord = {
+      id: legacyMismatchId,
+      uniqueToken: 'legacy-mismatch-tok',
+      token: 'legacy-mismatch-tok',
+      username: 'mismatch.applicant',
+      password: '',
+      agentName: 'Mismatched Applicant',
+      fullName: 'Mismatched Applicant',
+      gender: 'Female',
+      phone: '+2348037778899',
+      email: 'mismatch.applicant@example.com',
+      authLoginEmail: 'mismatch.applicant@example.com',
+      localGovernment: 'Yabo',
+      ward: 'Fakka Ward',
+      wardName: 'Fakka Ward',
+      pollingUnitName: 'Unverified Unknown Custom PU',
+      pollingUnitCode: '99-99-99-999',
+      status: 'PENDING',
+      isUsed: false,
+      idCardStatus: 'NOT_ENROLLED',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    electionStore.state.agents.push(mismatchAgent);
+    await fetch(`${MOCK_SUPABASE_ORIGIN}/rest/v1/polling_unit_agents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: 'mock', Authorization: 'Bearer mock' },
+      body: JSON.stringify([{
+        id: legacyMismatchId,
+        unique_token: 'legacy-mismatch-tok',
+        auth_login_email: 'mismatch.applicant@example.com',
+        agent_name: 'Mismatched Applicant',
+        full_name: 'Mismatched Applicant',
+        local_government: 'Yabo',
+        ward: 'Fakka Ward',
+        polling_unit_name: 'Unverified Unknown Custom PU',
+        polling_unit_code: '99-99-99-999',
+        status: 'PENDING',
+        id_card_status: 'NOT_ENROLLED',
+      }]),
+    });
 
     // 5. Admin attempts to APPROVE the mismatched agent WITHOUT specifying a verified PU ID -> MUST FAIL with 400
     const failedApproveRes = await fetch(
@@ -1575,17 +1621,388 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     const approvedAgents = baselineAgents.filter(
       (a) => a.status === 'ACTIVE' || a.status === 'VERIFIED'
     );
-    const mismatchedAgents = baselineAgents.filter(
-      (a) =>
-        !baselineAssignments.some((as) => as.agentId === a.id && as.status === 'ACTIVE') &&
-        (!a.pollingUnitCode || a.ward === 'Yabo Central Ward' && (a.pollingUnitCode === '003' || a.pollingUnitCode === '001' || a.pollingUnitName === 'Kanwuri'))
+    const unassignedAgents = baselineAgents.filter(
+      (a) => !baselineAssignments.some((as) => as.agentId === a.id && as.status === 'ACTIVE')
     );
 
+    assert.strictEqual(baselineAgents.length, 5, 'Baseline agents count must remain 5');
     assert.strictEqual(matchedAgents.length, 3, 'Baseline matched agents count must be 3');
     assert.strictEqual(approvedAgents.length, 4, 'Baseline approved agents count must be 4');
-    assert.strictEqual(mismatchedAgents.length, 3, 'Baseline mismatched agents count must be 3');
+    assert.strictEqual(unassignedAgents.length, 2, 'Baseline unassigned agents count must be 2');
+    assert.ok(unassignedAgents.some((a) => a.id === 'ag-my4h8byu-dba9'), 'Pending Toranka applicant preserved');
+    assert.ok(unassignedAgents.some((a) => a.id === 'ag-mxyk9nco'), 'Legacy mismatched agent ag-mxyk9nco preserved');
+  });
+
+  test('Tests A-D & Migration Audit: Yabo Toranka 33-23-04-001, Shagari ward filtering, approval persistence, and SQL migration counts', async () => {
+    // Verify migration file contents directly
+    const migSql = fs.readFileSync(
+      path.join(process.cwd(), 'supabase', 'migrations', '0010_reconcile_262_polling_units.sql'),
+      'utf-8'
+    );
+    const puTupleRegex = /\('(pu-(?:yabo|shagari)-[a-z0-9]+)',\s*'(lga-(?:yabo|shagari))',\s*'(ward-[a-z0-9-]+)',\s*'((?:''|[^'])*)',\s*'(33-\d{2}-\d{2}-\d{3})',\s*0\)/g;
+    const tuples = Array.from(migSql.matchAll(puTupleRegex));
+    assert.strictEqual(tuples.length, 262, 'Migration SQL must contain exact 262 polling unit tuples');
+    const yaboTuples = tuples.filter((m) => m[2] === 'lga-yabo' && m[5].startsWith('33-23-'));
+    const shagariTuples = tuples.filter((m) => m[2] === 'lga-shagari' && m[5].startsWith('33-14-'));
+    assert.strictEqual(yaboTuples.length, 114, 'Migration SQL must contain exact 114 Yabo polling units');
+    assert.strictEqual(shagariTuples.length, 148, 'Migration SQL must contain exact 148 Shagari polling units');
+    assert.strictEqual(new Set(tuples.map((m) => m[5])).size, 262, 'Zero duplicate codes in migration SQL');
+    assert.strictEqual(new Set(tuples.map((m) => m[1])).size, 262, 'Zero duplicate IDs in migration SQL');
+    assert.ok(migSql.includes("'ward-yabo-a'") && migSql.includes("'ward-yabo-b'") && migSql.includes("'ward-yabo-binji'"));
+    assert.ok(migSql.includes("'33-23-04-001'"), 'Migration SQL must include Toranka 33-23-04-001');
+
+    // Test A: Yabo -> Toranka Ward -> 33-23-04-001
+    const masterRes = await fetch(`${appUrl}/api/election/master`);
+    assert.strictEqual(masterRes.status, 200);
+    const master = (await masterRes.json()) as {
+      lgas: Array<{ id: string; name: string }>;
+      wards: Array<{ id: string; name: string; lgaId: string }>;
+      pollingUnits: Array<{ id: string; name: string; code: string; lgaId: string; wardId: string; wardName: string }>;
+    };
+    const torankaWard = master.wards.find((w) => w.lgaId === 'lga-yabo' && w.id === 'ward-yabo-8');
+    assert.ok(torankaWard, 'Toranka Ward (ward-yabo-8) must exist under Yabo');
+    const torankaPus = master.pollingUnits.filter(
+      (pu) => pu.lgaId === 'lga-yabo' && pu.wardId === 'ward-yabo-8' && pu.code.startsWith('33-23-04-')
+    );
+    assert.strictEqual(torankaPus.length, 11, 'Toranka Ward must have 11 official PUs');
+    const toranka001 = torankaPus.find((pu) => pu.code === '33-23-04-001');
+    assert.ok(toranka001, 'Toranka PU 33-23-04-001 must exist');
+
+    // Manual registration in Toranka Ward without pollingUnitId must fail
+    const badTorankaReg = await fetch(`${appUrl}/api/agents/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Manual Toranka Blocked',
+        username: 'manual.toranka.blocked',
+        email: 'manual.toranka.blocked@example.com',
+        gender: 'Male',
+        phone: '+2348091000001',
+        lgaId: 'lga-yabo',
+        localGovernment: 'Yabo',
+        wardId: 'ward-yabo-8',
+        ward: 'Toranka Ward',
+        pollingUnitName: 'FAKE MANUAL PU',
+        password: 'Password123!',
+        confirmPassword: 'Password123!',
+      }),
+    });
+    assert.strictEqual(badTorankaReg.status, 400);
+    assert.strictEqual(((await badTorankaReg.json()) as { code?: string }).code, 'POLLING_UNIT_SELECTION_REQUIRED');
+
+    // Valid registration using canonical database pollingUnitId
+    const torankaRegRes = await fetch(`${appUrl}/api/agents/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Toranka Verified Applicant',
+        username: 'toranka.verified.app',
+        email: 'toranka.verified.app@example.com',
+        gender: 'Male',
+        phone: '+2348091000002',
+        lgaId: 'lga-yabo',
+        localGovernment: 'Yabo',
+        wardId: 'ward-yabo-8',
+        ward: 'Toranka Ward',
+        pollingUnitId: toranka001.id,
+        pollingUnitName: toranka001.name,
+        pollingUnitCode: toranka001.code,
+        password: 'Password123!',
+        confirmPassword: 'Password123!',
+      }),
+    });
+    assert.strictEqual(torankaRegRes.status, 201);
+    const torankaRegBody = (await torankaRegRes.json()) as { agent: StoredAgentRecord; agentToken: string };
+    assert.strictEqual(torankaRegBody.agent.pollingUnitCode, '33-23-04-001');
+
+    // Test B: Shagari -> wards load -> polling units strictly scoped to selected ward
+    const shagariWards = master.wards.filter((w) => w.lgaId === 'lga-shagari');
+    assert.ok(shagariWards.length >= 12, 'Shagari must display its 12 wards');
+    for (const sw of shagariWards) {
+      const wardPus = master.pollingUnits.filter((pu) => pu.lgaId === 'lga-shagari' && pu.wardId === sw.id);
+      for (const pu of wardPus) {
+        assert.strictEqual(pu.lgaId, 'lga-shagari');
+        assert.strictEqual(pu.wardId, sw.id);
+        assert.ok(!pu.code.startsWith('33-23-'), `Yabo code leaked into Shagari ward ${sw.name}`);
+      }
+    }
+
+    // Test C: Admin approves Toranka applicant using canonical polling_unit_id
+    const approveRes = await fetch(
+      `${appUrl}/api/admin/agents/${encodeURIComponent(torankaRegBody.agent.id)}/review`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          decision: 'APPROVE',
+          pollingUnitId: toranka001.id,
+          lgaId: 'lga-yabo',
+          localGovernment: 'Yabo',
+          wardId: 'ward-yabo-8',
+          ward: 'Toranka Ward',
+          pollingUnitName: toranka001.name,
+          pollingUnitCode: toranka001.code,
+          notes: 'Verified Toranka 33-23-04-001 from Supabase.',
+        }),
+      }
+    );
+    assert.strictEqual(approveRes.status, 200);
+    const approved = (await approveRes.json()) as StoredAgentRecord & {
+      assignment?: { pollingUnitId: string; status: string };
+    };
+    assert.strictEqual(approved.status, 'ACTIVE');
+    assert.strictEqual(approved.assignment?.pollingUnitId, toranka001.id);
+
+    // Test D: Persistence across fresh overview and agent session reads
+    const overviewRes = await fetch(`${appUrl}/api/admin/election/overview`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(overviewRes.status, 200);
+    const overview = (await overviewRes.json()) as {
+      master: { agentAssignments: Array<{ agentId: string; pollingUnitId: string; status: string }> };
+    };
+    const persistedAssign = overview.master.agentAssignments.find(
+      (a) => a.agentId === torankaRegBody.agent.id && a.status === 'ACTIVE'
+    );
+    assert.ok(persistedAssign, 'Assignment must persist on fresh admin overview fetch');
+    assert.strictEqual(persistedAssign.pollingUnitId, toranka001.id);
+
+    const sessionRes = await fetch(`${appUrl}/api/agents/session`, {
+      headers: { Authorization: `Bearer ${torankaRegBody.agentToken}` },
+    });
+    assert.strictEqual(sessionRes.status, 200);
+    const sessionData = (await sessionRes.json()) as { agent: StoredAgentRecord };
+    assert.strictEqual(sessionData.agent.status, 'ACTIVE');
+    assert.strictEqual(sessionData.agent.pollingUnitCode, '33-23-04-001');
+  });
+
+  test('Deep Fix Regression: reject mismatched agent, suspend/block login, block mismatched APPROVE and duplicate PU conflicts, and verify SQL 0009', async () => {
+    // 1. Verify SQL 0009 mark_agent_login no longer promotes PENDING -> ACTIVE or sets activated_at on PENDING
+    const mig0009 = fs.readFileSync(
+      path.join(process.cwd(), 'supabase', 'migrations', '0009_agent_status_rejected_and_validation.sql'),
+      'utf-8'
+    );
+    const markLoginFn = mig0009.slice(mig0009.indexOf('FUNCTION public.mark_agent_login'));
+    assert.ok(!markLoginFn.includes("THEN 'ACTIVE'"), 'mark_agent_login must never auto-promote PENDING to ACTIVE');
+    assert.ok(
+      markLoginFn.includes("status IN ('ACTIVE', 'SUBMITTED', 'VERIFIED')"),
+      'mark_agent_login must only stamp activated_at for already-approved statuses'
+    );
+
+    // 2. Seed a legacy mismatched pending agent (cross-LGA: Yabo + Kajiji Ward + wrong code)
+    const mismatchedId = 'ag-deepfix-mismatch-legacy';
+    const mismatchedUsername = 'legacy.mismatch.deepfix';
+    const mismatchedPassword = 'MismatchPass123!';
+    const mismatchedSalt = crypto.randomBytes(16).toString('hex');
+    const mismatchedHash = crypto.scryptSync(mismatchedPassword, mismatchedSalt, 64).toString('hex');
+    const legacyMismatchAgent: StoredAgentRecord = {
+      id: mismatchedId,
+      uniqueToken: `tok-${mismatchedId}`,
+      agentName: 'Legacy Mismatched Applicant',
+      username: mismatchedUsername,
+      email: 'legacy.mismatch.deepfix@example.com',
+      gender: 'Male',
+      phone: '+2348092000099',
+      localGovernment: 'Yabo',
+      ward: 'Kajiji Ward', // cross-LGA mismatch (Kajiji belongs to Shagari!)
+      pollingUnitName: 'Wrong Legacy Manual PU',
+      pollingUnitCode: '001',
+      partyName: 'APC',
+      designation: 'Polling Unit Agent',
+      status: 'PENDING',
+      idCardStatus: 'NOT_ENROLLED',
+      password: '',
+      passwordSalt: mismatchedSalt,
+      passwordHash: mismatchedHash,
+      isUsed: false,
+      createdAt: new Date().toISOString(),
+    };
+    electionStore.state.agents.push(legacyMismatchAgent);
+    const supaAgents = supaState.tables.get('polling_unit_agents') || new Map<string, Record<string, unknown>>();
+    supaAgents.set(mismatchedId, mapAgentToRow(legacyMismatchAgent) as unknown as Record<string, unknown>);
+    supaState.tables.set('polling_unit_agents', supaAgents);
+    const mismatchEmail = 'legacy.mismatch.deepfix@example.com';
+    supaState.authUsers.set(mismatchEmail, {
+      id: `auth_${mismatchedId}`,
+      email: mismatchEmail,
+      password: mismatchedPassword,
+      user_metadata: { role: 'agent', agent_id: mismatchedId },
+    });
+
+    // Plain REJECT with { decision: 'REJECT', notes } MUST succeed even though stored location is mismatched
+    const rejectMismatchRes = await fetch(
+      `${appUrl}/api/admin/agents/${encodeURIComponent(mismatchedId)}/review`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          decision: 'REJECT',
+          notes: 'Rejected due to cross-LGA ward/PU mismatch.',
+        }),
+      }
+    );
+    assert.strictEqual(rejectMismatchRes.status, 200, 'Rejecting mismatched legacy agent must succeed cleanly');
+    const rejectedMismatch = (await rejectMismatchRes.json()) as StoredAgentRecord;
+    assert.strictEqual(rejectedMismatch.status, 'REJECTED');
+    assert.strictEqual(rejectedMismatch.localGovernment, 'Yabo', 'Original submitted LGA preserved for audit');
+    assert.strictEqual(rejectedMismatch.ward, 'Kajiji Ward', 'Original submitted Ward preserved for audit');
+    assert.strictEqual(rejectedMismatch.pollingUnitName, 'Wrong Legacy Manual PU', 'Original PU name preserved');
+    assert.strictEqual(rejectedMismatch.pollingUnitCode, '001', 'Original PU code preserved');
+
+    // Login MUST be blocked with 403 AGENT_REJECTED
+    const rejectedLoginRes = await fetch(`${appUrl}/api/agents/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.22.0.150' },
+      body: JSON.stringify({ identifier: mismatchedUsername, password: mismatchedPassword }),
+    });
+    assert.strictEqual(rejectedLoginRes.status, 403);
+    assert.strictEqual(((await rejectedLoginRes.json()) as { code?: string }).code, 'AGENT_REJECTED');
+
+    // 3. Register a clean applicant in Yabo / Fakka Ward using free PU 33-23-01-003
+    const fakkaPu002 = electionStore.state.pollingUnits.find((pu) => pu.code === '33-23-01-003');
+    const fakkaPu001 = electionStore.state.pollingUnits.find((pu) => pu.code === '33-23-01-001'); // already occupied by usman.yabo.workflow
+    const jarediPu001 = electionStore.state.pollingUnits.find((pu) => pu.code === '33-14-01-001');
+    assert.ok(fakkaPu002 && fakkaPu001 && jarediPu001);
+
+    const applicantRes = await fetch(`${appUrl}/api/agents/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.22.0.151' },
+      body: JSON.stringify({
+        fullName: 'Deep Fix Test Applicant',
+        username: 'deepfix.fakka.002',
+        email: 'deepfix.fakka.002@example.com',
+        gender: 'Female',
+        phone: '+2348092000102',
+        lgaId: 'lga-yabo',
+        localGovernment: 'Yabo',
+        wardId: 'ward-yabo-6',
+        ward: 'Fakka Ward',
+        pollingUnitId: fakkaPu002.id,
+        pollingUnitName: fakkaPu002.name,
+        pollingUnitCode: fakkaPu002.code,
+        password: 'Password123!',
+        confirmPassword: 'Password123!',
+      }),
+    });
+    assert.strictEqual(applicantRes.status, 201);
+    const applicant = ((await applicantRes.json()) as { agent: StoredAgentRecord }).agent;
+
+    // 4a. APPROVE with valid Shagari LGA+Ward but Yabo PU -> 400 POLLING_UNIT_LGA_MISMATCH
+    const badLgaApprove = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(applicant.id)}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        decision: 'APPROVE',
+        pollingUnitId: fakkaPu002.id,
+        lgaId: 'lga-shagari',
+        wardId: 'ward-shagari-6',
+      }),
+    });
+    assert.strictEqual(badLgaApprove.status, 400);
+    assert.strictEqual(((await badLgaApprove.json()) as { code?: string }).code, 'POLLING_UNIT_LGA_MISMATCH');
+
+    // 4b. APPROVE with mismatched Ward -> 400 POLLING_UNIT_WARD_MISMATCH
+    const badWardApprove = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(applicant.id)}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        decision: 'APPROVE',
+        pollingUnitId: fakkaPu002.id,
+        lgaId: 'lga-yabo',
+        wardId: 'ward-yabo-8', // Toranka Ward instead of Fakka Ward
+      }),
+    });
+    assert.strictEqual(badWardApprove.status, 400);
+    assert.strictEqual(((await badWardApprove.json()) as { code?: string }).code, 'POLLING_UNIT_WARD_MISMATCH');
+
+    // 4c. APPROVE with mismatched PU code -> 400 POLLING_UNIT_CODE_MISMATCH
+    const badCodeApprove = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(applicant.id)}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        decision: 'APPROVE',
+        pollingUnitId: fakkaPu002.id,
+        lgaId: 'lga-yabo',
+        wardId: 'ward-yabo-6',
+        pollingUnitCode: '33-23-01-999',
+      }),
+    });
+    assert.strictEqual(badCodeApprove.status, 400);
+    assert.strictEqual(((await badCodeApprove.json()) as { code?: string }).code, 'POLLING_UNIT_CODE_MISMATCH');
+
+    // 4d. APPROVE with mismatched PU name -> 400 POLLING_UNIT_NAME_MISMATCH
+    const badNameApprove = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(applicant.id)}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        decision: 'APPROVE',
+        pollingUnitId: fakkaPu002.id,
+        lgaId: 'lga-yabo',
+        wardId: 'ward-yabo-6',
+        pollingUnitName: 'COMPLETELY WRONG PU NAME',
+      }),
+    });
+    assert.strictEqual(badNameApprove.status, 400);
+    assert.strictEqual(((await badNameApprove.json()) as { code?: string }).code, 'POLLING_UNIT_NAME_MISMATCH');
+
+    // 4e. APPROVE on already-assigned PU -> 409 POLLING_UNIT_ALREADY_ASSIGNED
+    const conflictApprove = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(applicant.id)}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        decision: 'APPROVE',
+        pollingUnitId: fakkaPu001.id,
+        lgaId: 'lga-yabo',
+        wardId: 'ward-yabo-6',
+        pollingUnitName: fakkaPu001.name,
+        pollingUnitCode: fakkaPu001.code,
+      }),
+    });
+    assert.strictEqual(conflictApprove.status, 409);
+    assert.strictEqual(((await conflictApprove.json()) as { code?: string }).code, 'POLLING_UNIT_ALREADY_ASSIGNED');
+
+    // 5. Valid APPROVE succeeds and persists canonical assignment
+    const goodApprove = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(applicant.id)}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        decision: 'APPROVE',
+        pollingUnitId: fakkaPu002.id,
+        lgaId: 'lga-yabo',
+        localGovernment: 'Yabo',
+        wardId: 'ward-yabo-6',
+        ward: 'Fakka Ward',
+        pollingUnitName: fakkaPu002.name,
+        pollingUnitCode: fakkaPu002.code,
+      }),
+    });
+    assert.strictEqual(goodApprove.status, 200);
+    const approvedApp = (await goodApprove.json()) as StoredAgentRecord;
+    assert.strictEqual(approvedApp.status, 'ACTIVE');
+
+    // 6. SUSPEND with plain { decision: 'SUSPEND', notes } revokes assignment & blocks login with 403 AGENT_SUSPENDED
+    const suspendRes = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(applicant.id)}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ decision: 'SUSPEND', notes: 'Suspended pending verification audit.' }),
+    });
+    assert.strictEqual(suspendRes.status, 200);
+    assert.strictEqual(((await suspendRes.json()) as StoredAgentRecord).status, 'SUSPENDED');
+    const activeAssignAfterSuspend = electionStore.state.agentAssignments.find(
+      (a) => a.agentId === applicant.id && a.status === 'ACTIVE'
+    );
+    assert.strictEqual(activeAssignAfterSuspend, undefined, 'SUSPEND must revoke active assignment');
+
+    const suspendedLoginRes = await fetch(`${appUrl}/api/agents/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.22.0.152' },
+      body: JSON.stringify({ identifier: 'deepfix.fakka.002', password: 'Password123!' }),
+    });
+    assert.strictEqual(suspendedLoginRes.status, 403);
+    assert.strictEqual(((await suspendedLoginRes.json()) as { code?: string }).code, 'AGENT_SUSPENDED');
   });
 });
+
 
 
 

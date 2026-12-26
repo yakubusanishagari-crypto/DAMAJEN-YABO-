@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, ChevronDown, Mail, MapPin, Search, X } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, Loader2, Mail, RefreshCw, Search, X } from 'lucide-react';
 import type { LgaRecord, PollingUnitRecord, WardRecord } from '../types';
 
 export interface ConstituencyLocationValue {
@@ -236,6 +236,9 @@ interface Props {
   mode: 'registration' | 'admin-assign';
   required?: boolean;
   adminContactEmail?: string;
+  loading?: boolean;
+  loadError?: string | null;
+  onRetryLoad?: () => void;
 }
 
 export const ConstituencyLocationSelector: React.FC<Props> = ({
@@ -246,19 +249,15 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
   onChange,
   mode,
   required = true,
-  adminContactEmail = 'contact@danmayeyabo.gov.ng'
+  adminContactEmail = 'contact@danmayeyabo.gov.ng',
+  loading = false,
+  loadError = null,
+  onRetryLoad
 }) => {
-  // Always use real Supabase LGA/Ward records when loaded; fall back to the exact official catalog only for LGA/Ward names.
-  // Never invent polling units, codes, or synthetic polling unit IDs.
-  const effectiveLgas = useMemo(
-    () => (lgas && lgas.length > 0 ? lgas : OFFICIAL_LGAS_FALLBACK),
-    [lgas]
-  );
-
-  const effectiveWards = useMemo(
-    () => (wards && wards.length > 0 ? wards : OFFICIAL_WARDS_FALLBACK),
-    [wards]
-  );
+  // Strictly database-driven: only use real LGA/Ward/PollingUnit records returned from the API/Supabase.
+  // Never invent polling units, codes, or synthetic polling unit IDs, and never fall back to hardcoded PU arrays.
+  const effectiveLgas = useMemo(() => (Array.isArray(lgas) ? lgas : []), [lgas]);
+  const effectiveWards = useMemo(() => (Array.isArray(wards) ? wards : []), [wards]);
 
   const selectedLga = useMemo(() => {
     const resolved = resolveCanonicalLga(
@@ -319,6 +318,23 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
       return wardMatches;
     });
   }, [pollingUnits, selectedLga, selectedWard]);
+
+  // Prevent stale cross-LGA or cross-Ward pollingUnitId from ever remaining selected in parent state
+  useEffect(() => {
+    if (loading || !value.pollingUnitId) return;
+    if (pollingUnits.length === 0) return;
+    const isStillValid =
+      Boolean(selectedLga && selectedWard) &&
+      filteredPollingUnits.some((pu) => pu.id === value.pollingUnitId);
+    if (!isStillValid) {
+      onChange({
+        ...value,
+        pollingUnitId: '',
+        pollingUnitName: '',
+        pollingUnitCode: '',
+      });
+    }
+  }, [loading, pollingUnits.length, selectedLga, selectedWard, filteredPollingUnits, value, onChange]);
 
   const lgaOptions: SearchableOption[] = useMemo(
     () =>
@@ -407,19 +423,50 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
 
   const hasSelectedWard = Boolean(selectedLga && selectedWard);
   const wardHasVerifiedPus = filteredPollingUnits.length > 0;
+  const catalogUnavailable = Boolean(loadError) && effectiveLgas.length === 0;
 
   return (
     <div className="space-y-3">
+      {loading && (
+        <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 text-stone-600 text-[11px] flex items-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#103C2E] shrink-0" />
+          <span>Loading official LGAs, wards, and polling units from database...</span>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-[11px] leading-relaxed flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+            <div>
+              <strong className="block font-bold">Unable to load polling unit directory from database</strong>
+              <span>{loadError}</span>
+            </div>
+          </div>
+          {onRetryLoad && (
+            <button
+              type="button"
+              onClick={onRetryLoad}
+              className="shrink-0 inline-flex items-center gap-1 bg-white border border-rose-300 hover:bg-rose-100 text-rose-900 px-2.5 py-1.5 rounded-lg font-bold text-[10px] uppercase cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Retry</span>
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <SearchableSelect
           id={`${mode}-lga-select`}
           label="Local Government Area"
           required={required}
+          disabled={loading || catalogUnavailable}
           value={selectedLga?.id || ''}
-          placeholder="Select Local Government Area"
+          placeholder={loading ? 'Loading LGAs...' : 'Select Local Government Area'}
           searchPlaceholder="Search Yabo or Shagari..."
           options={lgaOptions}
-          emptyMessage="No matching LGA found."
+          emptyMessage="No matching LGA found in database."
           onSelect={handleLgaChange}
         />
 
@@ -427,9 +474,15 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
           id={`${mode}-ward-select`}
           label="Ward"
           required={required}
-          disabled={!selectedLga}
+          disabled={loading || !selectedLga || filteredWards.length === 0}
           value={selectedWard?.id || ''}
-          placeholder={selectedLga ? `Select ${selectedLga.name} ward (${filteredWards.length})` : 'Select LGA first'}
+          placeholder={
+            !selectedLga
+              ? 'Select LGA first'
+              : loading
+              ? 'Loading wards...'
+              : `Select ${selectedLga.name} ward (${filteredWards.length})`
+          }
           searchPlaceholder={selectedLga ? `Search ${selectedLga.name} wards...` : 'Select LGA first'}
           options={wardOptions}
           emptyMessage="No matching ward in this LGA."
@@ -441,11 +494,12 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <SearchableSelect
             id={`${mode}-pu-select`}
-            label={mode === 'admin-assign' ? 'Verified Official Polling Unit' : 'Polling Unit (Verified Registry)'}
-            required={mode === 'admin-assign'}
+            label={mode === 'admin-assign' ? 'Verified Official Polling Unit' : 'Polling Unit (Official Registry)'}
+            required={required}
+            disabled={loading}
             value={filteredPollingUnits.some((p) => p.id === value.pollingUnitId) ? value.pollingUnitId : ''}
-            placeholder={`Select polling unit in ${selectedWard?.name}`}
-            searchPlaceholder="Search polling unit name or code..."
+            placeholder={`Select polling unit in ${selectedWard?.name} (${filteredPollingUnits.length})`}
+            searchPlaceholder="Search polling unit name or INEC code..."
             options={pollingUnitOptions}
             emptyMessage="No matching polling unit found."
             onSelect={handlePollingUnitChange}
@@ -458,31 +512,28 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
             </label>
             <input
               type="text"
-              readOnly={Boolean(value.pollingUnitId)}
-              value={value.pollingUnitCode}
-              onChange={(e) => onChange({ ...value, pollingUnitCode: e.target.value })}
-              placeholder={value.pollingUnitId ? '' : 'Auto-filled from selected PU'}
-              className={`w-full px-3.5 py-2.5 border border-stone-200 rounded-xl text-xs font-mono ${
-                value.pollingUnitId ? 'bg-emerald-50/70 text-[#103C2E] font-semibold' : 'bg-stone-50 text-stone-700'
+              readOnly
+              value={value.pollingUnitId ? value.pollingUnitCode : ''}
+              placeholder="Auto-filled from selected polling unit"
+              className={`w-full px-3.5 py-2.5 border border-stone-200 rounded-xl text-xs font-mono cursor-not-allowed ${
+                value.pollingUnitId ? 'bg-emerald-50/70 text-[#103C2E] font-semibold' : 'bg-stone-100 text-stone-500'
               }`}
             />
           </div>
         </div>
       )}
 
-      {hasSelectedWard && !wardHasVerifiedPus && (
-        <div className="space-y-3">
-          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] leading-relaxed flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <strong className="block font-bold">
-                No verified polling unit records found in database for {selectedWard?.name} ({selectedLga?.name} LGA).
-              </strong>
-              <p>
-                {mode === 'admin-assign'
-                  ? 'Assignment requires selecting an existing record from the Supabase polling_units table. No synthetic polling unit ID will be created.'
-                  : 'You may enter your polling unit name below for manual verification during admin review, or contact the administrator to add your ward polling unit.'}
-              </p>
+      {hasSelectedWard && !wardHasVerifiedPus && !loading && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] leading-relaxed flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <strong className="block font-bold">
+              No verified polling unit records found in database for {selectedWard?.name} ({selectedLga?.name} LGA).
+            </strong>
+            <p>
+              Manual polling unit entry is disabled. Both registration and approval require selecting an existing verified record from the Supabase <span className="font-mono font-semibold">polling_units</span> table.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-0.5">
               <a
                 href={`mailto:${adminContactEmail}?subject=${encodeURIComponent(
                   `Polling Unit Verification Request — ${selectedLga?.name} / ${selectedWard?.name}`
@@ -492,53 +543,24 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
                 <Mail className="w-3 h-3" />
                 <span>Contact Administrator ({adminContactEmail})</span>
               </a>
+              {onRetryLoad && (
+                <button
+                  type="button"
+                  onClick={onRetryLoad}
+                  className="inline-flex items-center gap-1 font-bold text-amber-900 underline hover:text-amber-700 cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Refresh Directory</span>
+                </button>
+              )}
             </div>
           </div>
-
-          {mode === 'registration' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="font-bold text-[#103C2E] uppercase block mb-1 text-[11px] tracking-wide">
-                  Requested Polling Unit Name *
-                </label>
-                <div className="relative">
-                  <MapPin className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    required={required}
-                    value={value.pollingUnitName}
-                    onChange={(e) =>
-                      onChange({
-                        ...value,
-                        pollingUnitId: '',
-                        pollingUnitName: e.target.value
-                      })
-                    }
-                    placeholder="Enter exact polling unit name for admin review"
-                    className="w-full pl-9 pr-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="font-bold text-[#103C2E] uppercase block mb-1 text-[11px] tracking-wide">
-                  Polling Unit Code (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={value.pollingUnitCode}
-                  onChange={(e) => onChange({ ...value, pollingUnitCode: e.target.value })}
-                  placeholder="Optional INEC code for review"
-                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs font-mono"
-                />
-              </div>
-            </div>
-          )}
         </div>
       )}
 
-      {!hasSelectedWard && (
+      {!hasSelectedWard && !loading && !loadError && (
         <p className="text-[11px] text-stone-500">
-          Select a Local Government Area and Ward to view verified polling units for assignment.
+          Select a Local Government Area and Ward to load official polling units from the database.
         </p>
       )}
     </div>

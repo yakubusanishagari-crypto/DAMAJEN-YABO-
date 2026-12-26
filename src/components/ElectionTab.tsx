@@ -69,6 +69,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [subView, setSubView] = useState<'transmission' | 'id_cards' | 'inquiries' | 'analytics' | 'evidence_review'>('transmission');
 
   const [overviewSnapshot, setOverviewSnapshot] = useState<AdminElectionOverviewPayload | null>(null);
+  const [overviewLoadError, setOverviewLoadError] = useState<string | null>(null);
   const [syncingServer, setSyncingServer] = useState(false);
   const [savingReply, setSavingReply] = useState(false);
   const [showAuditLogsPanel, setShowAuditLogsPanel] = useState(false);
@@ -92,6 +93,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
       const authoritativeAgents: PollingUnitAgentLink[] = overview.agents || [];
 
       setOverviewSnapshot({ ...overview, agents: authoritativeAgents });
+      setOverviewLoadError(null);
       setAgents(authoritativeAgents);
       setElectionReports(overview.electionReports || []);
       setIncidents(overview.incidents || []);
@@ -103,9 +105,11 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
         });
       }
     } catch (err: any) {
+      const msg = err?.message || 'Unable to synchronize election overview from server.';
+      setOverviewLoadError(msg);
       setActionBanner({
         type: 'error',
-        text: err?.message || 'Unable to synchronize election overview from server.'
+        text: msg
       });
     } finally {
       setSyncingServer(false);
@@ -262,25 +266,35 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
         ? { ok: true as const, lga: canonicalWardRes.lga }
         : resolveCanonicalLga({ localGovernment: agent.localGovernment || '' }, effectiveLgas);
 
-      const matchedPu =
-        (existingAssignment?.pollingUnitId
-          ? availablePollingUnits.find((pu) => pu.id === existingAssignment.pollingUnitId)
-          : undefined) ||
-        availablePollingUnits.find((pu) => {
-          if (canonicalWardRes.ok) {
-            if (pu.wardId !== canonicalWardRes.ward.id) return false;
-            if (pu.lgaId !== canonicalWardRes.lga.id) return false;
-          } else if (canonicalLgaRes.ok) {
-            if (pu.lgaId !== canonicalLgaRes.lga.id) return false;
-          }
-          if (agent.pollingUnitCode && normalizeLocationText(pu.code) === normalizeLocationText(agent.pollingUnitCode)) {
-            return true;
-          }
-          if (canonicalWardRes.ok && normalizeLocationText(pu.name) === normalizeLocationText(agent.pollingUnitName)) {
-            return true;
-          }
-          return false;
-        });
+      let matchedPu = existingAssignment?.pollingUnitId
+        ? availablePollingUnits.find((pu) => pu.id === existingAssignment.pollingUnitId)
+        : undefined;
+
+      if (!matchedPu && canonicalWardRes.ok) {
+        const wardPus = availablePollingUnits.filter(
+          (pu) => pu.lgaId === canonicalWardRes.lga.id && pu.wardId === canonicalWardRes.ward.id
+        );
+        const normCode = normalizeLocationText(agent.pollingUnitCode);
+        const normName = normalizeLocationText(agent.pollingUnitName);
+
+        let exactCandidates: typeof wardPus = [];
+        if (normCode && normName) {
+          // Both submitted code and name must agree on the same official PU record
+          exactCandidates = wardPus.filter(
+            (pu) =>
+              normalizeLocationText(pu.code) === normCode &&
+              normalizeLocationText(pu.name) === normName
+          );
+        } else if (normCode) {
+          exactCandidates = wardPus.filter((pu) => normalizeLocationText(pu.code) === normCode);
+        } else if (normName) {
+          exactCandidates = wardPus.filter((pu) => normalizeLocationText(pu.name) === normName);
+        }
+
+        if (exactCandidates.length === 1) {
+          matchedPu = exactCandidates[0];
+        }
+      }
 
       return {
         matchedPu,
@@ -351,28 +365,70 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const handleSubmitAgentReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewTargetAgent || submittingReview) return;
+
+    const isActivation = reviewDecision === 'APPROVE' || reviewDecision === 'REACTIVATE';
+    let payload: Parameters<typeof reviewAdminAgentApplicationApi>[1];
+
+    if (isActivation) {
+      const canonicalPu = availablePollingUnits.find((pu) => pu.id === reviewPuId.trim());
+      if (!canonicalPu) {
+        setReviewModalError(
+          `${reviewDecision === 'APPROVE' ? 'Approval' : 'Reactivation'} is blocked until you select an existing verified polling unit record from the database dropdown.`
+        );
+        return;
+      }
+      if (reviewLgaId && canonicalPu.lgaId !== reviewLgaId) {
+        setReviewModalError('Selected polling unit does not belong to the chosen Local Government Area.');
+        return;
+      }
+      if (reviewWardId && canonicalPu.wardId !== reviewWardId) {
+        setReviewModalError('Selected polling unit does not belong to the chosen Ward.');
+        return;
+      }
+      const conflict = (overviewSnapshot?.master?.agentAssignments || []).find(
+        (a) =>
+          a.status === 'ACTIVE' &&
+          a.pollingUnitId === canonicalPu.id &&
+          a.agentId !== reviewTargetAgent.id
+      );
+      if (conflict) {
+        setReviewModalError(
+          `Polling unit "${canonicalPu.name}" (${canonicalPu.code}) is already assigned to another active agent (${conflict.agentId}). Select a different polling unit or reassign the other agent first.`
+        );
+        return;
+      }
+      // Send exact canonical DB record fields so stale applicant text never triggers a false mismatch
+      payload = {
+        decision: reviewDecision,
+        notes: reviewNotes.trim(),
+        lgaId: canonicalPu.lgaId,
+        localGovernment: canonicalPu.lgaName,
+        wardId: canonicalPu.wardId,
+        ward: canonicalPu.wardName,
+        pollingUnitId: canonicalPu.id,
+        pollingUnitName: canonicalPu.name,
+        pollingUnitCode: canonicalPu.code,
+      };
+    } else {
+      // REJECT / SUSPEND: never send stale/mismatched location fields that could block rejecting an invalid application
+      payload = {
+        decision: reviewDecision,
+        notes: reviewNotes.trim(),
+      };
+    }
+
     setSubmittingReview(true);
     setReviewModalError('');
     setActionBanner(null);
     try {
-      const updated = await reviewAdminAgentApplicationApi(reviewTargetAgent.id, {
-        decision: reviewDecision,
-        notes: reviewNotes.trim(),
-        lgaId: reviewLgaId.trim() || undefined,
-        localGovernment: reviewLga.trim() || undefined,
-        wardId: reviewWardId.trim() || undefined,
-        ward: reviewWard.trim() || undefined,
-        pollingUnitName: reviewPuName.trim() || undefined,
-        pollingUnitCode: reviewPuCode.trim(),
-        pollingUnitId: reviewPuId.trim() || undefined,
-      });
+      const updated = await reviewAdminAgentApplicationApi(reviewTargetAgent.id, payload);
       setAgents(prev => prev.map(a => (a.id === updated.id ? updated : a)));
       setActionBanner({
         type: 'success',
         text: `Application decision (${reviewDecision}) saved for ${updated.fullName || updated.agentName}.`,
       });
       setReviewTargetAgent(null);
-      void syncFromServer(false);
+      await syncFromServer(false);
     } catch (err: any) {
       const msg = err?.message || 'Unable to save application review decision.';
       setReviewModalError(msg);
@@ -385,6 +441,34 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const handleSubmitEditAgent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTargetAgent || savingEdit) return;
+
+    const isOperationalEdit =
+      editStatus === 'ACTIVE' || editStatus === 'VERIFIED' || editStatus === 'SUBMITTED';
+    const canonicalPu = editLocation.pollingUnitId.trim()
+      ? availablePollingUnits.find((pu) => pu.id === editLocation.pollingUnitId.trim())
+      : undefined;
+
+    if (isOperationalEdit && !canonicalPu) {
+      setEditModalError(
+        `Setting status to ${editStatus} requires selecting a verified official polling unit from the database dropdown.`
+      );
+      return;
+    }
+    if (isOperationalEdit && canonicalPu) {
+      const conflict = (overviewSnapshot?.master?.agentAssignments || []).find(
+        (a) =>
+          a.status === 'ACTIVE' &&
+          a.pollingUnitId === canonicalPu.id &&
+          a.agentId !== editTargetAgent.id
+      );
+      if (conflict) {
+        setEditModalError(
+          `Polling unit "${canonicalPu.name}" (${canonicalPu.code}) is already assigned to another active agent (${conflict.agentId}).`
+        );
+        return;
+      }
+    }
+
     setSavingEdit(true);
     setEditModalError('');
     setActionBanner(null);
@@ -396,21 +480,25 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
         partyName: editPartyName.trim() || undefined,
         designation: editDesignation.trim() || undefined,
         status: editStatus,
-        lgaId: editLocation.lgaId.trim() || undefined,
-        localGovernment: editLocation.localGovernment.trim() || undefined,
-        wardId: editLocation.wardId.trim() || undefined,
-        ward: editLocation.ward.trim() || undefined,
-        pollingUnitId: editLocation.pollingUnitId.trim() || undefined,
-        pollingUnitName: editLocation.pollingUnitName.trim() || undefined,
-        pollingUnitCode: editLocation.pollingUnitCode.trim(),
+        ...(canonicalPu
+          ? {
+              lgaId: canonicalPu.lgaId,
+              localGovernment: canonicalPu.lgaName,
+              wardId: canonicalPu.wardId,
+              ward: canonicalPu.wardName,
+              pollingUnitId: canonicalPu.id,
+              pollingUnitName: canonicalPu.name,
+              pollingUnitCode: canonicalPu.code,
+            }
+          : {}),
       });
       setAgents(prev => prev.map(a => (a.id === updated.id ? updated : a)));
       setActionBanner({
         type: 'success',
-        text: `Profile & assignment updated for ${updated.fullName || updated.agentName} (${updated.localGovernment} / ${updated.ward || updated.wardName}).`,
+        text: `Profile & status updated for ${updated.fullName || updated.agentName} (${updated.status}).`,
       });
       setEditTargetAgent(null);
-      void syncFromServer(false);
+      await syncFromServer(false);
     } catch (err: any) {
       const msg = err?.message || 'Unable to save agent profile changes.';
       setEditModalError(msg);
@@ -425,28 +513,50 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
     decision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE'
   ) => {
     if (busyAgentKey) return;
+    if (decision === 'APPROVE') {
+      openReviewModal(agent, 'APPROVE');
+      return;
+    }
+    let reactivatePu: (typeof availablePollingUnits)[number] | undefined;
     if (decision === 'REACTIVATE') {
       const loc = resolveAgentLocationState(agent);
-      if (!loc.pollingUnitId) {
+      reactivatePu = loc.pollingUnitId
+        ? availablePollingUnits.find((pu) => pu.id === loc.pollingUnitId)
+        : undefined;
+      if (!reactivatePu) {
         openReviewModal(agent, 'REACTIVATE');
         setReviewModalError('Select a verified official polling unit from the database to reactivate this agent.');
+        return;
+      }
+      const conflict = (overviewSnapshot?.master?.agentAssignments || []).find(
+        (a) =>
+          a.status === 'ACTIVE' &&
+          a.pollingUnitId === reactivatePu!.id &&
+          a.agentId !== agent.id
+      );
+      if (conflict) {
+        openReviewModal(agent, 'REACTIVATE');
+        setReviewModalError(
+          `Polling unit "${reactivatePu.name}" (${reactivatePu.code}) is already assigned to another active agent (${conflict.agentId}). Select an available polling unit to reactivate.`
+        );
         return;
       }
     }
     setBusyAgentKey(`${agent.id}:${decision}`);
     setActionBanner(null);
     try {
-      const loc = decision === 'REACTIVATE' ? resolveAgentLocationState(agent) : null;
       const updated = await reviewAdminAgentApplicationApi(
         agent.id,
-        loc?.pollingUnitId
+        reactivatePu
           ? {
               decision,
-              pollingUnitId: loc.pollingUnitId,
-              lgaId: loc.lgaId || undefined,
-              localGovernment: loc.localGovernment || undefined,
-              wardId: loc.wardId || undefined,
-              ward: loc.ward || undefined,
+              pollingUnitId: reactivatePu.id,
+              lgaId: reactivatePu.lgaId,
+              localGovernment: reactivatePu.lgaName,
+              wardId: reactivatePu.wardId,
+              ward: reactivatePu.wardName,
+              pollingUnitName: reactivatePu.name,
+              pollingUnitCode: reactivatePu.code,
             }
           : { decision }
       );
@@ -455,7 +565,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
         type: 'success',
         text: `Agent ${updated.fullName || updated.agentName} status updated to ${updated.status}.`,
       });
-      void syncFromServer(false);
+      await syncFromServer(false);
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Unable to update agent status.' });
     } finally {
@@ -901,6 +1011,99 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
               </div>
             </div>
 
+            {/* Database Verification Status */}
+            {(() => {
+              const isActivationDecision =
+                reviewDecision === 'APPROVE' || reviewDecision === 'REACTIVATE';
+              const selectedCanonicalPu = reviewPuId
+                ? availablePollingUnits.find((pu) => pu.id === reviewPuId)
+                : undefined;
+              const activeConflict = selectedCanonicalPu
+                ? (overviewSnapshot?.master?.agentAssignments || []).find(
+                    (a) =>
+                      a.status === 'ACTIVE' &&
+                      a.pollingUnitId === selectedCanonicalPu.id &&
+                      a.agentId !== reviewTargetAgent.id
+                  )
+                : undefined;
+              const differsFromSubmitted =
+                Boolean(selectedCanonicalPu) &&
+                (normalizeLocationText(selectedCanonicalPu?.code) !==
+                  normalizeLocationText(reviewTargetAgent.pollingUnitCode) ||
+                  normalizeLocationText(selectedCanonicalPu?.name) !==
+                    normalizeLocationText(reviewTargetAgent.pollingUnitName) ||
+                  normalizeLocationText(selectedCanonicalPu?.wardName) !==
+                    normalizeLocationText(reviewTargetAgent.ward || reviewTargetAgent.wardName) ||
+                  normalizeLocationText(selectedCanonicalPu?.lgaName) !==
+                    normalizeLocationText(reviewTargetAgent.localGovernment));
+
+              if (!isActivationDecision) {
+                return (
+                  <div className="p-3 rounded-2xl bg-stone-50 border border-stone-300 text-stone-800 text-[11px] flex items-start gap-2">
+                    <Ban className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <strong className="block font-bold">
+                        {reviewDecision === 'REJECT' ? 'Rejection' : 'Suspension'} does not require a polling unit match
+                      </strong>
+                      <p>
+                        Saving will set this account to <strong>{reviewDecision === 'REJECT' ? 'REJECTED' : 'SUSPENDED'}</strong>, revoke any active assignment, and preserve the applicant&apos;s submitted location for audit history.
+                      </p>
+                    </div>
+                  </div>
+                );
+              }
+              if (activeConflict) {
+                return (
+                  <div className="p-3 rounded-2xl bg-rose-50 border border-rose-300 text-rose-950 text-[11px] flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <strong className="block font-bold">Polling Unit Assignment Conflict</strong>
+                      <p>
+                        {selectedCanonicalPu!.name} ({selectedCanonicalPu!.code}) is already assigned to another active agent ({activeConflict.agentId}). Select a different polling unit to continue.
+                      </p>
+                    </div>
+                  </div>
+                );
+              }
+              if (selectedCanonicalPu) {
+                return (
+                  <div className="space-y-2">
+                    <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-[11px] flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                      <div className="space-y-0.5 min-w-0">
+                        <strong className="block font-bold">Canonical Database Match Verified</strong>
+                        <p className="truncate">
+                          {selectedCanonicalPu.name} ({selectedCanonicalPu.code})
+                        </p>
+                        <p className="text-[10px] font-mono text-emerald-800 truncate">
+                          ID: {selectedCanonicalPu.id} &bull; {selectedCanonicalPu.wardName} &bull; {selectedCanonicalPu.lgaName} LGA
+                        </p>
+                      </div>
+                    </div>
+                    {differsFromSubmitted && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-[10.5px] flex items-start gap-2">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Selection differs from applicant submission:</strong> Approving will assign the verified database record above instead of the applicant&apos;s submitted text.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-[11px] flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <strong className="block font-bold">No exact canonical match selected in database</strong>
+                    <p>
+                      {reviewDecision === 'APPROVE' ? 'Approval' : 'Reactivation'} is blocked until you select an existing official polling unit record from Supabase below — or switch Decision to <strong>REJECT</strong>.
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
+
             <form onSubmit={handleSubmitAgentReview} className="space-y-4 text-xs">
               <div>
                 <label className="font-bold text-[#103C2E] block mb-1 uppercase">Decision</label>
@@ -918,34 +1121,39 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                   <option value="REACTIVATE">REACTIVATE — Restore Suspended Account</option>
                 </select>
               </div>
-              <div className="space-y-3">
-                <ConstituencyLocationSelector
-                  lgas={overviewSnapshot?.master?.lgas}
-                  wards={overviewSnapshot?.master?.wards}
-                  pollingUnits={availablePollingUnits}
-                  mode="admin-assign"
-                  required={reviewDecision === 'APPROVE' || reviewDecision === 'REACTIVATE'}
-                  value={{
-                    lgaId: reviewLgaId,
-                    localGovernment: reviewLga,
-                    wardId: reviewWardId,
-                    ward: reviewWard,
-                    pollingUnitId: reviewPuId,
-                    pollingUnitName: reviewPuName,
-                    pollingUnitCode: reviewPuCode
-                  }}
-                  onChange={(next) => {
-                    setReviewLgaId(next.lgaId);
-                    setReviewLga(next.localGovernment);
-                    setReviewWardId(next.wardId);
-                    setReviewWard(next.ward);
-                    setReviewPuId(next.pollingUnitId);
-                    setReviewPuName(next.pollingUnitName);
-                    setReviewPuCode(next.pollingUnitCode);
-                    setReviewModalError('');
-                  }}
-                />
-              </div>
+              {(reviewDecision === 'APPROVE' || reviewDecision === 'REACTIVATE') && (
+                <div className="space-y-3">
+                  <ConstituencyLocationSelector
+                    lgas={overviewSnapshot?.master?.lgas}
+                    wards={overviewSnapshot?.master?.wards}
+                    pollingUnits={availablePollingUnits}
+                    loading={syncingServer && !overviewSnapshot}
+                    loadError={overviewLoadError}
+                    onRetryLoad={() => void syncFromServer(true)}
+                    mode="admin-assign"
+                    required
+                    value={{
+                      lgaId: reviewLgaId,
+                      localGovernment: reviewLga,
+                      wardId: reviewWardId,
+                      ward: reviewWard,
+                      pollingUnitId: reviewPuId,
+                      pollingUnitName: reviewPuName,
+                      pollingUnitCode: reviewPuCode
+                    }}
+                    onChange={(next) => {
+                      setReviewLgaId(next.lgaId);
+                      setReviewLga(next.localGovernment);
+                      setReviewWardId(next.wardId);
+                      setReviewWard(next.ward);
+                      setReviewPuId(next.pollingUnitId);
+                      setReviewPuName(next.pollingUnitName);
+                      setReviewPuCode(next.pollingUnitCode);
+                      setReviewModalError('');
+                    }}
+                  />
+                </div>
+              )}
               {reviewModalError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] leading-relaxed flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-700" />
@@ -971,14 +1179,50 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={submittingReview}
-                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white px-5 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer inline-flex items-center gap-1.5"
-                >
-                  {submittingReview && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4AF37]" />}
-                  <span>{submittingReview ? 'Saving...' : 'Save Decision'}</span>
-                </button>
+                {(() => {
+                  const needsValidPu =
+                    reviewDecision === 'APPROVE' || reviewDecision === 'REACTIVATE';
+                  const selectedPu = reviewPuId
+                    ? availablePollingUnits.find((pu) => pu.id === reviewPuId)
+                    : undefined;
+                  const hasConflict = Boolean(
+                    selectedPu &&
+                      (overviewSnapshot?.master?.agentAssignments || []).some(
+                        (a) =>
+                          a.status === 'ACTIVE' &&
+                          a.pollingUnitId === selectedPu.id &&
+                          a.agentId !== reviewTargetAgent.id
+                      )
+                  );
+                  const isSubmitDisabled =
+                    submittingReview || (needsValidPu && (!selectedPu || hasConflict));
+                  return (
+                    <button
+                      type="submit"
+                      disabled={isSubmitDisabled}
+                      className={`${
+                        reviewDecision === 'REJECT'
+                          ? 'bg-rose-700 hover:bg-rose-800'
+                          : reviewDecision === 'SUSPEND'
+                          ? 'bg-amber-700 hover:bg-amber-800'
+                          : 'bg-[#103C2E] hover:bg-[#09291F]'
+                      } disabled:opacity-60 disabled:cursor-not-allowed text-white px-5 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer inline-flex items-center gap-1.5`}
+                    >
+                      {submittingReview && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4AF37]" />}
+                      <span>
+                        {submittingReview
+                          ? 'Saving...'
+                          : reviewDecision === 'APPROVE'
+                          ? 'Approve & Assign'
+                          : reviewDecision === 'REJECT'
+                          ? 'Reject Application'
+                          : reviewDecision === 'SUSPEND'
+                          ? 'Suspend Agent'
+                          : 'Reactivate Agent'}
+                      </span>
+                    </button>
+                  );
+                })()}
               </div>
             </form>
           </div>
@@ -1097,6 +1341,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                 lgas={overviewSnapshot?.master?.lgas}
                 wards={overviewSnapshot?.master?.wards}
                 pollingUnits={availablePollingUnits}
+                loading={syncingServer && !overviewSnapshot}
+                loadError={overviewLoadError}
+                onRetryLoad={() => void syncFromServer(true)}
                 mode="admin-assign"
                 required={editStatus === 'ACTIVE' || editStatus === 'VERIFIED' || editStatus === 'SUBMITTED'}
                 value={editLocation}
