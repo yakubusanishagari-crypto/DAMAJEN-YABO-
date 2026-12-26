@@ -166,11 +166,29 @@ export const AgentElectionPortal: React.FC<Props> = ({
     } catch (err: any) {
       const msg = err?.message || 'Unable to load polling unit directory from database.';
       setCatalogError(msg);
+      if (!verifiedAgentLink) {
+        setMasterCatalog(null);
+      }
       return null;
     } finally {
       setCatalogLoading(false);
     }
-  }, [applyMasterCatalog]);
+  }, [applyMasterCatalog, verifiedAgentLink]);
+
+  const selectedRegistrationUnit = useMemo(() => {
+    if (catalogLoading || catalogError || !masterCatalog) return null;
+    const lgaId = regLocation.lgaId.trim();
+    const wardId = regLocation.wardId.trim();
+    const pollingUnitId = regLocation.pollingUnitId.trim();
+    if (!lgaId || !wardId || !pollingUnitId) return null;
+    const lga = masterCatalog.lgas.find((l) => l.id === lgaId);
+    const ward = masterCatalog.wards.find((w) => w.id === wardId && w.lgaId === lgaId);
+    const pu = masterCatalog.pollingUnits.find(
+      (p) => p.id === pollingUnitId && p.lgaId === lgaId && p.wardId === wardId
+    );
+    if (!lga || !ward || !pu) return null;
+    return { lga, ward, pu };
+  }, [catalogLoading, catalogError, masterCatalog, regLocation]);
 
   const syncPortalData = useCallback(async (showFeedback = false) => {
     const catalog = await loadMasterCatalog();
@@ -305,16 +323,24 @@ export const AgentElectionPortal: React.FC<Props> = ({
       return;
     }
 
-    if (!regLocation.lgaId || !regForm.localGovernment.trim()) {
+    if (catalogLoading) {
+      setError('Please wait for the official polling unit directory to finish loading from the database.');
+      return;
+    }
+    if (catalogError || !masterCatalog) {
+      setError('Unable to load the official polling unit directory from the database. Please retry before submitting.');
+      return;
+    }
+    if (!regLocation.lgaId.trim()) {
       setError('Please select your Local Government Area (Yabo or Shagari) from the database dropdown.');
       return;
     }
-    if (!regLocation.wardId || !regForm.ward.trim()) {
+    if (!regLocation.wardId.trim()) {
       setError('Please select your Ward from the database dropdown list.');
       return;
     }
-    if (!regLocation.pollingUnitId.trim()) {
-      setError('Please select an official Polling Unit from the database dropdown list. Manual polling unit entry is disabled.');
+    if (!selectedRegistrationUnit) {
+      setError('Please select a valid official Polling Unit from the database dropdown list matching your selected LGA and Ward.');
       return;
     }
 
@@ -322,13 +348,13 @@ export const AgentElectionPortal: React.FC<Props> = ({
     try {
       const session = await registerAgentApi({
         ...regForm,
-        lgaId: regLocation.lgaId,
-        localGovernment: regLocation.localGovernment,
-        wardId: regLocation.wardId,
-        ward: regLocation.ward,
-        pollingUnitId: regLocation.pollingUnitId,
-        pollingUnitName: regLocation.pollingUnitName,
-        pollingUnitCode: regLocation.pollingUnitCode,
+        lgaId: selectedRegistrationUnit.lga.id,
+        localGovernment: selectedRegistrationUnit.lga.name,
+        wardId: selectedRegistrationUnit.ward.id,
+        ward: selectedRegistrationUnit.ward.name,
+        pollingUnitId: selectedRegistrationUnit.pu.id,
+        pollingUnitName: selectedRegistrationUnit.pu.name,
+        pollingUnitCode: selectedRegistrationUnit.pu.code,
         username: cleanUsername,
         email: cleanEmail,
         phone: cleanPhone,
@@ -883,6 +909,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                         setError('');
                         setAuthInfoMessage('');
                         setAuthMode('register');
+                        void loadMasterCatalog();
                       }}
                       className="font-bold text-[#103C2E] underline hover:text-emerald-800 cursor-pointer"
                     >
@@ -1064,9 +1091,15 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     </div>
                   </div>
 
+                    {!selectedRegistrationUnit && !catalogLoading && !catalogError && (
+                      <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                        Select a valid Local Government Area, Ward, and official Polling Unit from the database to enable registration.
+                      </p>
+                    )}
+
                     <button
                       type="submit"
-                      disabled={loading}
+                      disabled={loading || catalogLoading || Boolean(catalogError) || !selectedRegistrationUnit}
                       className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white py-3.5 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
                     >
                       {loading ? (

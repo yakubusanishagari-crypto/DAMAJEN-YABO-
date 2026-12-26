@@ -64,7 +64,6 @@ export function normalizeWardKey(value: string | undefined | null): string {
   const norm = normalizeLocationText(value).replace(/['"`]/g, '').replace(/\s+ward$/, '').trim();
   if (norm === 'torankawa') return 'toranka';
   if (norm === 'birniruwa') return 'birnin ruwa';
-  if (norm === 'sanyinnawal') return 'sanyinna';
   return norm;
 }
 

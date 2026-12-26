@@ -577,14 +577,14 @@ export class ElectionBackendStore {
           : catalog.candidates,
       lgas: failedSet.has('lgas')
         ? this.state.lgas
-        : remote.lgas && remote.lgas.length > 0
+        : Array.isArray(remote.lgas)
           ? remote.lgas
-          : catalog.lgas,
+          : this.state.lgas,
       wards: failedSet.has('wards')
         ? this.state.wards
-        : remote.wards && remote.wards.length > 0
+        : Array.isArray(remote.wards)
           ? remote.wards
-          : catalog.wards,
+          : this.state.wards,
       pollingUnits: failedSet.has('polling_units') ? this.state.pollingUnits : remote.pollingUnits || [],
       agents: failedSet.has('polling_unit_agents') ? this.state.agents : enrichedAgents,
       agentAssignments: failedSet.has('agent_assignments') ? this.state.agentAssignments : remote.agentAssignments || [],
@@ -1179,7 +1179,14 @@ export function mountElectionRoutes(app: express.Application) {
       });
     }
 
-    await ensureElectionFreshFromSupabase().catch(() => undefined);
+    try {
+      await ensureElectionFreshFromSupabase();
+    } catch (err: any) {
+      return res.status(503).json({
+        error: err?.message || 'Unable to load election catalog from database.',
+        code: 'DATABASE_UNAVAILABLE',
+      });
+    }
     if (storageBackend.isRemoteEnabled()) {
       await storageBackend.refreshStateNow('election-store.json').catch(() => false);
     }
@@ -1207,39 +1214,32 @@ export function mountElectionRoutes(app: express.Application) {
       });
     }
 
-    let resolvedPuRecord: PollingUnitRecord | undefined;
-    if (d.pollingUnitId?.trim()) {
-      const puCheck = resolveCanonicalPollingUnit(
-        {
-          pollingUnitId: d.pollingUnitId.trim(),
-          lgaId: wardHierarchyCheck.lga.id,
-          localGovernment: wardHierarchyCheck.lga.name,
-          wardId: wardHierarchyCheck.ward.id,
-          ward: wardHierarchyCheck.ward.name,
-          pollingUnitName: d.pollingUnitName,
-          pollingUnitCode: d.pollingUnitCode || undefined,
-        },
-        electionStore.state.lgas,
-        electionStore.state.wards,
-        electionStore.state.pollingUnits
-      );
-      if (!puCheck.ok) {
-        return res.status(puCheck.status).json({ error: puCheck.error, code: puCheck.code });
-      }
-      resolvedPuRecord = puCheck.pollingUnit;
-    } else {
-      const wardHasOfficialPus = electionStore.state.pollingUnits.some(
-        (pu) =>
-          pu.lgaId === wardHierarchyCheck.lga.id &&
-          pu.wardId === wardHierarchyCheck.ward.id
-      );
-      if (wardHasOfficialPus) {
-        return res.status(400).json({
-          error: `Please select an official polling unit from the database dropdown for ${wardHierarchyCheck.ward.name}. Manual polling unit entry is not permitted.`,
-          code: 'POLLING_UNIT_SELECTION_REQUIRED',
-        });
-      }
+    const submittedPollingUnitId = d.pollingUnitId?.trim() || '';
+    if (!submittedPollingUnitId) {
+      return res.status(400).json({
+        error: `Please select an official polling unit from the database dropdown for ${wardHierarchyCheck.ward.name}. Manual polling unit entry is not permitted.`,
+        code: 'POLLING_UNIT_SELECTION_REQUIRED',
+      });
     }
+
+    const puCheck = resolveCanonicalPollingUnit(
+      {
+        pollingUnitId: submittedPollingUnitId,
+        lgaId: wardHierarchyCheck.lga.id,
+        localGovernment: wardHierarchyCheck.lga.name,
+        wardId: wardHierarchyCheck.ward.id,
+        ward: wardHierarchyCheck.ward.name,
+        pollingUnitName: d.pollingUnitName,
+        pollingUnitCode: d.pollingUnitCode || undefined,
+      },
+      electionStore.state.lgas,
+      electionStore.state.wards,
+      electionStore.state.pollingUnits
+    );
+    if (!puCheck.ok) {
+      return res.status(puCheck.status).json({ error: puCheck.error, code: puCheck.code });
+    }
+    const resolvedPuRecord: PollingUnitRecord = puCheck.pollingUnit;
 
     const normUsername = d.username.trim().toLowerCase();
     const normEmail = d.email.trim().toLowerCase();
@@ -1333,8 +1333,8 @@ export function mountElectionRoutes(app: express.Application) {
       localGovernment: wardHierarchyCheck.lga.name,
       ward: wardHierarchyCheck.ward.name,
       wardName: wardHierarchyCheck.ward.name,
-      pollingUnitName: resolvedPuRecord ? resolvedPuRecord.name : d.pollingUnitName,
-      pollingUnitCode: resolvedPuRecord ? resolvedPuRecord.code : (d.pollingUnitCode || '').trim(),
+      pollingUnitName: resolvedPuRecord.name,
+      pollingUnitCode: resolvedPuRecord.code,
       partyName: (d.partyName || 'APC').toUpperCase(),
       designation: d.designation || 'Polling Unit Agent',
       residentialAddress: d.residentialAddress,
@@ -1364,7 +1364,7 @@ export function mountElectionRoutes(app: express.Application) {
       recipientId: 'admin',
       recipientRole: 'ADMIN',
       title: 'New Agent Registration Application',
-      message: `${d.fullName} (@${normUsername}) applied for ${d.pollingUnitName} (${d.ward}, ${d.localGovernment}) and awaits Admin review.`,
+      message: `${d.fullName} (@${normUsername}) applied for ${resolvedPuRecord.name} (${wardHierarchyCheck.ward.name}, ${wardHierarchyCheck.lga.name}) and awaits Admin review.`,
       category: 'AGENT_REGISTRATION',
     });
 
@@ -1376,7 +1376,7 @@ export function mountElectionRoutes(app: express.Application) {
       entityId: id,
       status: 'SUCCESS',
       ip,
-      details: `Registered ${d.fullName} (@${normUsername}) as PENDING for ${d.pollingUnitName} (no assignment created until admin review).`,
+      details: `Registered ${d.fullName} (@${normUsername}) as PENDING for ${resolvedPuRecord.name} (${resolvedPuRecord.code}, no assignment created until admin review).`,
     });
 
     const { token: sessionToken } = electionStore.createAgentSession(newAgent, ip);

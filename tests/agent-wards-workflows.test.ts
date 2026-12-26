@@ -16,6 +16,7 @@ import {
   OFFICIAL_WARDS_CATALOG,
   SHAGARI_OFFICIAL_WARDS,
   YABO_OFFICIAL_WARDS,
+  normalizeWardKey,
   resolveCanonicalPollingUnit,
   resolveCanonicalWard,
 } from '../shared/constituency.ts';
@@ -48,6 +49,7 @@ interface MockSupabaseState {
   storageObjects: Map<string, { buffer: Buffer; contentType: string }>;
   authUsers: Map<string, { id: string; email: string; password: string; user_metadata: Record<string, unknown> }>;
   failTableWriteOnce: string | null;
+  failTableReadOnce: string | null;
 }
 
 function createWardWorkflowSupabaseMock(state: MockSupabaseState): http.Server {
@@ -145,6 +147,10 @@ function createWardWorkflowSupabaseMock(state: MockSupabaseState): http.Server {
         const tableMap = state.tables.get(table)!;
 
         if (method === 'GET') {
+          if (state.failTableReadOnce === table) {
+            state.failTableReadOnce = null;
+            return sendJson(500, { code: 'XX000', message: `Simulated ${table} read failure for fail-closed test` });
+          }
           let rows = Array.from(tableMap.values());
           for (const [k, v] of fullUrl.searchParams.entries()) {
             if (['select', 'order', 'limit', 'offset', 'on_conflict'].includes(k)) continue;
@@ -222,6 +228,7 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     storageObjects: new Map(),
     authUsers: new Map(),
     failTableWriteOnce: null,
+    failTableReadOnce: null,
   };
 
   let mockSupaServer: http.Server;
@@ -280,6 +287,25 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     process.env.VERCEL = '1';
     const initialAdminPass = 'InitTestPass#2026';
     process.env.ADMIN_INITIAL_PASSWORD = initialAdminPass;
+
+    supaState.tables.set(
+      'lgas',
+      new Map(
+        OFFICIAL_LGAS_CATALOG.map((l) => [
+          l.id,
+          { id: l.id, name: l.name, state: l.state || 'Sokoto', code: l.code },
+        ])
+      )
+    );
+    supaState.tables.set(
+      'wards',
+      new Map(
+        OFFICIAL_WARDS_CATALOG.map((w) => [
+          w.id,
+          { id: w.id, lga_id: w.lgaId, lga_name: w.lgaName, name: w.name, code: w.code },
+        ])
+      )
+    );
 
     storageBackend.resetHydrationStateForTests();
     resetVaultInitFlagForTests();
@@ -441,8 +467,10 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     assert.strictEqual(badRegJson.code, 'WARD_LGA_MISMATCH');
     assert.strictEqual(supaState.authUsers.size, authCountBefore, 'No orphaned auth user should be created');
 
-    // Register legitimately in Bingaje Ward (using short name "Bingaje") while 0 Bingaje PUs exist
-    const bingajeReg = await fetch(`${appUrl}/api/agents/register`, {
+    // Attempting to register in Bingaje Ward (0 verified PUs) WITHOUT pollingUnitId MUST fail with 400
+    const agentsCountBeforeBingaje = electionStore.state.agents.length;
+    const authCountBeforeBingaje = supaState.authUsers.size;
+    const bingajeMissingPuReg = await fetch(`${appUrl}/api/agents/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -458,15 +486,82 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
         confirmPassword: 'Password123!',
       }),
     });
-    assert.strictEqual(bingajeReg.status, 201);
-    const bingajeData = (await bingajeReg.json()) as { agent: StoredAgentRecord };
-    assert.strictEqual(bingajeData.agent.ward, 'Bingaje Ward');
-    assert.strictEqual(bingajeData.agent.localGovernment, 'Yabo');
+    assert.strictEqual(bingajeMissingPuReg.status, 400);
+    const bingajeMissingPuJson = (await bingajeMissingPuReg.json()) as { code?: string };
+    assert.strictEqual(bingajeMissingPuJson.code, 'POLLING_UNIT_SELECTION_REQUIRED');
+    assert.strictEqual(electionStore.state.agents.length, agentsCountBeforeBingaje, 'Must not save registration without pollingUnitId');
+    assert.strictEqual(supaState.authUsers.size, authCountBeforeBingaje, 'Must not create auth user without pollingUnitId');
+
+    // Attempting to register in Bingaje Ward (0 verified PUs) with a NONEXISTENT pollingUnitId MUST fail with 400
+    const bingajeInvalidPuReg = await fetch(`${appUrl}/api/agents/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Invalid PU Bingaje Applicant',
+        username: 'bingaje.invalidpu',
+        email: 'bingaje.invalidpu@example.com',
+        gender: 'Male',
+        phone: '+2348012340002',
+        localGovernment: 'Yabo',
+        ward: 'Bingaje',
+        pollingUnitId: 'pu-bingaje-does-not-exist',
+        pollingUnitName: 'Bingaje Fake PU',
+        pollingUnitCode: '33-23-02-999',
+        password: 'Password123!',
+        confirmPassword: 'Password123!',
+      }),
+    });
+    assert.strictEqual(bingajeInvalidPuReg.status, 400);
+    const bingajeInvalidPuJson = (await bingajeInvalidPuReg.json()) as { code?: string };
+    assert.ok(
+      bingajeInvalidPuJson.code === 'POLLING_UNIT_NOT_FOUND' ||
+        bingajeInvalidPuJson.code === 'POLLING_UNIT_REGISTRY_EMPTY'
+    );
+    assert.strictEqual(electionStore.state.agents.length, agentsCountBeforeBingaje, 'Must not save registration with nonexistent pollingUnitId');
+    assert.strictEqual(supaState.authUsers.size, authCountBeforeBingaje, 'Must not create auth user with nonexistent pollingUnitId');
+
+    // Seed a legacy pre-existing pending Bingaje agent (no PUs in Bingaje yet) to verify Admin review guardrails
+    const legacyBingajeId = 'ag-legacy-bingaje-waitpu';
+    const legacyBingajeSalt = crypto.randomBytes(16).toString('hex');
+    const legacyBingajeHash = crypto.scryptSync('Password123!', legacyBingajeSalt, 64).toString('hex');
+    const legacyBingajeAgent: StoredAgentRecord = {
+      id: legacyBingajeId,
+      uniqueToken: `tok-${legacyBingajeId}`,
+      agentName: 'Legacy Unassigned Bingaje Applicant',
+      fullName: 'Legacy Unassigned Bingaje Applicant',
+      username: 'bingaje.legacy.waitpu',
+      email: 'bingaje.legacy.waitpu@example.com',
+      authLoginEmail: 'bingaje.legacy.waitpu@example.com',
+      gender: 'Male',
+      phone: '+2348012340003',
+      localGovernment: 'Yabo',
+      ward: 'Bingaje Ward',
+      wardName: 'Bingaje Ward',
+      pollingUnitName: 'Bingaje Custom Input PU',
+      pollingUnitCode: '',
+      partyName: 'APC',
+      designation: 'Polling Unit Agent',
+      status: 'PENDING',
+      idCardStatus: 'NOT_ENROLLED',
+      password: '',
+      passwordSalt: legacyBingajeSalt,
+      passwordHash: legacyBingajeHash,
+      isUsed: false,
+      createdAt: new Date().toISOString(),
+    };
+    electionStore.state.agents.push(legacyBingajeAgent);
+    const supaAgentsForBingaje =
+      supaState.tables.get('polling_unit_agents') || new Map<string, Record<string, unknown>>();
+    supaAgentsForBingaje.set(
+      legacyBingajeId,
+      mapAgentToRow(legacyBingajeAgent) as unknown as Record<string, unknown>
+    );
+    supaState.tables.set('polling_unit_agents', supaAgentsForBingaje);
 
     // Attempting APPROVE when Bingaje Ward has 0 verified PUs MUST fail cleanly without fabricating a PU
     const puBeforeApprove = electionStore.state.pollingUnits.length;
     const approveNoPu = await fetch(
-      `${appUrl}/api/admin/agents/${encodeURIComponent(bingajeData.agent.id)}/review`,
+      `${appUrl}/api/admin/agents/${encodeURIComponent(legacyBingajeId)}/review`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
@@ -483,7 +578,7 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
 
     // Cross-LGA ward override during REJECT must also fail cleanly
     const badRejectOverride = await fetch(
-      `${appUrl}/api/admin/agents/${encodeURIComponent(bingajeData.agent.id)}/review`,
+      `${appUrl}/api/admin/agents/${encodeURIComponent(legacyBingajeId)}/review`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
@@ -2001,7 +2096,370 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     assert.strictEqual(suspendedLoginRes.status, 403);
     assert.strictEqual(((await suspendedLoginRes.json()) as { code?: string }).code, 'AGENT_SUSPENDED');
   });
+
+  test('SQL 0011 & 0012 audit + dropdown formatting: exact 148 Shagari + 114 Yabo = 262, no hardcoded ward assumptions, read-only 0012, PU display format', async () => {
+    const mig0011 = fs.readFileSync(
+      path.join(process.cwd(), 'supabase', 'migrations', '0011_import_complete_262_polling_units.sql'),
+      'utf-8'
+    );
+    const ver0012 = fs.readFileSync(
+      path.join(process.cwd(), 'supabase', 'migrations', '0012_verify_complete_262_polling_units.sql'),
+      'utf-8'
+    );
+    const selectorSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'components', 'ConstituencyLocationSelector.tsx'),
+      'utf-8'
+    );
+
+    // 1. Exact 262 polling unit tuples (148 Shagari + 114 Yabo)
+    const tupleRegex =
+      /\('(pu-(?:shagari|yabo)-[0-9]+)',\s*'(lga-(?:shagari|yabo))',\s*'([^']+)',\s*'((?:''|[^'])*)',\s*'(33-\d{2}-\d{2}-\d{3})',\s*0\)/g;
+    const tuples = Array.from(mig0011.matchAll(tupleRegex));
+    assert.strictEqual(tuples.length, 262, '0011 must contain exactly 262 tuples');
+    assert.strictEqual(tuples.filter((t) => t[2] === 'lga-shagari' && t[5].startsWith('33-14-')).length, 148);
+    assert.strictEqual(tuples.filter((t) => t[2] === 'lga-yabo' && t[5].startsWith('33-23-')).length, 114);
+    assert.strictEqual(new Set(tuples.map((t) => t[5])).size, 262, 'Zero duplicate codes in 0011');
+    assert.strictEqual(new Set(tuples.map((t) => t[1])).size, 262, 'Zero duplicate IDs in 0011');
+
+    // 2. Per-ward counts check
+    const expectedByWard: Record<string, number> = {
+      Jaredi: 11, 'Horo Birni': 10, 'Dandin Mahe': 23, Kambama: 10, Gangam: 11,
+      Lambara: 18, Shagari: 22, Sanyinnawal: 16, Kajiji: 15, Mandera: 12,
+      Fakka: 12, Bingaje: 11, Binji: 8, Torankawa: 11, 'Ruggar Iya': 13,
+      'Yabo A': 18, 'Yabo B': 16, Kilgori: 9, Birniruwa: 6, Bakale: 10,
+    };
+    const counts: Record<string, number> = {};
+    for (const t of tuples) counts[t[3]] = (counts[t[3]] || 0) + 1;
+    assert.deepStrictEqual(counts, expectedByWard, 'Per-ward counts in 0011 must match exactly');
+
+    // 3. Safety invariants for 0011 (no ward creation, no destructive DDL/DML, no RLS/auth changes, no remark column)
+    assert.ok(!/INSERT\s+INTO\s+public\.wards/i.test(mig0011), '0011 must never create duplicate wards');
+    assert.ok(!/\bDELETE\s+FROM\s+public\./i.test(mig0011), '0011 must never delete existing records');
+    assert.ok(!/\b(CREATE|ALTER|DROP)\s+POLICY\b/i.test(mig0011), '0011 must never alter RLS policies');
+    assert.ok(!/\b(GRANT|REVOKE)\b/i.test(mig0011), '0011 must never alter permissions');
+    assert.ok(!/\bremark\b/i.test(mig0011.replace(/--.*$/gm, '')), '0011 must never insert remark column');
+    assert.ok(mig0011.includes("'33-23-04-001'") && mig0011.includes("'TORAKAWA SHIYAR LELABA'"));
+    assert.ok(mig0011.includes("'2-MAGAJI RUFA''I ISLAMIYYA SCH.'"), 'Escaped apostrophe preserved verbatim');
+
+    // 4. Read-only guarantee for 0012
+    const verCodeOnly = ver0012.replace(/--.*$/gm, '');
+    assert.ok(
+      !/\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE)\b/i.test(verCodeOnly),
+      '0012 verification SQL must be 100% read-only'
+    );
+
+    // 5. Dropdown display format: "POLLING UNIT NAME — POLLING UNIT CODE"
+    assert.ok(
+      selectorSrc.includes('label: `${pu.name} — ${pu.code}`'),
+      'ConstituencyLocationSelector must display "POLLING UNIT NAME — POLLING UNIT CODE"'
+    );
+  });
+
+  test('Registration fail-closed validation: returns 503 DATABASE_UNAVAILABLE when Supabase refresh fails and rejects spoofed PU metadata', async () => {
+    const existingPu = electionStore.state.pollingUnits.find(
+      (pu) => pu.lgaId === 'lga-yabo' && pu.wardId === 'ward-yabo-kilgori'
+    ) || electionStore.state.pollingUnits[0];
+    assert.ok(existingPu, 'Expected at least one polling unit already cached in memory');
+
+    const agentsCountBefore = electionStore.state.agents.length;
+    const supaAgentsCountBefore = supaState.tables.get('polling_unit_agents')?.size ?? 0;
+    const authCountBefore = supaState.authUsers.size;
+
+    // Issue 1: When Supabase refresh fails, POST /api/agents/register MUST fail closed with 503 DATABASE_UNAVAILABLE
+    // even though valid LGAs/wards/polling units are already cached in memory.
+    supaState.failTableReadOnce = 'polling_units';
+    const staleCacheAttempt = await fetch(`${appUrl}/api/agents/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Blocked On Stale Cache',
+        username: 'stale.cache.blocked',
+        email: 'stale.cache.blocked@example.com',
+        gender: 'Male',
+        phone: '+2348099988877',
+        lgaId: existingPu.lgaId,
+        localGovernment: existingPu.lgaName,
+        wardId: existingPu.wardId,
+        ward: existingPu.wardName,
+        pollingUnitId: existingPu.id,
+        pollingUnitName: existingPu.name,
+        pollingUnitCode: existingPu.code,
+        password: 'Password123!',
+        confirmPassword: 'Password123!',
+      }),
+    });
+    assert.strictEqual(staleCacheAttempt.status, 503);
+    const staleJson = (await staleCacheAttempt.json()) as { code?: string };
+    assert.strictEqual(staleJson.code, 'DATABASE_UNAVAILABLE');
+    assert.strictEqual(electionStore.state.agents.length, agentsCountBefore, 'Must not save agent on refresh failure');
+    assert.strictEqual(
+      supaState.tables.get('polling_unit_agents')?.size ?? 0,
+      supaAgentsCountBefore,
+      'Must not write agent to Supabase on refresh failure'
+    );
+    assert.strictEqual(supaState.authUsers.size, authCountBefore, 'Must not create auth user on refresh failure');
+
+    // Issue 2: Client-supplied mismatched PU code or name alongside a valid pollingUnitId MUST be rejected with 400
+    const spoofedCodeAttempt = await fetch(`${appUrl}/api/agents/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Spoofed Code Applicant',
+        username: 'spoofed.code.blocked',
+        email: 'spoofed.code.blocked@example.com',
+        gender: 'Female',
+        phone: '+2348099988866',
+        lgaId: existingPu.lgaId,
+        localGovernment: existingPu.lgaName,
+        wardId: existingPu.wardId,
+        ward: existingPu.wardName,
+        pollingUnitId: existingPu.id,
+        pollingUnitName: existingPu.name,
+        pollingUnitCode: '99-99-99-999',
+        password: 'Password123!',
+        confirmPassword: 'Password123!',
+      }),
+    });
+    assert.strictEqual(spoofedCodeAttempt.status, 400);
+    assert.strictEqual(electionStore.state.agents.length, agentsCountBefore, 'Must not save spoofed PU code');
+    assert.strictEqual(supaState.authUsers.size, authCountBefore, 'Must not create auth user for spoofed PU code');
+  });
+
+  test('265-PU & 26-Ward Snapshot Verification: exact 13+13 wards, 150 Shagari + 115 Yabo PUs, Sanyinna vs Sanyinnawal separation, cascading ward_id filtering, and fail-closed master catalog', async () => {
+    // 1. Sanyinna and Sanyinnawal must NEVER be treated as aliases
+    assert.notStrictEqual(
+      normalizeWardKey('Sanyinna'),
+      normalizeWardKey('Sanyinnawal'),
+      'Sanyinna and Sanyinnawal must never normalize to the same key'
+    );
+    assert.notStrictEqual(
+      normalizeWardKey('Sanyinna Ward'),
+      normalizeWardKey('Sanyinnawal Ward'),
+      'Sanyinna Ward and Sanyinnawal Ward must never be treated as aliases'
+    );
+
+    // 2. Load exact 265-PU / 26-ward snapshot from data/election-store.json into mock Supabase tables
+    const snap = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), 'data', 'election-store.json'), 'utf-8')
+    ) as {
+      lgas: Array<{ id: string; name: string; state?: string; code: string }>;
+      wards: Array<{ id: string; lgaId: string; lgaName: string; name: string; code: string }>;
+      pollingUnits: Array<{
+        id: string;
+        lgaId: string;
+        wardId: string;
+        lgaName: string;
+        wardName: string;
+        name: string;
+        code: string;
+        registeredVoters?: number;
+      }>;
+    };
+
+    const prevLgas = supaState.tables.get('lgas');
+    const prevWards = supaState.tables.get('wards');
+    const prevPus = supaState.tables.get('polling_units');
+
+    try {
+      supaState.tables.set(
+        'lgas',
+        new Map(snap.lgas.map((l) => [l.id, { id: l.id, name: l.name, state: l.state || 'Sokoto', code: l.code }]))
+      );
+      supaState.tables.set(
+        'wards',
+        new Map(
+          snap.wards.map((w) => [
+            w.id,
+            { id: w.id, lga_id: w.lgaId, lga_name: w.lgaName, name: w.name, code: w.code },
+          ])
+        )
+      );
+      supaState.tables.set(
+        'polling_units',
+        new Map(
+          snap.pollingUnits.map((p) => [
+            p.id,
+            {
+              id: p.id,
+              lga_id: p.lgaId,
+              ward_id: p.wardId,
+              lga_name: p.lgaName,
+              ward_name: p.wardName,
+              name: p.name,
+              code: p.code,
+              registered_voters: p.registeredVoters || 0,
+            },
+          ])
+        )
+      );
+
+      // 3. GET /api/election/master must return ALL 2 LGAs, 13+13 wards, and 150+115=265 polling units
+      const masterRes = await fetch(`${appUrl}/api/election/master`);
+      assert.strictEqual(masterRes.status, 200);
+      const master = (await masterRes.json()) as {
+        lgas: Array<{ id: string; name: string }>;
+        wards: Array<{ id: string; lgaId: string; name: string; code: string }>;
+        pollingUnits: Array<{ id: string; lgaId: string; wardId: string; name: string; code: string }>;
+      };
+
+      assert.strictEqual(master.lgas.length, 2);
+      const shagariWards = master.wards.filter((w) => w.lgaId === 'lga-shagari');
+      const yaboWards = master.wards.filter((w) => w.lgaId === 'lga-yabo');
+      assert.strictEqual(shagariWards.length, 13, 'Shagari must load exactly 13 wards');
+      assert.strictEqual(yaboWards.length, 13, 'Yabo must load exactly 13 wards');
+
+      const expectedShagariWardNames = [
+        'Shagari South Ward',
+        'Shagari North Ward',
+        'Dandin Mahe Ward',
+        'Gangam Ward',
+        'Horo Birni Ward',
+        'Jaredi Ward',
+        'Kajiji Ward',
+        'Kambama Ward',
+        'Lambara Ward',
+        'Mandera Ward',
+        'Sanyinnawal Ward',
+        'Shalla Ward',
+        'Shagari Ward',
+      ];
+      for (const name of expectedShagariWardNames) {
+        assert.ok(shagariWards.some((w) => w.name === name), `Missing Shagari ward: ${name}`);
+      }
+      assert.ok(
+        !shagariWards.some((w) => normalizeWardKey(w.name) === 'sanyinna'),
+        'Sanyinnawal must not be renamed or merged to Sanyinna'
+      );
+
+      const expectedYaboWardNames = [
+        'Yabo Central Ward',
+        'Kuchi Ward',
+        'Kilgori Ward',
+        'Bingaje Ward',
+        'Birnin Ruwa Ward',
+        'Fakka Ward',
+        'Ruggar Iya Ward',
+        'Toranka Ward',
+        'Bakale Ward',
+        'Muza Ward',
+        'Binji Ward',
+        'Yabo A Ward',
+        'Yabo B Ward',
+      ];
+      for (const name of expectedYaboWardNames) {
+        assert.ok(yaboWards.some((w) => w.name === name), `Missing Yabo ward: ${name}`);
+      }
+
+      const shagariPus = master.pollingUnits.filter((p) => p.lgaId === 'lga-shagari');
+      const yaboPus = master.pollingUnits.filter((p) => p.lgaId === 'lga-yabo');
+      assert.strictEqual(master.pollingUnits.length, 265, 'Total polling units must be 265');
+      assert.strictEqual(shagariPus.length, 150, 'Shagari polling units must be 150 (148 imported + 2 original)');
+      assert.strictEqual(yaboPus.length, 115, 'Yabo polling units must be 115 (114 imported + 1 original)');
+
+      // Original 3 polling units must remain present and selectable
+      for (const origId of [
+        'pu-yabo-kilgori-003',
+        'pu-shagari-south-magajingari-001',
+        'pu-shagari-south-townhall-01-05-02-001',
+      ]) {
+        assert.ok(
+          master.pollingUnits.some((p) => p.id === origId),
+          `Original polling unit ${origId} must remain selectable`
+        );
+      }
+
+      // Every single polling unit must belong to an exact valid ward_id and matching lga_id (zero leakage)
+      const wardById = new Map(master.wards.map((w) => [w.id, w]));
+      for (const pu of master.pollingUnits) {
+        const w = wardById.get(pu.wardId);
+        assert.ok(w, `Polling unit ${pu.id} has orphan ward_id ${pu.wardId}`);
+        assert.strictEqual(pu.lgaId, w.lgaId, `Polling unit ${pu.id} LGA mismatch against ward ${w.id}`);
+      }
+
+      // Strict ward_id cascading check: every ward's filtered PUs partition all 265 PUs cleanly
+      let partitionedCount = 0;
+      for (const w of master.wards) {
+        const wardPus = master.pollingUnits.filter((p) => p.lgaId === w.lgaId && p.wardId === w.id);
+        partitionedCount += wardPus.length;
+      }
+      assert.strictEqual(partitionedCount, 265, 'Ward-ID filtered lists must account for all 265 polling units');
+
+      // 4. Reject Sanyinnawal PU submitted with wrong ward name "Sanyinna Ward"
+      const sanyinnawalPu = master.pollingUnits.find((p) => p.wardId === 'ward-shagari-11');
+      assert.ok(sanyinnawalPu, 'Expected Sanyinnawal Ward polling unit');
+      const aliasRejectRes = await fetch(`${appUrl}/api/agents/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.99.0.10' },
+        body: JSON.stringify({
+          fullName: 'Alias Reject Test',
+          username: 'alias.reject.test',
+          email: 'alias.reject.test@example.com',
+          gender: 'Male',
+          lgaId: 'lga-shagari',
+          localGovernment: 'Shagari',
+          wardId: 'ward-shagari-11',
+          ward: 'Sanyinna Ward',
+          pollingUnitId: sanyinnawalPu.id,
+          pollingUnitName: sanyinnawalPu.name,
+          pollingUnitCode: sanyinnawalPu.code,
+          password: 'Password123!',
+          confirmPassword: 'Password123!',
+        }),
+      });
+      assert.strictEqual(aliasRejectRes.status, 400, 'Sanyinna must not alias to Sanyinnawal Ward');
+      const aliasRejectJson = (await aliasRejectRes.json()) as { code?: string };
+      assert.strictEqual(aliasRejectJson.code, 'WARD_NAME_MISMATCH');
+
+      // 5. Accept valid Sanyinnawal PU registration with exact canonical ward_id + polling_unit.id
+      const validSanyinnawalRes = await fetch(`${appUrl}/api/agents/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.99.0.11' },
+        body: JSON.stringify({
+          fullName: 'Valid Sanyinnawal Agent',
+          username: 'sanyinnawal.valid.agent',
+          email: 'sanyinnawal.valid.agent@example.com',
+          gender: 'Female',
+          lgaId: 'lga-shagari',
+          localGovernment: 'Shagari',
+          wardId: 'ward-shagari-11',
+          ward: 'Sanyinnawal Ward',
+          pollingUnitId: sanyinnawalPu.id,
+          pollingUnitName: sanyinnawalPu.name,
+          pollingUnitCode: sanyinnawalPu.code,
+          password: 'Password123!',
+          confirmPassword: 'Password123!',
+        }),
+      });
+      assert.strictEqual(validSanyinnawalRes.status, 201);
+      const validSanyinnawalJson = (await validSanyinnawalRes.json()) as { agent: StoredAgentRecord };
+      assert.strictEqual(validSanyinnawalJson.agent.ward, 'Sanyinnawal Ward');
+      assert.strictEqual(validSanyinnawalJson.agent.pollingUnitCode, sanyinnawalPu.code);
+      assert.strictEqual(validSanyinnawalJson.agent.pollingUnitName, sanyinnawalPu.name);
+
+      // 6. Supabase read failure on wards MUST return 503 DATABASE_UNAVAILABLE (never fall back to fake/hardcoded data)
+      supaState.failTableReadOnce = 'wards';
+      const failedMasterRes = await fetch(`${appUrl}/api/election/master`);
+      assert.strictEqual(failedMasterRes.status, 503);
+      assert.strictEqual(((await failedMasterRes.json()) as { code?: string }).code, 'DATABASE_UNAVAILABLE');
+
+      // 7. Empty Supabase lgas/wards tables MUST return [] (never substitute hardcoded 22-ward catalog)
+      supaState.tables.set('lgas', new Map());
+      supaState.tables.set('wards', new Map());
+      supaState.tables.set('polling_units', new Map());
+      const emptyMasterRes = await fetch(`${appUrl}/api/election/master`);
+      assert.strictEqual(emptyMasterRes.status, 200);
+      const emptyMaster = (await emptyMasterRes.json()) as { lgas: unknown[]; wards: unknown[]; pollingUnits: unknown[] };
+      assert.strictEqual(emptyMaster.lgas.length, 0, 'Empty Supabase lgas must not fall back to hardcoded LGAs');
+      assert.strictEqual(emptyMaster.wards.length, 0, 'Empty Supabase wards must not fall back to hardcoded wards');
+      assert.strictEqual(emptyMaster.pollingUnits.length, 0, 'Empty Supabase polling_units must return []');
+    } finally {
+      if (prevLgas) supaState.tables.set('lgas', prevLgas);
+      if (prevWards) supaState.tables.set('wards', prevWards);
+      if (prevPus) supaState.tables.set('polling_units', prevPus);
+    }
+  });
 });
+
 
 
 

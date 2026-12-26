@@ -23,6 +23,7 @@ import {
   normalizeAgentStatusStrict,
   normalizeIdCardStatusStrict,
 } from '../server/validation.ts';
+import { OFFICIAL_LGAS_CATALOG, OFFICIAL_WARDS_CATALOG } from '../shared/constituency.ts';
 
 const MOCK_SUPABASE_ORIGIN = 'https://nfnoeejwdtcrmynxffud.supabase.co';
 const PNG_DATA_URL =
@@ -377,6 +378,25 @@ describe('Global Agent Status & ID Card Status Regression Suite', () => {
     process.env.VERCEL = '1';
     const initialAdminPass = 'InitTestPass#2026';
     process.env.ADMIN_INITIAL_PASSWORD = initialAdminPass;
+
+    supaState.tables.set(
+      'lgas',
+      new Map(
+        OFFICIAL_LGAS_CATALOG.map((l) => [
+          l.id,
+          { id: l.id, name: l.name, state: l.state || 'Sokoto', code: l.code },
+        ])
+      )
+    );
+    supaState.tables.set(
+      'wards',
+      new Map(
+        OFFICIAL_WARDS_CATALOG.map((w) => [
+          w.id,
+          { id: w.id, lga_id: w.lgaId, lga_name: w.lgaName, name: w.name, code: w.code },
+        ])
+      )
+    );
 
     storageBackend.resetHydrationStateForTests();
     resetVaultInitFlagForTests();

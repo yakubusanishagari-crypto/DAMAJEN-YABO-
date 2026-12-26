@@ -34,16 +34,9 @@ interface SearchableSelectProps {
 }
 
 import {
-  OFFICIAL_LGAS_CATALOG,
-  OFFICIAL_WARDS_CATALOG,
   normalizeLocationText,
-  normalizeWardKey,
-  resolveCanonicalLga,
   resolveCanonicalWard,
 } from '../../shared/constituency.ts';
-
-export const OFFICIAL_LGAS_FALLBACK: LgaRecord[] = OFFICIAL_LGAS_CATALOG;
-export const OFFICIAL_WARDS_FALLBACK: WardRecord[] = OFFICIAL_WARDS_CATALOG;
 
 const SearchableSelect: React.FC<SearchableSelectProps> = ({
   id,
@@ -260,69 +253,67 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
   const effectiveWards = useMemo(() => (Array.isArray(wards) ? wards : []), [wards]);
 
   const selectedLga = useMemo(() => {
-    const resolved = resolveCanonicalLga(
-      { lgaId: value.lgaId, localGovernment: value.localGovernment },
-      effectiveLgas
-    );
-    if (resolved.ok) return resolved.lga;
     if (value.lgaId) {
-      const byId = effectiveLgas.find((l) => l.id === value.lgaId);
-      if (byId) return byId;
+      return effectiveLgas.find((l) => l.id === value.lgaId);
     }
-    if (value.localGovernment) {
+    if (mode === 'admin-assign' && value.localGovernment) {
       return effectiveLgas.find(
         (l) => normalizeLocationText(l.name) === normalizeLocationText(value.localGovernment)
       );
     }
     return undefined;
-  }, [effectiveLgas, value.lgaId, value.localGovernment]);
+  }, [effectiveLgas, mode, value.lgaId, value.localGovernment]);
 
   const filteredWards = useMemo(() => {
     if (!selectedLga) return [];
-    return effectiveWards.filter(
-      (w) =>
-        w.lgaId === selectedLga.id ||
-        (!w.lgaId && normalizeLocationText(w.lgaName) === normalizeLocationText(selectedLga.name))
-    );
+    return effectiveWards
+      .filter((w) => w.lgaId === selectedLga.id)
+      .sort((a, b) => (a.code || a.name).localeCompare(b.code || b.name, undefined, { numeric: true }));
   }, [effectiveWards, selectedLga]);
 
   const selectedWard = useMemo(() => {
     if (!selectedLga) return undefined;
-    const resolved = resolveCanonicalWard(
-      {
-        lgaId: selectedLga.id,
-        localGovernment: selectedLga.name,
-        wardId: value.wardId,
-        ward: value.ward,
-      },
-      effectiveLgas,
-      effectiveWards
-    );
-    if (resolved.ok) return resolved.ward;
     if (value.wardId) {
       return filteredWards.find((w) => w.id === value.wardId);
     }
+    if (mode === 'admin-assign' && value.ward) {
+      const resolved = resolveCanonicalWard(
+        {
+          lgaId: selectedLga.id,
+          localGovernment: selectedLga.name,
+          ward: value.ward,
+        },
+        effectiveLgas,
+        filteredWards
+      );
+      if (resolved.ok) return resolved.ward;
+    }
     return undefined;
-  }, [effectiveLgas, effectiveWards, filteredWards, selectedLga, value.wardId, value.ward]);
+  }, [effectiveLgas, filteredWards, mode, selectedLga, value.wardId, value.ward]);
 
   const filteredPollingUnits = useMemo(() => {
     if (!selectedLga || !selectedWard) return [];
-    return pollingUnits.filter((pu) => {
-      const lgaMatches = pu.lgaId
-        ? pu.lgaId === selectedLga.id
-        : normalizeLocationText(pu.lgaName) === normalizeLocationText(selectedLga.name);
-      if (!lgaMatches) return false;
-      const wardMatches = pu.wardId
-        ? pu.wardId === selectedWard.id
-        : normalizeWardKey(pu.wardName) === normalizeWardKey(selectedWard.name);
-      return wardMatches;
-    });
+    return pollingUnits
+      .filter((pu) => pu.lgaId === selectedLga.id && pu.wardId === selectedWard.id)
+      .sort((a, b) => (a.code || a.name).localeCompare(b.code || b.name, undefined, { numeric: true }));
   }, [pollingUnits, selectedLga, selectedWard]);
 
-  // Prevent stale cross-LGA or cross-Ward pollingUnitId from ever remaining selected in parent state
+  // Prevent stale cross-LGA or cross-Ward wardId/pollingUnitId from ever remaining selected in parent state
   useEffect(() => {
-    if (loading || !value.pollingUnitId) return;
-    if (pollingUnits.length === 0) return;
+    if (loading || Boolean(loadError)) return;
+    if (value.wardId && effectiveWards.length > 0 && !selectedWard) {
+      onChange({
+        lgaId: selectedLga?.id || '',
+        localGovernment: selectedLga?.name || '',
+        wardId: '',
+        ward: '',
+        pollingUnitId: '',
+        pollingUnitName: '',
+        pollingUnitCode: '',
+      });
+      return;
+    }
+    if (!value.pollingUnitId) return;
     const isStillValid =
       Boolean(selectedLga && selectedWard) &&
       filteredPollingUnits.some((pu) => pu.id === value.pollingUnitId);
@@ -334,7 +325,7 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
         pollingUnitCode: '',
       });
     }
-  }, [loading, pollingUnits.length, selectedLga, selectedWard, filteredPollingUnits, value, onChange]);
+  }, [loading, loadError, effectiveWards.length, selectedLga, selectedWard, filteredPollingUnits, value, onChange]);
 
   const lgaOptions: SearchableOption[] = useMemo(
     () =>
@@ -362,9 +353,9 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
     () =>
       filteredPollingUnits.map((pu) => ({
         value: pu.id,
-        label: pu.name,
-        sublabel: `INEC Code: ${pu.code}`,
-        searchText: `${pu.code} ${pu.wardName} ${pu.lgaName}`
+        label: `${pu.name} — ${pu.code}`,
+        sublabel: `${pu.wardName} • ${pu.lgaName}`,
+        searchText: `${pu.name} ${pu.code} ${pu.wardName} ${pu.lgaName}`
       })),
     [filteredPollingUnits]
   );
@@ -423,7 +414,7 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
 
   const hasSelectedWard = Boolean(selectedLga && selectedWard);
   const wardHasVerifiedPus = filteredPollingUnits.length > 0;
-  const catalogUnavailable = Boolean(loadError) && effectiveLgas.length === 0;
+  const catalogUnavailable = Boolean(loadError);
 
   return (
     <div className="space-y-3">
@@ -461,9 +452,17 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
           id={`${mode}-lga-select`}
           label="Local Government Area"
           required={required}
-          disabled={loading || catalogUnavailable}
+          disabled={loading || catalogUnavailable || effectiveLgas.length === 0}
           value={selectedLga?.id || ''}
-          placeholder={loading ? 'Loading LGAs...' : 'Select Local Government Area'}
+          placeholder={
+            loading
+              ? 'Loading LGAs...'
+              : catalogUnavailable
+              ? 'Database unavailable'
+              : effectiveLgas.length === 0
+              ? 'No LGAs found in database'
+              : 'Select Local Government Area'
+          }
           searchPlaceholder="Search Yabo or Shagari..."
           options={lgaOptions}
           emptyMessage="No matching LGA found in database."
@@ -474,29 +473,46 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
           id={`${mode}-ward-select`}
           label="Ward"
           required={required}
-          disabled={loading || !selectedLga || filteredWards.length === 0}
+          disabled={loading || catalogUnavailable || !selectedLga || filteredWards.length === 0}
           value={selectedWard?.id || ''}
           placeholder={
-            !selectedLga
+            catalogUnavailable
+              ? 'Database unavailable'
+              : !selectedLga
               ? 'Select LGA first'
               : loading
               ? 'Loading wards...'
+              : filteredWards.length === 0
+              ? `No wards found for ${selectedLga.name}`
               : `Select ${selectedLga.name} ward (${filteredWards.length})`
           }
           searchPlaceholder={selectedLga ? `Search ${selectedLga.name} wards...` : 'Select LGA first'}
           options={wardOptions}
-          emptyMessage="No matching ward in this LGA."
+          emptyMessage={
+            selectedLga && filteredWards.length === 0
+              ? `No wards found in database for ${selectedLga.name} LGA.`
+              : 'No matching ward in this LGA.'
+          }
           onSelect={handleWardChange}
         />
       </div>
 
-      {hasSelectedWard && wardHasVerifiedPus && (
+      {!loading && !loadError && selectedLga && filteredWards.length === 0 && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] leading-relaxed flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <span>
+            No ward records were returned from the database for <strong>{selectedLga.name} LGA</strong>.
+          </span>
+        </div>
+      )}
+
+      {hasSelectedWard && wardHasVerifiedPus && !loadError && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <SearchableSelect
             id={`${mode}-pu-select`}
             label={mode === 'admin-assign' ? 'Verified Official Polling Unit' : 'Polling Unit (Official Registry)'}
             required={required}
-            disabled={loading}
+            disabled={loading || catalogUnavailable}
             value={filteredPollingUnits.some((p) => p.id === value.pollingUnitId) ? value.pollingUnitId : ''}
             placeholder={`Select polling unit in ${selectedWard?.name} (${filteredPollingUnits.length})`}
             searchPlaceholder="Search polling unit name or INEC code..."
@@ -523,7 +539,7 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
         </div>
       )}
 
-      {hasSelectedWard && !wardHasVerifiedPus && !loading && (
+      {hasSelectedWard && !wardHasVerifiedPus && !loading && !loadError && (
         <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] leading-relaxed flex items-start gap-2.5">
           <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
           <div className="space-y-1">
@@ -558,7 +574,7 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
         </div>
       )}
 
-      {!hasSelectedWard && !loading && !loadError && (
+      {!hasSelectedWard && !loading && !loadError && effectiveLgas.length > 0 && (
         <p className="text-[11px] text-stone-500">
           Select a Local Government Area and Ward to load official polling units from the database.
         </p>
