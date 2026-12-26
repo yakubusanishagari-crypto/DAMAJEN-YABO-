@@ -308,6 +308,13 @@ export const AgentElectionPortal: React.FC<Props> = ({
     try {
       const session = await registerAgentApi({
         ...regForm,
+        lgaId: regLocation.lgaId || undefined,
+        localGovernment: regLocation.localGovernment || regForm.localGovernment,
+        wardId: regLocation.wardId || undefined,
+        ward: regLocation.ward || regForm.ward,
+        pollingUnitId: regLocation.pollingUnitId || undefined,
+        pollingUnitName: regLocation.pollingUnitName || regForm.pollingUnitName,
+        pollingUnitCode: regLocation.pollingUnitCode || regForm.pollingUnitCode,
         username: cleanUsername,
         email: cleanEmail,
         phone: cleanPhone,

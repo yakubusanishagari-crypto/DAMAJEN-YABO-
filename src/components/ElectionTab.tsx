@@ -1,16 +1,24 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
-import { X, Trash2, Printer, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, UserCheck, Ban, RotateCcw, Loader2 } from 'lucide-react';
+import { X, Trash2, Printer, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, UserCheck, Ban, RotateCcw, Loader2, Edit3 } from 'lucide-react';
 import { ElectionAnalyticsModule } from './admin/ElectionAnalyticsModule';
 import { ResultSheetEvidenceReview } from './admin/ResultSheetEvidenceReview';
 import { AgentIdCardManagement } from './admin/AgentIdCardManagement';
-import { ConstituencyLocationSelector } from './ConstituencyLocationSelector';
+import { ConstituencyLocationSelector, ConstituencyLocationValue } from './ConstituencyLocationSelector';
+import {
+  OFFICIAL_LGAS_CATALOG,
+  OFFICIAL_WARDS_CATALOG,
+  normalizeLocationText,
+  resolveCanonicalLga,
+  resolveCanonicalWard,
+} from '../../shared/constituency.ts';
 import {
   AdminElectionOverviewPayload,
   deleteAdminAgentApi,
   fetchAdminElectionOverviewApi,
   respondAdminIncidentApi,
   reviewAdminAgentApplicationApi,
+  updateAdminAgentApi,
   verifyAdminReportApi
 } from '../utils/electionApi';
 
@@ -37,6 +45,24 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [reviewPuId, setReviewPuId] = useState('');
   const [reviewModalError, setReviewModalError] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [editTargetAgent, setEditTargetAgent] = useState<PollingUnitAgentLink | null>(null);
+  const [editAgentName, setEditAgentName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editPartyName, setEditPartyName] = useState('APC');
+  const [editDesignation, setEditDesignation] = useState('Polling Unit Agent');
+  const [editStatus, setEditStatus] = useState<'PENDING' | 'ACTIVE' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED' | 'SUSPENDED'>('PENDING');
+  const [editLocation, setEditLocation] = useState<ConstituencyLocationValue>({
+    lgaId: '',
+    localGovernment: '',
+    wardId: '',
+    ward: '',
+    pollingUnitId: '',
+    pollingUnitName: '',
+    pollingUnitCode: '',
+  });
+  const [editModalError, setEditModalError] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
   const [busyAgentKey, setBusyAgentKey] = useState<string | null>(null);
 
   const [showCollationDocket, setShowCollationDocket] = useState(false);
@@ -207,36 +233,113 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
     [overviewSnapshot]
   );
 
+  const resolveAgentLocationState = useCallback(
+    (agent: PollingUnitAgentLink) => {
+      const effectiveLgas = overviewSnapshot?.master?.lgas?.length
+        ? overviewSnapshot.master.lgas
+        : OFFICIAL_LGAS_CATALOG;
+      const effectiveWards = overviewSnapshot?.master?.wards?.length
+        ? overviewSnapshot.master.wards
+        : OFFICIAL_WARDS_CATALOG;
+      const assignments = (overviewSnapshot?.master?.agentAssignments || []).filter(
+        (a) => a.agentId === agent.id
+      );
+      const existingAssignment =
+        assignments.find((a) => a.status === 'ACTIVE') ||
+        assignments.find((a) => a.status === 'REVOKED') ||
+        assignments[0];
+
+      const agentWardInput = agent.ward || agent.wardName || '';
+      const canonicalWardRes = resolveCanonicalWard(
+        {
+          localGovernment: agent.localGovernment || '',
+          ward: agentWardInput,
+        },
+        effectiveLgas,
+        effectiveWards
+      );
+      const canonicalLgaRes = canonicalWardRes.ok
+        ? { ok: true as const, lga: canonicalWardRes.lga }
+        : resolveCanonicalLga({ localGovernment: agent.localGovernment || '' }, effectiveLgas);
+
+      const matchedPu =
+        (existingAssignment?.pollingUnitId
+          ? availablePollingUnits.find((pu) => pu.id === existingAssignment.pollingUnitId)
+          : undefined) ||
+        availablePollingUnits.find(
+          (pu) =>
+            (agent.pollingUnitCode &&
+              normalizeLocationText(pu.code) === normalizeLocationText(agent.pollingUnitCode)) ||
+            (canonicalWardRes.ok &&
+              pu.lgaId === canonicalWardRes.lga.id &&
+              pu.wardId === canonicalWardRes.ward.id &&
+              normalizeLocationText(pu.name) === normalizeLocationText(agent.pollingUnitName))
+        );
+
+      return {
+        matchedPu,
+        lgaId: matchedPu?.lgaId || (canonicalLgaRes.ok ? canonicalLgaRes.lga.id : ''),
+        localGovernment:
+          matchedPu?.lgaName ||
+          (canonicalLgaRes.ok ? canonicalLgaRes.lga.name : agent.localGovernment || ''),
+        wardId: matchedPu?.wardId || (canonicalWardRes.ok ? canonicalWardRes.ward.id : ''),
+        ward:
+          matchedPu?.wardName ||
+          (canonicalWardRes.ok ? canonicalWardRes.ward.name : agentWardInput),
+        pollingUnitId: matchedPu?.id || '',
+        pollingUnitName: matchedPu?.name || agent.pollingUnitName || '',
+        pollingUnitCode: matchedPu?.code || agent.pollingUnitCode || '',
+      };
+    },
+    [availablePollingUnits, overviewSnapshot]
+  );
+
   const openReviewModal = (
     agent: PollingUnitAgentLink,
     initialDecision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE'
   ) => {
-    const existingAssignment = (overviewSnapshot?.master?.agentAssignments || []).find(
-      (a) => a.agentId === agent.id && a.status === 'ACTIVE'
-    );
-    const matchedPu =
-      (existingAssignment?.pollingUnitId
-        ? availablePollingUnits.find((pu) => pu.id === existingAssignment.pollingUnitId)
-        : undefined) ||
-      availablePollingUnits.find(
-        (pu) =>
-          (agent.pollingUnitCode && pu.code.trim().toLowerCase() === agent.pollingUnitCode.trim().toLowerCase()) ||
-          (pu.lgaName.trim().toLowerCase() === (agent.localGovernment || '').trim().toLowerCase() &&
-            pu.wardName.trim().toLowerCase() === (agent.ward || agent.wardName || '').trim().toLowerCase() &&
-            pu.name.trim().toLowerCase() === (agent.pollingUnitName || '').trim().toLowerCase())
-      );
-
+    const loc = resolveAgentLocationState(agent);
     setReviewTargetAgent(agent);
     setReviewDecision(initialDecision);
     setReviewNotes(agent.approvalNotes || '');
-    setReviewLgaId(matchedPu?.lgaId || '');
-    setReviewLga(matchedPu?.lgaName || agent.localGovernment || '');
-    setReviewWardId(matchedPu?.wardId || '');
-    setReviewWard(matchedPu?.wardName || agent.ward || agent.wardName || '');
-    setReviewPuName(matchedPu?.name || agent.pollingUnitName || '');
-    setReviewPuCode(matchedPu?.code || agent.pollingUnitCode || '');
-    setReviewPuId(matchedPu?.id || '');
+    setReviewLgaId(loc.lgaId);
+    setReviewLga(loc.localGovernment);
+    setReviewWardId(loc.wardId);
+    setReviewWard(loc.ward);
+    setReviewPuName(loc.pollingUnitName);
+    setReviewPuCode(loc.pollingUnitCode);
+    setReviewPuId(loc.pollingUnitId);
     setReviewModalError('');
+  };
+
+  const openEditModal = (agent: PollingUnitAgentLink) => {
+    const loc = resolveAgentLocationState(agent);
+    const normalizedStatus = (agent.status || 'PENDING').toUpperCase();
+    const validStatus = (
+      ['PENDING', 'ACTIVE', 'SUBMITTED', 'VERIFIED', 'REJECTED', 'REVOKED', 'SUSPENDED'].includes(
+        normalizedStatus
+      )
+        ? normalizedStatus
+        : 'PENDING'
+    ) as 'PENDING' | 'ACTIVE' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED' | 'SUSPENDED';
+
+    setEditTargetAgent(agent);
+    setEditAgentName(agent.fullName || agent.agentName || '');
+    setEditPhone(agent.phone || '');
+    setEditEmail(agent.email || '');
+    setEditPartyName(agent.partyName || 'APC');
+    setEditDesignation(agent.designation || 'Polling Unit Agent');
+    setEditStatus(validStatus);
+    setEditLocation({
+      lgaId: loc.lgaId,
+      localGovernment: loc.localGovernment,
+      wardId: loc.wardId,
+      ward: loc.ward,
+      pollingUnitId: loc.pollingUnitId,
+      pollingUnitName: loc.pollingUnitName,
+      pollingUnitCode: loc.pollingUnitCode,
+    });
+    setEditModalError('');
   };
 
   const handleSubmitAgentReview = async (e: React.FormEvent) => {
@@ -249,7 +352,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
       const updated = await reviewAdminAgentApplicationApi(reviewTargetAgent.id, {
         decision: reviewDecision,
         notes: reviewNotes.trim(),
+        lgaId: reviewLgaId.trim() || undefined,
         localGovernment: reviewLga.trim() || undefined,
+        wardId: reviewWardId.trim() || undefined,
         ward: reviewWard.trim() || undefined,
         pollingUnitName: reviewPuName.trim() || undefined,
         pollingUnitCode: reviewPuCode.trim(),
@@ -271,15 +376,74 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
     }
   };
 
+  const handleSubmitEditAgent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTargetAgent || savingEdit) return;
+    setSavingEdit(true);
+    setEditModalError('');
+    setActionBanner(null);
+    try {
+      const updated = await updateAdminAgentApi(editTargetAgent.id, {
+        agentName: editAgentName.trim(),
+        phone: editPhone.trim(),
+        email: editEmail.trim() || undefined,
+        partyName: editPartyName.trim() || undefined,
+        designation: editDesignation.trim() || undefined,
+        status: editStatus,
+        lgaId: editLocation.lgaId.trim() || undefined,
+        localGovernment: editLocation.localGovernment.trim() || undefined,
+        wardId: editLocation.wardId.trim() || undefined,
+        ward: editLocation.ward.trim() || undefined,
+        pollingUnitId: editLocation.pollingUnitId.trim() || undefined,
+        pollingUnitName: editLocation.pollingUnitName.trim() || undefined,
+        pollingUnitCode: editLocation.pollingUnitCode.trim(),
+      });
+      setAgents(prev => prev.map(a => (a.id === updated.id ? updated : a)));
+      setActionBanner({
+        type: 'success',
+        text: `Profile & assignment updated for ${updated.fullName || updated.agentName} (${updated.localGovernment} / ${updated.ward || updated.wardName}).`,
+      });
+      setEditTargetAgent(null);
+      void syncFromServer(false);
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to save agent profile changes.';
+      setEditModalError(msg);
+      setActionBanner({ type: 'error', text: msg });
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const handleQuickReviewAction = async (
     agent: PollingUnitAgentLink,
     decision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE'
   ) => {
     if (busyAgentKey) return;
+    if (decision === 'REACTIVATE') {
+      const loc = resolveAgentLocationState(agent);
+      if (!loc.pollingUnitId) {
+        openReviewModal(agent, 'REACTIVATE');
+        setReviewModalError('Select a verified official polling unit from the database to reactivate this agent.');
+        return;
+      }
+    }
     setBusyAgentKey(`${agent.id}:${decision}`);
     setActionBanner(null);
     try {
-      const updated = await reviewAdminAgentApplicationApi(agent.id, { decision });
+      const loc = decision === 'REACTIVATE' ? resolveAgentLocationState(agent) : null;
+      const updated = await reviewAdminAgentApplicationApi(
+        agent.id,
+        loc?.pollingUnitId
+          ? {
+              decision,
+              pollingUnitId: loc.pollingUnitId,
+              lgaId: loc.lgaId || undefined,
+              localGovernment: loc.localGovernment || undefined,
+              wardId: loc.wardId || undefined,
+              ward: loc.ward || undefined,
+            }
+          : { decision }
+      );
       setAgents(prev => prev.map(a => (a.id === updated.id ? updated : a)));
       setActionBanner({
         type: 'success',
@@ -684,8 +848,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
 
       {/* Admin Agent Application Review Modal */}
       {reviewTargetAgent && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-5 shadow-2xl border border-[#C6A15B]">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-5 shadow-2xl border border-[#C6A15B] my-8 max-h-[92vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-stone-100 pb-3">
               <div>
                 <h4 className="font-bold text-[#103C2E] text-base uppercase flex items-center gap-2">
@@ -728,7 +892,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                   wards={overviewSnapshot?.master?.wards}
                   pollingUnits={availablePollingUnits}
                   mode="admin-assign"
-                  required={reviewDecision === 'APPROVE'}
+                  required={reviewDecision === 'APPROVE' || reviewDecision === 'REACTIVATE'}
                   value={{
                     lgaId: reviewLgaId,
                     localGovernment: reviewLga,
@@ -782,6 +946,157 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                 >
                   {submittingReview && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4AF37]" />}
                   <span>{submittingReview ? 'Saving...' : 'Save Decision'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin Edit Agent Profile & Reassignment Modal */}
+      {editTargetAgent && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 space-y-5 shadow-2xl border border-[#C6A15B] my-8 max-h-[92vh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-stone-100 pb-3">
+              <div>
+                <h4 className="font-bold text-[#103C2E] text-base uppercase flex items-center gap-2">
+                  <Edit3 className="w-4 h-4 text-[#C6A15B]" />
+                  <span>Edit Agent Profile &amp; Assignment</span>
+                </h4>
+                <span className="text-[11px] text-stone-500">
+                  {editTargetAgent.fullName || editTargetAgent.agentName}
+                  {editTargetAgent.username ? ` (@${editTargetAgent.username})` : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditTargetAgent(null)}
+                className="text-stone-400 hover:text-stone-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmitEditAgent} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editAgentName}
+                    onChange={(e) => setEditAgentName(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Phone Number</label>
+                  <input
+                    type="tel"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Email Address</label>
+                  <input
+                    type="email"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Party</label>
+                  <input
+                    type="text"
+                    value={editPartyName}
+                    onChange={(e) => setEditPartyName(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-[#103C2E] block mb-1 uppercase">Account Status *</label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => {
+                      setEditStatus(
+                        e.target.value as
+                          | 'PENDING'
+                          | 'ACTIVE'
+                          | 'SUBMITTED'
+                          | 'VERIFIED'
+                          | 'REJECTED'
+                          | 'REVOKED'
+                          | 'SUSPENDED'
+                      );
+                      setEditModalError('');
+                    }}
+                    className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-bold text-[#103C2E]"
+                  >
+                    <option value="PENDING">PENDING</option>
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="SUBMITTED">SUBMITTED</option>
+                    <option value="VERIFIED">VERIFIED</option>
+                    <option value="REJECTED">REJECTED</option>
+                    <option value="SUSPENDED">SUSPENDED</option>
+                    <option value="REVOKED">REVOKED</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-[#103C2E] block mb-1 uppercase">Designation</label>
+                <select
+                  value={editDesignation}
+                  onChange={(e) => setEditDesignation(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                >
+                  <option value="Polling Unit Agent">Polling Unit Agent</option>
+                  <option value="Ward Collation Agent">Ward Collation Agent</option>
+                  <option value="LGA Situation Room Coordinator">LGA Situation Room Coordinator</option>
+                </select>
+              </div>
+
+              <ConstituencyLocationSelector
+                lgas={overviewSnapshot?.master?.lgas}
+                wards={overviewSnapshot?.master?.wards}
+                pollingUnits={availablePollingUnits}
+                mode="admin-assign"
+                required={editStatus === 'ACTIVE' || editStatus === 'VERIFIED' || editStatus === 'SUBMITTED'}
+                value={editLocation}
+                onChange={(next) => {
+                  setEditLocation(next);
+                  setEditModalError('');
+                }}
+              />
+
+              {editModalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] leading-relaxed flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-700" />
+                  <span>{editModalError}</span>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={savingEdit}
+                  onClick={() => setEditTargetAgent(null)}
+                  className="bg-stone-100 hover:bg-stone-200 disabled:opacity-50 text-stone-700 px-4 py-2.5 rounded-xl font-bold uppercase cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white px-5 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  {savingEdit && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4AF37]" />}
+                  <span>{savingEdit ? 'Saving...' : 'Save Changes'}</span>
                 </button>
               </div>
             </form>
@@ -911,6 +1226,15 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                           >
                             <UserCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
                             <span>{isPending ? 'Review' : 'Edit PU'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(busyAgentKey)}
+                            onClick={() => openEditModal(ag)}
+                            className="p-1.5 rounded-lg text-[#103C2E] hover:bg-stone-100 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                            title="Edit Agent Profile & Status"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
                           </button>
                           {isBlocked ? (
                             <button

@@ -754,8 +754,11 @@ export const agentSelfRegisterSchema = z
       .optional()
       .default('')
       .refine((val) => !val || phoneRegex.test(val), 'Please enter a valid contact phone number.'),
+    lgaId: cleanText(120).optional(),
     localGovernment: z.string().trim().min(2, 'Local Government Area is required.').max(120),
+    wardId: cleanText(120).optional(),
     ward: z.string().trim().min(2, 'Ward is required.').max(120),
+    pollingUnitId: cleanText(120).optional(),
     pollingUnitName: z.string().trim().min(2, 'Polling Unit is required.').max(160),
     pollingUnitCode: z.string().trim().max(40).optional().default(''),
     partyName: z.string().trim().max(40).optional().default('APC'),
@@ -875,7 +878,9 @@ export function normalizeCardVerificationStatusStrict(
 export const adminReviewAgentApplicationSchema = z.object({
   decision: z.enum(['APPROVE', 'REJECT', 'SUSPEND', 'REACTIVATE']),
   notes: cleanText(1000).optional().default(''),
+  lgaId: cleanText(120).optional(),
   localGovernment: cleanText(120).optional(),
+  wardId: cleanText(120).optional(),
   ward: cleanText(120).optional(),
   pollingUnitName: cleanText(160).optional(),
   pollingUnitCode: cleanText(40).optional(),
@@ -888,7 +893,9 @@ export const adminUpdateAgentSchema = z.object({
   phone: cleanText(32).optional(),
   email: cleanText(120).optional(),
   partyName: cleanText(40).optional(),
+  lgaId: cleanText(120).optional(),
   localGovernment: cleanText(120).optional(),
+  wardId: cleanText(120).optional(),
   ward: cleanText(120).optional(),
   pollingUnitName: cleanText(160).optional(),
   pollingUnitCode: cleanText(40).optional(),

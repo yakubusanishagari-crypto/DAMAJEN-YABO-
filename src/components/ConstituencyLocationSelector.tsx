@@ -33,48 +33,16 @@ interface SearchableSelectProps {
   onClear?: () => void;
 }
 
-export const OFFICIAL_LGAS_FALLBACK: LgaRecord[] = [
-  { id: 'lga-yabo', state: 'Sokoto', name: 'Yabo', code: '01/05', status: 'ACTIVE' },
-  { id: 'lga-shagari', state: 'Sokoto', name: 'Shagari', code: '01/06', status: 'ACTIVE' }
-];
+import {
+  OFFICIAL_LGAS_CATALOG,
+  OFFICIAL_WARDS_CATALOG,
+  normalizeLocationText,
+  resolveCanonicalLga,
+  resolveCanonicalWard,
+} from '../../shared/constituency.ts';
 
-export const OFFICIAL_WARDS_FALLBACK: WardRecord[] = [
-  // Yabo LGA — 10 official wards
-  { id: 'ward-yabo-1', lgaId: 'lga-yabo', lgaName: 'Yabo', name: 'Yabo Central Ward', code: '01/05/01', status: 'ACTIVE' },
-  { id: 'ward-yabo-2', lgaId: 'lga-yabo', lgaName: 'Yabo', name: 'Kuchi Ward', code: '01/05/02', status: 'ACTIVE' },
-  { id: 'ward-yabo-3', lgaId: 'lga-yabo', lgaName: 'Yabo', name: 'Kilgori Ward', code: '01/05/03', status: 'ACTIVE' },
-  { id: 'ward-yabo-4', lgaId: 'lga-yabo', lgaName: 'Yabo', name: 'Bingaje Ward', code: '01/05/04', status: 'ACTIVE' },
-  { id: 'ward-yabo-5', lgaId: 'lga-yabo', lgaName: 'Yabo', name: 'Birnin Ruwa Ward', code: '01/05/05', status: 'ACTIVE' },
-  { id: 'ward-yabo-6', lgaId: 'lga-yabo', lgaName: 'Yabo', name: 'Fakka Ward', code: '01/05/06', status: 'ACTIVE' },
-  { id: 'ward-yabo-7', lgaId: 'lga-yabo', lgaName: 'Yabo', name: 'Ruggar Iya Ward', code: '01/05/07', status: 'ACTIVE' },
-  { id: 'ward-yabo-8', lgaId: 'lga-yabo', lgaName: 'Yabo', name: 'Toranka Ward', code: '01/05/08', status: 'ACTIVE' },
-  { id: 'ward-yabo-9', lgaId: 'lga-yabo', lgaName: 'Yabo', name: 'Bakale Ward', code: '01/05/09', status: 'ACTIVE' },
-  { id: 'ward-yabo-10', lgaId: 'lga-yabo', lgaName: 'Yabo', name: 'Muza Ward', code: '01/05/10', status: 'ACTIVE' },
-  // Shagari LGA — 12 official wards
-  { id: 'ward-shagari-1', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Shagari South Ward', code: '01/06/01', status: 'ACTIVE' },
-  { id: 'ward-shagari-2', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Shagari North Ward', code: '01/06/02', status: 'ACTIVE' },
-  { id: 'ward-shagari-3', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Dandin Mahe Ward', code: '01/06/03', status: 'ACTIVE' },
-  { id: 'ward-shagari-4', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Gangam Ward', code: '01/06/04', status: 'ACTIVE' },
-  { id: 'ward-shagari-5', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Horo Birni Ward', code: '01/06/05', status: 'ACTIVE' },
-  { id: 'ward-shagari-6', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Jaredi Ward', code: '01/06/06', status: 'ACTIVE' },
-  { id: 'ward-shagari-7', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Kajiji Ward', code: '01/06/07', status: 'ACTIVE' },
-  { id: 'ward-shagari-8', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Kambama Ward', code: '01/06/08', status: 'ACTIVE' },
-  { id: 'ward-shagari-9', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Lambara Ward', code: '01/06/09', status: 'ACTIVE' },
-  { id: 'ward-shagari-10', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Mandera Ward', code: '01/06/10', status: 'ACTIVE' },
-  { id: 'ward-shagari-11', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Sanyinna Ward', code: '01/06/11', status: 'ACTIVE' },
-  { id: 'ward-shagari-12', lgaId: 'lga-shagari', lgaName: 'Shagari', name: 'Shalla Ward', code: '01/06/12', status: 'ACTIVE' }
-];
-
-function normalizeName(input: string | undefined | null): string {
-  return (input || '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
-}
-
-function normalizeWardKey(input: string | undefined | null): string {
-  return normalizeName(input).replace(/\s+ward$/, '');
-}
+export const OFFICIAL_LGAS_FALLBACK: LgaRecord[] = OFFICIAL_LGAS_CATALOG;
+export const OFFICIAL_WARDS_FALLBACK: WardRecord[] = OFFICIAL_WARDS_CATALOG;
 
 const SearchableSelect: React.FC<SearchableSelectProps> = ({
   id,
@@ -292,12 +260,19 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
   );
 
   const selectedLga = useMemo(() => {
+    const resolved = resolveCanonicalLga(
+      { lgaId: value.lgaId, localGovernment: value.localGovernment },
+      effectiveLgas
+    );
+    if (resolved.ok) return resolved.lga;
     if (value.lgaId) {
       const byId = effectiveLgas.find((l) => l.id === value.lgaId);
       if (byId) return byId;
     }
     if (value.localGovernment) {
-      return effectiveLgas.find((l) => normalizeName(l.name) === normalizeName(value.localGovernment));
+      return effectiveLgas.find(
+        (l) => normalizeLocationText(l.name) === normalizeLocationText(value.localGovernment)
+      );
     }
     return undefined;
   }, [effectiveLgas, value.lgaId, value.localGovernment]);
@@ -307,37 +282,39 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
     return effectiveWards.filter(
       (w) =>
         w.lgaId === selectedLga.id ||
-        normalizeName(w.lgaName) === normalizeName(selectedLga.name)
+        (!w.lgaId && normalizeLocationText(w.lgaName) === normalizeLocationText(selectedLga.name))
     );
   }, [effectiveWards, selectedLga]);
 
   const selectedWard = useMemo(() => {
     if (!selectedLga) return undefined;
+    const resolved = resolveCanonicalWard(
+      {
+        lgaId: selectedLga.id,
+        localGovernment: selectedLga.name,
+        wardId: value.wardId,
+        ward: value.ward,
+      },
+      effectiveLgas,
+      effectiveWards
+    );
+    if (resolved.ok) return resolved.ward;
     if (value.wardId) {
-      const byId = filteredWards.find((w) => w.id === value.wardId);
-      if (byId) return byId;
-    }
-    if (value.ward) {
-      return filteredWards.find(
-        (w) =>
-          normalizeName(w.name) === normalizeName(value.ward) ||
-          normalizeWardKey(w.name) === normalizeWardKey(value.ward)
-      );
+      return filteredWards.find((w) => w.id === value.wardId);
     }
     return undefined;
-  }, [filteredWards, selectedLga, value.wardId, value.ward]);
+  }, [effectiveLgas, effectiveWards, filteredWards, selectedLga, value.wardId, value.ward]);
 
   const filteredPollingUnits = useMemo(() => {
     if (!selectedLga || !selectedWard) return [];
     return pollingUnits.filter((pu) => {
-      const lgaMatches =
-        pu.lgaId === selectedLga.id ||
-        normalizeName(pu.lgaName) === normalizeName(selectedLga.name);
+      const lgaMatches = pu.lgaId
+        ? pu.lgaId === selectedLga.id
+        : normalizeLocationText(pu.lgaName) === normalizeLocationText(selectedLga.name);
       if (!lgaMatches) return false;
-      const wardMatches =
-        pu.wardId === selectedWard.id ||
-        normalizeName(pu.wardName) === normalizeName(selectedWard.name) ||
-        normalizeWardKey(pu.wardName) === normalizeWardKey(selectedWard.name);
+      const wardMatches = pu.wardId
+        ? pu.wardId === selectedWard.id
+        : normalizeLocationText(pu.wardName) === normalizeLocationText(selectedWard.name);
       return wardMatches;
     });
   }, [pollingUnits, selectedLga, selectedWard]);

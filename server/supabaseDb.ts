@@ -627,6 +627,18 @@ export function mapAgentToRow(
     validatedIdCardStatus = idCardCheck.value;
   }
 
+  const cleanLga = cleanText(a.localGovernment);
+  const cleanWard = cleanText(a.ward || a.wardName);
+  if (!cleanLga || !cleanWard) {
+    throw new SupabaseOperationError({
+      table: 'polling_unit_agents',
+      operation: 'UPSERT',
+      status: 400,
+      code: 'INVALID_AGENT_LOCATION',
+      pgMessage: `Agent "${a.id}" is missing required Local Government Area or Ward. Refusing to default location silently.`,
+    });
+  }
+
   return {
     id: a.id,
     election_id: safeElecId,
@@ -638,10 +650,10 @@ export function mapAgentToRow(
     phone: cleanText(a.phone),
     email: emailTrimmed,
     auth_login_email: authLoginEmail,
-    local_government: cleanText(a.localGovernment, 'Yabo'),
-    ward: cleanText(a.ward, 'Yabo Central Ward'),
+    local_government: cleanLga,
+    ward: cleanWard,
     polling_unit_name: cleanText(a.pollingUnitName, 'Polling Unit'),
-    polling_unit_code: cleanText(a.pollingUnitCode, a.id),
+    polling_unit_code: cleanText(a.pollingUnitCode),
     unique_token: cleanText(a.uniqueToken, a.id),
     party_name: cleanText(a.partyName, 'APC'),
     designation: cleanText(a.designation, 'Polling Unit Agent'),
@@ -736,6 +748,17 @@ export function mapIdCardToRow(c: AgentIdCardRecord): Record<string, unknown> {
       pgMessage: statusCheck.error,
     });
   }
+  const cleanLga = cleanText(c.localGovernment);
+  const cleanWard = cleanText(c.ward);
+  if (!cleanLga || !cleanWard) {
+    throw new SupabaseOperationError({
+      table: 'agent_id_cards',
+      operation: 'UPSERT',
+      status: 400,
+      code: 'INVALID_ID_CARD_LOCATION',
+      pgMessage: `ID Card "${c.id}" is missing required Local Government Area or Ward. Refusing to default location silently.`,
+    });
+  }
   return {
     id: c.id,
     agent_id: c.agentId,
@@ -745,10 +768,10 @@ export function mapIdCardToRow(c: AgentIdCardRecord): Record<string, unknown> {
     phone: cleanText(c.phone),
     party_name: cleanText(c.partyName, 'APC'),
     designation: cleanText(c.designation, 'Polling Unit Agent'),
-    local_government: cleanText(c.localGovernment, 'Yabo'),
-    ward: cleanText(c.ward, 'Yabo Central Ward'),
+    local_government: cleanLga,
+    ward: cleanWard,
     polling_unit_name: cleanText(c.pollingUnitName, 'Polling Unit'),
-    polling_unit_code: cleanText(c.pollingUnitCode, c.agentId),
+    polling_unit_code: cleanText(c.pollingUnitCode),
     passport_photo_url: cleanText(c.passportPhotoUrl),
     verification_status: statusCheck.value,
     issue_date: coerceIsoDate(c.issueDate, 0),
@@ -771,14 +794,25 @@ export function mapIdCardToVerificationRow(c: AgentIdCardRecord): Record<string,
       pgMessage: statusCheck.error,
     });
   }
+  const cleanLga = cleanText(c.localGovernment);
+  const cleanWard = cleanText(c.ward);
+  if (!cleanLga || !cleanWard) {
+    throw new SupabaseOperationError({
+      table: 'agent_card_verifications',
+      operation: 'UPSERT',
+      status: 400,
+      code: 'INVALID_ID_CARD_LOCATION',
+      pgMessage: `ID Card verification "${c.cardNumber}" is missing required Local Government Area or Ward.`,
+    });
+  }
   return {
     token: c.qrVerificationToken,
     card_number: c.cardNumber,
     agent_display_name: cleanText(c.fullName, 'Agent'),
     party_name: cleanText(c.partyName, 'APC'),
     designation: cleanText(c.designation, 'Polling Unit Agent'),
-    local_government: cleanText(c.localGovernment, 'Yabo'),
-    ward: cleanText(c.ward, 'Yabo Central Ward'),
+    local_government: cleanLga,
+    ward: cleanWard,
     polling_unit_name: cleanText(c.pollingUnitName, 'Polling Unit'),
     verification_status: statusCheck.value,
     issue_date: coerceIsoDate(c.issueDate, 0),

@@ -208,8 +208,11 @@ export async function registerAgentApi(payload: {
   email: string;
   gender?: 'Male' | 'Female' | 'Other';
   phone?: string;
+  lgaId?: string;
   localGovernment: string;
+  wardId?: string;
   ward: string;
+  pollingUnitId?: string;
   pollingUnitName: string;
   pollingUnitCode?: string;
   partyName?: string;
@@ -631,7 +634,9 @@ export async function reviewAdminAgentApplicationApi(
   payload: {
     decision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE';
     notes?: string;
+    lgaId?: string;
     localGovernment?: string;
+    wardId?: string;
     ward?: string;
     pollingUnitName?: string;
     pollingUnitCode?: string;
@@ -663,6 +668,8 @@ export async function updateAdminAgentApi(
       | 'status'
     >
   > & {
+    lgaId?: string;
+    wardId?: string;
     pollingUnitId?: string;
     electionId?: string;
   }
