@@ -368,6 +368,9 @@ export interface PollingUnitRecord {
   name: string;
   code: string;
   status?: string;
+  registeredVoters?: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 

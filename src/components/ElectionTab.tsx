@@ -266,15 +266,21 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
         (existingAssignment?.pollingUnitId
           ? availablePollingUnits.find((pu) => pu.id === existingAssignment.pollingUnitId)
           : undefined) ||
-        availablePollingUnits.find(
-          (pu) =>
-            (agent.pollingUnitCode &&
-              normalizeLocationText(pu.code) === normalizeLocationText(agent.pollingUnitCode)) ||
-            (canonicalWardRes.ok &&
-              pu.lgaId === canonicalWardRes.lga.id &&
-              pu.wardId === canonicalWardRes.ward.id &&
-              normalizeLocationText(pu.name) === normalizeLocationText(agent.pollingUnitName))
-        );
+        availablePollingUnits.find((pu) => {
+          if (canonicalWardRes.ok) {
+            if (pu.wardId !== canonicalWardRes.ward.id) return false;
+            if (pu.lgaId !== canonicalWardRes.lga.id) return false;
+          } else if (canonicalLgaRes.ok) {
+            if (pu.lgaId !== canonicalLgaRes.lga.id) return false;
+          }
+          if (agent.pollingUnitCode && normalizeLocationText(pu.code) === normalizeLocationText(agent.pollingUnitCode)) {
+            return true;
+          }
+          if (canonicalWardRes.ok && normalizeLocationText(pu.name) === normalizeLocationText(agent.pollingUnitName)) {
+            return true;
+          }
+          return false;
+        });
 
       return {
         matchedPu,
@@ -869,6 +875,32 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Applicant Submitted Registration Information */}
+            <div className="bg-stone-50 border border-stone-200 rounded-2xl p-3.5 text-xs space-y-1.5">
+              <span className="font-bold text-[#103C2E] uppercase text-[10px] tracking-wider block">
+                Applicant Submitted Registration
+              </span>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div>
+                  <span className="text-stone-500 text-[10px] block">Local Government:</span>
+                  <span className="font-bold text-stone-900">{reviewTargetAgent.localGovernment || 'None'}</span>
+                </div>
+                <div>
+                  <span className="text-stone-500 text-[10px] block">Ward:</span>
+                  <span className="font-bold text-stone-900">{reviewTargetAgent.ward || reviewTargetAgent.wardName || 'None'}</span>
+                </div>
+                <div>
+                  <span className="text-stone-500 text-[10px] block">Polling Unit:</span>
+                  <span className="font-bold text-stone-900">{reviewTargetAgent.pollingUnitName || 'None'}</span>
+                </div>
+                <div>
+                  <span className="text-stone-500 text-[10px] block">Polling Unit Code:</span>
+                  <span className="font-mono font-bold text-stone-900">{reviewTargetAgent.pollingUnitCode || 'None provided'}</span>
+                </div>
+              </div>
+            </div>
+
             <form onSubmit={handleSubmitAgentReview} className="space-y-4 text-xs">
               <div>
                 <label className="font-bold text-[#103C2E] block mb-1 uppercase">Decision</label>
@@ -1179,11 +1211,43 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                       <td className="p-3.5">
                         <strong className="text-[#103C2E] text-xs block">{ag.pollingUnitName}</strong>
                         <span className="text-stone-500 text-[11px] block">{ag.localGovernment} • {ag.ward || ag.wardName}</span>
-                        {ag.pollingUnitCode && (
+                        {ag.pollingUnitCode ? (
                           <span className="font-mono text-[10px] text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/60 inline-block mt-0.5 tabular-nums">
                             Code: {ag.pollingUnitCode}
                           </span>
+                        ) : (
+                          <span className="font-mono text-[10px] text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-300 inline-block mt-0.5">
+                            No PU Code
+                          </span>
                         )}
+                        {(() => {
+                          const activeAssign = (overviewSnapshot?.master?.agentAssignments || []).find(
+                            (a) => a.agentId === ag.id && a.status === 'ACTIVE'
+                          );
+                          const loc = resolveAgentLocationState(ag);
+                          const hasMismatch = !loc.matchedPu || !ag.pollingUnitCode;
+                          if (activeAssign) {
+                            return (
+                              <div className="mt-1">
+                                <span className="text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-300 font-mono inline-flex items-center gap-1">
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                                  <span>Assigned: {activeAssign.pollingUnitId}</span>
+                                </span>
+                              </div>
+                            );
+                          }
+                          if (hasMismatch && isPending) {
+                            return (
+                              <div className="mt-1">
+                                <span className="text-[10px] text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-300 font-medium inline-flex items-center gap-1">
+                                  <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+                                  <span>Mismatched location/code — needs review</span>
+                                </span>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
                       </td>
                       <td className="p-3.5 space-y-1.5">
                         <div>

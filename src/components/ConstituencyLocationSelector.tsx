@@ -37,6 +37,7 @@ import {
   OFFICIAL_LGAS_CATALOG,
   OFFICIAL_WARDS_CATALOG,
   normalizeLocationText,
+  normalizeWardKey,
   resolveCanonicalLga,
   resolveCanonicalWard,
 } from '../../shared/constituency.ts';
@@ -314,7 +315,7 @@ export const ConstituencyLocationSelector: React.FC<Props> = ({
       if (!lgaMatches) return false;
       const wardMatches = pu.wardId
         ? pu.wardId === selectedWard.id
-        : normalizeLocationText(pu.wardName) === normalizeLocationText(selectedWard.name);
+        : normalizeWardKey(pu.wardName) === normalizeWardKey(selectedWard.name);
       return wardMatches;
     });
   }, [pollingUnits, selectedLga, selectedWard]);

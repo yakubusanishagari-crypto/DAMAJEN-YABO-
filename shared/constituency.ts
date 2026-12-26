@@ -61,7 +61,11 @@ export function normalizeLocationText(value: string | undefined | null): string 
 }
 
 export function normalizeWardKey(value: string | undefined | null): string {
-  return normalizeLocationText(value).replace(/\s+ward$/, '').trim();
+  const norm = normalizeLocationText(value).replace(/['"`]/g, '').replace(/\s+ward$/, '').trim();
+  if (norm === 'torankawa') return 'toranka';
+  if (norm === 'birniruwa') return 'birnin ruwa';
+  if (norm === 'sanyinnawal') return 'sanyinna';
+  return norm;
 }
 
 export interface LgaLike {
