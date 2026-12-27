@@ -92,13 +92,29 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
      application.programCategory === 'Small Business Grant' ? '₦150,000 Direct Non-Refundable Business Working Capital Grant + MSME Financial Record Book' :
      'Constituency Vocational Starter Kit & Direct Financial Empowerment Grant');
 
+  const escapeHtml = (value: unknown): string =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const safeImageSrc = (rawUrl: string): string => {
+    const trimmed = (rawUrl || '').trim();
+    if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed)) return trimmed;
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    return '';
+  };
+
   const handleDownloadOffer = () => {
+    const safePassportSrc = safeImageSrc(resolvedPassportPhoto);
     const html = `
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Official_Offer_Letter_${application.referenceNumber}</title>
+  <title>Official_Offer_Letter_${escapeHtml(application.referenceNumber)}</title>
   <style>
     @page { size: A4 portrait; margin: 15mm; }
     body { font-family: 'Times New Roman', Times, serif; color: #103C2E; background: #fff; margin: 0; padding: 25px; line-height: 1.5; }
@@ -134,31 +150,31 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
 
   <div class="top-meta">
     <div>
-      <div><strong>OFFICIAL REF NO:</strong> <span style="font-family: monospace; font-size: 14px; color: #103C2E;">${application.referenceNumber}</span></div>
-      <div><strong>DATE OF ISSUANCE:</strong> ${application.date}</div>
-      <div><strong>SCHEME:</strong> ${application.programTitle}</div>
-      <div><strong>LGA / WARD:</strong> ${application.lga || 'Yabo/Shagari'} • ${application.wardOrTown}</div>
+      <div><strong>OFFICIAL REF NO:</strong> <span style="font-family: monospace; font-size: 14px; color: #103C2E;">${escapeHtml(application.referenceNumber)}</span></div>
+      <div><strong>DATE OF ISSUANCE:</strong> ${escapeHtml(application.date)}</div>
+      <div><strong>SCHEME:</strong> ${escapeHtml(application.programTitle)}</div>
+      <div><strong>LGA / WARD:</strong> ${escapeHtml(application.lga || 'Yabo/Shagari')} • ${escapeHtml(application.wardOrTown)}</div>
     </div>
     <div class="photo-frame">
-      ${resolvedPassportPhoto ? `<img src="${resolvedPassportPhoto}" alt="Applicant Photo" />` : '<div style="display:flex;height:100%;align-items:center;justify-content:center;font-size:10px;color:#888;">OFFICIAL BIOMETRIC PHOTO</div>'}
+      ${safePassportSrc ? `<img src="${escapeHtml(safePassportSrc)}" alt="Applicant Photo" />` : '<div style="display:flex;height:100%;align-items:center;justify-content:center;font-size:10px;color:#888;">OFFICIAL BIOMETRIC PHOTO</div>'}
     </div>
   </div>
 
   <div class="congrats-banner">
-    ★ CONGRATULATIONS! YOU HAVE BEEN OFFICIALLY SELECTED & APPROVED ★
+    CONGRATULATIONS — YOU HAVE BEEN OFFICIALLY SELECTED &amp; APPROVED
   </div>
 
   <p class="content-p">
-    <strong>Dear ${application.applicantName.toUpperCase()},</strong>
+    <strong>Dear ${escapeHtml((application.applicantName || '').toUpperCase())},</strong>
   </p>
 
   <p class="content-p">
-    On behalf of <strong>Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo)</strong>, Member representing Yabo/Shagari Federal Constituency in the House of Representatives, 10th National Assembly, we take immense pleasure in informing you that your application for the <strong>"${application.programTitle}"</strong> has successfully completed the rigorous screening and verification exercise and has been <strong>OFFICIALLY APPROVED</strong>.
+    On behalf of <strong>Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo)</strong>, Member representing Yabo/Shagari Federal Constituency in the House of Representatives, 10th National Assembly, we take immense pleasure in informing you that your application for the <strong>"${escapeHtml(application.programTitle)}"</strong> has successfully completed the rigorous screening and verification exercise and has been <strong>OFFICIALLY APPROVED</strong>.
   </p>
 
   <div class="package-box">
-    <div class="package-title">APPROVED EMPOWERMENT ALLOCATION & AWARD SPECIFICATION:</div>
-    <div class="package-item">${grantPackageDescription}</div>
+    <div class="package-title">APPROVED EMPOWERMENT ALLOCATION &amp; AWARD SPECIFICATION:</div>
+    <div class="package-item">${escapeHtml(grantPackageDescription)}</div>
   </div>
 
   <div class="instructions-box">
@@ -200,7 +216,7 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md overflow-y-auto print:p-0 print:bg-white print:static">
+    <div className="fixed inset-0 z-50 bg-stone-100 flex flex-col w-full h-full overflow-hidden print:p-0 print:bg-white print:static print:h-auto print:overflow-visible">
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
           body * {
@@ -226,20 +242,19 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
         }
       `}} />
 
-      <div className="bg-white w-full max-w-3xl rounded-3xl shadow-2xl overflow-hidden border-2 border-[#D4AF37] max-h-[92vh] flex flex-col my-auto print:max-h-none print:border-none print:shadow-none print:rounded-none">
-        
-        {/* Modal Top Bar */}
-        <div className="no-print bg-[#103C2E] text-white px-6 py-4 flex items-center justify-between border-b border-[#D4AF37]/50">
-          <div className="flex items-center gap-2">
-            <Award className="w-5 h-5 text-[#D4AF37]" />
-            <h3 className="font-['Manrope'] font-bold text-sm sm:text-base uppercase tracking-wider text-white">
+      {/* Full-Screen Top Bar */}
+      <div className="no-print shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#D4AF37]/50">
+        <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Award className="w-5 h-5 text-[#D4AF37] shrink-0" />
+            <h3 className="font-['Manrope'] font-bold text-sm sm:text-base uppercase tracking-wider text-white truncate">
               OFFICIAL CONGRATULATORY OFFER & AWARD CERTIFICATE
             </h3>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={handlePrint}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-sm uppercase tracking-wide transition"
+              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm uppercase tracking-wide transition min-h-[38px] whitespace-nowrap"
               title="Print Official Award Document"
             >
               <Printer className="w-4 h-4" />
@@ -247,7 +262,7 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
             </button>
             <button
               onClick={handleDownloadOffer}
-              className="bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer shadow-sm uppercase tracking-wide transition"
+              className="bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] text-xs font-bold px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm uppercase tracking-wide transition min-h-[38px] whitespace-nowrap"
               title="Download Standalone Document"
             >
               <Download className="w-4 h-4" />
@@ -262,9 +277,15 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Award Document View */}
-        <div className="p-6 sm:p-10 overflow-y-auto space-y-6 text-[#103C2E]" id="official-congrat-offer" ref={offerRef}>
+      {/* Scrollable Award Document Canvas */}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 print:p-0 print:overflow-visible">
+        <div
+          className="max-w-5xl mx-auto w-full bg-white rounded-2xl shadow-sm border-2 border-[#D4AF37]/70 p-6 sm:p-10 space-y-6 text-[#103C2E] print:rounded-none print:border-none print:shadow-none print:p-0"
+          id="official-congrat-offer"
+          ref={offerRef}
+        >
           
           {/* Official Letterhead Header */}
           <div className="text-center space-y-2 border-b-2 border-[#103C2E] pb-6 relative">
@@ -360,7 +381,7 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
             {/* Award Package Specifications */}
             <div className="bg-[#FAF8F2] border-2 border-[#C6A15B]/60 p-4 rounded-2xl space-y-1.5">
               <span className="text-[10px] font-black uppercase tracking-wider text-[#103C2E] block">
-                ★ CERTIFIED EMPOWERMENT GRANT / ALLOCATION PACKAGE:
+                CERTIFIED EMPOWERMENT GRANT / ALLOCATION PACKAGE:
               </span>
               <p className="font-extrabold text-sm sm:text-base text-[#09291F]">
                 {grantPackageDescription}
@@ -368,7 +389,7 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
             </div>
 
             {/* Instructions */}
-            <div className="bg-stone-50 border-l-4 border-[#103C2E] p-4 rounded-r-xl space-y-1.5 text-xs">
+            <div className="bg-stone-50 border border-stone-200 p-4 rounded-xl space-y-1.5 text-xs">
               <strong className="text-[#103C2E] uppercase font-bold block">
                 NEXT STEPS & INDUCTION PROTOCOL:
               </strong>
@@ -400,6 +421,37 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
               <span className="text-[10px] text-stone-600 block">Member, House of Representatives</span>
               <span className="text-[10px] text-[#8C6D2B] font-bold block">Yabo/Shagari Federal Constituency</span>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Full-Screen Bottom Action Bar */}
+      <div className="no-print shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
+        <div className="max-w-5xl mx-auto w-full flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-stone-600">
+            Beneficiary Ref: <strong className="font-mono text-[#103C2E]">{application.referenceNumber}</strong>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handlePrint}
+              className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shadow-sm uppercase tracking-wide min-h-[40px]"
+            >
+              <Printer className="w-4 h-4" />
+              <span>PRINT OFFER</span>
+            </button>
+            <button
+              onClick={handleDownloadOffer}
+              className="bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shadow-sm uppercase tracking-wide min-h-[40px]"
+            >
+              <Download className="w-4 h-4" />
+              <span>DOWNLOAD OFFER</span>
+            </button>
+            <button
+              onClick={onClose}
+              className="bg-stone-200 hover:bg-stone-300 text-stone-700 px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition uppercase tracking-wide min-h-[40px]"
+            >
+              CLOSE
+            </button>
           </div>
         </div>
       </div>

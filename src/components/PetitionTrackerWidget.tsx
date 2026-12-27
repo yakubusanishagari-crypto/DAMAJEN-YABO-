@@ -123,11 +123,11 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-8 py-10 space-y-8 animate-fadeIn">
       {/* Header Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-8 sm:p-12 shadow-2xl space-y-4 border border-emerald-500/30 text-center relative overflow-hidden">
-        <span className="inline-block text-xs font-extrabold uppercase tracking-widest text-emerald-200 bg-emerald-900/60 px-4 py-1.5 rounded-full border border-emerald-500/40">
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-6 sm:p-12 shadow-2xl space-y-4 border border-emerald-500/30 text-center relative overflow-hidden">
+        <span className="inline-block text-[11px] sm:text-xs font-extrabold uppercase tracking-widest text-emerald-200 bg-emerald-900/60 px-3 sm:px-4 py-1.5 rounded-full border border-emerald-500/40">
           Constituency Transparency & Tracking Desk
         </span>
-        <h1 className="text-3xl sm:text-5xl font-extrabold font-['Manrope'] text-white">
+        <h1 className="text-2xl sm:text-5xl font-extrabold font-['Manrope'] text-white leading-tight">
           PETITION & APPLICATION TICKET TRACKER
         </h1>
         <p className="text-stone-300 text-sm sm:text-base max-w-xl mx-auto leading-relaxed font-light">
@@ -193,11 +193,11 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
           <p className="text-xs text-stone-700">
             Your unique reference ticket code has been generated and logged into the constituency database:
           </p>
-          <div className="flex items-center justify-between bg-white p-3 rounded-xl border border-emerald-200 font-mono text-sm">
-            <strong className="text-[#103C2E] font-black">{justGeneratedRef}</strong>
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-emerald-200 font-mono text-sm">
+            <strong className="text-[#103C2E] font-black break-all min-w-0">{justGeneratedRef}</strong>
             <button
               onClick={() => handleCopyRef(justGeneratedRef)}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold uppercase cursor-pointer flex items-center gap-1.5"
+              className="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase cursor-pointer flex items-center gap-1.5 shrink-0"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied!' : 'Copy Code'}</span>
@@ -206,23 +206,41 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
         </div>
       )}
 
-      {/* Generate Ticket Modal */}
+      {/* Generate Ticket Full-Screen Form */}
       {showGenerateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-5 shadow-2xl border-2 border-[#103C2E]">
-            <div className="flex justify-between items-center border-b border-stone-100 pb-3">
-              <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-[#103C2E]" />
-                <h3 className="font-['Manrope'] font-extrabold text-[#103C2E] text-base uppercase">
-                  Generate New Petition / Service Ticket
-                </h3>
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          {/* Top Sticky Header */}
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-3xl mx-auto w-full flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <FileText className="w-5 h-5 text-[#C6A15B] shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#C6A15B] block">
+                    Constituency Liaison & Grievance Desk
+                  </span>
+                  <h3 className="font-['Manrope'] font-extrabold text-sm sm:text-lg uppercase truncate">
+                    Generate New Petition / Service Ticket
+                  </h3>
+                </div>
               </div>
-              <button onClick={() => setShowGenerateModal(false)} className="text-stone-400 hover:text-stone-700 cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setShowGenerateModal(false)}
+                className="bg-white/10 hover:bg-rose-700 text-white p-2 rounded-lg transition cursor-pointer shrink-0"
+                aria-label="Close Petition Form"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
+          </div>
 
-            <form onSubmit={handleGenerateTicket} className="space-y-4 text-xs">
+          {/* Scrollable Form Canvas */}
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+            <form
+              id="petition-ticket-form"
+              onSubmit={handleGenerateTicket}
+              className="max-w-3xl mx-auto w-full bg-white rounded-2xl border border-stone-200 shadow-sm p-6 sm:p-10 space-y-5 text-sm relative"
+            >
               <div className="absolute -left-[9999px] h-0 overflow-hidden" aria-hidden="true">
                 <input
                   type="text"
@@ -233,54 +251,54 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
                 />
               </div>
               {submitTicketError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
+                <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                   <span>{submitTicketError}</span>
                 </div>
               )}
-              <div className="space-y-1">
-                <label className="font-bold text-[#103C2E] uppercase">Your Full Name *</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#103C2E] uppercase block">Your Full Name *</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. Aliyu Dan-Yabo"
                   value={applicantName}
                   onChange={(e) => setApplicantName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium"
+                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl font-medium focus:outline-none focus:border-[#103C2E]"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-bold text-[#103C2E] uppercase">Phone Number *</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#103C2E] uppercase block">Phone Number *</label>
                   <input
                     type="tel"
                     required
                     placeholder="+234 803 000 0000"
                     value={applicantPhone}
                     onChange={(e) => setApplicantPhone(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium"
+                    className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl font-medium focus:outline-none focus:border-[#103C2E]"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-[#103C2E] uppercase">Ward / LGA *</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#103C2E] uppercase block">Ward / LGA *</label>
                   <input
                     type="text"
                     required
                     placeholder="e.g. Yabo Central Ward"
                     value={ward}
                     onChange={(e) => setWard(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium"
+                    className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl font-medium focus:outline-none focus:border-[#103C2E]"
                   />
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-[#103C2E] uppercase">Category *</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#103C2E] uppercase block">Category *</label>
                 <select
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium"
+                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl font-medium focus:outline-none focus:border-[#103C2E]"
                 >
                   <option value="Constituency Petition">Constituency Petition / Grievance</option>
                   <option value="Water Infrastructure Request">Water Infrastructure Request</option>
@@ -290,8 +308,8 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
                 </select>
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-[#103C2E] uppercase">Ticket / Petition Subject *</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#103C2E] uppercase block">Ticket / Petition Subject *</label>
                 <input
                   type="text"
                   required
@@ -300,41 +318,45 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
                   placeholder="e.g. Request for solar borehole repair in ward"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-bold"
+                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl font-bold focus:outline-none focus:border-[#103C2E]"
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-[#103C2E] uppercase">Detailed Description *</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#103C2E] uppercase block">Detailed Description *</label>
                 <textarea
-                  rows={3}
+                  rows={6}
                   required
                   minLength={10}
                   maxLength={5000}
                   placeholder="Provide details regarding your petition, request, or service ticket (min 10 chars)..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium"
+                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl font-medium focus:outline-none focus:border-[#103C2E]"
                 ></textarea>
               </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowGenerateModal(false)}
-                  className="bg-stone-100 hover:bg-stone-200 text-stone-700 px-4 py-2.5 rounded-xl font-bold uppercase cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingTicket}
-                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer"
-                >
-                  {submittingTicket ? 'Submitting...' : 'Generate Ticket & Reference'}
-                </button>
-              </div>
             </form>
+          </div>
+
+          {/* Sticky Bottom Action Bar */}
+          <div className="shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
+            <div className="max-w-3xl mx-auto w-full flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowGenerateModal(false)}
+                className="bg-stone-100 hover:bg-stone-200 text-stone-700 px-5 py-2.5 rounded-xl text-xs font-bold uppercase cursor-pointer min-h-[42px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="petition-ticket-form"
+                disabled={submittingTicket}
+                className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl text-xs font-bold uppercase shadow cursor-pointer min-h-[42px]"
+              >
+                {submittingTicket ? 'Submitting...' : 'Generate Ticket & Reference'}
+              </button>
+            </div>
           </div>
         </div>
       )}

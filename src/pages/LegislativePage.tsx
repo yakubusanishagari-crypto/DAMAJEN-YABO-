@@ -208,7 +208,7 @@ export const LegislativePage: React.FC<Props> = ({
                     record.status === 'Passed'
                       ? 'bg-emerald-50 text-emerald-900 border-emerald-200' 
                       : record.status === 'Pending'
-                      ? 'bg-amber-50 text-amber-900 border-amber-200 animate-pulse'
+                      ? 'bg-amber-50 text-amber-900 border-amber-200'
                       : 'bg-stone-50 text-stone-400 border-stone-200'
                   }`}>
                     <Clock className={`w-4 h-4 shrink-0 ${record.status === 'Passed' ? 'text-emerald-600' : record.status === 'Pending' ? 'text-amber-600' : 'text-stone-300'}`} />
@@ -236,37 +236,40 @@ export const LegislativePage: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Gazette Docket Modal */}
+      {/* Gazette Docket View — FULL SCREEN */}
       {activeGazette && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto animate-fadeIn">
-          <div className="bg-[#FAF9F5] w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-[#C6A15B]/40 max-h-[90vh] flex flex-col my-auto">
-            <div className="bg-[#103C2E] text-white p-6 flex items-center justify-between">
-              <div className="flex items-center gap-3">
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-full bg-[#C6A15B] text-[#09291F] flex items-center justify-center font-bold shrink-0">
                   <Landmark className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-lg font-bold font-['Manrope']">
+                <div className="min-w-0">
+                  <h3 className="text-base sm:text-lg font-bold font-['Manrope'] truncate">
                     {t('gazetteNotice', currentLang, translations)}
                   </h3>
-                  <p className="text-xs text-white/80">
+                  <p className="text-xs text-white/80 truncate">
                     {t('legPageBadge', currentLang, translations)} • House of Representatives
                   </p>
                 </div>
               </div>
-              <button 
-                onClick={() => setActiveGazette(null)} 
-                className="text-white/80 hover:text-white p-2 cursor-pointer"
+              <button
+                onClick={() => setActiveGazette(null)}
+                className="bg-rose-950/60 hover:bg-rose-900 text-rose-100 border border-rose-700/50 px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 text-xs font-bold shrink-0 min-h-[40px]"
                 aria-label="Close docket"
               >
-                <X className="w-6 h-6" />
+                <X className="w-5 h-5" />
+                <span className="hidden sm:inline uppercase">Close</span>
               </button>
             </div>
+          </div>
 
-            <div className="p-6 sm:p-8 overflow-y-auto space-y-6 text-stone-800">
-              <div className="p-4 bg-white rounded-xl border border-stone-200 space-y-2">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 text-stone-800">
+            <div className="max-w-4xl mx-auto w-full space-y-6">
+              <div className="p-6 bg-white rounded-2xl border border-stone-200 space-y-2">
                 <span className="text-xs font-bold text-[#C6A15B] uppercase tracking-wider">{getCategoryLabel(activeGazette.category)}</span>
-                <h4 className="font-bold text-lg text-[#103C2E] font-['Manrope']">{activeGazette.title}</h4>
+                <h4 className="font-bold text-xl sm:text-2xl text-[#103C2E] font-['Manrope']">{activeGazette.title}</h4>
                 <p className="text-xs text-stone-600">
                   {currentLang === 'ha' ? 'Mai Gabatarwa:' : currentLang === 'ar' ? 'النائب مقدم المشروع:' : 'Lead Sponsor:'} <strong>Hon. Umar Yusuf (Danmaje Yabo)</strong>
                 </p>
@@ -282,17 +285,17 @@ export const LegislativePage: React.FC<Props> = ({
                 <h5 className="font-bold text-sm text-[#103C2E]">
                   {currentLang === 'ha' ? 'Takaitaccen Bayani' : currentLang === 'ar' ? 'ملخص مشروع القانون' : 'Substantive Summary'}
                 </h5>
-                <p className="text-xs sm:text-sm text-stone-700 leading-relaxed bg-white p-4 rounded-xl border border-stone-200 font-light">
+                <p className="text-sm leading-relaxed text-stone-700 bg-white p-6 rounded-2xl border border-stone-200 font-light">
                   {activeGazette.description}
                 </p>
               </div>
 
-              <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-200 text-xs text-emerald-900 space-y-1">
+              <div className="bg-emerald-50 p-5 rounded-2xl border border-emerald-200 text-xs text-emerald-900 space-y-1">
                 <span className="font-bold flex items-center gap-1.5">
-                  <Shield className="w-4 h-4 text-emerald-700" /> 
+                  <Shield className="w-4 h-4 text-emerald-700" />
                   <span>{currentLang === 'ha' ? 'Tabbacin Dokar Majalisa' : currentLang === 'ar' ? 'حالة التوثيق الرسمي' : 'Public Verification Status'}</span>
                 </span>
-                <p className="font-light">
+                <p className="font-light leading-relaxed">
                   {currentLang === 'ha'
                     ? 'Wannan bayani ya dace da rubutaccen kundi na ayyukan Majalisar Tarayya. Ana iya neman cikakkun takardun daga ofisoshinmu.'
                     : currentLang === 'ar'
@@ -301,14 +304,16 @@ export const LegislativePage: React.FC<Props> = ({
                 </p>
               </div>
             </div>
+          </div>
 
-            <div className="bg-stone-100 p-4 border-t border-stone-200 flex flex-wrap justify-between items-center gap-3">
+          <div className="shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
+            <div className="max-w-4xl mx-auto w-full flex flex-wrap justify-between items-center gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 {activeGazette.documentUrl && (
                   <button
                     type="button"
                     onClick={() => void openPersistentDocument(activeGazette.documentUrl!, `${activeGazette.title}.pdf`, 'public')}
-                    className="bg-[#103C2E] hover:bg-[#09291F] text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow cursor-pointer uppercase tracking-wider"
+                    className="bg-[#103C2E] hover:bg-[#09291F] text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow cursor-pointer uppercase tracking-wider min-h-[42px]"
                   >
                     <ExternalLink className="w-4 h-4 text-[#D4AF37]" />
                     <span>OPEN GAZETTE DOCUMENT</span>
@@ -324,16 +329,16 @@ export const LegislativePage: React.FC<Props> = ({
                     a.click();
                     URL.revokeObjectURL(url);
                   }}
-                  className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow cursor-pointer uppercase tracking-wider"
+                  className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow cursor-pointer uppercase tracking-wider min-h-[42px]"
                 >
-                  <Download className="w-4 h-4" /> 
+                  <Download className="w-4 h-4" />
                   <span>{currentLang === 'ha' ? 'SAUKE TAKARDAR DOKA' : currentLang === 'ar' ? 'تحميل الوثيقة الرسمية' : 'DOWNLOAD OFFICIAL RECORD'}</span>
                 </button>
               </div>
 
               <button
                 onClick={() => setActiveGazette(null)}
-                className="bg-[#103C2E] text-white px-5 py-2 rounded-xl font-bold text-xs hover:bg-[#09291F] transition cursor-pointer ml-auto uppercase tracking-wider"
+                className="bg-[#103C2E] text-white px-5 py-2.5 rounded-xl font-bold text-xs hover:bg-[#09291F] transition cursor-pointer ml-auto uppercase tracking-wider min-h-[42px]"
               >
                 {t('closeBtn', currentLang, translations).toUpperCase()}
               </button>

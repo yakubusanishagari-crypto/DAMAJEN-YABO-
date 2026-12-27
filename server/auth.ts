@@ -141,7 +141,7 @@ interface PersistedAuthState {
 }
 
 const ENV_SESSION_SECRET = (process.env.SESSION_SECRET || process.env.JWT_SECRET || '').trim();
-let activeSessionSecret = ENV_SESSION_SECRET || 'danmaje-yabo-stable-serverless-secret-key-2026-production';
+let activeSessionSecret = ENV_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 function getEffectiveSessionSecret(): string {
   const envSec = (process.env.SESSION_SECRET || process.env.JWT_SECRET || '').trim();
@@ -1578,6 +1578,38 @@ class AuthEngine {
     this.state.users = this.state.users.filter(u => u.id !== targetId);
     this.saveState();
     this.enqueueSupabaseSync(deleteAdminUserFromSupabase(targetId));
+    this.logEvent(actor.email, actor.role, 'Revoked Administrator Account', 'WARNING', ip, `Deleted account ${target.email}.`);
+    return { ok: true, status: 200 };
+  }
+
+  public async deleteAdminUserAsync(
+    actor: AdminSession,
+    targetId: string,
+    ip: string
+  ): Promise<{ ok: boolean; status: number; error?: string }> {
+    const target = this.state.users.find(u => u.id === targetId);
+    if (!target) return { ok: false, status: 404, error: 'Administrator account not found.' };
+    if (this.getPrimaryAdmin().id === target.id || target.id === actor.userId) {
+      return { ok: false, status: 400, error: 'Cannot delete the primary Chief Administrator or your currently active account.' };
+    }
+
+    if (isSupabaseDbReady()) {
+      try {
+        await deleteAdminUserFromSupabase(targetId);
+      } catch (err: any) {
+        const statusCode =
+          typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+        return {
+          ok: false,
+          status: statusCode,
+          error: err instanceof Error ? err.message : 'Unable to delete administrator account from PostgreSQL.',
+        };
+      }
+    }
+
+    this.revokeUserSessions(target.id);
+    this.state.users = this.state.users.filter(u => u.id !== targetId);
+    this.saveState();
     this.logEvent(actor.email, actor.role, 'Revoked Administrator Account', 'WARNING', ip, `Deleted account ${target.email}.`);
     return { ok: true, status: 200 };
   }

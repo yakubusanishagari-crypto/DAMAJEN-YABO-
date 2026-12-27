@@ -21,10 +21,25 @@ import {
   setSessionCookie,
   clearSessionCookie,
   signMediaStreamToken,
+  signStatelessPayload,
   verifyMediaStreamToken,
+  verifyStatelessPayload,
   type AuthenticatedRequest,
   type AdminRole
 } from './auth.ts';
+import {
+  beginTotpSetupForUser,
+  confirmTotpSetupForUser,
+  disableTotpForUser,
+  getTotpStatusForUser,
+  refreshTotpStateFromSupabase,
+  verifyActiveTotpForUser,
+} from './totp.ts';
+import {
+  dispatchNotificationEvent,
+  getPublicNotificationConfig,
+  updateNotificationConfig,
+} from './notifications.ts';
 import {
   analyticsTrackSchema,
   applicationAdminUpdateSchema,
@@ -66,9 +81,11 @@ import { storageBackend } from './storageBackend.ts';
 import {
   abortChunkedUpload,
   appendUploadChunk,
+  cleanupExclusiveUploadIds,
   completeChunkedUpload,
   deleteStoredUpload,
   ensureVaultInitializedSync,
+  extractUploadIdFromUrl,
   initChunkedUpload,
   initializeAndRepairMediaVault,
   listStoredUploadsAsync,
@@ -82,10 +99,12 @@ import {
   createBackupSnapshotAsync,
   deleteBackupByIdAsync,
   ensureDailyBackup,
+  getLatestBackupIntegrityReport,
   getVerifiedBackupByIdAsync,
   listBackups,
   listBackupsAsync,
-  getVerifiedBackupById
+  getVerifiedBackupById,
+  verifyAllBackupsIntegrityAsync
 } from './backups.ts';
 import { electionStore, ensureElectionFreshFromSupabase, mountElectionRoutes } from './election.ts';
 import { runServerPersistenceDiagnostics } from './diagnostics.ts';
@@ -195,10 +214,21 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https' || process.env.NODE_ENV === 'production';
+    if (isHttps) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    if (req.path.startsWith('/api/admin') || req.path.startsWith('/api/agents')) {
+      res.setHeader('Cache-Control', 'no-store, private');
+      res.setHeader('Pragma', 'no-cache');
+    }
     next();
   });
   let supabaseHydrated = false;
@@ -218,7 +248,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           const timeoutPromise = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error('Supabase auth hydration timed out (10s)')), 10000);
+            timer = setTimeout(() => reject(new Error('Supabase auth hydration timed out (20s)')), 20000);
           });
           const authRemote = await Promise.race([loadAuthStateFromSupabase(), timeoutPromise]);
           await authEngine.hydrateFromSupabase(authRemote);
@@ -260,13 +290,14 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       lastHydrationAttemptAt = Date.now();
       supabaseHydratingPromise = (async () => {
         try {
-          const [authRemote, electionRemote, portalRemote] = await Promise.all([
-            loadAuthStateFromSupabase(),
+          const authRemote = await loadAuthStateFromSupabase();
+          await authEngine.hydrateFromSupabase(authRemote);
+
+          const [electionRemote, portalRemote] = await Promise.all([
             loadElectionStateFromSupabase(),
             loadFullPortalStateFromSupabase(),
           ]);
 
-          await authEngine.hydrateFromSupabase(authRemote);
           await electionStore.hydrateFromSupabase(electionRemote);
 
           const failedPortal = new Set(portalRemote.failedTables || []);
@@ -332,6 +363,10 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
             supabaseHydrated = false;
             const has403 = allFailedDetails.some((d) => /\bHTTP 403\b/.test(d));
             const recordedStatus = has403 ? 403 : 500;
+            if (!has403) {
+              // Allow quicker recovery after transient timeouts/network errors.
+              lastHydrationAttemptAt = Date.now() - (HYDRATION_RETRY_COOLDOWN_MS - 10_000);
+            }
             lastHydrationError = `${allFailedDetails.length} table(s) denied/failed during hydration: ${allFailedDetails.join(' | ')}`;
             recordPersistenceError({
               operation: 'COLD_HYDRATE',
@@ -561,13 +596,107 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     await storageBackend.flushPendingWrites();
   }
 
+  function sendDeleteError(res: express.Response, err: any, fallbackMessage: string) {
+    const rawStatus = Number(err?.status || err?.statusCode || 0);
+    const status = rawStatus >= 400 && rawStatus < 600 ? rawStatus : 500;
+    return res.status(status).json({
+      error: err?.message || fallbackMessage,
+      ...(err?.code ? { code: err.code } : {}),
+    });
+  }
+
+  function collectPortalReferencedUploadIds(excluding?: {
+    projectId?: string;
+    programId?: string;
+    newsId?: string;
+    galleryId?: string;
+    applicationId?: string;
+    includeElectionRefs?: boolean;
+  }): Set<string> {
+    const refs = new Set<string>();
+    const add = (rawUrl?: string | null) => {
+      const id = extractUploadIdFromUrl(rawUrl);
+      if (id) refs.add(id);
+    };
+    for (const p of store.projects) {
+      if (excluding?.projectId && p.id === excluding.projectId) continue;
+      if (Array.isArray(p.images)) {
+        for (const img of p.images) add(img);
+      }
+    }
+    for (const pr of store.programs) {
+      if (excluding?.programId && pr.id === excluding.programId) continue;
+      add(pr.imageUrl);
+    }
+    for (const n of store.news) {
+      if (excluding?.newsId && n.id === excluding.newsId) continue;
+      add(n.imageUrl);
+      add(n.videoUrl);
+    }
+    for (const g of store.gallery) {
+      if (excluding?.galleryId && g.id === excluding.galleryId) continue;
+      add(g.imageUrl);
+      add(g.videoUrl);
+    }
+    for (const appItem of store.applications) {
+      if (excluding?.applicationId && appItem.id === excluding.applicationId) continue;
+      add(appItem.passportPhoto);
+      if (Array.isArray(appItem.documents)) {
+        for (const doc of appItem.documents) add(doc?.dataUrl || (doc as { url?: string })?.url);
+      }
+    }
+    if (excluding?.includeElectionRefs) {
+      for (const ag of electionStore.state.agents) add(ag.passportPhotoUrl);
+      for (const card of electionStore.state.agentIdCards) add(card.passportPhotoUrl);
+      for (const rep of electionStore.state.electionReports) add(rep.ec8aPhotoUrl);
+      for (const ec of electionStore.state.ec8aDocuments) add(ec.fileUrl);
+    }
+    return refs;
+  }
+
   if (!options?.disableAutoBackup && !process.env.VERCEL) {
     ensureDailyBackup(() => store as unknown as Record<string, unknown>);
+    const runScheduledIntegrityCheck = () => {
+      void verifyAllBackupsIntegrityAsync('Automated Daily Integrity Scheduler')
+        .then((report) => {
+          authEngine.logEvent(
+            'system@scheduler',
+            'System',
+            'Scheduled Backup Integrity Check',
+            report.failedCount > 0 ? 'WARNING' : 'SUCCESS',
+            '127.0.0.1',
+            `Verified ${report.totalChecked} snapshot(s): ${report.passedCount} passed, ${report.failedCount} failed.`
+          );
+          if (report.failedCount > 0) {
+            void dispatchNotificationEvent({
+              event: 'BACKUP_INTEGRITY_FAILED',
+              summary: `Backup integrity check detected ${report.failedCount} failed snapshot(s)`,
+              payload: {
+                reportId: report.id,
+                checkedAt: report.checkedAt,
+                totalChecked: report.totalChecked,
+                passedCount: report.passedCount,
+                failedCount: report.failedCount,
+                failedIds: report.results.filter((r) => !r.ok).map((r) => r.id),
+              },
+            }).catch(() => undefined);
+          }
+        })
+        .catch(() => undefined);
+    };
+    const initialIntegrityTimer = setTimeout(runScheduledIntegrityCheck, 15_000);
+    if (typeof initialIntegrityTimer.unref === 'function') initialIntegrityTimer.unref();
+
     const backupTimer = setInterval(() => {
       ensureDailyBackup(() => store as unknown as Record<string, unknown>);
     }, 6 * 60 * 60 * 1000);
     if (typeof backupTimer.unref === 'function') {
       backupTimer.unref();
+    }
+
+    const integrityTimer = setInterval(runScheduledIntegrityCheck, 24 * 60 * 60 * 1000);
+    if (typeof integrityTimer.unref === 'function') {
+      integrityTimer.unref();
     }
   }
 
@@ -806,40 +935,12 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
       const localCheck = authEngine.tryLocalPasswordVerification(existingUser, rawPassword);
       let supabaseSession: { accessToken: string; refreshToken: string; expiresIn: number } | undefined;
-      let result:
-        | {
-            ok: true;
-            status: 200;
-            token: string;
-            session: NonNullable<ReturnType<typeof authEngine.authenticateLogin>['session']>;
-            user: NonNullable<ReturnType<typeof authEngine.authenticateLogin>['user']>;
-            requiresPasswordChange: boolean;
-          }
-        | null = null;
+      let passwordVerifiedVia: 'local-scrypt' | 'supabase-auth' | null = null;
+      let forceMustChange = Boolean(existingUser.mustChangePassword);
 
       if (localCheck.matched) {
-        result = authEngine.issueSessionForVerifiedLogin(
-          existingUser,
-          Boolean(rememberMe),
-          ip,
-          localCheck.forceMustChange,
-          'local-scrypt'
-        );
-        // Attempt read-only Supabase Auth sign-in without overwriting or recreating existing Auth users
-        if (!result.requiresPasswordChange && isSupabaseConfigured()) {
-          try {
-            const signedIn = await supabaseAuthSignInPassword(existingUser.email, rawPassword);
-            if (signedIn) {
-              supabaseSession = {
-                accessToken: signedIn.accessToken,
-                refreshToken: signedIn.refreshToken,
-                expiresIn: signedIn.expiresIn,
-              };
-            }
-          } catch {
-            // Non-fatal Supabase Auth session lookup fallback
-          }
-        }
+        passwordVerifiedVia = 'local-scrypt';
+        forceMustChange = localCheck.forceMustChange;
       } else if (isSupabaseConfigured()) {
         // Verify existing active admin directly via Supabase Auth (handles missing 0003 password_hash columns on Vercel)
         const authRes = await supabaseAuthSignInPasswordDetailed(existingUser.email, rawPassword, 10000);
@@ -864,13 +965,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
               refreshToken: authRes.refreshToken,
               expiresIn: authRes.expiresIn,
             };
-            result = authEngine.issueSessionForVerifiedLogin(
-              existingUser,
-              Boolean(rememberMe),
-              ip,
-              Boolean(existingUser.mustChangePassword),
-              'supabase-auth'
-            );
+            passwordVerifiedVia = 'supabase-auth';
           } else {
             return res.status(403).json({
               error: 'Authenticated Supabase account does not match the linked administrator profile.',
@@ -880,7 +975,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         }
       }
 
-      if (!result) {
+      if (!passwordVerifiedVia) {
         const failed = authEngine.recordFailedLoginForUser(existingUser, ip);
         await authEngine.flushSupabaseSyncs().catch(() => undefined);
         await storageBackend.flushPendingWrites().catch(() => undefined);
@@ -889,6 +984,65 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           lockoutRemainingSeconds: failed.lockoutRemainingSeconds,
           attemptsRemaining: failed.attemptsRemaining
         });
+      }
+
+      // Enforce TOTP second factor for Chief Administrators who have enabled 2FA
+      if (existingUser.role === 'Chief Administrator' && !forceMustChange) {
+        await refreshTotpStateFromSupabase();
+        const totpStatus = getTotpStatusForUser(existingUser.id);
+        if (totpStatus.enabled) {
+          const totpChallengeToken = signStatelessPayload({
+            v: 1,
+            purpose: 'totp_challenge',
+            uid: existingUser.id,
+            email: existingUser.email,
+            rememberMe: Boolean(rememberMe),
+            authSource: passwordVerifiedVia,
+            exp: Date.now() + 5 * 60 * 1000,
+          });
+          authEngine.logEvent(
+            existingUser.email,
+            existingUser.role,
+            'TOTP Challenge Issued',
+            'SUCCESS',
+            ip,
+            'Password verified; awaiting 6-digit authenticator confirmation.'
+          );
+          await authEngine.flushSupabaseSyncs().catch(() => undefined);
+          return res.json({
+            requiresTotp: true,
+            totpChallengeToken,
+            user: {
+              email: existingUser.email,
+              name: existingUser.name,
+              role: existingUser.role,
+            },
+          });
+        }
+      }
+
+      const result = authEngine.issueSessionForVerifiedLogin(
+        existingUser,
+        Boolean(rememberMe),
+        ip,
+        forceMustChange,
+        passwordVerifiedVia
+      );
+
+      // Attempt read-only Supabase Auth sign-in without overwriting or recreating existing Auth users
+      if (passwordVerifiedVia === 'local-scrypt' && !result.requiresPasswordChange && isSupabaseConfigured()) {
+        try {
+          const signedIn = await supabaseAuthSignInPassword(existingUser.email, rawPassword);
+          if (signedIn) {
+            supabaseSession = {
+              accessToken: signedIn.accessToken,
+              refreshToken: signedIn.refreshToken,
+              expiresIn: signedIn.expiresIn,
+            };
+          }
+        } catch {
+          // Non-fatal Supabase Auth session lookup fallback
+        }
       }
 
       // Only issue Remember Me persistent HttpOnly cookie on FULL_ACCESS (never before mandatory password update)
@@ -935,6 +1089,226 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       });
     }
   });
+
+  // 4B. Verify Chief Administrator TOTP second factor during login
+  app.post('/api/admin/auth/verify-totp', async (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'totp-verify', 10, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Too many verification attempts. Wait ${rate.retryAfterSeconds} seconds and retry.`,
+        retryAfterSeconds: rate.retryAfterSeconds,
+      });
+    }
+
+    const { totpChallengeToken, code } = (req.body || {}) as { totpChallengeToken?: string; code?: string };
+    if (!totpChallengeToken || !code) {
+      return res.status(400).json({ error: 'Challenge token and 6-digit authenticator code are required.' });
+    }
+
+    const claims = verifyStatelessPayload<{
+      purpose?: string;
+      uid?: string;
+      email?: string;
+      rememberMe?: boolean;
+      authSource?: string;
+      exp?: number;
+    }>(totpChallengeToken);
+
+    if (!claims || claims.purpose !== 'totp_challenge' || !claims.uid || !claims.email || !claims.exp || claims.exp <= Date.now()) {
+      return res.status(401).json({ error: 'Your sign-in verification challenge expired. Please sign in again.' });
+    }
+
+    await ensureAuthFreshFromSupabase().catch(() => undefined);
+    const user = authEngine.findUserByEmail(claims.email);
+    if (!user || user.id !== claims.uid || user.status !== 'Active') {
+      return res.status(401).json({ error: 'Administrator account is unavailable for verification.' });
+    }
+
+    const verified = await verifyActiveTotpForUser(user.id, String(code));
+    if (!verified.ok) {
+      authEngine.logEvent(user.email, user.role, 'TOTP Verification Failed', 'WARNING', ip, verified.error || 'Invalid code.');
+      await authEngine.flushSupabaseSyncs().catch(() => undefined);
+      return res.status(401).json({ error: verified.error || 'Invalid 6-digit authenticator code.' });
+    }
+
+    const authSource: 'local-scrypt' | 'supabase-auth' =
+      claims.authSource === 'supabase-auth' ? 'supabase-auth' : 'local-scrypt';
+
+    const result = authEngine.issueSessionForVerifiedLogin(
+      user,
+      Boolean(claims.rememberMe),
+      ip,
+      false,
+      authSource
+    );
+
+    if (Boolean(claims.rememberMe)) {
+      setSessionCookie(res, req, result.token);
+    } else {
+      clearSessionCookie(res, req);
+    }
+
+    await authEngine.flushSupabaseSyncs().catch(() => undefined);
+    await storageBackend.flushPendingWrites().catch(() => undefined);
+
+    return res.json({
+      token: result.token,
+      user: result.user,
+      requiresPasswordChange: false,
+      sessionInfo: {
+        rememberMe: result.session.rememberMe,
+        expiresAt: result.session.expiresAt,
+        idleTimeoutMs: result.session.idleTimeoutMs,
+      },
+    });
+  });
+
+  // 4C. Chief Administrator TOTP management routes
+  app.get(
+    '/api/admin/security/totp',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      await refreshTotpStateFromSupabase();
+      const status = getTotpStatusForUser(req.adminUser!.id);
+      return res.json({
+        ...status,
+        role: req.adminUser!.role,
+        email: req.adminUser!.email,
+      });
+    }
+  );
+
+  app.post(
+    '/api/admin/security/totp/setup',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      const setup = await beginTotpSetupForUser(req.adminUser!.id, req.adminUser!.email);
+      authEngine.logEvent(
+        req.adminUser!.email,
+        req.adminUser!.role,
+        'TOTP Setup Initiated',
+        'SUCCESS',
+        authEngine.getClientIp(req),
+        'Generated pending authenticator enrollment key.'
+      );
+      await authEngine.flushSupabaseSyncs().catch(() => undefined);
+      return res.json(setup);
+    }
+  );
+
+  app.post(
+    '/api/admin/security/totp/confirm',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      const code = String(req.body?.code || '').trim();
+      const confirmed = await confirmTotpSetupForUser(req.adminUser!.id, code);
+      if (!confirmed.ok) {
+        return res.status(400).json({ error: confirmed.error || 'Unable to confirm authenticator code.' });
+      }
+      authEngine.logEvent(
+        req.adminUser!.email,
+        req.adminUser!.role,
+        'TOTP 2FA Enabled',
+        'SUCCESS',
+        authEngine.getClientIp(req),
+        'Two-factor authentication activated for Chief Administrator account.'
+      );
+      await authEngine.flushSupabaseSyncs().catch(() => undefined);
+      return res.json({ enabled: true, enabledAt: confirmed.enabledAt });
+    }
+  );
+
+  app.post(
+    '/api/admin/security/totp/disable',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      const code = String(req.body?.code || '').trim();
+      if (!code) {
+        return res.status(400).json({ error: 'Enter your current 6-digit authenticator code to disable 2FA.' });
+      }
+      const disabled = await disableTotpForUser(req.adminUser!.id, code);
+      if (!disabled.ok) {
+        return res.status(400).json({ error: disabled.error || 'Invalid verification code.' });
+      }
+      authEngine.logEvent(
+        req.adminUser!.email,
+        req.adminUser!.role,
+        'TOTP 2FA Disabled',
+        'WARNING',
+        authEngine.getClientIp(req),
+        'Chief Administrator disabled two-factor authentication.'
+      );
+      await authEngine.flushSupabaseSyncs().catch(() => undefined);
+      return res.json({ enabled: false });
+    }
+  );
+
+  // 4D. Real-Time Webhook & SMS Notification Config & Test (Chief Admin only)
+  app.get(
+    '/api/admin/notifications/config',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (_req, res) => {
+      return res.json(getPublicNotificationConfig());
+    }
+  );
+
+  app.put(
+    '/api/admin/notifications/config',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      const body = (req.body || {}) as {
+        webhookUrl?: string;
+        webhookSecret?: string;
+        clearWebhookSecret?: boolean;
+        toggles?: Record<string, boolean>;
+      };
+      const updated = await updateNotificationConfig({
+        webhookUrl: body.webhookUrl,
+        webhookSecret: body.webhookSecret,
+        clearWebhookSecret: Boolean(body.clearWebhookSecret),
+        toggles: body.toggles,
+        updatedBy: req.adminUser!.email,
+      });
+      if (!updated.ok) {
+        return res.status(400).json({ error: updated.error || 'Invalid notification configuration.' });
+      }
+      authEngine.logEvent(
+        req.adminUser!.email,
+        req.adminUser!.role,
+        'Notification Settings Updated',
+        'SUCCESS',
+        authEngine.getClientIp(req),
+        'Updated webhook/SMS real-time notification settings.'
+      );
+      await authEngine.flushSupabaseSyncs().catch(() => undefined);
+      return res.json(updated.config);
+    }
+  );
+
+  app.post(
+    '/api/admin/notifications/test',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      const testPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : undefined;
+      const results = await dispatchNotificationEvent({
+        event: 'TEST_PING',
+        summary: `Manual test notification triggered by ${req.adminUser!.email}`,
+        recipientPhone: testPhone,
+        smsMessage: testPhone ? 'Danmaje Yabo Portal: Test SMS notification verified successfully.' : undefined,
+        payload: {
+          triggeredBy: req.adminUser!.email,
+          message: 'Test webhook delivery from Danmaje Yabo Election & Constituency Portal.',
+          sentAt: new Date().toISOString(),
+        },
+        forceTest: true,
+      });
+      return res.json({
+        results,
+        config: getPublicNotificationConfig(),
+      });
+    }
+  );
 
   // 5. Mandatory First-Login Credential Update (requires valid PRE_CHANGE_ONLY or FULL_ACCESS session)
   app.post(
@@ -1201,7 +1575,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
-      const result = authEngine.deleteAdminUser(req.adminSession!, req.params.id, ip);
+      const result = await authEngine.deleteAdminUserAsync(req.adminSession!, req.params.id, ip);
       if (!result.ok) {
         return res.status(result.status).json({ error: result.error });
       }
@@ -1537,12 +1911,27 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     async (req, res) => {
       const { id } = req.params;
       try {
+        if (isSupabaseDbReady()) {
+          store.projects = await fetchProjectsFromSupabase();
+        }
+        const target = store.projects.find((p) => p.id === id);
+        if (!target) {
+          return res.status(404).json({ error: 'Project not found' });
+        }
         await deleteProjectFromSupabase(id);
-        store.projects = store.projects.filter(p => p.id !== id);
+        const candidateMedia = (target.images || [])
+          .map((img) => extractUploadIdFromUrl(img))
+          .filter((v): v is string => Boolean(v));
+        const stillReferenced = collectPortalReferencedUploadIds({
+          projectId: id,
+          includeElectionRefs: true,
+        });
+        await cleanupExclusiveUploadIds(candidateMedia, stillReferenced).catch(() => undefined);
+        store.projects = store.projects.filter((p) => p.id !== id);
         await persistAppStoreAsync();
-        return res.json({ success: true });
+        return res.json({ success: true, id });
       } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to delete project from database.' });
+        return sendDeleteError(res, err, 'Failed to delete project from database.');
       }
     }
   );
@@ -1607,13 +1996,21 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/legislative/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
     async (req, res) => {
+      const { id } = req.params;
       try {
-        await deleteLegislativeFromSupabase(req.params.id);
-        store.legislative = store.legislative.filter(l => l.id !== req.params.id);
+        if (isSupabaseDbReady()) {
+          store.legislative = await fetchLegislativeFromSupabase();
+        }
+        const exists = store.legislative.some((l) => l.id === id);
+        if (!exists) {
+          return res.status(404).json({ error: 'Record not found' });
+        }
+        await deleteLegislativeFromSupabase(id);
+        store.legislative = store.legislative.filter((l) => l.id !== id);
         await persistAppStoreAsync();
-        return res.json({ success: true });
+        return res.json({ success: true, id });
       } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to delete legislative record from database.' });
+        return sendDeleteError(res, err, 'Failed to delete legislative record from database.');
       }
     }
   );
@@ -1678,13 +2075,34 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/programs/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req, res) => {
+      const { id } = req.params;
       try {
-        await deleteProgramFromSupabase(req.params.id);
-        store.programs = store.programs.filter(p => p.id !== req.params.id);
+        if (isSupabaseDbReady()) {
+          store.programs = await fetchProgramsFromSupabase();
+        }
+        const target = store.programs.find((p) => p.id === id);
+        if (!target) {
+          return res.status(404).json({ error: 'Program not found' });
+        }
+        await deleteProgramFromSupabase(id);
+        const mediaId = extractUploadIdFromUrl(target.imageUrl);
+        if (mediaId) {
+          const stillReferenced = collectPortalReferencedUploadIds({
+            programId: id,
+            includeElectionRefs: true,
+          });
+          await cleanupExclusiveUploadIds([mediaId], stillReferenced).catch(() => undefined);
+        }
+        for (const [draftKey, draftVal] of Object.entries(store.applicationDrafts)) {
+          if (draftVal?.programId === id) {
+            delete store.applicationDrafts[draftKey];
+          }
+        }
+        store.programs = store.programs.filter((p) => p.id !== id);
         await persistAppStoreAsync();
-        return res.json({ success: true });
+        return res.json({ success: true, id });
       } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to delete programme from database.' });
+        return sendDeleteError(res, err, 'Failed to delete programme from database.');
       }
     }
   );
@@ -1752,13 +2170,29 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/news/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     async (req, res) => {
+      const { id } = req.params;
       try {
-        await deleteNewsFromSupabase(req.params.id);
-        store.news = store.news.filter(n => n.id !== req.params.id);
+        if (isSupabaseDbReady()) {
+          store.news = await fetchNewsFromSupabase();
+        }
+        const target = store.news.find((n) => n.id === id);
+        if (!target) {
+          return res.status(404).json({ error: 'Article not found' });
+        }
+        await deleteNewsFromSupabase(id);
+        const candidateMedia = [target.imageUrl, target.videoUrl]
+          .map((u) => extractUploadIdFromUrl(u))
+          .filter((v): v is string => Boolean(v));
+        const stillReferenced = collectPortalReferencedUploadIds({
+          newsId: id,
+          includeElectionRefs: true,
+        });
+        await cleanupExclusiveUploadIds(candidateMedia, stillReferenced).catch(() => undefined);
+        store.news = store.news.filter((n) => n.id !== id);
         await persistAppStoreAsync();
-        return res.json({ success: true });
+        return res.json({ success: true, id });
       } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to delete news article from database.' });
+        return sendDeleteError(res, err, 'Failed to delete news article from database.');
       }
     }
   );
@@ -1834,13 +2268,30 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/gallery/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     async (req, res) => {
+      const { id } = req.params;
       try {
-        await deleteGalleryFromSupabase(req.params.id);
-        store.gallery = store.gallery.filter(g => g.id !== req.params.id);
+        if (isSupabaseDbReady()) {
+          const liveGallery = await fetchGalleryFromSupabase();
+          if (liveGallery) store.gallery = sanitizeGalleryList(liveGallery);
+        }
+        const target = store.gallery.find((g) => g.id === id);
+        if (!target) {
+          return res.status(404).json({ error: 'Gallery item not found' });
+        }
+        await deleteGalleryFromSupabase(id);
+        const candidateMedia = [target.imageUrl, target.videoUrl]
+          .map((u) => extractUploadIdFromUrl(u))
+          .filter((v): v is string => Boolean(v));
+        const stillReferenced = collectPortalReferencedUploadIds({
+          galleryId: id,
+          includeElectionRefs: true,
+        });
+        await cleanupExclusiveUploadIds(candidateMedia, stillReferenced).catch(() => undefined);
+        store.gallery = store.gallery.filter((g) => g.id !== id);
         await persistAppStoreAsync();
-        return res.json({ success: true });
+        return res.json({ success: true, id });
       } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to delete gallery item from database.' });
+        return sendDeleteError(res, err, 'Failed to delete gallery item from database.');
       }
     }
   );
@@ -1923,20 +2374,20 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/contacts/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     async (req, res) => {
-      if (isSupabaseDbReady()) {
-        store.contacts = await fetchContactsFromSupabase().catch(() => store.contacts);
-      }
-      const exists = store.contacts.some(c => c.id === req.params.id);
-      if (!exists) {
-        return res.status(404).json({ error: 'Contact not found' });
-      }
       try {
+        if (isSupabaseDbReady()) {
+          store.contacts = await fetchContactsFromSupabase();
+        }
+        const exists = store.contacts.some((c) => c.id === req.params.id);
+        if (!exists) {
+          return res.status(404).json({ error: 'Contact not found' });
+        }
         await deleteContactFromSupabase(req.params.id);
-        store.contacts = store.contacts.filter(c => c.id !== req.params.id);
+        store.contacts = store.contacts.filter((c) => c.id !== req.params.id);
         await persistAppStoreAsync();
-        return res.json({ success: true });
+        return res.json({ success: true, id: req.params.id });
       } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to delete contact enquiry from database.' });
+        return sendDeleteError(res, err, 'Failed to delete contact enquiry from database.');
       }
     }
   );
@@ -2146,11 +2597,41 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       if (!parsed.success) {
         return res.status(400).json({ error: formatZodError(parsed.error) });
       }
+      const prevStatus = store.applications[index].status;
       const updated: ProgramApplication = { ...store.applications[index], ...parsed.data, id };
       try {
         await syncApplicationToSupabase(updated);
         store.applications[index] = updated;
         await persistAppStoreAsync();
+
+        if (
+          updated.status &&
+          updated.status !== prevStatus &&
+          ['APPROVED', 'WAITLISTED', 'REJECTED'].includes(updated.status)
+        ) {
+          const isApproved = updated.status === 'APPROVED';
+          void dispatchNotificationEvent({
+            event: isApproved ? 'EMPOWERMENT_OFFER_APPROVED' : 'EMPOWERMENT_STATUS_UPDATED',
+            summary: `Empowerment application ${updated.referenceNumber || updated.id} updated to ${updated.status}`,
+            recipientPhone: updated.phone,
+            smsMessage: isApproved
+              ? `Congratulations ${updated.applicantName}! Your ${updated.programTitle} application (${updated.referenceNumber}) is APPROVED. Check danmayeyabo.gov.ng for your offer letter.`
+              : `Danmaje Yabo Portal: Your application (${updated.referenceNumber}) status is now ${updated.status}.`,
+            payload: {
+              applicationId: updated.id,
+              referenceNumber: updated.referenceNumber,
+              applicantName: updated.applicantName,
+              programTitle: updated.programTitle,
+              previousStatus: prevStatus,
+              status: updated.status,
+              awardGrantPackage: updated.awardGrantPackage || null,
+              wardOrTown: updated.wardOrTown,
+              lga: updated.lga,
+              updatedAt: new Date().toISOString(),
+            },
+          }).catch(() => undefined);
+        }
+
         return res.json(updated);
       } catch (err: any) {
         return res.status(500).json({ error: err?.message || 'Failed to update application in database.' });
@@ -2161,20 +2642,31 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/applications/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req, res) => {
-      if (isSupabaseDbReady()) {
-        store.applications = await fetchApplicationsFromSupabase().catch(() => store.applications);
-      }
-      const exists = store.applications.some(a => a.id === req.params.id);
-      if (!exists) {
-        return res.status(404).json({ error: 'Application not found' });
-      }
       try {
+        if (isSupabaseDbReady()) {
+          store.applications = await fetchApplicationsFromSupabase();
+        }
+        const target = store.applications.find((a) => a.id === req.params.id);
+        if (!target) {
+          return res.status(404).json({ error: 'Application not found' });
+        }
         await deleteApplicationFromSupabase(req.params.id);
-        store.applications = store.applications.filter(a => a.id !== req.params.id);
+        const candidateMedia = [
+          target.passportPhoto,
+          ...((target.documents || []).map((d) => d?.dataUrl || (d as { url?: string })?.url)),
+        ]
+          .map((u) => extractUploadIdFromUrl(u))
+          .filter((v): v is string => Boolean(v));
+        const stillReferenced = collectPortalReferencedUploadIds({
+          applicationId: req.params.id,
+          includeElectionRefs: true,
+        });
+        await cleanupExclusiveUploadIds(candidateMedia, stillReferenced).catch(() => undefined);
+        store.applications = store.applications.filter((a) => a.id !== req.params.id);
         await persistAppStoreAsync();
-        return res.json({ success: true });
+        return res.json({ success: true, id: req.params.id });
       } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to delete application from database.' });
+        return sendDeleteError(res, err, 'Failed to delete application from database.');
       }
     }
   );
@@ -2293,20 +2785,20 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/petitions/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
     async (req, res) => {
-      if (isSupabaseDbReady()) {
-        store.petitions = await fetchPetitionsFromSupabase().catch(() => store.petitions);
-      }
-      const exists = store.petitions.some(p => p.id === req.params.id);
-      if (!exists) {
-        return res.status(404).json({ error: 'Petition not found' });
-      }
       try {
+        if (isSupabaseDbReady()) {
+          store.petitions = await fetchPetitionsFromSupabase();
+        }
+        const exists = store.petitions.some((p) => p.id === req.params.id);
+        if (!exists) {
+          return res.status(404).json({ error: 'Petition not found' });
+        }
         await deletePetitionFromSupabase(req.params.id);
-        store.petitions = store.petitions.filter(p => p.id !== req.params.id);
+        store.petitions = store.petitions.filter((p) => p.id !== req.params.id);
         await persistAppStoreAsync();
-        return res.json({ success: true });
+        return res.json({ success: true, id: req.params.id });
       } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to delete petition from database.' });
+        return sendDeleteError(res, err, 'Failed to delete petition from database.');
       }
     }
   );
@@ -2467,20 +2959,20 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/townhall/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
     async (req, res) => {
-      if (isSupabaseDbReady()) {
-        store.townHallTopics = await fetchTownHallFromSupabase().catch(() => store.townHallTopics);
-      }
-      const exists = store.townHallTopics.some(t => t.id === req.params.id);
-      if (!exists) {
-        return res.status(404).json({ error: 'Town hall proposal not found.' });
-      }
       try {
+        if (isSupabaseDbReady()) {
+          store.townHallTopics = await fetchTownHallFromSupabase();
+        }
+        const exists = store.townHallTopics.some((t) => t.id === req.params.id);
+        if (!exists) {
+          return res.status(404).json({ error: 'Town hall proposal not found.' });
+        }
         await deleteTopicFromSupabase(req.params.id);
-        store.townHallTopics = store.townHallTopics.filter(t => t.id !== req.params.id);
+        store.townHallTopics = store.townHallTopics.filter((t) => t.id !== req.params.id);
         await persistAppStoreAsync();
-        return res.json({ success: true });
+        return res.json({ success: true, id: req.params.id });
       } catch (err: any) {
-        return res.status(500).json({ error: err?.message || 'Failed to delete town hall proposal from database.' });
+        return sendDeleteError(res, err, 'Failed to delete town hall proposal from database.');
       }
     }
   );
@@ -3342,32 +3834,36 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/admin/uploads/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor', 'Projects Manager'] }),
     async (req: AuthenticatedRequest, res) => {
-      const force = req.query.force === '1' && req.adminSession!.role === 'Chief Administrator';
-      const result = await deleteStoredUpload(req.params.id, { force });
-      if (result.blockedByPin) {
-        return res.status(409).json({
-          error: 'This asset is pinned to prevent accidental deletion. Unpin it first before deleting.'
+      try {
+        const force = req.query.force === '1' && req.adminSession!.role === 'Chief Administrator';
+        const result = await deleteStoredUpload(req.params.id, { force });
+        if (result.blockedByPin) {
+          return res.status(409).json({
+            error: 'This asset is pinned to prevent accidental deletion. Unpin it first before deleting.'
+          });
+        }
+        if (!result.deleted) {
+          return res.status(404).json({ error: 'Stored file not found.' });
+        }
+        const ip = authEngine.getClientIp(req);
+        authEngine.logEvent(
+          req.adminSession!.email,
+          req.adminSession!.role,
+          'Stored Media Permanently Deleted',
+          'WARNING',
+          ip,
+          `Permanently deleted stored file ${req.params.id} (${result.meta?.originalName || 'unknown'}).`
+        );
+        await storageBackend.flushPendingWrites();
+        const [files, stats] = await Promise.all([listStoredUploadsAsync(), listUploadStatsAsync()]);
+        return res.json({
+          success: true,
+          files,
+          stats,
         });
+      } catch (err: any) {
+        return sendDeleteError(res, err, 'Failed to delete stored media asset.');
       }
-      if (!result.deleted) {
-        return res.status(404).json({ error: 'Stored file not found.' });
-      }
-      const ip = authEngine.getClientIp(req);
-      authEngine.logEvent(
-        req.adminSession!.email,
-        req.adminSession!.role,
-        'Stored Media Permanently Deleted',
-        'WARNING',
-        ip,
-        `Permanently deleted stored file ${req.params.id} (${result.meta?.originalName || 'unknown'}).`
-      );
-      await storageBackend.flushPendingWrites();
-      const [files, stats] = await Promise.all([listStoredUploadsAsync(), listUploadStatsAsync()]);
-      return res.json({
-        success: true,
-        files,
-        stats,
-      });
     }
   );
 
@@ -3381,10 +3877,58 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       return res.json({
         backups,
         uploadStats,
+        integrityReport: getLatestBackupIntegrityReport(),
         schedule: isSupabaseDbReady()
-          ? 'PostgreSQL authoritative snapshots (portal_backups) + rolling 14-snapshot archive'
-          : 'Automated daily UTC snapshot (14 rolling snapshots retained)'
+          ? 'PostgreSQL authoritative snapshots (portal_backups) + daily SHA-256 integrity checks'
+          : 'Automated daily UTC snapshot + daily SHA-256 integrity verification (14 rolling snapshots retained)'
       });
+    }
+  );
+
+  app.get(
+    '/api/admin/backups/integrity',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    (_req, res) => {
+      return res.json({
+        report: getLatestBackupIntegrityReport(),
+        intervalHours: 24,
+      });
+    }
+  );
+
+  app.post(
+    '/api/admin/backups/integrity/run',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const report = await verifyAllBackupsIntegrityAsync(req.adminSession!.email);
+        authEngine.logEvent(
+          req.adminSession!.email,
+          req.adminSession!.role,
+          'Backup Integrity Verification Executed',
+          report.failedCount > 0 ? 'WARNING' : 'SUCCESS',
+          authEngine.getClientIp(req),
+          `Verified ${report.totalChecked} snapshot(s): ${report.passedCount} passed, ${report.failedCount} failed.`
+        );
+        if (report.failedCount > 0) {
+          void dispatchNotificationEvent({
+            event: 'BACKUP_INTEGRITY_FAILED',
+            summary: `Manual integrity check found ${report.failedCount} failed backup(s)`,
+            payload: {
+              reportId: report.id,
+              checkedAt: report.checkedAt,
+              totalChecked: report.totalChecked,
+              passedCount: report.passedCount,
+              failedCount: report.failedCount,
+              failedIds: report.results.filter((r) => !r.ok).map((r) => r.id),
+            },
+          }).catch(() => undefined);
+        }
+        await authEngine.flushSupabaseSyncs().catch(() => undefined);
+        return res.json(report);
+      } catch (err: any) {
+        return res.status(500).json({ error: err?.message || 'Failed to verify backup integrity.' });
+      }
     }
   );
 
@@ -3622,22 +4166,26 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/admin/backups/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
-      const ok = await deleteBackupByIdAsync(req.params.id);
-      if (!ok) {
-        return res.status(404).json({ error: 'Backup snapshot not found.' });
+      try {
+        const ok = await deleteBackupByIdAsync(req.params.id);
+        if (!ok) {
+          return res.status(404).json({ error: 'Backup snapshot not found.' });
+        }
+        await storageBackend.flushPendingWrites();
+        const ip = authEngine.getClientIp(req);
+        authEngine.logEvent(
+          req.adminSession!.email,
+          req.adminSession!.role,
+          'Backup Snapshot Deleted',
+          'WARNING',
+          ip,
+          `Removed snapshot ${req.params.id}.`
+        );
+        await authEngine.flushSupabaseSyncs();
+        return res.json({ success: true, backups: await listBackupsAsync() });
+      } catch (err: any) {
+        return sendDeleteError(res, err, 'Failed to delete backup snapshot.');
       }
-      await storageBackend.flushPendingWrites();
-      const ip = authEngine.getClientIp(req);
-      authEngine.logEvent(
-        req.adminSession!.email,
-        req.adminSession!.role,
-        'Backup Snapshot Deleted',
-        'WARNING',
-        ip,
-        `Removed snapshot ${req.params.id}.`
-      );
-      await authEngine.flushSupabaseSyncs();
-      return res.json({ success: true, backups: await listBackupsAsync() });
     }
   );
 
@@ -3671,7 +4219,9 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   );
 
   // Mount Election, Agent, ID Card, QR Verification, EC8A, Incident & Export routes
-  mountElectionRoutes(app);
+  mountElectionRoutes(app, {
+    collectExternalReferencedUploadIds: () => collectPortalReferencedUploadIds(),
+  });
 
   // Structured JSON error handler for body-parser limits (413 Payload Too Large / malformed JSON)
   app.use('/api', (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {

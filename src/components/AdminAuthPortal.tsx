@@ -32,6 +32,7 @@ export type AuthView =
   | 'loading'
   | 'bootstrap'
   | 'login'
+  | 'totp'
   | 'force_change'
   | 'recovery_codes'
   | 'reset';
@@ -87,6 +88,11 @@ export const AdminAuthPortal: React.FC<Props> = ({
   const [resetNewPwd, setResetNewPwd] = useState('');
   const [resetConfirmPwd, setResetConfirmPwd] = useState('');
   const [showResetPwd, setShowResetPwd] = useState(false);
+
+  // TOTP 2FA challenge state
+  const [totpChallengeToken, setTotpChallengeToken] = useState<string | null>(null);
+  const [totpEmail, setTotpEmail] = useState('');
+  const [totpCode, setTotpCode] = useState('');
 
   // UI feedback & security countdowns
   const [submitting, setSubmitting] = useState(false);
@@ -298,6 +304,16 @@ export const AdminAuthPortal: React.FC<Props> = ({
         return;
       }
 
+      if (data.requiresTotp && data.totpChallengeToken) {
+        setPassword('');
+        setTotpChallengeToken(data.totpChallengeToken);
+        setTotpEmail(data.user?.email || email.trim().toLowerCase());
+        setTotpCode('');
+        setSuccessMsg('Password verified. Enter the 6-digit code from your authenticator app.');
+        setView('totp');
+        return;
+      }
+
       if (!data.token || !data.user) {
         setErrorMsg('Unexpected response from authentication server. Please try again.');
         return;
@@ -323,6 +339,56 @@ export const AdminAuthPortal: React.FC<Props> = ({
       onAuthenticatedRef.current(data.user, data.token, data.sessionInfo);
     } catch {
       setErrorMsg('Unable to connect to authentication server. Please check your connection and try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleTotpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!totpChallengeToken) {
+      setView('login');
+      return;
+    }
+    const cleanCode = totpCode.replace(/\D/g, '');
+    if (cleanCode.length !== 6) {
+      setErrorMsg('Enter a valid 6-digit verification code from your authenticator app.');
+      return;
+    }
+    setErrorMsg('');
+    setSuccessMsg('');
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/admin/auth/verify-totp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'DanmajeAdminClient' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({
+          totpChallengeToken,
+          code: cleanCode
+        })
+      });
+      const data = await safeParseJson(res);
+      if (!res.ok) {
+        if (data.retryAfterSeconds) {
+          setLockoutSeconds(data.retryAfterSeconds);
+        }
+        setErrorMsg(data.error || 'Authenticator verification failed.');
+        setTotpCode('');
+        return;
+      }
+      if (!data.token || !data.user) {
+        setErrorMsg('Unexpected verification response. Please sign in again.');
+        return;
+      }
+      setTotpChallengeToken(null);
+      setTotpCode('');
+      setInMemoryAuthToken(data.token);
+      void applySupabaseBackendSession(data.supabaseSession);
+      onAuthenticatedRef.current(data.user, data.token, data.sessionInfo);
+    } catch {
+      setErrorMsg('Unable to reach authentication server. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -571,7 +637,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
                   <img src="/official_logo.png" alt="Official Constituency Crest" className="w-full h-full object-contain" />
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/80 border border-[#C6A15B]/30 text-[10px] font-semibold tracking-wider uppercase text-[#E8CC88]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                   Verified Gateway
                 </span>
               </div>
@@ -921,6 +987,79 @@ export const AdminAuthPortal: React.FC<Props> = ({
 
               <p className="text-[11px] text-stone-500 text-center pt-1">
                 All sign-in attempts and administrative actions are audited on the server.
+              </p>
+            </form>
+          )}
+
+          {/* VIEW 2B: TWO-FACTOR AUTHENTICATION (TOTP) CHALLENGE */}
+          {view === 'totp' && (
+            <form onSubmit={handleTotpSubmit} className="space-y-4">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTotpChallengeToken(null);
+                    setTotpCode('');
+                    setErrorMsg('');
+                    setSuccessMsg('');
+                    setView('login');
+                  }}
+                  className="text-xs font-semibold text-stone-600 hover:text-stone-900 flex items-center gap-1 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to Sign In</span>
+                </button>
+                <span className="text-xs font-medium text-emerald-800">Step 2 of 2</span>
+              </div>
+
+              <div className="space-y-1">
+                <h2 className="font-['Manrope'] text-xl sm:text-2xl font-bold text-[#103C2E]">
+                  Authenticator Verification
+                </h2>
+                <p className="text-xs text-stone-600 leading-relaxed">
+                  Enter the 6-digit one-time code from your authenticator app for <strong className="text-stone-900">{totpEmail}</strong>.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="admin-totp-code" className="block text-xs font-semibold text-stone-700">
+                  6-Digit Verification Code
+                </label>
+                <input
+                  id="admin-totp-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  autoFocus
+                  placeholder="000000"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="w-full min-h-[52px] px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-center text-2xl font-mono font-bold tracking-[0.4em] text-[#103C2E] tabular-nums focus:outline-none focus:bg-white focus-visible:ring-2 focus-visible:ring-[#103C2E]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || totpCode.length !== 6 || lockoutSeconds > 0}
+                className="w-full min-h-[48px] bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white font-semibold py-3 px-4 rounded-xl text-sm transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {submitting ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Verifying Code...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4 text-[#DFC07C]" />
+                    <span>Verify &amp; Enter Dashboard</span>
+                  </>
+                )}
+              </button>
+
+              <p className="text-[11px] text-stone-500 text-center">
+                This challenge expires automatically after 5 minutes. Each code can only be used once.
               </p>
             </form>
           )}

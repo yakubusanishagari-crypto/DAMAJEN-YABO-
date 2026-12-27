@@ -21,6 +21,7 @@ import {
   updateAdminAgentApi,
   verifyAdminReportApi
 } from '../utils/electionApi';
+import { ConfirmDeleteModal } from './admin/ConfirmDeleteModal';
 
 interface Props {
   agents: PollingUnitAgentLink[];
@@ -64,6 +65,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [editModalError, setEditModalError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [busyAgentKey, setBusyAgentKey] = useState<string | null>(null);
+  const [deleteConfirmAgent, setDeleteConfirmAgent] = useState<PollingUnitAgentLink | null>(null);
+  const [deleteAgentError, setDeleteAgentError] = useState<string | null>(null);
 
   const [showCollationDocket, setShowCollationDocket] = useState(false);
   const [subView, setSubView] = useState<'transmission' | 'id_cards' | 'inquiries' | 'analytics' | 'evidence_review'>('transmission');
@@ -573,21 +576,54 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
     }
   };
 
-  const handleDeleteAgent = async (agent: PollingUnitAgentLink) => {
+  const handleDeleteAgent = (agent: PollingUnitAgentLink) => {
     if (busyAgentKey) return;
-    if (!window.confirm(`Remove agent ${agent.fullName || agent.agentName} from the central registry?`)) {
-      return;
-    }
+    setDeleteAgentError(null);
+    setDeleteConfirmAgent(agent);
+  };
+
+  const confirmDeleteAgent = async () => {
+    const agent = deleteConfirmAgent;
+    if (!agent || busyAgentKey) return;
     setBusyAgentKey(`${agent.id}:DELETE`);
+    setDeleteAgentError(null);
     setActionBanner(null);
     try {
-      await deleteAdminAgentApi(agent.id);
+      const result = await deleteAdminAgentApi(agent.id);
       const tokenVal = agent.token || agent.uniqueToken;
       setAgents(prev => prev.filter(a => a.id !== agent.id));
-      setElectionReports(prev => prev.filter(r => r.linkId !== tokenVal && r.linkId !== agent.id));
-      setActionBanner({ type: 'success', text: `Removed agent ${agent.fullName || agent.agentName}.` });
+      setElectionReports(prev =>
+        prev.filter(
+          r =>
+            r.agentId !== agent.id &&
+            r.linkId !== agent.id &&
+            (!tokenVal || r.linkId !== tokenVal)
+        )
+      );
+      if (reviewTargetAgent?.id === agent.id) setReviewTargetAgent(null);
+      if (editTargetAgent?.id === agent.id) setEditTargetAgent(null);
+      if (
+        replyingReport &&
+        (replyingReport.agentId === agent.id ||
+          replyingReport.linkId === agent.id ||
+          (tokenVal && replyingReport.linkId === tokenVal))
+      ) {
+        setReplyingReport(null);
+      }
+      setDeleteConfirmAgent(null);
+      const c = result.deletedCounts;
+      const summary = c
+        ? ` Removed ${c.electionReports} report(s), ${c.ec8aDocuments} EC8A file(s), ${c.incidents} incident(s), ${c.idCards} ID card(s), and ${c.assignments} assignment(s).`
+        : '';
+      setActionBanner({
+        type: 'success',
+        text: `Removed agent ${agent.fullName || agent.agentName} and linked operational records.${summary}`,
+      });
+      await syncFromServer(false);
     } catch (err: any) {
-      setActionBanner({ type: 'error', text: err?.message || 'Unable to delete agent record (Chief Administrator privilege required).' });
+      setDeleteAgentError(
+        err?.message || 'Unable to delete agent record (Chief Administrator privilege required).'
+      );
     } finally {
       setBusyAgentKey(null);
     }
@@ -962,17 +998,17 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
         </div>
       </div>
 
-      {/* Admin Agent Application Review Modal */}
+      {/* Admin Agent Application Review Full-Screen View */}
       {reviewTargetAgent && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-5 shadow-2xl border border-[#C6A15B] my-8 max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b border-stone-100 pb-3">
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-3xl mx-auto w-full flex justify-between items-center gap-4">
               <div>
-                <h4 className="font-bold text-[#103C2E] text-base uppercase flex items-center gap-2">
+                <h4 className="font-bold text-white text-base uppercase flex items-center gap-2">
                   <UserCheck className="w-4 h-4 text-[#C6A15B]" />
                   <span>Review Agent Application</span>
                 </h4>
-                <span className="text-[11px] text-stone-500">
+                <span className="text-xs text-emerald-200">
                   {reviewTargetAgent.fullName || reviewTargetAgent.agentName}
                   {reviewTargetAgent.username ? ` (@${reviewTargetAgent.username})` : ''}
                 </span>
@@ -980,11 +1016,15 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
               <button
                 type="button"
                 onClick={() => setReviewTargetAgent(null)}
-                className="text-stone-400 hover:text-stone-700 cursor-pointer"
+                className="p-2 rounded-xl bg-white/10 hover:bg-rose-700 text-white cursor-pointer transition"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+            <div className="max-w-3xl mx-auto w-full bg-white rounded-2xl p-6 sm:p-8 space-y-5 shadow-sm border border-[#C6A15B]/60">
 
             {/* Applicant Submitted Registration Information */}
             <div className="bg-stone-50 border border-stone-200 rounded-2xl p-3.5 text-xs space-y-1.5">
@@ -1225,21 +1265,22 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                 })()}
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Admin Edit Agent Profile & Reassignment Modal */}
+      {/* Admin Edit Agent Profile & Reassignment Full-Screen View */}
       {editTargetAgent && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 space-y-5 shadow-2xl border border-[#C6A15B] my-8 max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b border-stone-100 pb-3">
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-3xl mx-auto w-full flex justify-between items-center gap-4">
               <div>
-                <h4 className="font-bold text-[#103C2E] text-base uppercase flex items-center gap-2">
+                <h4 className="font-bold text-white text-base uppercase flex items-center gap-2">
                   <Edit3 className="w-4 h-4 text-[#C6A15B]" />
                   <span>Edit Agent Profile &amp; Assignment</span>
                 </h4>
-                <span className="text-[11px] text-stone-500">
+                <span className="text-xs text-emerald-200">
                   {editTargetAgent.fullName || editTargetAgent.agentName}
                   {editTargetAgent.username ? ` (@${editTargetAgent.username})` : ''}
                 </span>
@@ -1247,11 +1288,15 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
               <button
                 type="button"
                 onClick={() => setEditTargetAgent(null)}
-                className="text-stone-400 hover:text-stone-700 cursor-pointer"
+                className="p-2 rounded-xl bg-white/10 hover:bg-rose-700 text-white cursor-pointer transition"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+            <div className="max-w-3xl mx-auto w-full bg-white rounded-2xl p-6 sm:p-8 space-y-5 shadow-sm border border-[#C6A15B]/60">
             <form onSubmit={handleSubmitEditAgent} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1379,6 +1424,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -1712,38 +1758,40 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
         </div>
       </div>
 
-      {/* OFFICIAL CERTIFIED ELECTION COLLATION CERTIFICATE & FORM EC8A DOCKET MODAL */}
+      {/* OFFICIAL CERTIFIED ELECTION COLLATION CERTIFICATE & FORM EC8A DOCKET FULL-SCREEN VIEW */}
       {showCollationDocket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white">
-          <div className="bg-white rounded-3xl max-w-5xl w-full p-6 sm:p-10 space-y-6 shadow-2xl border-4 border-[#103C2E] my-8 max-h-[92vh] overflow-y-auto print:max-h-none print:overflow-visible print:border-none print:shadow-none print:m-0 print:p-4">
-            
-            {/* Modal Controls (Hidden in Print) */}
-            <div className="flex justify-between items-center border-b border-stone-200 pb-4 print:hidden">
-              <span className="text-xs font-black uppercase tracking-wider text-[#103C2E] flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#C6A15B]" />
-                <span>OFFICIAL ELECTION COLLATION CERTIFICATE & FORM EC8A SUMMARY</span>
+        <div className="fixed inset-0 z-50 bg-stone-100 flex flex-col w-full h-full overflow-hidden print:static print:h-auto print:bg-white print:overflow-visible">
+          {/* Full-Screen Top Controls (Hidden in Print) */}
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40 print:hidden">
+            <div className="max-w-5xl mx-auto w-full flex justify-between items-center gap-4">
+              <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-white flex items-center gap-2 truncate">
+                <ShieldCheck className="w-4 h-4 text-[#C6A15B] shrink-0" />
+                <span className="truncate">OFFICIAL ELECTION COLLATION CERTIFICATE & FORM EC8A SUMMARY</span>
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2 rounded-xl text-xs font-black uppercase flex items-center gap-1.5 shadow cursor-pointer transition"
+                  className="bg-[#C6A15B] hover:bg-[#B38F46] text-[#103C2E] px-4 py-2 rounded-xl text-xs font-black uppercase flex items-center gap-1.5 shadow cursor-pointer transition whitespace-nowrap"
                 >
-                  <Printer className="w-4 h-4 text-[#C6A15B]" />
+                  <Printer className="w-4 h-4" />
                   <span>PRINT OFFICIAL DOCKET</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowCollationDocket(false)}
-                  className="p-2 hover:bg-stone-100 rounded-xl text-stone-500 cursor-pointer"
+                  className="p-2 bg-white/10 hover:bg-rose-700 rounded-xl text-white cursor-pointer transition"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
+          </div>
 
-            {/* PRINTABLE DOCKET CANVAS */}
-            <div id="printable-election-docket" className="space-y-6 text-[#103C2E]">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 print:p-0 print:overflow-visible">
+            <div className="max-w-5xl mx-auto w-full bg-white rounded-2xl p-6 sm:p-10 space-y-6 shadow-sm border-2 border-[#103C2E] print:border-none print:shadow-none print:p-4">
+              {/* PRINTABLE DOCKET CANVAS */}
+              <div id="printable-election-docket" className="space-y-6 text-[#103C2E]">
               
               {/* Header with National Coat of Arms & Constituency Info */}
               <div className="text-center space-y-2 border-b-2 border-[#103C2E] pb-5">
@@ -1820,60 +1868,62 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                   Comprehensive Polling Unit Tally & Inquiries Breakdown
                 </h4>
                 
-                <table className="w-full text-left text-[11px] border-collapse border border-stone-300">
-                  <thead>
-                    <tr className="bg-stone-100 text-stone-700 font-black uppercase border-b border-stone-300">
-                      <th className="p-2 border-r border-stone-300">PU Code & Name</th>
-                      <th className="p-2 border-r border-stone-300">Ward / LGA</th>
-                      <th className="p-2 border-r border-stone-300">Agent</th>
-                      <th className="p-2 text-center border-r border-stone-300">Reg / Acc</th>
-                      <th className="p-2 text-center border-r border-stone-300">Danmaje</th>
-                      <th className="p-2 text-center border-r border-stone-300">Opponent</th>
-                      <th className="p-2 text-center border-r border-stone-300">Margin</th>
-                      <th className="p-2">Agent Inquiries & Incident Remarks</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-200">
-                    {deduplicatedReports.map((rep) => {
-                      const diff = rep.danmajeVotes - rep.opponentVotes;
-                      return (
-                        <tr key={rep.id} className="hover:bg-stone-50">
-                          <td className="p-2 font-mono font-bold border-r border-stone-200">
-                            {rep.pollingUnitCode}
-                            <span className="block font-sans font-normal text-[10px] text-stone-600">{rep.pollingUnitName}</span>
-                          </td>
-                          <td className="p-2 border-r border-stone-200">
-                            {rep.ward}
-                            <span className="block text-[10px] text-stone-500">{rep.localGovernment}</span>
-                          </td>
-                          <td className="p-2 border-r border-stone-200">
-                            <span className="font-bold">{rep.agentName}</span>
-                            <span className="block text-[10px] font-mono text-stone-500">{rep.phone}</span>
-                          </td>
-                          <td className="p-2 text-center border-r border-stone-200 font-mono">
-                            {rep.totalAccreditedVoters} / {rep.totalRegisteredVoters || 'N/A'}
-                          </td>
-                          <td className="p-2 text-center font-bold text-emerald-800 border-r border-stone-200">
-                            {rep.danmajeVotes}
-                            <span className="text-[9px] text-stone-400 block font-normal">[{rep.danmajePartyName || 'APC'}]</span>
-                          </td>
-                          <td className="p-2 text-center font-bold text-rose-800 border-r border-stone-200">
-                            {rep.opponentVotes}
-                            <span className="text-[9px] text-stone-400 block font-normal">[{rep.opponentPartyName || 'PDP'}]</span>
-                          </td>
-                          <td className="p-2 text-center font-black border-r border-stone-200">
-                            {diff >= 0 ? `+${diff}` : diff}
-                          </td>
-                          <td className="p-2 text-[10px] text-stone-700 max-w-xs">
-                            {rep.inquiryDetails && <div className="font-bold text-amber-900">Inquiry: {rep.inquiryDetails}</div>}
-                            {rep.notes && <div>Remarks: {rep.notes}</div>}
-                            {!rep.inquiryDetails && !rep.notes && <span className="text-stone-400 italic">No irregularities</span>}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto w-full">
+                  <table className="w-full min-w-[680px] text-left text-[11px] border-collapse border border-stone-300">
+                    <thead>
+                      <tr className="bg-stone-100 text-stone-700 font-black uppercase border-b border-stone-300">
+                        <th className="p-2 border-r border-stone-300">PU Code & Name</th>
+                        <th className="p-2 border-r border-stone-300">Ward / LGA</th>
+                        <th className="p-2 border-r border-stone-300">Agent</th>
+                        <th className="p-2 text-center border-r border-stone-300">Reg / Acc</th>
+                        <th className="p-2 text-center border-r border-stone-300">Danmaje</th>
+                        <th className="p-2 text-center border-r border-stone-300">Opponent</th>
+                        <th className="p-2 text-center border-r border-stone-300">Margin</th>
+                        <th className="p-2">Agent Inquiries & Incident Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-200">
+                      {deduplicatedReports.map((rep) => {
+                        const diff = rep.danmajeVotes - rep.opponentVotes;
+                        return (
+                          <tr key={rep.id} className="hover:bg-stone-50">
+                            <td className="p-2 font-mono font-bold border-r border-stone-200">
+                              {rep.pollingUnitCode}
+                              <span className="block font-sans font-normal text-[10px] text-stone-600">{rep.pollingUnitName}</span>
+                            </td>
+                            <td className="p-2 border-r border-stone-200">
+                              {rep.ward}
+                              <span className="block text-[10px] text-stone-500">{rep.localGovernment}</span>
+                            </td>
+                            <td className="p-2 border-r border-stone-200">
+                              <span className="font-bold">{rep.agentName}</span>
+                              <span className="block text-[10px] font-mono text-stone-500">{rep.phone}</span>
+                            </td>
+                            <td className="p-2 text-center border-r border-stone-200 font-mono">
+                              {rep.totalAccreditedVoters} / {rep.totalRegisteredVoters || 'N/A'}
+                            </td>
+                            <td className="p-2 text-center font-bold text-emerald-800 border-r border-stone-200">
+                              {rep.danmajeVotes}
+                              <span className="text-[9px] text-stone-400 block font-normal">[{rep.danmajePartyName || 'APC'}]</span>
+                            </td>
+                            <td className="p-2 text-center font-bold text-rose-800 border-r border-stone-200">
+                              {rep.opponentVotes}
+                              <span className="text-[9px] text-stone-400 block font-normal">[{rep.opponentPartyName || 'PDP'}]</span>
+                            </td>
+                            <td className="p-2 text-center font-black border-r border-stone-200">
+                              {diff >= 0 ? `+${diff}` : diff}
+                            </td>
+                            <td className="p-2 text-[10px] text-stone-700 max-w-xs">
+                              {rep.inquiryDetails && <div className="font-bold text-amber-900">Inquiry: {rep.inquiryDetails}</div>}
+                              {rep.notes && <div>Remarks: {rep.notes}</div>}
+                              {!rep.inquiryDetails && !rep.notes && <span className="text-stone-400 italic">No irregularities</span>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               {/* Official Attestation & Signatures */}
@@ -1884,7 +1934,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                   the designated Polling Units in Yabo and Shagari Federal Constituency."
                 </p>
 
-                <div className="grid grid-cols-3 gap-6 pt-6 text-center text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 text-center text-xs">
                   <div className="space-y-1">
                     <div className="border-b border-stone-800 pb-8 font-serif italic text-stone-400">
                       Sign: ___________________
@@ -1916,7 +1966,7 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
               </div>
 
             </div>
-
+            </div>
           </div>
         </div>
       )}
@@ -1925,8 +1975,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
 
       {/* Admin Reply & Verification Modal for Election Report */}
       {replyingReport && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleSaveReportReply} className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-[#C6A15B] text-xs">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <form onSubmit={handleSaveReportReply} className="bg-white rounded-3xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl border border-[#C6A15B] text-xs">
             <div className="flex justify-between items-center border-b border-stone-100 pb-3">
               <div>
                 <h4 className="font-['Manrope'] font-extrabold text-base text-[#103C2E] uppercase">
@@ -2000,8 +2050,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
 
       {/* Admin Reply Modal for Field Incident Log */}
       {replyingIncident && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <form onSubmit={handleSaveIncidentReply} className="bg-white rounded-3xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-[#C6A15B] text-xs">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <form onSubmit={handleSaveIncidentReply} className="bg-white rounded-3xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl border border-[#C6A15B] text-xs">
             <div className="flex justify-between items-center border-b border-stone-100 pb-3">
               <div>
                 <h4 className="font-['Manrope'] font-extrabold text-base text-[#103C2E] uppercase">
@@ -2070,6 +2120,34 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
           </form>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteConfirmAgent)}
+        title="Delete Polling Unit Agent"
+        itemName={
+          deleteConfirmAgent
+            ? `${deleteConfirmAgent.fullName || deleteConfirmAgent.agentName} (${deleteConfirmAgent.pollingUnitCode || deleteConfirmAgent.pollingUnitName || 'Unassigned'})`
+            : undefined
+        }
+        description="This permanently deletes the agent and all operational election records owned by this agent in Supabase. Other agents and historical verification logs remain untouched."
+        cascadeItems={[
+          'Polling unit assignment & login credentials',
+          'Issued agent ID cards & QR verification snapshots',
+          'Election reports, candidate vote tallies & EC8A documents submitted by this agent',
+          'Field incident logs, agent notifications & exclusive media files',
+          'Preserves other agents, audit logs & shared verification records',
+        ]}
+        confirmLabel="Delete Agent & Linked Records"
+        loading={Boolean(deleteConfirmAgent && busyAgentKey === `${deleteConfirmAgent.id}:DELETE`)}
+        error={deleteAgentError}
+        onCancel={() => {
+          if (!busyAgentKey) {
+            setDeleteConfirmAgent(null);
+            setDeleteAgentError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteAgent()}
+      />
     </div>
   );
 };

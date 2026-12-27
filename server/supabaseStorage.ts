@@ -372,20 +372,51 @@ export async function downloadSupabaseObjectBuffer(
 }
 
 export async function deleteFileFromSupabaseStorage(bucketName: string, storagePath: string): Promise<boolean> {
-  if (!isSupabaseConfigured()) return false;
+  if (!isSupabaseAdminConfigured()) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required to delete files from Supabase Storage.');
+  }
   const bucket = bucketName || 'media-vault';
   const cleanPath = storagePath.replace(/^\/+/, '');
+  if (!cleanPath) return true;
   const encodedPath = encodeStoragePath(cleanPath);
 
-  try {
-    const res = await supabaseRestRequest(`/storage/v1/object/${bucket}/${encodedPath}`, {
-      method: 'DELETE',
-      useServiceRole: true,
-    });
-    return res.ok;
-  } catch {
-    return false;
+  const res = await supabaseRestRequest(`/storage/v1/object/${bucket}/${encodedPath}`, {
+    method: 'DELETE',
+    useServiceRole: true,
+  });
+
+  if (res.status === 404) {
+    return true;
   }
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    let parsed: { statusCode?: string | number; error?: string; message?: string } = {};
+    try {
+      parsed = JSON.parse(errText) as typeof parsed;
+    } catch {}
+    const msg = String(parsed.message || parsed.error || errText || `HTTP ${res.status}`);
+    if (res.status === 400 && /not[_ ]?found/i.test(msg)) {
+      return true;
+    }
+    recordPersistenceError({
+      operation: 'DELETE',
+      table: `storage.objects:${bucket}`,
+      recordId: cleanPath,
+      status: res.status,
+      code: parsed.error || null,
+      message: msg,
+    });
+    throw new SupabaseOperationError({
+      table: `storage.objects:${bucket}`,
+      operation: 'DELETE',
+      status: res.status,
+      code: parsed.error || null,
+      pgMessage: msg,
+      rawBody: errText,
+    });
+  }
+  return true;
 }
 
 export async function listSupabaseVaultAssets(): Promise<Array<Record<string, unknown>>> {
@@ -614,15 +645,47 @@ export async function upsertSupabaseVaultAsset(asset: {
 }
 
 export async function deleteSupabaseVaultAssetRow(id: string): Promise<boolean> {
-  if (!isSupabaseConfigured()) return false;
-  try {
-    const res = await supabaseRestRequest(`/rest/v1/media_vault_assets?id=eq.${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      useServiceRole: true,
-    });
-    return res.ok;
-  } catch {
-    return false;
+  if (!isSupabaseAdminConfigured()) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required to delete media_vault_assets records.');
   }
+  const res = await supabaseRestRequest(`/rest/v1/media_vault_assets?id=eq.${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    useServiceRole: true,
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    let code: string | null = null;
+    let pgMessage = errText || `HTTP ${res.status}`;
+    let hint: string | null = null;
+    let details: string | null = null;
+    try {
+      const parsed = JSON.parse(errText) as { code?: string; message?: string; hint?: string; details?: string };
+      code = parsed.code ?? null;
+      if (parsed.message) pgMessage = parsed.message;
+      if (parsed.hint) hint = parsed.hint;
+      if (parsed.details) details = parsed.details;
+    } catch {}
+    recordPersistenceError({
+      operation: 'DELETE',
+      table: 'media_vault_assets',
+      recordId: id,
+      status: res.status,
+      code,
+      message: pgMessage,
+      hint,
+      details,
+    });
+    throw new SupabaseOperationError({
+      table: 'media_vault_assets',
+      operation: 'DELETE',
+      status: res.status,
+      code,
+      pgMessage,
+      hint,
+      details,
+      rawBody: errText,
+    });
+  }
+  return true;
 }
 

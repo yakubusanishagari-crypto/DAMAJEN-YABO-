@@ -22,8 +22,8 @@ export const OfflineIndicator: React.FC = () => {
   if (isOnline) return null;
 
   return (
-    <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-2xl bg-amber-600 text-white px-4 py-2.5 text-xs font-bold shadow-2xl border border-amber-400 animate-bounce">
-      <WifiOff className="w-4 h-4 shrink-0 text-white animate-pulse" />
+    <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl bg-amber-700 text-white px-4 py-2.5 text-xs font-semibold shadow-lg border border-amber-500/60">
+      <WifiOff className="w-4 h-4 shrink-0 text-white" />
       <span>Offline Mode — Showing cached constituency records.</span>
     </div>
   );

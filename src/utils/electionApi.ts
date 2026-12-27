@@ -681,11 +681,26 @@ export async function updateAdminAgentApi(
   return parseJsonOrThrow<PollingUnitAgentLink>(res);
 }
 
-export async function deleteAdminAgentApi(agentId: string): Promise<{ success: boolean }> {
+export interface DeleteAdminAgentResponse {
+  success: boolean;
+  deletedAgentId?: string;
+  deletedCounts?: {
+    assignments: number;
+    idCards: number;
+    electionReports: number;
+    candidateVoteScores: number;
+    ec8aDocuments: number;
+    incidents: number;
+    notifications: number;
+    mediaAssets: number;
+  };
+}
+
+export async function deleteAdminAgentApi(agentId: string): Promise<DeleteAdminAgentResponse> {
   const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}`, {
     method: 'DELETE',
   });
-  return parseJsonOrThrow<{ success: boolean }>(res);
+  return parseJsonOrThrow<DeleteAdminAgentResponse>(res);
 }
 
 export async function approveAdminIdCardApi(agentId: string, notes?: string): Promise<PollingUnitAgentLink> {

@@ -717,7 +717,7 @@ export const Home: React.FC<Props> = ({
 
             <div className="lg:col-span-6 space-y-4 relative z-10">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-semibold text-emerald-200 uppercase tracking-wider">
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+                <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
                 <span>Official Video Dispatch • {featuredVideo.category || 'Plenary Session'}</span>
               </div>
 
@@ -1076,61 +1076,71 @@ export const Home: React.FC<Props> = ({
 
       {/* --- HOMEPAGE MODALS FOR SEAMLESS REAL FUNCTIONALITY --- */}
 
-      {/* A. PROJECT QUICK-VIEW MODAL */}
+      {/* A. PROJECT QUICK-VIEW — FULL SCREEN */}
       {activeProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-stone-200 max-h-[90vh] flex flex-col">
-            <div className="relative aspect-[16/9] bg-stone-100 shrink-0">
-              <PersistentImg
-                src={activeProject.images[0]}
-                alt={activeProject.title}
-                fallbackSrc="/official_logo.png"
-                className="w-full h-full object-cover"
-              />
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-[#C6A15B] uppercase tracking-wider block">
+                  {activeProject.category} · {activeProject.status}
+                </span>
+                <h3 className="font-['Manrope'] font-bold text-lg sm:text-2xl text-white truncate">
+                  {activeProject.title}
+                </h3>
+              </div>
               <button
                 onClick={() => setActiveProject(null)}
-                className="absolute top-4 right-4 bg-black/60 hover:bg-black text-white p-2 rounded-full transition"
-                aria-label="Close modal"
+                className="bg-rose-950/60 hover:bg-rose-900 text-rose-100 border border-rose-700/50 px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 text-xs font-bold shrink-0 min-h-[40px]"
+                aria-label="Close project view"
               >
                 <X className="w-5 h-5" />
+                <span className="hidden sm:inline uppercase">Close</span>
               </button>
-              <div className="absolute bottom-4 left-4">
-                <span className={`px-3 py-1 rounded-md text-xs font-bold shadow text-white ${
-                  activeProject.status === 'Completed' ? 'bg-emerald-700' :
-                  activeProject.status === 'Ongoing' ? 'bg-amber-600' : 'bg-blue-600'
-                }`}>
-                  {activeProject.status}
-                </span>
-              </div>
             </div>
+          </div>
 
-            <div className="p-6 sm:p-8 overflow-y-auto space-y-5 flex-1">
-              <div className="flex items-center gap-2 text-xs text-stone-500 font-semibold">
-                <span className="text-[#103C2E] bg-stone-100 px-2 py-0.5 rounded">{activeProject.category}</span>
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+            <div className="max-w-4xl mx-auto w-full space-y-6">
+              <div className="relative aspect-[16/9] bg-stone-100 rounded-2xl overflow-hidden shadow-md">
+                <PersistentImg
+                  src={activeProject.images[0]}
+                  alt={activeProject.title}
+                  fallbackSrc="/official_logo.png"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute bottom-4 left-4">
+                  <span className={`px-3 py-1 rounded-md text-xs font-bold shadow text-white ${
+                    activeProject.status === 'Completed' ? 'bg-emerald-700' :
+                    activeProject.status === 'Ongoing' ? 'bg-amber-600' : 'bg-blue-600'
+                  }`}>
+                    {activeProject.status}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 font-semibold">
+                <span className="text-[#103C2E]">{activeProject.category}</span>
                 <span aria-hidden="true">·</span>
                 <span className="flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 text-[#C6A15B]" /> {activeProject.location}
                 </span>
               </div>
 
-              <h3 className="font-['Manrope'] font-bold text-2xl text-[#103C2E]">
-                {activeProject.title}
-              </h3>
-
-              <p className="text-sm text-stone-600 leading-relaxed">
+              <p className="text-sm sm:text-base text-stone-700 leading-relaxed bg-white p-5 sm:p-6 rounded-2xl border border-stone-200">
                 {activeProject.description}
               </p>
 
               {/* Project Metadata */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs">
-                <div className="bg-stone-50 p-3 rounded-xl border border-stone-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                <div className="bg-white p-4 rounded-xl border border-stone-200">
                   <span className="text-stone-400 font-semibold block">Commencement Date</span>
-                  <span className="font-bold text-[#103C2E]">{activeProject.startDate}</span>
+                  <span className="font-bold text-[#103C2E] text-sm">{activeProject.startDate}</span>
                 </div>
                 {activeProject.contractor && (
-                  <div className="bg-stone-50 p-3 rounded-xl border border-stone-200">
+                  <div className="bg-white p-4 rounded-xl border border-stone-200">
                     <span className="text-stone-400 font-semibold block">Supervising Contractor</span>
-                    <span className="font-bold text-[#103C2E]">{activeProject.contractor}</span>
+                    <span className="font-bold text-[#103C2E] text-sm">{activeProject.contractor}</span>
                   </div>
                 )}
               </div>
@@ -1142,28 +1152,30 @@ export const Home: React.FC<Props> = ({
                     <Clock className="w-4 h-4 text-[#C6A15B]" />
                     Verified Project Milestones
                   </h4>
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {activeProject.updates.map((u) => (
-                      <div key={u.id} className="p-3 bg-stone-50 rounded-xl border border-stone-200 text-xs">
+                      <div key={u.id} className="p-4 bg-white rounded-xl border border-stone-200 text-xs">
                         <div className="flex justify-between items-center text-stone-500 font-semibold mb-1">
                           <span>{u.title}</span>
                           <span>{u.date}</span>
                         </div>
-                        <p className="text-stone-700">{u.description}</p>
+                        <p className="text-stone-700 leading-relaxed">{u.description}</p>
                       </div>
                     ))}
                   </div>
                 </div>
               )}
             </div>
+          </div>
 
-            <div className="p-4 sm:p-6 bg-stone-50 border-t border-stone-200 flex flex-wrap justify-between items-center gap-3">
+          <div className="shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
+            <div className="max-w-4xl mx-auto w-full flex flex-wrap justify-between items-center gap-3">
               <button
                 onClick={() => {
                   setActiveProject(null);
                   navigateTo('projects');
                 }}
-                className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] px-4 py-2.5 rounded-xl font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer uppercase tracking-wider border border-[#E5C16C]"
+                className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] px-4 py-2.5 rounded-xl font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer uppercase tracking-wider border border-[#E5C16C] min-h-[42px]"
               >
                 <span>VIEW FULL PROJECTS DIRECTORY</span>
                 <ChevronRight className="w-4 h-4" />
@@ -1171,7 +1183,7 @@ export const Home: React.FC<Props> = ({
 
               <button
                 onClick={() => setActiveProject(null)}
-                className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer uppercase tracking-wider"
+                className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer uppercase tracking-wider min-h-[42px]"
               >
                 CLOSE PREVIEW
               </button>
@@ -1180,54 +1192,67 @@ export const Home: React.FC<Props> = ({
         </div>
       )}
 
-      {/* B. NEWS ARTICLE READER MODAL */}
+      {/* B. NEWS ARTICLE READER — FULL SCREEN */}
       {activeNews && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-stone-200 max-h-[90vh] flex flex-col">
-            <div className="relative aspect-[16/9] bg-stone-100 shrink-0">
-              <PersistentImg
-                src={activeNews.imageUrl}
-                alt={activeNews.title}
-                fallbackSrc="/official_logo.png"
-                className="w-full h-full object-cover"
-              />
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-[#C6A15B] uppercase tracking-wider block">
+                  {activeNews.category} · {activeNews.date}
+                </span>
+                <h3 className="font-['Manrope'] font-bold text-lg sm:text-xl text-white truncate">
+                  {activeNews.title}
+                </h3>
+              </div>
               <button
                 onClick={() => setActiveNews(null)}
-                className="absolute top-4 right-4 bg-black/60 hover:bg-black text-white p-2 rounded-full transition"
-                aria-label="Close modal"
+                className="bg-rose-950/60 hover:bg-rose-900 text-rose-100 border border-rose-700/50 px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 text-xs font-bold shrink-0 min-h-[40px]"
+                aria-label="Close article"
               >
                 <X className="w-5 h-5" />
+                <span className="hidden sm:inline uppercase">Close</span>
               </button>
-              <div className="absolute bottom-4 left-4">
-                <span className="bg-[#103C2E] text-white px-3 py-1 rounded text-xs font-bold shadow">
-                  {activeNews.category}
-                </span>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+            <div className="max-w-4xl mx-auto w-full space-y-6">
+              <div className="relative aspect-[16/9] bg-stone-100 rounded-2xl overflow-hidden shadow-md">
+                <PersistentImg
+                  src={activeNews.imageUrl}
+                  alt={activeNews.title}
+                  fallbackSrc="/official_logo.png"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+
+              <div className="max-w-3xl mx-auto space-y-4">
+                <p className="text-xs text-stone-500 font-semibold">
+                  {activeNews.category} · Published {activeNews.date} · By {activeNews.author}
+                </p>
+
+                <h2 className="font-['Manrope'] font-bold text-2xl sm:text-3xl text-[#103C2E]">
+                  {activeNews.title}
+                </h2>
+
+                <div className="text-sm sm:text-base text-stone-700 leading-relaxed space-y-4 bg-white p-6 sm:p-8 rounded-2xl border border-stone-200">
+                  {activeNews.content.split('\n\n').map((paragraph, idx) => (
+                    <p key={idx}>{paragraph}</p>
+                  ))}
+                </div>
               </div>
             </div>
+          </div>
 
-            <div className="p-6 sm:p-8 overflow-y-auto space-y-4 flex-1">
-              <p className="text-xs text-stone-500 font-semibold">
-                Published {activeNews.date} · By {activeNews.author}
-              </p>
-
-              <h3 className="font-['Manrope'] font-bold text-2xl text-[#103C2E]">
-                {activeNews.title}
-              </h3>
-
-              <div className="text-sm text-stone-700 leading-relaxed space-y-3 font-normal">
-                {activeNews.content.split('\n\n').map((paragraph, idx) => (
-                  <p key={idx}>{paragraph}</p>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-4 sm:p-6 bg-stone-50 border-t border-stone-200 flex flex-wrap justify-between items-center gap-3">
+          <div className="shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
+            <div className="max-w-4xl mx-auto w-full flex flex-wrap justify-between items-center gap-3">
               <button
                 onClick={() => {
                   setActiveNews(null);
                   navigateTo('news');
                 }}
-                className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] px-4 py-2.5 rounded-xl font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer uppercase tracking-wider border border-[#E5C16C]"
+                className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] px-4 py-2.5 rounded-xl font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer uppercase tracking-wider border border-[#E5C16C] min-h-[42px]"
               >
                 <span>VIEW NEWS & PRESS HUB</span>
                 <ChevronRight className="w-4 h-4" />
@@ -1235,7 +1260,7 @@ export const Home: React.FC<Props> = ({
 
               <button
                 onClick={() => setActiveNews(null)}
-                className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer uppercase tracking-wider"
+                className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer uppercase tracking-wider min-h-[42px]"
               >
                 CLOSE ARTICLE
               </button>
@@ -1244,62 +1269,67 @@ export const Home: React.FC<Props> = ({
         </div>
       )}
 
-      {/* C. LEGISLATIVE DETAILS MODAL */}
+      {/* C. LEGISLATIVE DETAILS — FULL SCREEN */}
       {activeLegItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden border border-stone-200 max-h-[90vh] flex flex-col">
-            <div className="bg-[#103C2E] text-white p-6 sm:p-8 flex justify-between items-start">
-              <div>
-                <span className="text-xs font-bold text-[#C6A15B] uppercase tracking-wider">
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-5xl mx-auto w-full flex justify-between items-center gap-4">
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-[#C6A15B] uppercase tracking-wider block">
                   National Assembly Gazette Record
                 </span>
-                <h3 className="font-['Manrope'] font-bold text-xl sm:text-2xl mt-1">
+                <h3 className="font-['Manrope'] font-bold text-lg sm:text-2xl mt-0.5 truncate">
                   {activeLegItem.title}
                 </h3>
-                <p className="text-xs text-white/80 mt-1">
+                <p className="text-xs text-white/80 mt-0.5">
                   Sponsored by Hon. Umar Yusuf (Danmaje Yabo)
                 </p>
               </div>
               <button
                 onClick={() => setActiveLegItem(null)}
-                className="text-white/80 hover:text-white p-1"
-                aria-label="Close"
+                className="bg-rose-950/60 hover:bg-rose-900 text-rose-100 border border-rose-700/50 px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 text-xs font-bold shrink-0 min-h-[40px]"
+                aria-label="Close legislative record"
               >
                 <X className="w-5 h-5" />
+                <span className="hidden sm:inline uppercase">Close</span>
               </button>
             </div>
+          </div>
 
-            <div className="p-6 sm:p-8 overflow-y-auto space-y-5 flex-1">
-              <div className="flex items-center gap-3 text-xs text-stone-600">
-                <span className="bg-stone-100 font-bold px-2.5 py-1 rounded text-[#103C2E]">{activeLegItem.category}</span>
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+            <div className="max-w-4xl mx-auto w-full space-y-6">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-stone-600">
+                <span className="font-bold text-[#103C2E]">{activeLegItem.category}</span>
                 <span>·</span>
                 <span className="font-bold text-emerald-700">{activeLegItem.status}</span>
                 <span>·</span>
                 <span>Introduced: {activeLegItem.date}</span>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2 bg-white p-6 rounded-2xl border border-stone-200">
                 <h4 className="font-bold text-xs uppercase tracking-wider text-stone-400">Legislative Purpose & Scope</h4>
-                <p className="text-sm text-stone-700 leading-relaxed">
+                <p className="text-sm sm:text-base text-stone-700 leading-relaxed">
                   {activeLegItem.description}
                 </p>
               </div>
 
               {activeLegItem.coSponsors && (
-                <div className="space-y-1 bg-stone-50 p-4 rounded-xl border border-stone-200 text-xs">
+                <div className="space-y-1 bg-white p-5 rounded-2xl border border-stone-200 text-xs">
                   <span className="font-bold text-[#103C2E] block">Parliamentary Co-Sponsors:</span>
                   <p className="text-stone-600">{activeLegItem.coSponsors.join(', ')}</p>
                 </div>
               )}
             </div>
+          </div>
 
-            <div className="p-4 sm:p-6 bg-stone-50 border-t border-stone-200 flex flex-wrap justify-between items-center gap-3">
+          <div className="shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
+            <div className="max-w-4xl mx-auto w-full flex flex-wrap justify-between items-center gap-3">
               <button
                 onClick={() => {
                   setActiveLegItem(null);
                   navigateTo('legislative');
                 }}
-                className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] px-4 py-2.5 rounded-xl font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer uppercase tracking-wider border border-[#E5C16C]"
+                className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] px-4 py-2.5 rounded-xl font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer uppercase tracking-wider border border-[#E5C16C] min-h-[42px]"
               >
                 <span>FULL LEGISLATIVE TRACKER</span>
                 <ChevronRight className="w-4 h-4" />
@@ -1307,7 +1337,7 @@ export const Home: React.FC<Props> = ({
 
               <button
                 onClick={() => setActiveLegItem(null)}
-                className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer uppercase tracking-wider"
+                className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs transition cursor-pointer uppercase tracking-wider min-h-[42px]"
               >
                 CLOSE
               </button>
@@ -1316,29 +1346,32 @@ export const Home: React.FC<Props> = ({
         </div>
       )}
 
-      {/* D. QUICK EMPOWERMENT APPLICATION MODAL */}
+      {/* D. QUICK EMPOWERMENT APPLICATION — FULL SCREEN */}
       {applyProgram && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden border border-stone-200 max-h-[90vh] flex flex-col">
-            <div className="bg-[#103C2E] text-white p-6 flex justify-between items-center">
-              <div>
-                <span className="text-xs font-bold text-[#C6A15B] uppercase tracking-wider">
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-4xl mx-auto w-full flex justify-between items-center gap-4">
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-[#C6A15B] uppercase tracking-wider block">
                   Constituency Empowerment Application
                 </span>
-                <h3 className="font-['Manrope'] font-bold text-lg mt-0.5">
+                <h3 className="font-['Manrope'] font-bold text-lg sm:text-xl mt-0.5 truncate">
                   {applyProgram.title}
                 </h3>
               </div>
               <button
                 onClick={() => setApplyProgram(null)}
-                className="text-white/80 hover:text-white p-1"
-                aria-label="Close"
+                className="bg-rose-950/60 hover:bg-rose-900 text-rose-100 border border-rose-700/50 px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 text-xs font-bold shrink-0 min-h-[40px]"
+                aria-label="Close application form"
               >
                 <X className="w-5 h-5" />
+                <span className="hidden sm:inline uppercase">Close</span>
               </button>
             </div>
+          </div>
 
-            <div className="p-6 overflow-y-auto flex-1">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+            <div className="max-w-3xl mx-auto w-full bg-white rounded-2xl border border-stone-200 p-5 sm:p-8 shadow-sm">
               {appReceipt ? (
                 <div className="space-y-5 text-center py-4">
                   <div className="w-16 h-16 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto shadow-sm">

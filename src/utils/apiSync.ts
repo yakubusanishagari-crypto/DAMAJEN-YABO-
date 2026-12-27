@@ -1438,10 +1438,33 @@ export interface BackupSnapshotMetadata {
   };
 }
 
+export interface BackupIntegrityItemResult {
+  id: string;
+  createdAt: string;
+  trigger: 'manual' | 'scheduled' | 'pre-restore';
+  sizeBytes: number;
+  expectedSha256: string;
+  computedSha256: string | null;
+  ok: boolean;
+  error?: string;
+}
+
+export interface BackupIntegrityReport {
+  id: string;
+  checkedAt: string;
+  triggeredBy: string;
+  totalChecked: number;
+  passedCount: number;
+  failedCount: number;
+  status: 'HEALTHY' | 'DEGRADED' | 'EMPTY';
+  results: BackupIntegrityItemResult[];
+}
+
 export interface BackupDashboardResponse {
   backups: BackupSnapshotMetadata[];
   uploadStats: { count: number; totalBytes: number };
   schedule: string;
+  integrityReport?: BackupIntegrityReport | null;
 }
 
 export async function fetchAdminBackups(): Promise<BackupDashboardResponse> {
@@ -1661,6 +1684,129 @@ export async function saveApplicationDraft(payload: {
 export async function loadApplicationDraft(draftKey: string): Promise<ApplicationDraftPayload> {
   const res = await fetch(`/api/applications/drafts/${encodeURIComponent(draftKey.trim())}`);
   return parseJsonOrThrow<ApplicationDraftPayload>(res, 'Failed to load application draft');
+}
+
+// ==================== TOTP 2FA, BACKUP INTEGRITY & NOTIFICATIONS ====================
+
+export interface TotpStatusResponse {
+  enabled: boolean;
+  pendingSetup: boolean;
+  enabledAt: string | null;
+  role: string;
+  email: string;
+}
+
+export interface TotpSetupResponse {
+  manualKey: string;
+  otpauthUri: string;
+  issuer: string;
+  periodSeconds: number;
+}
+
+export async function fetchTotpStatus(): Promise<TotpStatusResponse> {
+  const res = await adminFetch('/api/admin/security/totp');
+  return parseJsonOrThrow<TotpStatusResponse>(res, 'Failed to fetch two-factor authentication status');
+}
+
+export async function startTotpSetup(): Promise<TotpSetupResponse> {
+  const res = await adminFetch('/api/admin/security/totp/setup', { method: 'POST' });
+  return parseJsonOrThrow<TotpSetupResponse>(res, 'Failed to start two-factor authentication setup');
+}
+
+export async function confirmTotpSetup(code: string): Promise<{ enabled: boolean; enabledAt?: string }> {
+  const res = await adminFetch('/api/admin/security/totp/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ code })
+  });
+  return parseJsonOrThrow<{ enabled: boolean; enabledAt?: string }>(res, 'Failed to confirm authenticator code');
+}
+
+export async function disableTotp(code: string): Promise<{ enabled: boolean }> {
+  const res = await adminFetch('/api/admin/security/totp/disable', {
+    method: 'POST',
+    body: JSON.stringify({ code })
+  });
+  return parseJsonOrThrow<{ enabled: boolean }>(res, 'Failed to disable two-factor authentication');
+}
+
+export async function fetchBackupIntegrityReport(): Promise<{ report: BackupIntegrityReport | null; intervalHours: number }> {
+  const res = await adminFetch('/api/admin/backups/integrity');
+  return parseJsonOrThrow<{ report: BackupIntegrityReport | null; intervalHours: number }>(
+    res,
+    'Failed to fetch backup integrity report'
+  );
+}
+
+export async function runBackupIntegrityCheck(): Promise<BackupIntegrityReport> {
+  const res = await adminFetch('/api/admin/backups/integrity/run', { method: 'POST' });
+  return parseJsonOrThrow<BackupIntegrityReport>(res, 'Failed to run backup integrity check');
+}
+
+export interface NotificationChannelToggles {
+  webhookEnabled: boolean;
+  smsEnabled: boolean;
+  notifyOnEc8aReview: boolean;
+  notifyOnEmpowermentOffer: boolean;
+  notifyOnBackupIntegrityAlert: boolean;
+}
+
+export interface NotificationDeliveryLogEntry {
+  id: string;
+  event: string;
+  channel: 'WEBHOOK' | 'SMS';
+  recipient: string;
+  status: 'SENT' | 'FAILED' | 'SKIPPED_UNCONFIGURED' | 'BLOCKED_SSRF';
+  httpStatus?: number | null;
+  provider?: string;
+  summary: string;
+  error?: string;
+  createdAt: string;
+}
+
+export interface NotificationConfigResponse {
+  webhookUrl: string;
+  webhookConfigured: boolean;
+  webhookSource: 'env' | 'settings' | 'none';
+  hasWebhookSecret: boolean;
+  webhookSecretMasked: string;
+  smsConfigured: boolean;
+  smsProvider: 'termii' | 'twilio' | 'none';
+  toggles: NotificationChannelToggles;
+  updatedAt: string;
+  updatedBy: string | null;
+  recentDeliveries: NotificationDeliveryLogEntry[];
+}
+
+export async function fetchNotificationConfig(): Promise<NotificationConfigResponse> {
+  const res = await adminFetch('/api/admin/notifications/config');
+  return parseJsonOrThrow<NotificationConfigResponse>(res, 'Failed to fetch notification settings');
+}
+
+export async function saveNotificationConfig(payload: {
+  webhookUrl?: string;
+  webhookSecret?: string;
+  clearWebhookSecret?: boolean;
+  toggles?: Partial<NotificationChannelToggles>;
+}): Promise<NotificationConfigResponse> {
+  const res = await adminFetch('/api/admin/notifications/config', {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  });
+  return parseJsonOrThrow<NotificationConfigResponse>(res, 'Failed to save notification settings');
+}
+
+export async function sendTestNotification(phone?: string): Promise<{
+  results: NotificationDeliveryLogEntry[];
+  config: NotificationConfigResponse;
+}> {
+  const res = await adminFetch('/api/admin/notifications/test', {
+    method: 'POST',
+    body: JSON.stringify(phone ? { phone } : {})
+  });
+  return parseJsonOrThrow<{
+    results: NotificationDeliveryLogEntry[];
+    config: NotificationConfigResponse;
+  }>(res, 'Failed to send test notification');
 }
 
 

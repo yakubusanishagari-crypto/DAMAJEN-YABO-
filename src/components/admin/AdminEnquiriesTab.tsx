@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { ContactSubmission } from '../../types';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface Props {
   contacts: ContactSubmission[];
@@ -25,6 +26,8 @@ export const AdminEnquiriesTab: React.FC<Props> = ({
   const [enquiryCategoryFilter, setEnquiryCategoryFilter] = useState('ALL');
   const [refreshing, setRefreshing] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ContactSubmission | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleSync = async () => {
@@ -59,19 +62,28 @@ export const AdminEnquiriesTab: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteRow = async (id: string) => {
+  const handleDeleteRow = (contact: ContactSubmission) => {
     if (busyKey) return;
-    setBusyKey(`${id}:DELETE`);
+    setDeleteError(null);
+    setDeleteTarget(contact);
+  };
+
+  const confirmDeleteEnquiry = async () => {
+    const contact = deleteTarget;
+    if (!contact || busyKey) return;
+    setBusyKey(`${contact.id}:DELETE`);
+    setDeleteError(null);
     setBanner(null);
     try {
-      const ok = await onDelete(id);
-      setBanner(
-        ok
-          ? { type: 'success', text: 'Enquiry deleted.' }
-          : { type: 'error', text: 'Unable to delete enquiry. Please retry.' }
-      );
+      const ok = await onDelete(contact.id);
+      if (ok) {
+        setDeleteTarget(null);
+        setBanner({ type: 'success', text: `Enquiry from "${contact.name}" deleted.` });
+      } else {
+        setDeleteError('Unable to delete enquiry. Please retry.');
+      }
     } catch (err: any) {
-      setBanner({ type: 'error', text: err?.message || 'Network error deleting enquiry.' });
+      setDeleteError(err?.message || 'Network error deleting enquiry.');
     } finally {
       setBusyKey(null);
     }
@@ -191,8 +203,8 @@ export const AdminEnquiriesTab: React.FC<Props> = ({
                 <span className="text-xs text-stone-400 font-mono">{c.date}</span>
                 <button
                   disabled={Boolean(busyKey)}
-                  onClick={() => void handleDeleteRow(c.id)}
-                  className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 disabled:opacity-50 disabled:cursor-not-allowed text-rose-700 hover:text-white px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                  onClick={() => handleDeleteRow(c)}
+                  className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 disabled:opacity-50 disabled:cursor-not-allowed text-rose-700 hover:text-white px-2.5 py-2 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                   title="Delete Enquiry"
                 >
                   {busyKey === `${c.id}:DELETE` ? (
@@ -216,6 +228,23 @@ export const AdminEnquiriesTab: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Citizen Enquiry"
+        itemName={deleteTarget ? `${deleteTarget.name} (${deleteTarget.category})` : undefined}
+        description="This permanently deletes this enquiry submission from Supabase."
+        confirmLabel="Delete Enquiry"
+        loading={Boolean(deleteTarget && busyKey === `${deleteTarget.id}:DELETE`)}
+        error={deleteError}
+        onCancel={() => {
+          if (!busyKey) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteEnquiry()}
+      />
     </div>
   );
 };

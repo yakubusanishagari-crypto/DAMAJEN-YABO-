@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, Edit, HardDrive, Loader2, Play, Plus, RefreshCw, Save, Star, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Edit, HardDrive, Loader2, Play, Plus, RefreshCw, Save, Star, Trash2, Upload, X } from 'lucide-react';
 import { GalleryItem } from '../../types';
 import {
   prepareAndUploadImageFile,
@@ -11,6 +11,7 @@ import {
 import { AdminMediaStorageVault } from './AdminMediaStorageVault';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 import { PersistentImg } from '../PersistentMedia';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import {
   extractYouTubeId,
   fetchYouTubeMetadata,
@@ -41,6 +42,8 @@ export const AdminGalleryTab: React.FC<Props> = ({
   const [vaultPickerKind, setVaultPickerKind] = useState<'image' | 'video' | null>(null);
   const [saving, setSaving] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<GalleryItem | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [resyncing, setResyncing] = useState(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -407,6 +410,28 @@ export const AdminGalleryTab: React.FC<Props> = ({
     }
   };
 
+  const confirmDeleteMedia = async () => {
+    const item = deleteTarget;
+    if (!item || busyKey) return;
+    setDeleteError(null);
+    setBanner(null);
+    setBusyKey(`del:${item.id}`);
+    try {
+      const ok = await onDeleteMedia(item.id);
+      if (ok) {
+        if (editingMedia?.id === item.id) resetForm();
+        setDeleteTarget(null);
+        setBanner({ type: 'success', text: `Media record "${item.title}" deleted.` });
+      } else {
+        setDeleteError(`Failed to delete "${item.title}". Please try again.`);
+      }
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : `Failed to delete "${item.title}".`);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleEditMedia = (item: GalleryItem) => {
     setEditingMedia(item);
     setNewMedia({
@@ -489,8 +514,8 @@ export const AdminGalleryTab: React.FC<Props> = ({
             )}
             <span>{banner.text}</span>
           </div>
-          <button type="button" onClick={() => setBanner(null)} className="px-2 font-bold cursor-pointer">
-            ✕
+          <button type="button" onClick={() => setBanner(null)} className="p-1 cursor-pointer hover:opacity-70 transition" aria-label="Dismiss message">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -871,16 +896,12 @@ export const AdminGalleryTab: React.FC<Props> = ({
                       </button>
                       <button
                         type="button"
-                        disabled={busyKey === `del:${item.id}`}
-                        onClick={() =>
-                          void handleRowAction(
-                            `del:${item.id}`,
-                            () => onDeleteMedia(item.id),
-                            `Media record "${item.title}" deleted.`,
-                            `Failed to delete "${item.title}".`
-                          )
-                        }
-                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                        disabled={Boolean(busyKey)}
+                        onClick={() => {
+                          setDeleteError(null);
+                          setDeleteTarget(item);
+                        }}
+                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-2.5 py-2 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                         title="Delete Media"
                       >
                         {busyKey === `del:${item.id}` ? (
@@ -927,6 +948,23 @@ export const AdminGalleryTab: React.FC<Props> = ({
           }
           setVaultPickerKind(null);
         }}
+      />
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Gallery Media Item"
+        itemName={deleteTarget?.title}
+        description="This permanently removes this media entry from Supabase and cleans up any unshared uploaded asset file."
+        confirmLabel="Delete Media Item"
+        loading={Boolean(deleteTarget && busyKey === `del:${deleteTarget.id}`)}
+        error={deleteError}
+        onCancel={() => {
+          if (!busyKey) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteMedia()}
       />
     </div>
   );

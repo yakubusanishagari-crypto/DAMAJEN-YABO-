@@ -207,24 +207,33 @@ export const NewsPage: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Article Reader Modal */}
+      {/* Article Reader View — FULL SCREEN */}
       {activeArticle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto animate-fadeIn">
-          <div className="bg-[#FAF9F5] w-full max-w-3xl rounded-3xl shadow-2xl overflow-hidden border border-[#C6A15B]/40 max-h-[90vh] flex flex-col my-auto">
-            <div className="bg-[#103C2E] text-white p-6 flex items-center justify-between">
-              <div className="space-y-1">
-                <span className="bg-[#C6A15B] text-[#09291F] text-xs font-bold px-3 py-1 rounded-full">
-                  {getCategoryLabel(activeArticle.category)}
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-4">
+              <div className="min-w-0 space-y-0.5">
+                <span className="text-xs font-bold text-[#C6A15B] uppercase tracking-wider block">
+                  {getCategoryLabel(activeArticle.category)} · {activeArticle.date} · {activeArticle.author}
                 </span>
-                <span className="text-xs text-white/80 block pt-1">{activeArticle.date} • {activeArticle.author}</span>
+                <h3 className="text-base sm:text-xl font-bold font-['Manrope'] text-white truncate">
+                  {activeArticle.title}
+                </h3>
               </div>
-              <button onClick={() => setActiveArticle(null)} className="text-white/80 hover:text-white p-2 cursor-pointer" aria-label="Close article">
-                <X className="w-6 h-6" />
+              <button
+                onClick={() => setActiveArticle(null)}
+                className="bg-rose-950/60 hover:bg-rose-900 text-rose-100 border border-rose-700/50 px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 text-xs font-bold shrink-0 min-h-[40px]"
+                aria-label="Close article"
+              >
+                <X className="w-5 h-5" />
+                <span className="hidden sm:inline uppercase">Close</span>
               </button>
             </div>
+          </div>
 
-            <div className="p-6 sm:p-10 overflow-y-auto space-y-6 text-[#242824]">
-              <h2 className="text-2xl sm:text-3xl font-extrabold font-['Manrope'] text-[#103C2E]">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 text-[#242824]">
+            <div className="max-w-4xl mx-auto w-full space-y-6">
+              <h2 className="text-2xl sm:text-4xl font-extrabold font-['Manrope'] text-[#103C2E] leading-tight">
                 {activeArticle.title}
               </h2>
 
@@ -257,26 +266,26 @@ export const NewsPage: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="space-y-4 text-sm sm:text-base leading-relaxed whitespace-pre-line bg-white p-6 rounded-2xl border border-stone-200 font-light">
+              <div className="space-y-4 text-sm sm:text-base leading-relaxed whitespace-pre-line bg-white p-6 sm:p-8 rounded-2xl border border-stone-200 font-light">
                 {activeArticle.content}
               </div>
 
               {activeArticle.tags && activeArticle.tags.length > 0 && (
-                <div className="flex flex-wrap gap-2 items-center pt-2">
+                <div className="flex flex-wrap gap-3 items-center pt-2 text-xs text-stone-600 font-semibold">
                   <Tag className="w-4 h-4 text-[#C6A15B]" />
                   {activeArticle.tags.map((tg, idx) => (
-                    <span key={idx} className="bg-stone-200 text-[#103C2E] px-3 py-1 rounded-full text-xs font-semibold">
-                      #{tg}
-                    </span>
+                    <span key={idx}>#{tg}</span>
                   ))}
                 </div>
               )}
             </div>
+          </div>
 
-            <div className="bg-stone-100 p-4 border-t border-stone-200 flex justify-end">
+          <div className="shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
+            <div className="max-w-4xl mx-auto w-full flex justify-end">
               <button
                 onClick={() => setActiveArticle(null)}
-                className="bg-[#103C2E] text-white px-6 py-2.5 rounded-xl font-bold text-sm hover:bg-[#09291F] transition cursor-pointer uppercase tracking-wider"
+                className="bg-[#103C2E] text-white px-6 py-2.5 rounded-xl font-bold text-sm hover:bg-[#09291F] transition cursor-pointer uppercase tracking-wider min-h-[42px]"
               >
                 {t('closeBtn', currentLang, translations).toUpperCase()}
               </button>

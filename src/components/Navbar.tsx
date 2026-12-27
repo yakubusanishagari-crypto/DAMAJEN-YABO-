@@ -81,21 +81,21 @@ export const Navbar: React.FC<Props> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-gradient-to-r from-[#0B3B2C] via-[#0E4432] to-[#0B3B2C] text-white shadow-2xl border-b border-emerald-700/60">
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3 flex items-center justify-between">
+      <div className="max-w-7xl mx-auto px-3 sm:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-2">
         {/* Logo & Representative Identity */}
         <button 
           onClick={() => handleNavClick('home')}
-          className="flex items-center gap-3 text-left group focus:outline-none cursor-pointer"
+          className="flex items-center gap-2 sm:gap-3 text-left group focus:outline-none cursor-pointer min-w-0 flex-1 xl:flex-none"
         >
           <div className="relative shrink-0">
             <OfficialCrest size="lg" className="group-hover:scale-105 transition-transform duration-300 shadow-xl border-2 border-emerald-400/60 ring-2 ring-emerald-500/30" />
             <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-[#103C2E]" title="Verified Official Representation"></div>
           </div>
-          <div>
-            <h1 className="font-['Manrope'] font-extrabold text-base sm:text-lg text-white leading-tight group-hover:text-emerald-300 transition">
-              HON. UMAR YUSUF <span className="text-emerald-300 font-semibold">(DANMAJE YABO)</span>
+          <div className="min-w-0 flex-1">
+            <h1 className="font-['Manrope'] font-extrabold text-xs sm:text-base lg:text-lg text-white leading-tight group-hover:text-emerald-300 transition truncate">
+              HON. UMAR YUSUF <span className="text-emerald-300 font-semibold hidden xs:inline sm:inline">(DANMAJE YABO)</span>
             </h1>
-            <p className="text-[10px] sm:text-[11px] text-white/85 tracking-wider uppercase font-semibold">
+            <p className="text-[9px] sm:text-[11px] text-white/85 tracking-wider uppercase font-semibold truncate">
               {t('constituencyTitle', currentLang, translations)}
             </p>
           </div>
@@ -304,13 +304,13 @@ export const Navbar: React.FC<Props> = ({
         </div>
 
         {/* Mobile Navigation Toggle & Quick Language Switcher */}
-        <div className="xl:hidden flex items-center gap-2">
+        <div className="xl:hidden flex items-center gap-1.5 sm:gap-2 shrink-0">
           <PWAInstallButton />
           <select
             value={currentLang}
             onChange={(e) => setCurrentLang(e.target.value as Language)}
             aria-label="Select Language"
-            className="bg-[#09291F] text-emerald-300 font-extrabold text-xs px-2.5 py-1.5 rounded-xl border border-emerald-700/60 focus:outline-none shadow-sm cursor-pointer"
+            className="bg-[#09291F] text-emerald-300 font-extrabold text-xs px-2 py-2 min-h-[38px] rounded-xl border border-emerald-700/60 focus:outline-none shadow-sm cursor-pointer"
           >
             <option value="en" className="text-black font-bold">EN</option>
             <option value="ha" className="text-black font-bold">HA</option>
@@ -319,10 +319,10 @@ export const Navbar: React.FC<Props> = ({
 
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="bg-[#09291F] hover:bg-[#061D16] text-emerald-300 p-2 rounded-xl border border-emerald-700/60 focus:outline-none cursor-pointer shadow-sm"
+            className="bg-[#09291F] hover:bg-[#061D16] text-emerald-300 p-2 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-emerald-700/60 focus:outline-none cursor-pointer shadow-sm"
             aria-label="Toggle navigation menu"
           >
-            {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            {mobileMenuOpen ? <X className="w-5 h-5 sm:w-6 sm:h-6" /> : <Menu className="w-5 h-5 sm:w-6 sm:h-6" />}
           </button>
         </div>
       </div>

@@ -44,7 +44,7 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
           <div className="relative z-10 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-500/25 pb-4">
               <div className="flex items-center gap-3">
-                <span className="w-3.5 h-3.5 rounded-full bg-emerald-400 animate-ping shadow-lg shadow-emerald-400/50"></span>
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
                 <h3 className="font-['Manrope'] font-black text-sm sm:text-base uppercase tracking-wider text-emerald-300 drop-shadow-sm">
                   {currentLang === 'ha' 
                     ? 'Hanyoyin Sadarwa da Ayyukan Mazaba' 
@@ -69,18 +69,18 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
                 href="https://wa.me/2348000000000?text=Hello%20Hon.%20Umar%20Yusuf%20Danmaje%20Yabo,%20I%20am%20contacting%20from%20Yabo/Shagari%20Constituency."
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group relative bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border-2 border-emerald-400/50 hover:border-[#25D366] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#25D366] transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-[#25D366]/40 hover:-translate-y-1.5 active:scale-[0.985] flex items-center gap-4 cursor-pointer min-h-[128px]"
+                className="group relative bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border border-emerald-400/40 hover:border-[#25D366] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#25D366] transition-colors duration-200 shadow-sm flex items-center gap-4 cursor-pointer min-h-[120px]"
                 title="Official WhatsApp Liaison Desk"
               >
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#124231] to-[#071f16] border-2 border-[#25D366] text-[#25D366] flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:rotate-6 transition-all duration-300 shrink-0">
-                  <MessageCircle className="w-7 h-7 fill-current" />
+                <div className="w-12 h-12 rounded-xl bg-[#071f16] border border-[#25D366]/70 text-[#25D366] flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-6 h-6" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1 mb-1">
-                    <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
+                    <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider">
                       {t('footerWhatsappTitle', currentLang, translations).toUpperCase()}
                     </h4>
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#25D366]/30 border border-[#25D366] text-[#25D366] text-[10px] font-black uppercase tracking-wider animate-pulse">
+                    <span className="px-2 py-0.5 rounded-md bg-[#25D366]/15 border border-[#25D366]/50 text-[#25D366] text-[10px] font-bold uppercase tracking-wider shrink-0">
                       ONLINE
                     </span>
                   </div>
@@ -97,11 +97,11 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
               {/* 2. Media & Speeches Gallery */}
               <button
                 onClick={() => navigateTo('gallery')}
-                className="group relative text-left bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border-2 border-emerald-400/50 hover:border-emerald-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-emerald-900/50 hover:-translate-y-1.5 active:scale-[0.985] flex items-center gap-4 cursor-pointer min-h-[128px] w-full"
+                className="group relative text-left bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border border-emerald-400/40 hover:border-emerald-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors duration-200 shadow-sm flex items-center gap-4 cursor-pointer min-h-[120px] w-full"
                 title="Official Media & Gallery Archive"
               >
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#124231] to-[#071f16] border-2 border-emerald-300 text-emerald-300 flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:-rotate-6 transition-all duration-300 shrink-0">
-                  <Film className="w-7 h-7" />
+                <div className="w-12 h-12 rounded-xl bg-[#071f16] border border-emerald-300/60 text-emerald-300 flex items-center justify-center shrink-0">
+                  <Film className="w-6 h-6" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1 mb-1">
@@ -125,11 +125,11 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
               {/* 3. Constituency Capital Projects */}
               <button
                 onClick={() => navigateTo('projects')}
-                className="group relative text-left bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border-2 border-emerald-400/50 hover:border-amber-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-500 transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-amber-900/40 hover:-translate-y-1.5 active:scale-[0.985] flex items-center gap-4 cursor-pointer min-h-[128px] w-full"
+                className="group relative text-left bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border border-emerald-400/40 hover:border-amber-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-500 transition-colors duration-200 shadow-sm flex items-center gap-4 cursor-pointer min-h-[120px] w-full"
                 title="Track Constituency Capital Projects"
               >
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#124231] to-[#071f16] border-2 border-amber-400 text-amber-300 flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:rotate-6 transition-all duration-300 shrink-0">
-                  <Building2 className="w-7 h-7" />
+                <div className="w-12 h-12 rounded-xl bg-[#071f16] border border-amber-400/60 text-amber-300 flex items-center justify-center shrink-0">
+                  <Building2 className="w-6 h-6" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1 mb-1">
@@ -153,11 +153,11 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
               {/* 4. Official Email Desk */}
               <a
                 href="mailto:contact@danmayeyabo.gov.ng"
-                className="group relative bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border-2 border-emerald-400/50 hover:border-emerald-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-all duration-300 shadow-xl hover:shadow-2xl hover:shadow-emerald-900/50 hover:-translate-y-1.5 active:scale-[0.985] flex items-center gap-4 cursor-pointer min-h-[128px]"
+                className="group relative bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border border-emerald-400/40 hover:border-emerald-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors duration-200 shadow-sm flex items-center gap-4 cursor-pointer min-h-[120px]"
                 title="Send Official Correspondence"
               >
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#124231] to-[#071f16] border-2 border-emerald-300 text-emerald-300 flex items-center justify-center shadow-lg group-hover:scale-110 group-hover:-rotate-6 transition-all duration-300 shrink-0">
-                  <Mail className="w-7 h-7" />
+                <div className="w-12 h-12 rounded-xl bg-[#071f16] border border-emerald-300/60 text-emerald-300 flex items-center justify-center shrink-0">
+                  <Mail className="w-6 h-6" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1 mb-1">

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   Ban,
+  Bell,
   Check,
   CheckCircle2,
   Copy,
@@ -15,11 +16,14 @@ import {
   Lock,
   MonitorSmartphone,
   RefreshCw,
+  Send,
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Unlock,
-  UserX
+  UserX,
+  Webhook
 } from 'lucide-react';
 import {
   adminFetch,
@@ -27,11 +31,22 @@ import {
   setInMemoryAuthToken
 } from '../utils/adminAuth';
 import {
+  NotificationChannelToggles,
+  NotificationConfigResponse,
   SecurityOverviewPayload,
+  TotpSetupResponse,
+  TotpStatusResponse,
   addSecurityBlockedIp,
+  confirmTotpSetup,
+  disableTotp,
+  fetchNotificationConfig,
   fetchSecurityOverview,
+  fetchTotpStatus,
   removeSecurityBlockedIp,
   revokeSecuritySession,
+  saveNotificationConfig,
+  sendTestNotification,
+  startTotpSetup,
   toggleSecurityLockdown
 } from '../utils/apiSync';
 
@@ -74,11 +89,47 @@ export const CybersecurityTab: React.FC<Props> = ({
   const [logFilter, setLogFilter] = useState<'ALL' | 'BLOCKED' | 'WARNING' | 'SUCCESS'>('ALL');
   const [logSearch, setLogSearch] = useState('');
 
+  // TOTP Two-Factor Authentication state (Chief Admin only)
+  const [totpStatus, setTotpStatus] = useState<TotpStatusResponse | null>(null);
+  const [totpSetup, setTotpSetup] = useState<TotpSetupResponse | null>(null);
+  const [totpCodeInput, setTotpCodeInput] = useState('');
+  const [totpDisableCode, setTotpDisableCode] = useState('');
+  const [totpBusy, setTotpBusy] = useState(false);
+  const [copiedTotpKey, setCopiedTotpKey] = useState(false);
+  const [totpFeedback, setTotpFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Real-Time Webhook & SMS Notification state (Chief Admin only)
+  const [notifConfig, setNotifConfig] = useState<NotificationConfigResponse | null>(null);
+  const [notifWebhookUrl, setNotifWebhookUrl] = useState('');
+  const [notifWebhookSecret, setNotifWebhookSecret] = useState('');
+  const [notifClearSecret, setNotifClearSecret] = useState(false);
+  const [notifToggles, setNotifToggles] = useState<NotificationChannelToggles>({
+    webhookEnabled: true,
+    smsEnabled: true,
+    notifyOnEc8aReview: true,
+    notifyOnEmpowermentOffer: true,
+    notifyOnBackupIntegrityAlert: true,
+  });
+  const [notifTestPhone, setNotifTestPhone] = useState('');
+  const [notifSaving, setNotifSaving] = useState(false);
+  const [notifTesting, setNotifTesting] = useState(false);
+  const [notifFeedback, setNotifFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   const loadOverview = useCallback(async (isManual = false) => {
     if (isManual) setRefreshing(true);
     try {
-      const data = await fetchSecurityOverview();
+      const [data, totp, notif] = await Promise.all([
+        fetchSecurityOverview(),
+        fetchTotpStatus().catch(() => null),
+        fetchNotificationConfig().catch(() => null),
+      ]);
       setOverview(data);
+      if (totp) setTotpStatus(totp);
+      if (notif) {
+        setNotifConfig(notif);
+        setNotifWebhookUrl(notif.webhookUrl || '');
+        setNotifToggles(notif.toggles);
+      }
       setActionError(null);
     } catch (err: any) {
       setActionError(err?.message || 'Unable to load live server security telemetry.');
@@ -91,6 +142,114 @@ export const CybersecurityTab: React.FC<Props> = ({
   useEffect(() => {
     void loadOverview(false);
   }, [loadOverview]);
+
+  const handleStartTotpSetup = async () => {
+    setTotpBusy(true);
+    setTotpFeedback(null);
+    try {
+      const setup = await startTotpSetup();
+      setTotpSetup(setup);
+      setTotpCodeInput('');
+      setTotpFeedback({
+        type: 'ok',
+        text: 'Add the manual key below to your authenticator app, then enter the 6-digit code to activate 2FA.'
+      });
+    } catch (err: any) {
+      setTotpFeedback({ type: 'err', text: err?.message || 'Unable to initiate two-factor setup.' });
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleConfirmTotpSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTotpBusy(true);
+    setTotpFeedback(null);
+    try {
+      const res = await confirmTotpSetup(totpCodeInput.replace(/\D/g, ''));
+      setTotpSetup(null);
+      setTotpCodeInput('');
+      setTotpStatus(prev =>
+        prev
+          ? { ...prev, enabled: true, pendingSetup: false, enabledAt: res.enabledAt || new Date().toISOString() }
+          : { enabled: true, pendingSetup: false, enabledAt: res.enabledAt || new Date().toISOString(), role: 'Chief Administrator', email: currentAdminEmail }
+      );
+      setTotpFeedback({ type: 'ok', text: 'Two-factor authentication is now enabled for future sign-ins.' });
+      await loadOverview(false);
+    } catch (err: any) {
+      setTotpFeedback({ type: 'err', text: err?.message || 'Invalid authenticator code.' });
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleDisableTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTotpBusy(true);
+    setTotpFeedback(null);
+    try {
+      await disableTotp(totpDisableCode.replace(/\D/g, ''));
+      setTotpDisableCode('');
+      setTotpStatus(prev => (prev ? { ...prev, enabled: false, pendingSetup: false, enabledAt: null } : null));
+      setTotpFeedback({ type: 'ok', text: 'Two-factor authentication has been disabled.' });
+      await loadOverview(false);
+    } catch (err: any) {
+      setTotpFeedback({ type: 'err', text: err?.message || 'Failed to disable two-factor authentication.' });
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleSaveNotifications = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotifSaving(true);
+    setNotifFeedback(null);
+    try {
+      const updated = await saveNotificationConfig({
+        webhookUrl: notifWebhookUrl.trim(),
+        ...(notifWebhookSecret.trim() ? { webhookSecret: notifWebhookSecret.trim() } : {}),
+        ...(notifClearSecret ? { clearWebhookSecret: true } : {}),
+        toggles: notifToggles,
+      });
+      setNotifConfig(updated);
+      setNotifWebhookUrl(updated.webhookUrl || '');
+      setNotifWebhookSecret('');
+      setNotifClearSecret(false);
+      setNotifToggles(updated.toggles);
+      setNotifFeedback({ type: 'ok', text: 'Notification channels and event triggers saved securely.' });
+    } catch (err: any) {
+      setNotifFeedback({ type: 'err', text: err?.message || 'Unable to save notification settings.' });
+    } finally {
+      setNotifSaving(false);
+    }
+  };
+
+  const handleSendTestNotification = async () => {
+    setNotifTesting(true);
+    setNotifFeedback(null);
+    try {
+      const res = await sendTestNotification(notifTestPhone.trim() || undefined);
+      setNotifConfig(res.config);
+      const sentCount = res.results.filter(r => r.status === 'SENT').length;
+      const skippedCount = res.results.filter(r => r.status === 'SKIPPED_UNCONFIGURED').length;
+      const failedCount = res.results.filter(r => r.status === 'FAILED' || r.status === 'BLOCKED_SSRF').length;
+      if (failedCount > 0) {
+        setNotifFeedback({
+          type: 'err',
+          text: `Test finished: ${sentCount} sent, ${failedCount} failed/blocked, ${skippedCount} unconfigured.`
+        });
+      } else {
+        setNotifFeedback({
+          type: 'ok',
+          text: `Test finished: ${sentCount} sent, ${skippedCount} skipped (unconfigured provider).`
+        });
+      }
+    } catch (err: any) {
+      setNotifFeedback({ type: 'err', text: err?.message || 'Failed to dispatch test notification.' });
+    } finally {
+      setNotifTesting(false);
+    }
+  };
 
   const handleToggleLockdown = async () => {
     if (!overview) return;
@@ -787,6 +946,404 @@ export const CybersecurityTab: React.FC<Props> = ({
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Two-Factor Authentication (TOTP) & Real-Time Webhook/SMS Notifications */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* TOTP 2FA Panel */}
+        <div className="lg:col-span-5 bg-white rounded-2xl border border-stone-200 p-6 space-y-4">
+          <div className="flex items-start justify-between gap-3 border-b border-stone-100 pb-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-[#C6A15B]" />
+                <h4 className="font-['Manrope'] font-bold text-base text-[#103C2E]">
+                  Two-Factor Authentication (TOTP)
+                </h4>
+              </div>
+              <p className="text-xs text-stone-500">
+                Requires a rotating 6-digit authenticator app code after password sign-in for Chief Administrator access.
+              </p>
+            </div>
+            <span
+              className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border shrink-0 ${
+                totpStatus?.enabled
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-stone-100 text-stone-600 border-stone-200'
+              }`}
+            >
+              {totpStatus?.enabled ? 'Enabled' : 'Disabled'}
+            </span>
+          </div>
+
+          {totpFeedback && (
+            <div
+              className={`p-2.5 rounded-xl border text-xs font-medium flex items-start gap-2 ${
+                totpFeedback.type === 'ok'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              {totpFeedback.type === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              )}
+              <span>{totpFeedback.text}</span>
+            </div>
+          )}
+
+          {!totpStatus?.enabled && !totpSetup && (
+            <div className="space-y-3">
+              <p className="text-xs text-stone-600 leading-relaxed">
+                Works with Google Authenticator, Microsoft Authenticator, Authy, or 1Password. Codes are validated with replay protection on the server.
+              </p>
+              <button
+                type="button"
+                disabled={totpBusy}
+                onClick={() => void handleStartTotpSetup()}
+                className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-2.5 rounded-xl font-bold text-xs cursor-pointer transition inline-flex items-center justify-center gap-2"
+              >
+                {totpBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5 text-[#C6A15B]" />}
+                <span>{totpBusy ? 'Preparing Key...' : 'Set Up Authenticator App'}</span>
+              </button>
+            </div>
+          )}
+
+          {totpSetup && (
+            <form onSubmit={handleConfirmTotpSetup} className="space-y-3">
+              <div className="p-3.5 bg-stone-50 border border-stone-200 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-stone-700">
+                  <span>Manual Setup Key</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(totpSetup.manualKey);
+                      setCopiedTotpKey(true);
+                      setTimeout(() => setCopiedTotpKey(false), 2000);
+                    }}
+                    className="text-[#103C2E] hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedTotpKey ? <Check className="w-3 h-3 text-emerald-700" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedTotpKey ? 'Copied' : 'Copy Key'}</span>
+                  </button>
+                </div>
+                <div className="font-mono text-xs font-bold tracking-wider text-[#103C2E] bg-white border border-stone-200 rounded-lg px-3 py-2 break-all select-all">
+                  {totpSetup.manualKey}
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <a
+                    href={totpSetup.otpauthUri}
+                    className="font-semibold text-[#103C2E] hover:underline"
+                  >
+                    Open in Authenticator App
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(totpSetup.otpauthUri);
+                      setTotpFeedback({ type: 'ok', text: 'Copied otpauth:// enrollment link.' });
+                    }}
+                    className="text-stone-600 hover:text-stone-900 font-semibold cursor-pointer"
+                  >
+                    Copy URI
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="totp-confirm-code" className="text-[11px] font-bold text-stone-600 block mb-1">
+                  Enter 6-Digit Code to Activate
+                </label>
+                <input
+                  id="totp-confirm-code"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  placeholder="000000"
+                  value={totpCodeInput}
+                  onChange={e => setTotpCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="w-full px-3 py-2.5 bg-white border border-stone-300 rounded-xl font-mono text-sm text-center tracking-[0.35em] font-bold text-[#103C2E] tabular-nums"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={totpBusy || totpCodeInput.length !== 6}
+                  className="flex-1 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-2.5 rounded-xl font-bold text-xs cursor-pointer transition"
+                >
+                  {totpBusy ? 'Verifying...' : 'Confirm & Enable 2FA'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTotpSetup(null);
+                    setTotpCodeInput('');
+                  }}
+                  className="px-3.5 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl font-bold text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
+          {totpStatus?.enabled && !totpSetup && (
+            <form onSubmit={handleDisableTotp} className="space-y-3">
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 space-y-0.5">
+                <div className="font-bold">Authenticator protection is active</div>
+                <div className="text-[11px] text-emerald-800">
+                  Enabled {totpStatus.enabledAt ? totpStatus.enabledAt.slice(0, 10) : 'recently'} for {totpStatus.email}.
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="totp-disable-code" className="text-[11px] font-bold text-stone-600 block mb-1">
+                  Current 6-Digit Code (required to disable)
+                </label>
+                <input
+                  id="totp-disable-code"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  placeholder="000000"
+                  value={totpDisableCode}
+                  onChange={e => setTotpDisableCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs text-center tracking-[0.3em] font-bold tabular-nums"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={totpBusy || totpDisableCode.length !== 6}
+                className="w-full bg-rose-50 hover:bg-rose-600 text-rose-800 hover:text-white border border-rose-200 disabled:opacity-50 py-2 rounded-xl font-bold text-xs cursor-pointer transition"
+              >
+                {totpBusy ? 'Disabling...' : 'Disable Two-Factor Authentication'}
+              </button>
+            </form>
+          )}
+        </div>
+
+        {/* Real-Time Webhook & SMS Notifications Panel */}
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-stone-200 p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4 text-[#C6A15B]" />
+                <h4 className="font-['Manrope'] font-bold text-base text-[#103C2E]">
+                  Real-Time Webhook &amp; SMS Notifications
+                </h4>
+              </div>
+              <p className="text-xs text-stone-500">
+                Dispatches signed HTTPS webhooks and Termii/Twilio SMS alerts for EC8A reviews, empowerment offers, and backup integrity alerts.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+              <span
+                className={`px-2 py-1 rounded-lg border ${
+                  notifConfig?.webhookConfigured
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-stone-100 text-stone-600 border-stone-200'
+                }`}
+              >
+                Webhook: {notifConfig?.webhookConfigured ? 'Ready' : 'Not set'}
+              </span>
+              <span
+                className={`px-2 py-1 rounded-lg border ${
+                  notifConfig?.smsConfigured
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                SMS: {notifConfig?.smsConfigured ? notifConfig.smsProvider.toUpperCase() : 'Env not set'}
+              </span>
+            </div>
+          </div>
+
+          {notifFeedback && (
+            <div
+              className={`p-2.5 rounded-xl border text-xs font-medium flex items-start gap-2 ${
+                notifFeedback.type === 'ok'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              {notifFeedback.type === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              )}
+              <span>{notifFeedback.text}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSaveNotifications} className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="notif-webhook-url" className="text-[11px] font-bold text-stone-600 flex items-center gap-1 mb-1">
+                  <Webhook className="w-3.5 h-3.5 text-[#103C2E]" />
+                  <span>HTTPS Webhook URL</span>
+                </label>
+                <input
+                  id="notif-webhook-url"
+                  type="text"
+                  placeholder="https://hooks.example.org/danmaje"
+                  value={notifWebhookUrl}
+                  onChange={e => setNotifWebhookUrl(e.target.value)}
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="notif-webhook-secret" className="text-[11px] font-bold text-stone-600">
+                    HMAC Signing Secret
+                  </label>
+                  {notifConfig?.hasWebhookSecret && (
+                    <span className="text-[10px] font-mono text-stone-500">
+                      {notifConfig.webhookSecretMasked}
+                    </span>
+                  )}
+                </div>
+                <input
+                  id="notif-webhook-secret"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={notifConfig?.hasWebhookSecret ? 'Leave blank to keep current secret' : 'Optional signing secret'}
+                  value={notifWebhookSecret}
+                  onChange={e => setNotifWebhookSecret(e.target.value)}
+                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs"
+                />
+                {notifConfig?.hasWebhookSecret && (
+                  <label className="inline-flex items-center gap-1.5 mt-1 text-[11px] text-stone-500 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={notifClearSecret}
+                      onChange={e => setNotifClearSecret(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded border-stone-300"
+                    />
+                    <span>Clear stored webhook secret on save</span>
+                  </label>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
+              {(
+                [
+                  ['webhookEnabled', 'Webhook channel'],
+                  ['smsEnabled', 'SMS channel'],
+                  ['notifyOnEc8aReview', 'EC8A & report reviews'],
+                  ['notifyOnEmpowermentOffer', 'Empowerment offers'],
+                  ['notifyOnBackupIntegrityAlert', 'Backup integrity alerts'],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-center gap-2 px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl cursor-pointer select-none"
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(notifToggles[key])}
+                    onChange={e => setNotifToggles(prev => ({ ...prev, [key]: e.target.checked }))}
+                    className="w-4 h-4 rounded border-stone-300 text-[#103C2E] focus:ring-[#103C2E]"
+                  />
+                  <span className="font-semibold text-stone-700">{label}</span>
+                </label>
+              ))}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-1">
+              <button
+                type="submit"
+                disabled={notifSaving}
+                className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-4 py-2.5 rounded-xl font-bold text-xs cursor-pointer transition inline-flex items-center justify-center gap-1.5"
+              >
+                {notifSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{notifSaving ? 'Saving...' : 'Save Notification Settings'}</span>
+              </button>
+
+              <div className="flex flex-1 gap-2">
+                <input
+                  type="tel"
+                  placeholder="Optional test SMS (+234...)"
+                  value={notifTestPhone}
+                  onChange={e => setNotifTestPhone(e.target.value)}
+                  className="flex-1 min-w-0 px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-mono"
+                />
+                <button
+                  type="button"
+                  disabled={notifTesting}
+                  onClick={() => void handleSendTestNotification()}
+                  className="bg-stone-100 hover:bg-stone-200 disabled:opacity-60 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl font-bold text-xs cursor-pointer transition inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  {notifTesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 text-[#C6A15B]" />}
+                  <span>{notifTesting ? 'Testing...' : 'Send Test'}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {/* Compact Recent Delivery Log */}
+          <div className="border-t border-stone-100 pt-3 space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-bold text-stone-500 uppercase">
+              <span>Recent Delivery Log</span>
+              <span className="font-mono">{notifConfig?.recentDeliveries.length ?? 0} shown</span>
+            </div>
+            {!notifConfig || notifConfig.recentDeliveries.length === 0 ? (
+              <div className="py-4 text-center text-xs text-stone-500 border border-dashed border-stone-200 rounded-xl">
+                No webhook or SMS deliveries recorded yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto max-h-48 overflow-y-auto border border-stone-200 rounded-xl">
+                <table className="w-full text-left border-collapse text-[11px]">
+                  <thead className="bg-stone-50 sticky top-0">
+                    <tr className="border-b border-stone-200 text-stone-500 font-bold uppercase">
+                      <th className="py-2 px-2.5">Time</th>
+                      <th className="py-2 px-2">Channel</th>
+                      <th className="py-2 px-2">Event</th>
+                      <th className="py-2 px-2">Status</th>
+                      <th className="py-2 px-2.5">Summary</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {notifConfig.recentDeliveries.slice(0, 15).map(entry => (
+                      <tr key={entry.id} className="hover:bg-stone-50">
+                        <td className="py-2 px-2.5 font-mono text-stone-500 tabular-nums whitespace-nowrap">
+                          {entry.createdAt.replace('T', ' ').slice(5, 19)}
+                        </td>
+                        <td className="py-2 px-2 font-bold text-stone-700 whitespace-nowrap">
+                          {entry.channel}
+                        </td>
+                        <td className="py-2 px-2 font-mono text-[#103C2E] whitespace-nowrap">
+                          {entry.event}
+                        </td>
+                        <td className="py-2 px-2 whitespace-nowrap">
+                          <span
+                            className={`font-bold ${
+                              entry.status === 'SENT'
+                                ? 'text-emerald-700'
+                                : entry.status === 'SKIPPED_UNCONFIGURED'
+                                ? 'text-amber-700'
+                                : 'text-rose-700'
+                            }`}
+                          >
+                            {entry.status}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2.5 text-stone-600 max-w-[260px] truncate" title={entry.error || entry.summary}>
+                          {entry.error || entry.summary}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

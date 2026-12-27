@@ -2,8 +2,12 @@ import {
   SupabaseOperationError,
   isSupabaseAdminConfigured,
   isSupabaseConfigured,
+  isTransientSupabaseError,
   recordPersistenceError,
+  runWithSupabaseReadLimit,
+  supabaseAdminDeleteAuthUser,
   supabaseDeleteEq,
+  supabaseDeleteIn,
   supabaseInsertIfMissing,
   supabasePatchEq,
   supabaseRestRequest,
@@ -978,7 +982,13 @@ export async function syncProgramToSupabase(item: EmpowermentProgram): Promise<v
 
 export async function deleteProgramFromSupabase(id: string): Promise<void> {
   if (!isSupabaseDbReady()) return;
+  await supabaseDeleteEq('application_drafts', 'program_id', id);
   await supabaseDeleteEq('empowerment_programs', 'id', id);
+}
+
+export async function deleteProgramDraftsFromSupabase(programId: string): Promise<void> {
+  if (!isSupabaseDbReady() || !programId) return;
+  await supabaseDeleteEq('application_drafts', 'program_id', programId);
 }
 
 export async function syncNewsToSupabase(item: NewsArticle): Promise<void> {
@@ -1598,6 +1608,64 @@ export async function deleteAgentFromSupabase(id: string): Promise<void> {
   await supabaseDeleteEq('polling_unit_agents', 'id', id);
 }
 
+export async function deleteAgentCascadeFromSupabase(params: {
+  agentId: string;
+  ownerUid?: string | null;
+  deleteAuthUser?: boolean;
+  cardTokens: string[];
+  reportIds: string[];
+  ec8aIds: string[];
+  incidentIds: string[];
+  notificationIds: string[];
+}): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  const { agentId, ownerUid, deleteAuthUser, cardTokens, reportIds, ec8aIds, incidentIds, notificationIds } = params;
+
+  // 1. Leaf vote tallies and EC8A document evidence
+  if (reportIds.length > 0) {
+    await supabaseDeleteIn('candidate_vote_scores', 'report_id', reportIds);
+  }
+  if (ec8aIds.length > 0) {
+    await supabaseDeleteIn('ec8a_documents', 'id', ec8aIds);
+  }
+  await supabaseDeleteEq('ec8a_documents', 'agent_id', agentId);
+
+  // 2. Agent-submitted incidents
+  if (incidentIds.length > 0) {
+    await supabaseDeleteIn('election_incidents', 'id', incidentIds);
+  }
+  await supabaseDeleteEq('election_incidents', 'agent_id', agentId);
+
+  // 3. Agent ID card verification snapshot & ID cards
+  if (cardTokens.length > 0) {
+    await supabaseDeleteIn('agent_card_verifications', 'token', cardTokens);
+  }
+  await supabaseDeleteEq('agent_id_cards', 'agent_id', agentId);
+
+  // 4. Agent PU assignments
+  await supabaseDeleteEq('agent_assignments', 'agent_id', agentId);
+
+  // 5. Agent election reports (explicit IDs + agent_id foreign key)
+  if (reportIds.length > 0) {
+    await supabaseDeleteIn('election_reports', 'id', reportIds);
+  }
+  await supabaseDeleteEq('election_reports', 'agent_id', agentId);
+
+  // 6. Agent-targeted notifications
+  if (notificationIds.length > 0) {
+    await supabaseDeleteIn('notifications', 'id', notificationIds);
+  }
+  await supabaseDeleteEq('notifications', 'recipient_id', agentId);
+
+  // 7. Parent agent row (verification_records safely ON DELETE SET NULL; audit logs preserved)
+  await supabaseDeleteEq('polling_unit_agents', 'id', agentId);
+
+  // 8. Optional linked Supabase Auth user when not shared by an admin or remaining agent
+  if (deleteAuthUser && ownerUid) {
+    await supabaseAdminDeleteAuthUser(ownerUid);
+  }
+}
+
 export async function syncAgentIdCardToSupabase(card: AgentIdCardRecord): Promise<void> {
   if (!isSupabaseDbReady()) return;
   await supabaseUpsert('agent_id_cards', mapIdCardToRow(card));
@@ -2116,7 +2184,10 @@ async function safeSelectAll<T = Record<string, unknown>>(
   extraQuery = ''
 ): Promise<SafeSelectResult<T>> {
   try {
-    const rows = await supabaseSelectAll<T>(table, extraQuery);
+    const rows = await supabaseSelectAll<T>(table, extraQuery, {
+      timeoutMs: 15000,
+      retries: 2,
+    });
     return { table, ok: true, rows };
   } catch (err) {
     if (err instanceof SupabaseOperationError) {
@@ -2149,54 +2220,78 @@ async function safeSelectLimited<T = Record<string, unknown>>(
   table: string,
   extraQuery = '',
   limit = 250,
-  timeoutMs = 8000
+  timeoutMs = 12000,
+  maxRetries = 2
 ): Promise<SafeSelectResult<T>> {
-  try {
-    const suffix = extraQuery ? (extraQuery.startsWith('&') ? extraQuery : `&${extraQuery}`) : '';
-    const res = await supabaseRestRequest(
-      `/rest/v1/${table}?select=*${suffix}&limit=${Math.max(1, Math.floor(limit))}`,
-      {
-        method: 'GET',
-        useServiceRole: true,
-        timeoutMs,
+  const suffix = extraQuery ? (extraQuery.startsWith('&') ? extraQuery : `&${extraQuery}`) : '';
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const result = await runWithSupabaseReadLimit(async (): Promise<SafeSelectResult<T>> => {
+        const res = await supabaseRestRequest(
+          `/rest/v1/${table}?select=*${suffix}&limit=${Math.max(1, Math.floor(limit))}`,
+          {
+            method: 'GET',
+            useServiceRole: true,
+            timeoutMs,
+          }
+        );
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          if ((res.status === 502 || res.status === 503 || res.status === 504 || res.status === 408 || res.status === 429) && attempt < maxRetries) {
+            throw new SupabaseOperationError({
+              table,
+              operation: 'SELECT',
+              status: res.status,
+              pgMessage: `HTTP ${res.status}`,
+              rawBody: errText,
+            });
+          }
+          return {
+            table,
+            ok: false,
+            rows: [],
+            detail: `${table}: HTTP ${res.status} (${errText.slice(0, 180) || 'Read failed'})`,
+          };
+        }
+        const rows = (await res.json()) as T[];
+        return { table, ok: true, rows: Array.isArray(rows) ? rows : [] };
+      });
+      return result;
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxRetries && isTransientSupabaseError(err)) {
+        await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+        continue;
       }
-    );
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      return {
-        table,
-        ok: false,
-        rows: [],
-        detail: `${table}: HTTP ${res.status} (${errText.slice(0, 180) || 'Read failed'})`,
-      };
+      break;
     }
-    const rows = (await res.json()) as T[];
-    return { table, ok: true, rows: Array.isArray(rows) ? rows : [] };
-  } catch (err) {
-    if (err instanceof SupabaseOperationError) {
-      const codePart = err.code ? ` code=${err.code}` : '';
-      const hintPart = err.hint ? ` hint=${err.hint}` : '';
-      return {
-        table,
-        ok: false,
-        rows: [],
-        detail: `${table}: HTTP ${err.status}${codePart} (${err.pgMessage})${hintPart}`,
-      };
-    }
-    const msg = err instanceof Error ? err.message : 'Unknown error reading table.';
-    recordPersistenceError({
-      operation: 'SELECT',
-      table,
-      status: 500,
-      message: msg,
-    });
+  }
+
+  if (lastError instanceof SupabaseOperationError) {
+    const codePart = lastError.code ? ` code=${lastError.code}` : '';
+    const hintPart = lastError.hint ? ` hint=${lastError.hint}` : '';
     return {
       table,
       ok: false,
       rows: [],
-      detail: `${table}: ${msg}`,
+      detail: `${table}: HTTP ${lastError.status}${codePart} (${lastError.pgMessage})${hintPart}`,
     };
   }
+  const msg = lastError instanceof Error ? lastError.message : 'Unknown error reading table.';
+  recordPersistenceError({
+    operation: 'SELECT',
+    table,
+    status: 500,
+    message: msg,
+  });
+  return {
+    table,
+    ok: false,
+    rows: [],
+    detail: `${table}: ${msg}`,
+  };
 }
 
 function collectFailedTables(results: Array<SafeSelectResult<unknown>>): {
@@ -2484,7 +2579,7 @@ export async function pushInitialPortalStateToSupabase(
 export async function loadAuthStateFromSupabase(): Promise<HydratedAuthState> {
   const [userRes, logRes, ipRes, settingsRes, revokedSessionIds] = await Promise.all([
     safeSelectAll<Record<string, unknown>>('admin_users'),
-    safeSelectLimited<Record<string, unknown>>('auth_audit_logs', 'order=created_at.desc', 250, 8000),
+    safeSelectLimited<Record<string, unknown>>('auth_audit_logs', 'order=created_at.desc', 250, 12000),
     safeSelectAll<Record<string, unknown>>('blocked_ips'),
     safeSelectAll<Record<string, unknown>>('portal_settings', 'key=eq.security_state'),
     loadActiveRevokedSessionsFromSupabase('admin'),

@@ -230,6 +230,7 @@ export interface PollingUnitAgentLink {
 
 export interface ElectionReport {
   id: string;
+  agentId?: string;
   linkId: string;
   agentName: string;
   ward: string;

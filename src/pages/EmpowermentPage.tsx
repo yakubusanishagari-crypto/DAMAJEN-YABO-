@@ -3,7 +3,7 @@ import { EmpowermentProgram, ProgramApplication, AttachedDocument } from '../typ
 import { 
   Award, Calendar, Users, CheckCircle, X, Shield, ArrowRight, Download, 
   FileCheck, Info, Upload, Trash2, ArrowLeft, Save, Search, 
-  FileText, Clock, AlertCircle, Sparkles, Printer, CheckCircle2,
+  FileText, Clock, AlertCircle, Printer, CheckCircle2,
   Camera, User, Image as ImageIcon, Eye
 } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
@@ -702,34 +702,37 @@ export const EmpowermentPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* MULTI-STEP APPLICATION FORM MODAL */}
+      {/* MULTI-STEP APPLICATION FORM — FULL SCREEN */}
       {selectedProgram && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm overflow-y-auto animate-fadeIn">
-          <div className="bg-[#FAF9F5] w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden border border-[#C6A15B]/40 max-h-[92vh] flex flex-col my-auto">
-            
-            {/* Modal Header */}
-            <div className="bg-[#103C2E] text-white p-6 flex items-center justify-between border-b border-[#C6A15B]/40">
-              <div className="space-y-0.5">
-                <span className="text-xs font-black text-[#C6A15B] uppercase tracking-wider flex items-center gap-1.5">
-                  <Shield className="w-3.5 h-3.5" />
-                  GOVERNMENT APPLICATION DESK • YABO/SHAGARI
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          {/* Full-Screen Sticky Header */}
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-4xl mx-auto w-full flex items-center justify-between gap-4">
+              <div className="min-w-0 space-y-0.5">
+                <span className="text-[11px] sm:text-xs font-black text-[#C6A15B] uppercase tracking-wider flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">GOVERNMENT APPLICATION DESK • YABO/SHAGARI</span>
                 </span>
-                <h3 className="text-lg font-black font-['Manrope'] text-white uppercase tracking-tight">
+                <h3 className="text-base sm:text-xl font-black font-['Manrope'] text-white uppercase tracking-tight truncate">
                   {selectedProgram.title}
                 </h3>
               </div>
-              <button 
-                onClick={() => setSelectedProgram(null)} 
-                className="bg-rose-950/60 hover:bg-rose-900 text-rose-200 border border-rose-700/50 p-2 rounded-xl transition cursor-pointer shadow-sm"
-                aria-label="Close modal"
+              <button
+                type="button"
+                onClick={() => setSelectedProgram(null)}
+                className="bg-rose-950/60 hover:bg-rose-900 text-rose-100 border border-rose-700/50 px-3 py-2 rounded-xl transition cursor-pointer shadow-sm flex items-center gap-1.5 text-xs font-bold shrink-0 min-h-[40px]"
+                aria-label="Close application form"
               >
-                <X className="w-6 h-6" />
+                <X className="w-5 h-5" />
+                <span className="hidden sm:inline uppercase">Close</span>
               </button>
             </div>
+          </div>
 
-            {/* Stepper Progress Bar */}
-            <div className="bg-stone-100 px-6 py-3 border-b border-stone-200">
-              <div className="flex items-center justify-between mb-1.5 text-xs font-bold text-[#103C2E] uppercase">
+          {/* Sticky Stepper Progress Bar */}
+          <div className="shrink-0 bg-stone-100 px-4 sm:px-8 py-3 border-b border-stone-200">
+            <div className="max-w-4xl mx-auto w-full">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-xs font-bold text-[#103C2E] uppercase">
                 <span>
                   STEP {currentStep} OF 5: {
                     currentStep === 1 ? 'PERSONAL DETAILS & CONTACT' :
@@ -739,18 +742,20 @@ export const EmpowermentPage: React.FC<Props> = ({
                     'REVIEW, ATTESTATION & SUBMIT'
                   }
                 </span>
-                <span className="text-stone-500 font-mono">{currentStep * 20}% COMPLETED</span>
+                <span className="text-stone-500 font-mono tabular-nums">{currentStep * 20}% COMPLETED</span>
               </div>
               <div className="w-full bg-stone-200 h-2 rounded-full overflow-hidden">
-                <div 
+                <div
                   className="bg-[#103C2E] h-full transition-all duration-300 rounded-full"
                   style={{ width: `${currentStep * 20}%` }}
                 ></div>
               </div>
             </div>
+          </div>
 
-            {/* Modal Body / Multi-Step Form */}
-            <div className="p-6 sm:p-8 overflow-y-auto space-y-6">
+          {/* Full-Screen Scrollable Form Body */}
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-8">
+            <div className="max-w-4xl mx-auto w-full space-y-6">
               
               {/* Draft restore alert if exists */}
               {hasSavedDraft && currentStep === 1 && (
@@ -1576,57 +1581,60 @@ export const EmpowermentPage: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Bottom Nav Buttons */}
-              <div className="pt-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  {currentStep > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setCurrentStep(prev => prev - 1)}
-                      className="px-4 py-2.5 rounded-xl text-xs font-bold text-stone-700 bg-stone-200 hover:bg-stone-300 transition cursor-pointer flex items-center gap-1 uppercase"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>BACK</span>
-                    </button>
-                  )}
+            </div>
+          </div>
 
+          {/* Sticky Bottom Navigation Bar */}
+          <div className="shrink-0 bg-white border-t border-stone-200 px-4 sm:px-8 py-4 shadow-sm">
+            <div className="max-w-4xl mx-auto w-full flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                {currentStep > 1 && (
                   <button
                     type="button"
-                    onClick={handleSaveDraft}
-                    className="px-4 py-2.5 rounded-xl text-xs font-bold text-amber-900 bg-amber-50 border border-amber-300 hover:bg-amber-100 transition cursor-pointer flex items-center gap-1 uppercase shadow-xs"
+                    onClick={() => setCurrentStep(prev => prev - 1)}
+                    className="px-4 py-2.5 rounded-xl text-xs font-bold text-stone-700 bg-stone-200 hover:bg-stone-300 transition cursor-pointer flex items-center gap-1 uppercase min-h-[42px]"
                   >
-                    <Save className="w-3.5 h-3.5 text-amber-700" />
-                    <span>SAVE DRAFT</span>
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>BACK</span>
                   </button>
-                </div>
+                )}
 
-                <div className="flex items-center gap-2">
-                  {currentStep < 5 ? (
-                    <button
-                      type="button"
-                      disabled={
-                        (currentStep === 1 && !canProceedStep1) ||
-                        (currentStep === 2 && !canProceedStep2) ||
-                        (currentStep === 3 && !canProceedStep3)
-                      }
-                      onClick={() => setCurrentStep(prev => prev + 1)}
-                      className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-50 text-white px-6 py-2.5 rounded-xl font-black text-xs sm:text-sm shadow-md transition cursor-pointer flex items-center gap-1.5 uppercase tracking-wider"
-                    >
-                      <span>CONTINUE</span>
-                      <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={submitting || !canSubmit}
-                      onClick={handleApplySubmit}
-                      className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-8 py-3 rounded-xl font-black text-xs sm:text-sm shadow-xl transition cursor-pointer flex items-center gap-2 uppercase tracking-wider"
-                    >
-                      <span>{submitting ? 'SUBMITTING APPLICATION...' : 'SUBMIT OFFICIAL APPLICATION'}</span>
-                      <CheckCircle2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  onClick={handleSaveDraft}
+                  className="px-4 py-2.5 rounded-xl text-xs font-bold text-amber-900 bg-amber-50 border border-amber-300 hover:bg-amber-100 transition cursor-pointer flex items-center gap-1 uppercase shadow-xs min-h-[42px]"
+                >
+                  <Save className="w-3.5 h-3.5 text-amber-700" />
+                  <span>SAVE DRAFT</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 ml-auto">
+                {currentStep < 5 ? (
+                  <button
+                    type="button"
+                    disabled={
+                      (currentStep === 1 && !canProceedStep1) ||
+                      (currentStep === 2 && !canProceedStep2) ||
+                      (currentStep === 3 && !canProceedStep3)
+                    }
+                    onClick={() => setCurrentStep(prev => prev + 1)}
+                    className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-50 text-white px-6 py-2.5 rounded-xl font-black text-xs sm:text-sm shadow-md transition cursor-pointer flex items-center gap-1.5 uppercase tracking-wider min-h-[42px]"
+                  >
+                    <span>CONTINUE</span>
+                    <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={submitting || !canSubmit}
+                    onClick={handleApplySubmit}
+                    className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-8 py-3 rounded-xl font-black text-xs sm:text-sm shadow-xl transition cursor-pointer flex items-center gap-2 uppercase tracking-wider min-h-[44px]"
+                  >
+                    <span>{submitting ? 'SUBMITTING APPLICATION...' : 'SUBMIT OFFICIAL APPLICATION'}</span>
+                    <CheckCircle2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </div>
           </div>

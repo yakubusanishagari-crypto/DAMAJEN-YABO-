@@ -41,3 +41,24 @@ This report summarizes the comprehensive backend audit, root-cause repair, and p
 - **TypeScript Compilation (`compile_applet`)**: **Passed with zero errors.**
 - **Static Code Analysis (`lint_applet`)**: **Passed with zero errors.**
 - **Dependency Security Audit**: Resolved vulnerable package advisories via `install_applet_package` for `vite`, `express` (`body-parser`), and `ws`.
+
+---
+
+# Security Summary
+
+- **Session Secret & Serverless Fallback (`server/auth.ts`)**: Replaced the remaining hardcoded fallback session secret string literal with a cryptographically random per-process 256-bit fallback (`crypto.randomBytes(32).toString('hex')`) when `SESSION_SECRET` / `JWT_SECRET` / `SUPABASE_SERVICE_ROLE_KEY` are unset.
+- **Hardened HTTP Security Headers (`server/app.ts`)**: Added `X-DNS-Prefetch-Control: off`, `X-Permitted-Cross-Domain-Policies: none`, `Cross-Origin-Opener-Policy: same-origin`, conditional `Strict-Transport-Security` on HTTPS/production requests, and `Cache-Control: no-store, private` + `Pragma: no-cache` on `/api/admin` and `/api/agents` responses.
+- **Agent Cookie Partitioning & CSRF Protection (`server/election.ts`)**: Added `Partitioned` alongside `Secure; SameSite=None` on production agent cookies, tracked auth source (`bearer` / `header` / `cookie`) in `resolveAgentSession`, and enforced Origin/Host or `X-Requested-With: DanmajeAgentClient` verification on cookie-authenticated agent mutations (`POST`, `PUT`, `PATCH`, `DELETE`).
+- **Downloadable Document HTML Escaping (`src/components/ApplicationSlipModal.tsx`, `src/components/CongratulationOfferModal.tsx`)**: Escaped all interpolated applicant, reference, programme, ward, package, and statement values via `escapeHtml()` and restricted embedded passport photo URLs to `data:image/*;base64,` or `http(s)://` schemes before generating downloadable standalone HTML slips and offer letters.
+- **Role-Based Authorization (`server/app.ts`, `server/election.ts`)**: All Admin `DELETE` routes require verified Bearer/cookie admin authentication plus endpoint-specific role permissions (`Chief Administrator` for admin users, backups, projects, agents; `Chief Administrator` or `Content Manager` / `News Editor` per content domain).
+- **Fail-Closed Database Delete Semantics (`server/supabaseClient.ts`, `server/supabaseDb.ts`, `server/supabaseStorage.ts`, `server/uploads.ts`, `server/auth.ts`, `server/backups.ts`)**: Removed silent error swallowing on Supabase `DELETE` and Storage deletion calls. PostgreSQL permission (`42501` / HTTP `403`) or unavailable (`503`) responses abort before local state, sessions, or UI caches are mutated, propagating structured HTTP errors to the UI.
+- **Agent Deletion Cascade Isolation (`server/election.ts`, `server/supabaseDb.ts`)**: `DELETE /api/admin/agents/:id` deletes child operational records strictly scoped to `target.id` (`candidate_vote_scores`, `ec8a_documents`, `election_incidents`, `agent_card_verifications`, `agent_id_cards`, `agent_assignments`, `election_reports`, agent-scoped `notifications`, active `agentSessions`, exclusive `media_vault_assets` + Supabase Storage files, and non-shared `auth.users`). Records belonging to other agents, shared media assets referenced elsewhere, `verification_records` (`ON DELETE SET NULL`), and `election_audit_logs` (append-only) are preserved.
+- **Least-Privilege PostgreSQL Grants (`supabase/migrations/0013_delete_cascade_and_permissions_fix.sql`)**: Grants `service_role` operational `DELETE` access on portal/election tables while keeping RLS enabled, preserving append-only `SELECT, INSERT` on `auth_audit_logs` and `election_audit_logs`, and revoking `DELETE` from `anon` and `authenticated`.
+- **Accessible Confirmation Modals (`src/components/admin/ConfirmDeleteModal.tsx`)**: Replaced browser `window.confirm` prompts and unconfirmed single-click row deletes across all Admin tabs with accessible, lockable confirmation modals that display server failures and prevent duplicate delete requests.
+
+## PoC Verification
+
+- **Automated Regression Suite (`tests/delete-cascade-security.test.ts`)**: Verified unauthenticated (`401`) & non-Chief-Admin (`403`) rejection, fail-closed preservation across `403` / `42501` simulated PostgREST errors, exclusive vs. shared media asset cleanup, program draft cleanup, full Agent A cascade delete + immediate `401` session invalidation while Agent B records/reports/shared assets/audit logs remain untouched, and SQL migration `0013` grant checks.
+- **Static & Pattern Checks**: Verified zero remaining hardcoded session secrets in `server/auth.ts`, `Cache-Control: no-store` headers on authenticated API namespaces, `Partitioned` + CSRF guard on cookie-authenticated agent mutations, and HTML escaping + image URL scheme validation in both downloadable HTML document generators.
+- **Type & Build Verification**: Verified clean TypeScript checking (`lint_applet`) and production bundle build (`compile_applet`).
+

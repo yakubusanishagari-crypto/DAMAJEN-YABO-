@@ -1438,6 +1438,31 @@ export async function updateStoredUploadMeta(
   };
 }
 
+export function extractUploadIdFromUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const match = rawUrl.match(/\/api\/files\/(upl_[a-zA-Z0-9_-]{8,64})(?:[?#]|$)/);
+  return match ? match[1] : null;
+}
+
+export function findAgentOwnedUploadIds(agentId: string): string[] {
+  if (!agentId) return [];
+  const index = readIndex();
+  const ids: string[] = [];
+  for (const [id, meta] of Object.entries(index)) {
+    if (meta && meta.ownerAgentId === agentId) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+export function getStoredUploadMetaSync(id: string): StoredUploadMetadata | null {
+  if (!id) return null;
+  const index = readIndex();
+  const raw = index[id];
+  return raw ? stripInlinePayload(normalizeRecord(raw)) : null;
+}
+
 export async function deleteStoredUpload(
   id: string,
   options: { force?: boolean } = {}
@@ -1448,14 +1473,10 @@ export async function deleteStoredUpload(
   const index = readIndex();
   let rawExisting = index[id];
   if (!rawExisting && isSupabaseAdminConfigured()) {
-    try {
-      const dbRow = await getSupabaseVaultAssetById(id);
-      if (dbRow && dbRow.id) {
-        rawExisting = mapSupabaseVaultRowToMetadata(dbRow);
-        index[id] = rawExisting;
-      }
-    } catch {
-      // Error already recorded
+    const dbRow = await getSupabaseVaultAssetById(id);
+    if (dbRow && dbRow.id) {
+      rawExisting = mapSupabaseVaultRowToMetadata(dbRow);
+      index[id] = rawExisting;
     }
   }
   if (!rawExisting) {
@@ -1467,16 +1488,17 @@ export async function deleteStoredUpload(
     return { deleted: false, blockedByPin: true, meta: stripInlinePayload(existing) };
   }
 
-  delete index[id];
-  await writeIndexAndSync(index);
-
+  // Delete authoritatively from Supabase Storage and media_vault_assets BEFORE mutating local index.
   if (isSupabaseAdminConfigured()) {
-    await deleteSupabaseVaultAssetRow(id);
     if (existing.cloudPath) {
       const bucket = existing.storageBucket || (existing.visibility === 'public' ? 'portal-public-media' : 'media-vault');
       await deleteFileFromSupabaseStorage(bucket, existing.cloudPath);
     }
+    await deleteSupabaseVaultAssetRow(id);
   }
+
+  delete index[id];
+  await writeIndexAndSync(index);
 
   if (existing.blobHash && /^[a-f0-9]{64}$/.test(existing.blobHash)) {
     const stillReferenced = Object.values(index).some((item) => item?.blobHash === existing.blobHash);
@@ -1505,6 +1527,25 @@ export async function deleteStoredUpload(
   }
 
   return { deleted: true, meta: stripInlinePayload(existing) };
+}
+
+export async function cleanupExclusiveUploadIds(
+  candidateIds: Iterable<string>,
+  stillReferencedIds: Set<string>,
+  options: { force?: boolean } = {}
+): Promise<string[]> {
+  const deletedIds: string[] = [];
+  const seen = new Set<string>();
+  for (const id of candidateIds) {
+    const clean = String(id || '').trim();
+    if (!clean || seen.has(clean) || stillReferencedIds.has(clean)) continue;
+    seen.add(clean);
+    const res = await deleteStoredUpload(clean, options);
+    if (res.deleted) {
+      deletedIds.push(clean);
+    }
+  }
+  return deletedIds;
 }
 
 // ==================== STORAGE INTEGRITY REPAIR & REAL MEDIA SEEDER ====================

@@ -139,39 +139,38 @@ export const YouTubeVideoTheater: React.FC<Props> = ({
   const currentDisplayThumbnail = resolveMediaThumbnail(video);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/90 backdrop-blur-md animate-fadeIn overflow-y-auto">
-      <div className="bg-[#0B1E17] text-white w-full max-w-5xl rounded-3xl shadow-2xl overflow-hidden border border-[#C6A15B]/50 my-auto flex flex-col max-h-[96vh]">
-        {/* Top Header Bar */}
-        <div className="p-3.5 sm:p-4 flex items-center justify-between border-b border-white/10 bg-[#071913]">
-          <div className="flex items-center gap-2.5 truncate">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse"></span>
-            <span className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
-              Official Broadcast • Green Chamber Player
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleShare}
-              className="bg-[#0A261E] hover:bg-[#103C2E] text-[#D4AF37] border border-[#C6A15B]/60 px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"
-              title="Share video"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5 text-[#D4AF37]" />}
-              <span>{copied ? 'LINK COPIED!' : 'SHARE'}</span>
-            </button>
-
-            <button
-              onClick={onClose}
-              className="bg-rose-950/60 hover:bg-rose-900 text-rose-200 border border-rose-700/50 p-2 rounded-xl transition cursor-pointer shadow-sm"
-              aria-label="Close video player"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+    <div className="fixed inset-0 z-50 bg-[#0B1E17] text-white flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+      {/* Top Header Bar */}
+      <div className="shrink-0 p-3.5 sm:px-6 sm:py-4 flex items-center justify-between border-b border-white/10 bg-[#071913]">
+        <div className="flex items-center gap-2.5 truncate">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
+            Official Broadcast • Green Chamber Player
+          </span>
         </div>
 
-        {/* Scrollable Container */}
-        <div className="overflow-y-auto flex-1 flex flex-col">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleShare}
+            className="bg-[#0A261E] hover:bg-[#103C2E] text-[#D4AF37] border border-[#C6A15B]/60 px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer min-h-[40px]"
+            title="Share video"
+          >
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5 text-[#D4AF37]" />}
+            <span>{copied ? 'LINK COPIED!' : 'SHARE'}</span>
+          </button>
+
+          <button
+            onClick={onClose}
+            className="bg-rose-950/60 hover:bg-rose-900 text-rose-200 border border-rose-700/50 px-3 py-2 rounded-xl transition cursor-pointer shadow-sm flex items-center gap-1.5 text-xs font-bold min-h-[40px]"
+            aria-label="Close video player"
+          >
+            <X className="w-5 h-5" />
+            <span className="hidden sm:inline uppercase">Close</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Container */}
+      <div className="overflow-y-auto flex-1 flex flex-col max-w-7xl mx-auto w-full">
           {/* Main Video Screen Container - Plays ONLY inside website */}
           <div className="relative aspect-[16/9] w-full bg-black shadow-inner">
             {embedUrl && isPlaying ? (
@@ -417,7 +416,6 @@ export const YouTubeVideoTheater: React.FC<Props> = ({
                     </div>
                   );
                 })}
-              </div>
             </div>
           </div>
         </div>

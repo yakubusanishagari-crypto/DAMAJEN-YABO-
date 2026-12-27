@@ -593,8 +593,9 @@ export const AdminDashboard: React.FC<Props> = ({
       recordLocalActivity(`Deleted project #${id}`);
       return true;
     } catch (err: any) {
-      setCmsError(err?.message || 'Failed to delete project.');
-      return false;
+      const msg = err?.message || 'Failed to delete project.';
+      setCmsError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 
@@ -642,8 +643,9 @@ export const AdminDashboard: React.FC<Props> = ({
       recordLocalActivity(`Deleted news article #${id}`);
       return true;
     } catch (err: any) {
-      setCmsError(err?.message || 'Failed to delete news article.');
-      return false;
+      const msg = err?.message || 'Failed to delete news article.';
+      setCmsError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 
@@ -676,8 +678,9 @@ export const AdminDashboard: React.FC<Props> = ({
       recordLocalActivity(`Deleted legislative record #${id}`);
       return true;
     } catch (err: any) {
-      setCmsError(err?.message || 'Failed to delete legislative record.');
-      return false;
+      const msg = err?.message || 'Failed to delete legislative record.';
+      setCmsError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 
@@ -749,8 +752,9 @@ export const AdminDashboard: React.FC<Props> = ({
       recordLocalActivity(`Deleted empowerment programme #${id}`);
       return true;
     } catch (err: any) {
-      setCmsError(err?.message || 'Failed to delete empowerment programme.');
-      return false;
+      const msg = err?.message || 'Failed to delete empowerment programme.';
+      setCmsError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 
@@ -823,11 +827,14 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminApplication(id);
       setApplications(prev => prev.filter(a => a.id !== id));
       if (reviewTarget?.record.id === id) setReviewTarget(null);
+      if (slipModalApp?.id === id) setSlipModalApp(null);
+      if (offerModalApp?.id === id) setOfferModalApp(null);
       recordLocalActivity(`Deleted application #${id}`);
       return true;
     } catch (err: any) {
-      setCmsError(err?.message || 'Failed to delete application.');
-      return false;
+      const msg = err?.message || 'Failed to delete application.';
+      setCmsError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 
@@ -837,11 +844,13 @@ export const AdminDashboard: React.FC<Props> = ({
       await deleteAdminPetition(id);
       setPetitions(prev => prev.filter(p => p.id !== id));
       if (reviewTarget?.record.id === id) setReviewTarget(null);
+      if (slipModalApp?.id === id) setSlipModalApp(null);
       recordLocalActivity(`Deleted petition #${id}`);
       return true;
     } catch (err: any) {
-      setCmsError(err?.message || 'Failed to delete petition.');
-      return false;
+      const msg = err?.message || 'Failed to delete petition.';
+      setCmsError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 
@@ -909,8 +918,9 @@ export const AdminDashboard: React.FC<Props> = ({
       recordLocalActivity(`Deleted media item #${id}`);
       return true;
     } catch (err: any) {
-      setCmsError(err?.message || 'Failed to delete media item.');
-      return false;
+      const msg = err?.message || 'Failed to delete media item.';
+      setCmsError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 
@@ -982,8 +992,9 @@ export const AdminDashboard: React.FC<Props> = ({
       recordLocalActivity(`Deleted enquiry #${id}`);
       return true;
     } catch (err: any) {
-      setCmsError(err?.message || 'Failed to delete enquiry.');
-      return false;
+      const msg = err?.message || 'Failed to delete enquiry.';
+      setCmsError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 
@@ -1012,8 +1023,9 @@ export const AdminDashboard: React.FC<Props> = ({
       recordLocalActivity(`Deleted Town Hall proposal #${id}`);
       return true;
     } catch (err: any) {
-      setCmsError(err?.message || 'Failed to delete Town Hall proposal.');
-      return false;
+      const msg = err?.message || 'Failed to delete Town Hall proposal.';
+      setCmsError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     }
   };
 

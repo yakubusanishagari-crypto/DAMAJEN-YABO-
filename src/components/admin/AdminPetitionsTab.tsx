@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, Download, Eye, Loader2, Printer, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { ProgramApplication } from '../../types';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface Props {
   petitions: ProgramApplication[];
@@ -21,6 +22,8 @@ export const AdminPetitionsTab: React.FC<Props> = ({
   const [petitionStatusFilter, setPetitionStatusFilter] = useState('ALL');
   const [refreshing, setRefreshing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ProgramApplication | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleExportPetitionsCSV = () => {
@@ -78,19 +81,28 @@ export const AdminPetitionsTab: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteRow = async (id: string) => {
+  const handleDeleteRow = (petition: ProgramApplication) => {
     if (deletingId) return;
-    setDeletingId(id);
+    setDeleteError(null);
+    setDeleteTarget(petition);
+  };
+
+  const confirmDeletePetition = async () => {
+    const petition = deleteTarget;
+    if (!petition || deletingId) return;
+    setDeletingId(petition.id);
+    setDeleteError(null);
     setBanner(null);
     try {
-      const ok = await onDelete(id);
-      setBanner(
-        ok
-          ? { type: 'success', text: 'Petition deleted successfully.' }
-          : { type: 'error', text: 'Unable to delete petition. Please retry.' }
-      );
+      const ok = await onDelete(petition.id);
+      if (ok) {
+        setDeleteTarget(null);
+        setBanner({ type: 'success', text: `Petition ${petition.referenceNumber} deleted successfully.` });
+      } else {
+        setDeleteError('Unable to delete petition. Please retry.');
+      }
     } catch (err: any) {
-      setBanner({ type: 'error', text: err?.message || 'Network error while deleting petition.' });
+      setDeleteError(err?.message || 'Network error while deleting petition.');
     } finally {
       setDeletingId(null);
     }
@@ -303,8 +315,8 @@ export const AdminPetitionsTab: React.FC<Props> = ({
                     </button>
                     <button
                       disabled={Boolean(deletingId)}
-                      onClick={() => void handleDeleteRow(app.id)}
-                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-rose-700 hover:text-white px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                      onClick={() => handleDeleteRow(app)}
+                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-rose-700 hover:text-white px-2.5 py-2 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                       title="Delete Petition"
                     >
                       {deletingId === app.id ? (
@@ -328,6 +340,27 @@ export const AdminPetitionsTab: React.FC<Props> = ({
           </table>
         </div>
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Petition / Ticket"
+        itemName={
+          deleteTarget
+            ? `${deleteTarget.applicantName} (${deleteTarget.referenceNumber})`
+            : undefined
+        }
+        description="This permanently removes this petition ticket from Supabase and cleans up any unshared attachments."
+        confirmLabel="Delete Petition"
+        loading={Boolean(deleteTarget && deletingId === deleteTarget.id)}
+        error={deleteError}
+        onCancel={() => {
+          if (!deletingId) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeletePetition()}
+      />
     </div>
   );
 };

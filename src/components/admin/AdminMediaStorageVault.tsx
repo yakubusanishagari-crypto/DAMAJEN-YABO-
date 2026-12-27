@@ -39,6 +39,7 @@ import {
 } from '../../utils/apiSync';
 import { persistentStorage, type StorageEstimateResult } from '../../utils/persistentStorage';
 import { PersistentImg, PersistentVideo, useResolvedMediaUrl } from '../PersistentMedia';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 export const VAULT_FOLDER_OPTIONS = [
   'General Archive',
@@ -160,7 +161,8 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
   const [uploadTagsInput, setUploadTagsInput] = useState('');
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<StoredUploadRecord | null>(null);
+  const [deleteModalError, setDeleteModalError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -374,17 +376,21 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
     void enqueueAndUploadFiles(dropped);
   };
 
-  const handleDelete = async (item: StoredUploadRecord) => {
+  const handleDelete = (item: StoredUploadRecord) => {
+    if (deletingId) return;
     if (item.pinned) {
       setErrorMsg(`"${item.originalName}" is pinned. Unpin it first to allow permanent deletion.`);
       return;
     }
-    if (confirmDeleteId !== item.id) {
-      setConfirmDeleteId(item.id);
-      return;
-    }
-    setConfirmDeleteId(null);
+    setDeleteModalError(null);
+    setDeleteTarget(item);
+  };
+
+  const confirmDeleteUpload = async () => {
+    const item = deleteTarget;
+    if (!item || deletingId) return;
     setDeletingId(item.id);
+    setDeleteModalError(null);
     setErrorMsg('');
     setSuccessMsg('');
     try {
@@ -394,9 +400,12 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
       if (inspectItem?.id === item.id) {
         setInspectItem(null);
       }
+      setDeleteTarget(null);
       setSuccessMsg(`Permanently deleted "${item.originalName}" from storage.`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to delete stored file.');
+      const msg = err instanceof Error ? err.message : 'Unable to delete stored file.';
+      setDeleteModalError(msg);
+      setErrorMsg(msg);
     } finally {
       setDeletingId(null);
     }
@@ -1061,26 +1070,15 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                       <Copy className="w-3.5 h-3.5" />
                     </button>
 
-                    {confirmDeleteId === item.id ? (
-                      <button
-                        type="button"
-                        disabled={deletingId === item.id}
-                        onClick={() => void handleDelete(item)}
-                        className="px-2 py-1 bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer"
-                      >
-                        Confirm
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={deletingId === item.id || Boolean(item.pinned)}
-                        onClick={() => void handleDelete(item)}
-                        className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                        title={item.pinned ? 'Unpin first to delete' : 'Permanently Delete File'}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={Boolean(deletingId) || Boolean(item.pinned)}
+                      onClick={() => handleDelete(item)}
+                      className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 rounded-lg cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      title={item.pinned ? 'Unpin first to delete' : 'Permanently Delete File'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1165,11 +1163,11 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
                       </button>
                       <button
                         type="button"
-                        disabled={deletingId === item.id || Boolean(item.pinned)}
-                        onClick={() => void handleDelete(item)}
+                        disabled={Boolean(deletingId) || Boolean(item.pinned)}
+                        onClick={() => handleDelete(item)}
                         className="px-2 py-1 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded-md font-semibold cursor-pointer disabled:opacity-40"
                       >
-                        {confirmDeleteId === item.id ? 'Confirm' : 'Delete'}
+                        Delete
                       </button>
                     </td>
                   </tr>
@@ -1365,6 +1363,23 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
           </div>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Stored Media Asset"
+        itemName={deleteTarget ? `${deleteTarget.originalName} (${formatStorageBytes(deleteTarget.sizeBytes)})` : undefined}
+        description="This permanently removes the file from Supabase Storage and deletes its metadata record from media_vault_assets."
+        confirmLabel="Permanently Delete File"
+        loading={Boolean(deleteTarget && deletingId === deleteTarget.id)}
+        error={deleteModalError}
+        onCancel={() => {
+          if (!deletingId) {
+            setDeleteTarget(null);
+            setDeleteModalError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteUpload()}
+      />
     </div>
   );
 };

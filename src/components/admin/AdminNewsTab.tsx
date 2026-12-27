@@ -4,6 +4,7 @@ import { NewsArticle } from '../../types';
 import { prepareAndUploadImageFile } from '../../utils/apiSync';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 import { PersistentImg } from '../PersistentMedia';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface Props {
   news: NewsArticle[];
@@ -51,6 +52,8 @@ export const AdminNewsTab: React.FC<Props> = ({
   const [editingNews, setEditingNews] = useState<NewsArticle | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<NewsArticle | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -258,19 +261,29 @@ export const AdminNewsTab: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteRow = async (article: NewsArticle) => {
+  const handleDeleteRow = (article: NewsArticle) => {
     if (deletingId) return;
+    setDeleteError(null);
+    setDeleteTarget(article);
+  };
+
+  const confirmDeleteNews = async () => {
+    const article = deleteTarget;
+    if (!article || deletingId) return;
+    setDeleteError(null);
     setBanner(null);
     setDeletingId(article.id);
     try {
       const ok = await onDeleteNews(article.id);
       if (ok) {
+        if (editingNews?.id === article.id) setEditingNews(null);
+        setDeleteTarget(null);
         setBanner({ type: 'success', text: `Article "${article.title}" deleted.` });
       } else {
-        setBanner({ type: 'error', text: serverError || `Failed to delete "${article.title}". Please try again.` });
+        setDeleteError(serverError || `Failed to delete "${article.title}". Please try again.`);
       }
     } catch (err) {
-      setBanner({ type: 'error', text: err instanceof Error ? err.message : `Failed to delete "${article.title}".` });
+      setDeleteError(err instanceof Error ? err.message : `Failed to delete "${article.title}".`);
     } finally {
       setDeletingId(null);
     }
@@ -316,8 +329,8 @@ export const AdminNewsTab: React.FC<Props> = ({
             )}
             <span>{banner.text}</span>
           </div>
-          <button type="button" onClick={() => setBanner(null)} className="px-2 font-bold cursor-pointer">
-            ✕
+          <button type="button" onClick={() => setBanner(null)} className="p-1 cursor-pointer hover:opacity-70 transition" aria-label="Dismiss message">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -892,9 +905,9 @@ export const AdminNewsTab: React.FC<Props> = ({
                       </button>
                       <button
                         type="button"
-                        disabled={deletingId === n.id}
-                        onClick={() => void handleDeleteRow(n)}
-                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                        disabled={Boolean(deletingId)}
+                        onClick={() => handleDeleteRow(n)}
+                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-3 py-2 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                         title="Delete Article"
                       >
                         {deletingId === n.id ? (
@@ -936,6 +949,23 @@ export const AdminNewsTab: React.FC<Props> = ({
           }
           setVaultOpenFor(null);
         }}
+      />
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete News Article"
+        itemName={deleteTarget?.title}
+        description="This permanently removes this article from Supabase and the public portal, along with any unshared attached media."
+        confirmLabel="Delete Article"
+        loading={Boolean(deleteTarget && deletingId === deleteTarget.id)}
+        error={deleteError}
+        onCancel={() => {
+          if (!deletingId) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteNews()}
       />
     </div>
   );

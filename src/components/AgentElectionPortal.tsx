@@ -3,7 +3,7 @@ import {
   AlertCircle, MapPin, Send, Shield, ArrowRight, Award,
   Lock, KeyRound, ArrowLeft, RefreshCw, CheckCircle2,
   Home, UserCheck, CreditCard, Camera, FolderCheck, AlertTriangle,
-  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, Sparkles, UserPlus, Eye, EyeOff, Mail, Loader2
+  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, UserPlus, Eye, EyeOff, Mail, Loader2
 } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
 import { Language, Translations } from '../utils/i18n';
@@ -1154,9 +1154,10 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       setAuthInfoMessage('');
                       setAuthMode('login');
                     }}
-                    className="w-full text-xs font-bold text-stone-600 hover:text-[#103C2E] py-2 cursor-pointer"
+                    className="w-full text-xs font-bold text-stone-600 hover:text-[#103C2E] py-2 cursor-pointer inline-flex items-center justify-center gap-1.5"
                   >
-                    ← Back to Agent Login
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Agent Login</span>
                   </button>
                 </form>
               )}
@@ -1230,9 +1231,10 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       setError('');
                       setAuthMode('login');
                     }}
-                    className="w-full text-xs font-bold text-stone-600 hover:text-[#103C2E] py-2 cursor-pointer"
+                    className="w-full text-xs font-bold text-stone-600 hover:text-[#103C2E] py-2 cursor-pointer inline-flex items-center justify-center gap-1.5"
                   >
-                    ← Back to Agent Login
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Agent Login</span>
                   </button>
                 </form>
               )}
@@ -1362,7 +1364,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
                         <div className="space-y-2.5 max-w-2xl">
                           <div className="flex items-center gap-2 text-[#D4AF37] text-[11px] font-black uppercase tracking-widest">
-                            <Sparkles className="w-4 h-4" />
+                            <ShieldCheck className="w-4 h-4" />
                             <span>Official Agent Command Home • Yabo / Shagari Federal Constituency</span>
                           </div>
                           <h2 className="font-['Manrope'] font-black text-2xl sm:text-3xl text-white leading-tight">

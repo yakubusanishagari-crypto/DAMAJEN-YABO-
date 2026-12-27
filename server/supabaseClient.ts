@@ -81,7 +81,39 @@ export function getSupabaseStatusSummary(): SupabaseStatusSummary {
   };
 }
 
-const DEFAULT_SUPABASE_TIMEOUT_MS = 8000;
+const DEFAULT_SUPABASE_TIMEOUT_MS = 15000;
+const SUPABASE_READ_CONCURRENCY_LIMIT = 6;
+let activeSupabaseReads = 0;
+const pendingSupabaseReadWaiters: Array<() => void> = [];
+
+export function isTransientSupabaseError(err: unknown): boolean {
+  if (err instanceof SupabaseOperationError) {
+    return err.status === 502 || err.status === 503 || err.status === 504 || err.status === 408 || err.status === 429;
+  }
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const name = err instanceof Error ? err.name : '';
+  return (
+    name === 'TimeoutError' ||
+    name === 'AbortError' ||
+    /aborted due to timeout|operation was aborted|timed out|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|UND_ERR_/i.test(msg)
+  );
+}
+
+export async function runWithSupabaseReadLimit<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeSupabaseReads >= SUPABASE_READ_CONCURRENCY_LIMIT) {
+    await new Promise<void>((resolve) => {
+      pendingSupabaseReadWaiters.push(resolve);
+    });
+  }
+  activeSupabaseReads += 1;
+  try {
+    return await fn();
+  } finally {
+    activeSupabaseReads = Math.max(0, activeSupabaseReads - 1);
+    const next = pendingSupabaseReadWaiters.shift();
+    if (next) next();
+  }
+}
 
 function withSupabaseTimeout(existing?: AbortSignal | null, timeoutMs = DEFAULT_SUPABASE_TIMEOUT_MS): AbortSignal {
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
@@ -503,6 +535,35 @@ export async function supabaseAdminEnsureAuthUser(params: {
   }
 }
 
+export async function supabaseAdminDeleteAuthUser(authUserId: string): Promise<void> {
+  const cfg = getSupabaseEnvConfig();
+  const cleanId = String(authUserId || '').trim();
+  if (!cfg.url || !cfg.serviceRoleKey || !cleanId) return;
+
+  const res = await fetch(`${cfg.url}/auth/v1/admin/users/${encodeURIComponent(cleanId)}`, {
+    method: 'DELETE',
+    headers: {
+      apikey: cfg.serviceRoleKey,
+      Authorization: `Bearer ${cfg.serviceRoleKey}`,
+    },
+    signal: withSupabaseTimeout(undefined, 6000),
+  });
+  if (res.status === 404) {
+    return;
+  }
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    recordPersistenceError({
+      operation: 'DELETE',
+      table: 'auth.users',
+      recordId: cleanId,
+      status: res.status,
+      message: errText || `Failed to delete Supabase Auth user (${res.status})`,
+    });
+    throw new Error(errText || `Failed to delete Supabase Auth user (HTTP ${res.status}).`);
+  }
+}
+
 export async function supabaseRpc(
   fnName: string,
   params: Record<string, unknown>
@@ -709,7 +770,8 @@ function buildSupabaseOperationError(
 
 export async function supabaseSelectAll<T = Record<string, unknown>>(
   table: string,
-  extraQuery = ''
+  extraQuery = '',
+  options?: { timeoutMs?: number; retries?: number }
 ): Promise<T[]> {
   if (!isSupabaseAdminConfigured()) {
     throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for authoritative PostgreSQL reads.');
@@ -717,22 +779,44 @@ export async function supabaseSelectAll<T = Record<string, unknown>>(
   const suffix = extraQuery ? (extraQuery.startsWith('&') ? extraQuery : `&${extraQuery}`) : '';
   const allRows: T[] = [];
   const pageSize = 1000;
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_SUPABASE_TIMEOUT_MS;
+  const maxRetries = Math.max(0, options?.retries ?? 2);
   let offset = 0;
 
   while (true) {
-    const res = await supabaseRestRequest(
-      `/rest/v1/${table}?select=*${suffix}&limit=${pageSize}&offset=${offset}`,
-      {
-        method: 'GET',
-        useServiceRole: true,
+    let batch: T[] | null = null;
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        batch = await runWithSupabaseReadLimit(async () => {
+          const res = await supabaseRestRequest(
+            `/rest/v1/${table}?select=*${suffix}&limit=${pageSize}&offset=${offset}`,
+            {
+              method: 'GET',
+              useServiceRole: true,
+              timeoutMs,
+            }
+          );
+          if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            throw buildSupabaseOperationError(table, 'SELECT', res.status, errText);
+          }
+          const parsed = (await res.json()) as T[];
+          return Array.isArray(parsed) ? parsed : [];
+        });
+        break;
+      } catch (err) {
+        lastError = err;
+        if (attempt >= maxRetries || !isTransientSupabaseError(err)) {
+          throw err;
+        }
+        const delayMs = 300 * (attempt + 1);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
       }
-    );
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw buildSupabaseOperationError(table, 'SELECT', res.status, errText);
     }
-    const batch = (await res.json()) as T[];
-    if (!Array.isArray(batch)) break;
+    if (!batch) {
+      throw lastError instanceof Error ? lastError : new Error(`Failed reading table ${table}.`);
+    }
     allRows.push(...batch);
     if (batch.length < pageSize) break;
     offset += pageSize;
@@ -855,6 +939,37 @@ export async function supabaseDeleteEq(
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw buildSupabaseOperationError(table, 'DELETE', res.status, errText);
+  }
+}
+
+export async function supabaseDeleteIn(
+  table: string,
+  column: string,
+  values: string[]
+): Promise<void> {
+  if (!isSupabaseAdminConfigured()) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for authoritative PostgreSQL deletes.');
+  }
+  const uniqueValues = Array.from(new Set(values.map((v) => String(v || '').trim()).filter(Boolean)));
+  if (uniqueValues.length === 0) return;
+
+  const chunkSize = 100;
+  for (let i = 0; i < uniqueValues.length; i += chunkSize) {
+    const chunk = uniqueValues.slice(i, i + chunkSize);
+    const inClause = chunk
+      .map((v) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`)
+      .join(',');
+    const res = await supabaseRestRequest(
+      `/rest/v1/${table}?${encodeURIComponent(column)}=in.(${encodeURIComponent(inClause)})`,
+      {
+        method: 'DELETE',
+        useServiceRole: true,
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw buildSupabaseOperationError(table, 'DELETE', res.status, errText);
+    }
   }
 }
 

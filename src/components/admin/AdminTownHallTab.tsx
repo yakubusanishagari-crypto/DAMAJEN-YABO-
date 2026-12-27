@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, MessageSquare, RefreshCw, Search, ThumbsUp, Trash2, User } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, MessageSquare, RefreshCw, Search, ThumbsUp, Trash2, User, X } from 'lucide-react';
 import { TownHallTopic } from '../../types';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface Props {
   topics: TownHallTopic[];
@@ -20,6 +21,8 @@ export const AdminTownHallTab: React.FC<Props> = ({
   const [expandedCommentsId, setExpandedCommentsId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TownHallTopic | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleSync = async () => {
@@ -53,19 +56,29 @@ export const AdminTownHallTab: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteRow = async (topic: TownHallTopic) => {
+  const handleDeleteRow = (topic: TownHallTopic) => {
     if (busyKey) return;
+    setDeleteError(null);
+    setDeleteTarget(topic);
+  };
+
+  const confirmDeleteTopic = async () => {
+    const topic = deleteTarget;
+    if (!topic || busyKey) return;
+    setDeleteError(null);
     setBanner(null);
     setBusyKey(`del:${topic.id}`);
     try {
       const ok = await onDelete(topic.id);
       if (ok) {
-        setBanner({ type: 'success', text: `Proposal "${topic.title}" removed.` });
+        if (expandedCommentsId === topic.id) setExpandedCommentsId(null);
+        setDeleteTarget(null);
+        setBanner({ type: 'success', text: `Proposal "${topic.title}" and its comments were removed.` });
       } else {
-        setBanner({ type: 'error', text: `Failed to remove "${topic.title}".` });
+        setDeleteError(`Failed to remove "${topic.title}".`);
       }
     } catch (err) {
-      setBanner({ type: 'error', text: err instanceof Error ? err.message : 'Failed to remove proposal.' });
+      setDeleteError(err instanceof Error ? err.message : 'Failed to remove proposal.');
     } finally {
       setBusyKey(null);
     }
@@ -124,8 +137,8 @@ export const AdminTownHallTab: React.FC<Props> = ({
             )}
             <span>{banner.text}</span>
           </div>
-          <button type="button" onClick={() => setBanner(null)} className="px-2 font-bold cursor-pointer">
-            ✕
+          <button type="button" onClick={() => setBanner(null)} className="p-1 cursor-pointer hover:opacity-70 transition" aria-label="Dismiss message">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -263,9 +276,9 @@ export const AdminTownHallTab: React.FC<Props> = ({
 
                 <button
                   type="button"
-                  disabled={busyKey === `del:${topic.id}`}
-                  onClick={() => void handleDeleteRow(topic)}
-                  className="text-rose-600 hover:bg-rose-50 disabled:opacity-60 disabled:cursor-not-allowed px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1 cursor-pointer transition"
+                  disabled={Boolean(busyKey)}
+                  onClick={() => handleDeleteRow(topic)}
+                  className="text-rose-600 hover:bg-rose-50 disabled:opacity-60 disabled:cursor-not-allowed px-3 py-2 rounded-xl font-bold text-xs flex items-center gap-1 cursor-pointer transition"
                 >
                   {busyKey === `del:${topic.id}` ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -279,6 +292,23 @@ export const AdminTownHallTab: React.FC<Props> = ({
           ))
         )}
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title="Remove Town Hall Proposal"
+        itemName={deleteTarget?.title}
+        description="This permanently removes this Town Hall proposal and all constituent comments linked to it from Supabase."
+        confirmLabel="Remove Proposal"
+        loading={Boolean(deleteTarget && busyKey === `del:${deleteTarget.id}`)}
+        error={deleteError}
+        onCancel={() => {
+          if (!busyKey) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteTopic()}
+      />
     </div>
   );
 };

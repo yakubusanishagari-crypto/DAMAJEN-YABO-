@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, FileText, HardDrive, Loader2, Plus, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileText, HardDrive, Loader2, Plus, Trash2, Upload, X } from 'lucide-react';
 import { LegislativeRecord } from '../../types';
 import { uploadLargeFileToVault } from '../../utils/apiSync';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 import { openPersistentDocument } from '../PersistentMedia';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface Props {
   legislative: LegislativeRecord[];
@@ -20,6 +21,8 @@ export const AdminLegislativeTab: React.FC<Props> = ({
   const [vaultOpen, setVaultOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<LegislativeRecord | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [uploadingDoc, setUploadingDoc] = useState(false);
@@ -140,19 +143,28 @@ export const AdminLegislativeTab: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteRow = async (record: LegislativeRecord) => {
+  const handleDeleteRow = (record: LegislativeRecord) => {
     if (deletingId) return;
+    setDeleteError(null);
+    setDeleteTarget(record);
+  };
+
+  const confirmDeleteRecord = async () => {
+    const record = deleteTarget;
+    if (!record || deletingId) return;
+    setDeleteError(null);
     setBanner(null);
     setDeletingId(record.id);
     try {
       const ok = await onDeleteLegislative(record.id);
       if (ok) {
+        setDeleteTarget(null);
         setBanner({ type: 'success', text: `Legislative record "${record.title}" deleted.` });
       } else {
-        setBanner({ type: 'error', text: `Failed to delete "${record.title}". Please try again.` });
+        setDeleteError(`Failed to delete "${record.title}". Please try again.`);
       }
     } catch (err) {
-      setBanner({ type: 'error', text: err instanceof Error ? err.message : `Failed to delete "${record.title}".` });
+      setDeleteError(err instanceof Error ? err.message : `Failed to delete "${record.title}".`);
     } finally {
       setDeletingId(null);
     }
@@ -194,8 +206,8 @@ export const AdminLegislativeTab: React.FC<Props> = ({
             )}
             <span>{banner.text}</span>
           </div>
-          <button type="button" onClick={() => setBanner(null)} className="px-2 font-bold cursor-pointer">
-            ✕
+          <button type="button" onClick={() => setBanner(null)} className="p-1 cursor-pointer hover:opacity-70 transition" aria-label="Dismiss message">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -417,6 +429,23 @@ export const AdminLegislativeTab: React.FC<Props> = ({
           setNewLeg(prev => ({ ...prev, documentUrl: asset.url }));
           setVaultOpen(false);
         }}
+      />
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Legislative Record"
+        itemName={deleteTarget?.title}
+        description="This permanently removes this parliamentary bill or motion from Supabase and cleans up any unshared attached gazette file."
+        confirmLabel="Delete Record"
+        loading={Boolean(deleteTarget && deletingId === deleteTarget.id)}
+        error={deleteError}
+        onCancel={() => {
+          if (!deletingId) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteRecord()}
       />
     </div>
   );

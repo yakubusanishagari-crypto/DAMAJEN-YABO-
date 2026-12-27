@@ -18,6 +18,7 @@ import { AdminMediaStorageVault } from './AdminMediaStorageVault';
 import { DashboardTab } from './types';
 import {
   type BackupDashboardResponse,
+  type BackupIntegrityReport,
   type SystemHealthStatus,
   createAdminBackup,
   deleteAdminBackup,
@@ -25,9 +26,11 @@ import {
   fetchAdminBackups,
   fetchSystemHealthStatus,
   restoreAdminBackup,
+  runBackupIntegrityCheck,
 } from '../../utils/apiSync';
 import { persistentStorage } from '../../utils/persistentStorage';
 import { EmpowermentProgram, GalleryItem, LegislativeRecord, NewsArticle, Project, TownHallTopic } from '../../types';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface Props {
   authenticatedUser: AuthenticatedAdminUser;
@@ -83,9 +86,15 @@ export const AdminSettingsTab: React.FC<Props> = ({
   const [backupDashboard, setBackupDashboard] = useState<BackupDashboardResponse | null>(null);
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [checkingHealth, setCheckingHealth] = useState(false);
+  const [verifyingIntegrity, setVerifyingIntegrity] = useState(false);
+  const [integrityReport, setIntegrityReport] = useState<BackupIntegrityReport | null>(null);
   const [downloadingBackupId, setDownloadingBackupId] = useState<string | null>(null);
   const [cloudSyncMsg, setCloudSyncMsg] = useState('');
   const [cloudSyncErr, setCloudSyncErr] = useState('');
+  const [pendingBackupAction, setPendingBackupAction] = useState<{ type: 'restore' | 'delete'; backupId: string } | null>(null);
+  const [backupModalError, setBackupModalError] = useState<string | null>(null);
+  const [pendingDeleteAdmin, setPendingDeleteAdmin] = useState<AuthenticatedAdminUser | null>(null);
+  const [adminDeleteError, setAdminDeleteError] = useState<string | null>(null);
 
   const loadSupabaseHealthAndBackups = useCallback(async (isManual = false) => {
     if (isManual) setCheckingHealth(true);
@@ -97,7 +106,12 @@ export const AdminSettingsTab: React.FC<Props> = ({
           : Promise.resolve(null),
       ]);
       if (h) setHealthStatus(h);
-      if (b) setBackupDashboard(b);
+      if (b) {
+        setBackupDashboard(b);
+        if (b.integrityReport) {
+          setIntegrityReport(b.integrityReport);
+        }
+      }
       if (isManual) {
         if (h) {
           setCloudSyncMsg('System health and backup status refreshed.');
@@ -137,36 +151,78 @@ export const AdminSettingsTab: React.FC<Props> = ({
     }
   };
 
-  const handleRestoreServerBackup = async (backupId: string) => {
-    if (!window.confirm(`Restore database snapshot ${backupId}? A safety pre-restore snapshot will be captured automatically.`)) {
-      return;
-    }
-    setCloudSyncing(true);
+  const handleVerifyBackupIntegrity = async () => {
+    if (verifyingIntegrity) return;
+    setVerifyingIntegrity(true);
     setCloudSyncErr('');
     setCloudSyncMsg('');
     try {
-      const res = await restoreAdminBackup(backupId);
-      await loadSupabaseHealthAndBackups();
-      await onWorkspaceRefresh?.();
-      setCloudSyncMsg(`Database restored from snapshot ${res.restoredFrom}. All live dashboards synchronized.`);
-      onLogLocalActivity(`Restored portal database from snapshot ${res.restoredFrom}`);
+      const report = await runBackupIntegrityCheck();
+      setIntegrityReport(report);
+      if (report.status === 'DEGRADED') {
+        setCloudSyncErr(
+          `Integrity check flagged ${report.failedCount} of ${report.totalChecked} backup snapshot(s) with checksum or read errors.`
+        );
+      } else if (report.status === 'EMPTY') {
+        setCloudSyncMsg('Integrity check completed: no archived backup snapshots found yet.');
+      } else {
+        setCloudSyncMsg(
+          `Integrity verified: all ${report.passedCount} archived backup snapshot(s) passed SHA-256 verification.`
+        );
+      }
+      onLogLocalActivity(
+        `Ran backup integrity check (${report.passedCount} passed, ${report.failedCount} failed)`
+      );
     } catch (err) {
-      setCloudSyncErr(err instanceof Error ? err.message : 'Failed to restore backup snapshot.');
+      setCloudSyncErr(err instanceof Error ? err.message : 'Failed to verify backup integrity.');
     } finally {
-      setCloudSyncing(false);
+      setVerifyingIntegrity(false);
     }
   };
 
-  const handleDeleteServerBackup = async (backupId: string) => {
-    if (!window.confirm(`Delete backup snapshot ${backupId}?`)) return;
+  const handleRestoreServerBackup = (backupId: string) => {
+    if (cloudSyncing) return;
+    setBackupModalError(null);
+    setPendingBackupAction({ type: 'restore', backupId });
+  };
+
+  const handleDeleteServerBackup = (backupId: string) => {
+    if (cloudSyncing) return;
+    setBackupModalError(null);
+    setPendingBackupAction({ type: 'delete', backupId });
+  };
+
+  const executePendingBackupAction = async () => {
+    if (!pendingBackupAction || cloudSyncing) return;
+    const { type, backupId } = pendingBackupAction;
     setCloudSyncing(true);
+    setBackupModalError(null);
     setCloudSyncErr('');
+    setCloudSyncMsg('');
     try {
-      const res = await deleteAdminBackup(backupId);
-      setBackupDashboard((prev) => (prev ? { ...prev, backups: res.backups } : prev));
-      setCloudSyncMsg(`Deleted backup snapshot ${backupId}.`);
+      if (type === 'restore') {
+        const res = await restoreAdminBackup(backupId);
+        await loadSupabaseHealthAndBackups();
+        await onWorkspaceRefresh?.();
+        setPendingBackupAction(null);
+        setCloudSyncMsg(`Database restored from snapshot ${res.restoredFrom}. All live dashboards synchronized.`);
+        onLogLocalActivity(`Restored portal database from snapshot ${res.restoredFrom}`);
+      } else {
+        const res = await deleteAdminBackup(backupId);
+        setBackupDashboard((prev) => (prev ? { ...prev, backups: res.backups } : prev));
+        setPendingBackupAction(null);
+        setCloudSyncMsg(`Deleted backup snapshot ${backupId}.`);
+        onLogLocalActivity(`Deleted portal backup snapshot ${backupId}`);
+      }
     } catch (err) {
-      setCloudSyncErr(err instanceof Error ? err.message : 'Failed to delete backup snapshot.');
+      const msg =
+        err instanceof Error
+          ? err.message
+          : type === 'restore'
+          ? 'Failed to restore backup snapshot.'
+          : 'Failed to delete backup snapshot.';
+      setBackupModalError(msg);
+      setCloudSyncErr(msg);
     } finally {
       setCloudSyncing(false);
     }
@@ -362,24 +418,38 @@ export const AdminSettingsTab: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteAdmin = async (usr: AuthenticatedAdminUser) => {
+  const handleDeleteAdmin = (usr: AuthenticatedAdminUser) => {
     if (busyUserKey) return;
+    setAdminDeleteError(null);
+    setPendingDeleteAdmin(usr);
+  };
+
+  const confirmDeleteAdmin = async () => {
+    const usr = pendingDeleteAdmin;
+    if (!usr || busyUserKey) return;
     setUsersError('');
     setUsersSuccess('');
+    setAdminDeleteError(null);
     setBusyUserKey(`del:${usr.id}`);
     try {
-      const res = await adminFetch(`/api/admin/users/${usr.id}`, {
+      const res = await adminFetch(`/api/admin/users/${encodeURIComponent(usr.id)}`, {
         method: 'DELETE'
       });
       const data = await res.json();
       if (!res.ok) {
-        setUsersError(data.error || 'Unable to remove administrator.');
+        const msg = data.error || 'Unable to remove administrator.';
+        setAdminDeleteError(msg);
+        setUsersError(msg);
         return;
       }
+      setPendingDeleteAdmin(null);
       setUsersSuccess(`Revoked access for ${usr.email}.`);
+      onLogLocalActivity(`Revoked administrator access for ${usr.email}`);
       await onRefreshSecurityData();
-    } catch {
-      setUsersError('Network error revoking administrator access.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Network error revoking administrator access.';
+      setAdminDeleteError(msg);
+      setUsersError(msg);
     } finally {
       setBusyUserKey(null);
     }
@@ -1047,6 +1117,51 @@ export const AdminSettingsTab: React.FC<Props> = ({
                 </div>
               )}
 
+              {/* Scheduled Backup Integrity Check Bar */}
+              {(adminRole === 'Chief Administrator' || adminRole === 'Content Manager') && (
+                <div className="bg-white rounded-xl border border-stone-200 px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Shield className="w-3.5 h-3.5 text-[#C6A15B] shrink-0" />
+                      <span className="font-bold text-[#103C2E]">Daily SHA-256 Integrity Check</span>
+                      <span
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${
+                          !integrityReport
+                            ? 'bg-stone-100 text-stone-600 border-stone-200'
+                            : integrityReport.status === 'HEALTHY'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : integrityReport.status === 'DEGRADED'
+                            ? 'bg-rose-50 text-rose-800 border-rose-200'
+                            : 'bg-stone-100 text-stone-600 border-stone-200'
+                        }`}
+                      >
+                        {integrityReport ? integrityReport.status : 'Not checked yet'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-500">
+                      {integrityReport
+                        ? `Last check ${integrityReport.checkedAt.replace('T', ' ').slice(0, 19)} · ${integrityReport.passedCount} passed, ${integrityReport.failedCount} failed (${integrityReport.triggeredBy})`
+                        : 'Automatically verifies archived snapshot SHA-256 checksums every 24 hours.'}
+                    </p>
+                  </div>
+                  {adminRole === 'Chief Administrator' && (
+                    <button
+                      type="button"
+                      disabled={verifyingIntegrity}
+                      onClick={() => void handleVerifyBackupIntegrity()}
+                      className="px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 disabled:opacity-60 disabled:cursor-not-allowed text-[#103C2E] border border-stone-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shrink-0 whitespace-nowrap"
+                    >
+                      {verifyingIntegrity ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                      )}
+                      <span>{verifyingIntegrity ? 'Verifying...' : 'Verify All Integrity'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               {backupDashboard && backupDashboard.backups.length > 0 && (
                 <div className="bg-white rounded-xl border border-stone-200 overflow-hidden">
                   <div className="px-3.5 py-2 bg-stone-100 text-[10px] font-bold uppercase text-stone-600 flex items-center justify-between">
@@ -1054,10 +1169,26 @@ export const AdminSettingsTab: React.FC<Props> = ({
                     <span>{backupDashboard.backups.length} archived</span>
                   </div>
                   <div className="divide-y divide-stone-100 max-h-56 overflow-y-auto">
-                    {backupDashboard.backups.map((b) => (
+                    {backupDashboard.backups.map((b) => {
+                      const checkItem = integrityReport?.results.find((r) => r.id === b.id);
+                      return (
                       <div key={b.id} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="min-w-0">
-                          <div className="font-mono font-bold text-[#103C2E] truncate">{b.id}</div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold text-[#103C2E] truncate">{b.id}</span>
+                            {checkItem && (
+                              <span
+                                className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                                  checkItem.ok
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                                }`}
+                                title={checkItem.error || `SHA-256 matched (${checkItem.computedSha256?.slice(0, 12)}...)`}
+                              >
+                                {checkItem.ok ? 'SHA-256 OK' : 'CHECK FAILED'}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[11px] text-stone-500">
                             {b.createdAt.replace('T', ' ').slice(0, 19)} · {(b.sizeBytes / 1024).toFixed(1)} KB · {b.trigger}
                           </div>
@@ -1096,7 +1227,8 @@ export const AdminSettingsTab: React.FC<Props> = ({
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1268,6 +1400,45 @@ export const AdminSettingsTab: React.FC<Props> = ({
           </div>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(pendingDeleteAdmin)}
+        title="Revoke Administrator Account"
+        itemName={pendingDeleteAdmin ? `${pendingDeleteAdmin.name} (${pendingDeleteAdmin.email})` : undefined}
+        description="This permanently removes this administrator account from Supabase and revokes all active dashboard sessions."
+        confirmLabel="Revoke Access"
+        loading={Boolean(pendingDeleteAdmin && busyUserKey === `del:${pendingDeleteAdmin.id}`)}
+        error={adminDeleteError}
+        onCancel={() => {
+          if (!busyUserKey) {
+            setPendingDeleteAdmin(null);
+            setAdminDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteAdmin()}
+      />
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(pendingBackupAction)}
+        title={pendingBackupAction?.type === 'restore' ? 'Restore Database Snapshot' : 'Delete Backup Snapshot'}
+        itemName={pendingBackupAction?.backupId}
+        description={
+          pendingBackupAction?.type === 'restore'
+            ? 'This replaces current portal data with the selected snapshot. A safety pre-restore snapshot will be captured automatically before restoring.'
+            : 'This permanently deletes the backup snapshot metadata and archive from PostgreSQL and storage.'
+        }
+        confirmLabel={pendingBackupAction?.type === 'restore' ? 'Restore Snapshot' : 'Delete Snapshot'}
+        tone={pendingBackupAction?.type === 'restore' ? 'warning' : 'danger'}
+        loading={cloudSyncing}
+        error={backupModalError}
+        onCancel={() => {
+          if (!cloudSyncing) {
+            setPendingBackupAction(null);
+            setBackupModalError(null);
+          }
+        }}
+        onConfirm={() => void executePendingBackupAction()}
+      />
     </div>
   );
 };

@@ -93,6 +93,21 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
     window.print();
   };
 
+  const escapeHtml = (value: unknown): string =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const safeImageSrc = (rawUrl: string): string => {
+    const trimmed = (rawUrl || '').trim();
+    if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed)) return trimmed;
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    return '';
+  };
+
   const handleDownloadSlip = () => {
     const isPetition = Boolean(
       application.referenceNumber?.startsWith('DAN-PET') ||
@@ -100,13 +115,14 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
       application.programId?.includes('ticket') ||
       application.programId?.includes('petition')
     );
+    const safePassportSrc = safeImageSrc(resolvedPassportPhoto);
     // Generate a standalone, printable HTML document for download with exact color preservation
     const htmlContent = `
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>${isPetition ? 'Petition Docket' : 'Application Slip'} - ${application.referenceNumber}</title>
+  <title>${isPetition ? 'Petition Docket' : 'Application Slip'} - ${escapeHtml(application.referenceNumber)}</title>
   <style>
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
     @page { size: A4 portrait; margin: 15mm; }
@@ -145,15 +161,15 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
   <div class="ref-box">
     <div>
       <div class="field-label">${isPetition ? 'PETITION REFERENCE CODE' : 'APPLICATION REFERENCE CODE'}</div>
-      <div style="font-size: 16px; font-weight: 900; color: #103C2E; font-family: monospace;">${application.referenceNumber}</div>
+      <div style="font-size: 16px; font-weight: 900; color: #103C2E; font-family: monospace;">${escapeHtml(application.referenceNumber)}</div>
     </div>
     <div>
       <div class="field-label">DATE LOGGED</div>
-      <div class="field-value">${application.date} ${application.submissionTime || 'WAT'}</div>
+      <div class="field-value">${escapeHtml(application.date)} ${escapeHtml(application.submissionTime || 'WAT')}</div>
     </div>
     <div>
       <div class="field-label">CURRENT STATUS</div>
-      <div style="color: #0d6832; font-weight: 800;">${application.status || 'SUBMITTED'}</div>
+      <div style="color: #0d6832; font-weight: 800;">${escapeHtml(application.status || 'SUBMITTED')}</div>
     </div>
   </div>
 
@@ -161,11 +177,11 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
   <div class="grid">
     <div class="field">
       <div class="field-label">${isPetition ? 'Petition Subject / Title' : 'Programme Title'}</div>
-      <div class="field-value">${application.programTitle}</div>
+      <div class="field-value">${escapeHtml(application.programTitle)}</div>
     </div>
     <div class="field">
       <div class="field-label">Category</div>
-      <div class="field-value">${application.programCategory || (isPetition ? 'Constituency Petition' : 'Empowerment Scheme')}</div>
+      <div class="field-value">${escapeHtml(application.programCategory || (isPetition ? 'Constituency Petition' : 'Empowerment Scheme'))}</div>
     </div>
   </div>
 
@@ -175,45 +191,45 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
       <div class="grid">
         <div class="field">
           <div class="field-label">${isPetition ? 'Petitioner Full Name' : 'Full Name'}</div>
-          <div class="field-value">${application.applicantName}</div>
+          <div class="field-value">${escapeHtml(application.applicantName)}</div>
         </div>
         <div class="field">
           <div class="field-label">${isPetition ? 'Identifier / NIN' : 'National Identity Number (NIN)'}</div>
-          <div class="field-value">${application.nin || 'Submitted Record'}</div>
+          <div class="field-value">${escapeHtml(application.nin || 'Submitted Record')}</div>
         </div>
         <div class="field">
           <div class="field-label">Primary Telephone Number</div>
-          <div class="field-value">${application.phone}</div>
+          <div class="field-value">${escapeHtml(application.phone)}</div>
         </div>
         <div class="field">
           <div class="field-label">Email Address</div>
-          <div class="field-value">${application.email || 'N/A'}</div>
+          <div class="field-value">${escapeHtml(application.email || 'N/A')}</div>
         </div>
         <div class="field">
           <div class="field-label">Local Government Area (LGA)</div>
-          <div class="field-value">${application.lga || 'Yabo / Shagari'}</div>
+          <div class="field-value">${escapeHtml(application.lga || 'Yabo / Shagari')}</div>
         </div>
         <div class="field">
           <div class="field-label">Constituency Ward / Community</div>
-          <div class="field-value">${application.wardOrTown}</div>
+          <div class="field-value">${escapeHtml(application.wardOrTown)}</div>
         </div>
       </div>
     </div>
-    ${!isPetition && resolvedPassportPhoto ? `
+    ${!isPetition && safePassportSrc ? `
     <div style="width: 105px; height: 130px; border: 2px solid #C6A15B; background: #faf9f5; padding: 2px; text-align: center; border-radius: 4px; shrink: 0;">
-      <img src="${resolvedPassportPhoto}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 2px;" alt="Passport" />
+      <img src="${escapeHtml(safePassportSrc)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 2px;" alt="Passport" />
     </div>` : ''}
   </div>
 
   <div class="section-title">3. ${isPetition ? 'GRIEVANCE STATEMENT & CITIZEN PLEA' : 'EDUCATIONAL & SOCIO-ECONOMIC INFORMATION'}</div>
   <div class="statement-box">
-    "${application.statement}"
+    "${escapeHtml(application.statement)}"
   </div>
 
   <div class="instructions">
     <strong>OFFICIAL CONSTITUENCY NOTICE:</strong><br/>
     1. This official document is generated from the National Assembly Constituency Transparency Portal.<br/>
-    2. Track live review progress at <strong>danmayeyabo.gov.ng</strong> using reference: <strong>${application.referenceNumber}</strong>.
+    2. Track live review progress at <strong>danmayeyabo.gov.ng</strong> using reference: <strong>${escapeHtml(application.referenceNumber)}</strong>.
   </div>
 
   <div class="footer-seal">
@@ -262,7 +278,7 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white print:static">
+    <div className="fixed inset-0 z-50 bg-stone-100 flex flex-col w-full h-full overflow-hidden print:p-0 print:bg-white print:static print:h-auto print:overflow-visible">
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
           * {
@@ -293,20 +309,19 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
         }
       `}} />
 
-      <div className="bg-white w-full max-w-3xl rounded-3xl shadow-2xl overflow-hidden border border-[#C6A15B]/40 max-h-[92vh] flex flex-col my-auto print:max-h-none print:border-none print:shadow-none print:rounded-none">
-        
-        {/* Modal Top Bar (Hidden in Print) */}
-        <div className="no-print bg-[#103C2E] text-white px-6 py-4 flex items-center justify-between border-b border-[#C6A15B]/40">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-[#C6A15B]" />
-            <h3 className="font-['Manrope'] font-bold text-sm sm:text-base uppercase tracking-wider">
+      {/* Full-Screen Top Bar (Hidden in Print) */}
+      <div className="no-print shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+        <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck className="w-5 h-5 text-[#C6A15B] shrink-0" />
+            <h3 className="font-['Manrope'] font-bold text-sm sm:text-base uppercase tracking-wider truncate">
               OFFICIAL APPLICATION SLIP & RECEIPT
             </h3>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={handlePrint}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm uppercase tracking-wide transition"
+              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm uppercase tracking-wide transition min-h-[38px]"
               title="Print Official Slip"
             >
               <Printer className="w-4 h-4" />
@@ -329,9 +344,15 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Printable Slip Content */}
-        <div className="p-6 sm:p-10 overflow-y-auto space-y-6 text-[#103C2E]" id="official-print-slip" ref={slipRef}>
+      {/* Scrollable Slip Canvas */}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 print:p-0 print:overflow-visible">
+        <div
+          className="max-w-5xl mx-auto w-full bg-white rounded-2xl shadow-sm border border-[#C6A15B]/60 p-6 sm:p-10 space-y-6 text-[#103C2E] print:rounded-none print:border-none print:shadow-none print:p-0"
+          id="official-print-slip"
+          ref={slipRef}
+        >
           
           {/* Official Emblem & National Assembly Header */}
           <div className="text-center space-y-2 border-b-2 border-[#103C2E] pb-6 relative">
@@ -399,7 +420,7 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
                 </div>
                 <div>
                   <h4 className="font-['Manrope'] font-extrabold text-sm sm:text-base text-[#D4AF37] uppercase tracking-wide">
-                    ★ CONGRATULATIONS! SELECTION & AWARD APPROVED ★
+                    Congratulations — Selection &amp; Award Approved
                   </h4>
                   <p className="text-xs text-emerald-100">
                     Hon. (Dr.) Umar Yusuf Yabo has approved this dossier. You can now view and print your Official Congratulation Offer & Award Letter.
@@ -526,7 +547,7 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
           </div>
 
           {/* Verification Instructions Box */}
-          <div className="bg-[#FAF9F5] border-l-4 border-[#C6A15B] p-4 rounded-r-xl space-y-1.5 text-xs text-stone-700">
+          <div className="bg-[#FAF9F5] border border-[#C6A15B]/50 p-4 rounded-xl space-y-1.5 text-xs text-stone-700">
             <span className="font-extrabold uppercase text-[#103C2E] block">
               VERIFICATION INSTRUCTIONS & NEXT STEPS
             </span>
@@ -542,7 +563,7 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
           <div className="pt-4 flex flex-col sm:flex-row justify-between items-center sm:items-end gap-6 border-t border-stone-200 text-center sm:text-left">
             <div className="space-y-1">
               <div className="border-2 border-dashed border-[#103C2E] rounded-xl px-4 py-2 bg-stone-50 inline-block text-[10px] font-black uppercase tracking-wider text-[#103C2E]">
-                ★ OFFICIAL SCREENING REGISTRATION SEAL ★<br />
+                OFFICIAL SCREENING REGISTRATION SEAL<br />
                 CONSTITUENCY LIAISON DESK • VERIFIED RECORD
               </div>
               <p className="text-[9px] text-stone-400 font-mono">
@@ -557,9 +578,11 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Modal Bottom Actions (Hidden in Print) */}
-        <div className="no-print bg-stone-100 px-6 py-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
+      {/* Full-Screen Bottom Actions (Hidden in Print) */}
+      <div className="no-print shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
+        <div className="max-w-5xl mx-auto w-full flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-stone-600">
             Reference code: <strong className="font-mono text-[#103C2E]">{application.referenceNumber}</strong>
           </div>
@@ -570,7 +593,7 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
                   onClose();
                   onTrack(application.referenceNumber);
                 }}
-                className="bg-[#103C2E] text-white hover:bg-[#09291F] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shadow-sm uppercase tracking-wide"
+                className="bg-[#103C2E] text-white hover:bg-[#09291F] px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shadow-sm uppercase tracking-wide min-h-[40px]"
               >
                 <span>TRACK APPLICATION STAGES</span>
                 <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
@@ -578,14 +601,14 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
             )}
             <button
               onClick={handlePrint}
-              className="bg-emerald-600 text-white hover:bg-emerald-500 px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shadow-sm uppercase tracking-wide"
+              className="bg-emerald-600 text-white hover:bg-emerald-500 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shadow-sm uppercase tracking-wide min-h-[40px]"
             >
               <Printer className="w-4 h-4" />
               <span>PRINT SLIP</span>
             </button>
             <button
               onClick={onClose}
-              className="bg-stone-200 text-stone-700 hover:bg-stone-300 px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition uppercase tracking-wide"
+              className="bg-stone-200 text-stone-700 hover:bg-stone-300 px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition uppercase tracking-wide min-h-[40px]"
             >
               CLOSE
             </button>

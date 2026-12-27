@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { 
   Award, BookOpen, Briefcase, CheckCircle, GraduationCap, Shield, User, Users,
   Landmark, ArrowRight, Target, Compass, HeartHandshake, MapPin, 
-  Calendar, ChevronRight, FileText, Sparkles, Building2, Phone, Mail,
+  Calendar, ChevronRight, FileText, Building2, Phone, Mail,
   Check, ExternalLink, HelpCircle
 } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';

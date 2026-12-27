@@ -8,6 +8,7 @@ import {
   isSupabaseDbReady,
   listBackupsFromSupabase,
   saveBackupToSupabase,
+  syncPortalSettingToSupabase,
 } from './supabaseDb.ts';
 
 export interface BackupMetadata {
@@ -326,20 +327,26 @@ export async function deleteBackupByIdAsync(id: string): Promise<boolean> {
   if (!/^bkp_[a-zA-Z0-9_-]{6,64}$/.test(id)) return false;
   const filePath = path.join(getBackupsDir(), `${id}.json`);
   let existed = fs.existsSync(filePath);
-  if (existed) {
-    fs.unlinkSync(filePath);
-  }
-  if (storageBackend.isRemoteEnabled()) {
-    void storageBackend.deleteObjectRemote(`backups/${id}.json`);
-  }
   if (isSupabaseDbReady()) {
     const existingRemote = await getBackupFromSupabase(id).catch(() => null);
     if (existingRemote) {
       existed = true;
     }
+    if (!existed) {
+      return false;
+    }
     await deleteBackupFromSupabase(id);
   }
-  return existed;
+  if (!existed) {
+    return false;
+  }
+  if (fs.existsSync(filePath)) {
+    fs.unlinkSync(filePath);
+  }
+  if (storageBackend.isRemoteEnabled()) {
+    await storageBackend.deleteObjectRemote(`backups/${id}.json`).catch(() => undefined);
+  }
+  return true;
 }
 
 export function ensureDailyBackup(getStoreFn: () => Record<string, unknown>): void {
@@ -353,4 +360,130 @@ export function ensureDailyBackup(getStoreFn: () => Record<string, unknown>): vo
     // Non-fatal in read-only runtimes
   }
 }
+
+export interface BackupIntegrityItemResult {
+  id: string;
+  createdAt: string;
+  trigger: BackupMetadata['trigger'];
+  sizeBytes: number;
+  expectedSha256: string;
+  computedSha256: string | null;
+  ok: boolean;
+  error?: string;
+}
+
+export interface BackupIntegrityReport {
+  id: string;
+  checkedAt: string;
+  triggeredBy: string;
+  totalChecked: number;
+  passedCount: number;
+  failedCount: number;
+  status: 'HEALTHY' | 'DEGRADED' | 'EMPTY';
+  results: BackupIntegrityItemResult[];
+}
+
+const BACKUP_INTEGRITY_SETTING_KEY = 'backup_integrity_report';
+let cachedIntegrityReport: BackupIntegrityReport | null = null;
+
+function getIntegrityReportLocalPath(): string {
+  return path.join(storageBackend.getRootDir(), 'backup-integrity-report.json');
+}
+
+export function getLatestBackupIntegrityReport(): BackupIntegrityReport | null {
+  if (cachedIntegrityReport) return cachedIntegrityReport;
+  try {
+    const filePath = getIntegrityReportLocalPath();
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as BackupIntegrityReport;
+      if (parsed && parsed.checkedAt && Array.isArray(parsed.results)) {
+        cachedIntegrityReport = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore unreadable cached report
+  }
+  return null;
+}
+
+async function persistIntegrityReport(report: BackupIntegrityReport): Promise<void> {
+  cachedIntegrityReport = report;
+  try {
+    storageBackend.writeLocalAtomic(getIntegrityReportLocalPath(), JSON.stringify(report, null, 2), 0o600);
+  } catch {
+    // Non-fatal on read-only runtimes
+  }
+  if (isSupabaseDbReady()) {
+    await syncPortalSettingToSupabase(BACKUP_INTEGRITY_SETTING_KEY, report).catch(() => undefined);
+  }
+}
+
+export async function verifyAllBackupsIntegrityAsync(
+  triggeredBy = 'Scheduled Integrity Checker'
+): Promise<BackupIntegrityReport> {
+  const metas = await listBackupsAsync();
+  const results: BackupIntegrityItemResult[] = [];
+
+  for (const meta of metas) {
+    try {
+      const verified = await getVerifiedBackupByIdAsync(meta.id);
+      if (verified.ok && verified.snapshot) {
+        const computed = computeChecksum(verified.snapshot.data);
+        results.push({
+          id: meta.id,
+          createdAt: meta.createdAt,
+          trigger: meta.trigger,
+          sizeBytes: meta.sizeBytes,
+          expectedSha256: meta.sha256,
+          computedSha256: computed,
+          ok: computed === meta.sha256,
+          ...(computed !== meta.sha256 ? { error: 'SHA-256 checksum mismatch' } : {}),
+        });
+      } else {
+        results.push({
+          id: meta.id,
+          createdAt: meta.createdAt,
+          trigger: meta.trigger,
+          sizeBytes: meta.sizeBytes,
+          expectedSha256: meta.sha256,
+          computedSha256: null,
+          ok: false,
+          error: verified.error || 'Snapshot failed integrity verification.',
+        });
+      }
+    } catch (err) {
+      results.push({
+        id: meta.id,
+        createdAt: meta.createdAt,
+        trigger: meta.trigger,
+        sizeBytes: meta.sizeBytes,
+        expectedSha256: meta.sha256,
+        computedSha256: null,
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to verify snapshot.',
+      });
+    }
+  }
+
+  const passedCount = results.filter((r) => r.ok).length;
+  const failedCount = results.length - passedCount;
+  const status: BackupIntegrityReport['status'] =
+    results.length === 0 ? 'EMPTY' : failedCount > 0 ? 'DEGRADED' : 'HEALTHY';
+
+  const report: BackupIntegrityReport = {
+    id: `chk_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+    checkedAt: new Date().toISOString(),
+    triggeredBy: triggeredBy.slice(0, 120),
+    totalChecked: results.length,
+    passedCount,
+    failedCount,
+    status,
+    results,
+  };
+
+  await persistIntegrityReport(report);
+  return report;
+}
+
 

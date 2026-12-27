@@ -53,24 +53,6 @@
     "createdAt": "2026-12-24T10:06:38.983+00:00",
     "updatedAt": "2026-12-24T10:06:39.005735+00:00"
   },
-  "upl_my0j4kh2_e0e345acbca1": {
-    "id": "upl_my0j4kh2_e0e345acbca1",
-    "originalName": "83876.jpg",
-    "mimeType": "image/jpeg",
-    "assetKind": "image",
-    "sizeBytes": 251564,
-    "sha256": "ae1778d6e764d758c97a3931151bb8997426fd8d8556787f2b4787c3714c5d9f",
-    "blobHash": "ae1778d6e764d758c97a3931151bb8997426fd8d8556787f2b4787c3714c5d9f",
-    "visibility": "public",
-    "category": "admin-project",
-    "folder": "Projects",
-    "uploadedBy": "yakubusanishagari@gmail.com",
-    "storageBucket": "portal-public-media",
-    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/public/portal-public-media/projects/sup_1798054331884_6ds4a8/83876.jpg",
-    "cloudPath": "projects/sup_1798054331884_6ds4a8/83876.jpg",
-    "createdAt": "2026-12-24T10:06:40.708+00:00",
-    "updatedAt": "2026-12-24T10:06:40.741553+00:00"
-  },
   "upl_my0imoo7_0f66841022af": {
     "id": "upl_my0imoo7_0f66841022af",
     "originalName": "25822.jpg",
@@ -88,24 +70,6 @@
     "cloudPath": "news---press/sup_1798053493941_4ab1tq/25822.jpg",
     "createdAt": "2026-12-24T10:06:41.928+00:00",
     "updatedAt": "2026-12-24T10:06:41.949663+00:00"
-  },
-  "upl_my0ihmi7_5422af65dea9": {
-    "id": "upl_my0ihmi7_5422af65dea9",
-    "originalName": "31372.jpg",
-    "mimeType": "image/jpeg",
-    "assetKind": "image",
-    "sizeBytes": 95244,
-    "sha256": "e9043f546dd0726de63b799f68f260938164b3a055383472614f713b7d023a4c",
-    "blobHash": "e9043f546dd0726de63b799f68f260938164b3a055383472614f713b7d023a4c",
-    "visibility": "public",
-    "category": "admin-project",
-    "folder": "Projects",
-    "uploadedBy": "yakubusanishagari@gmail.com",
-    "storageBucket": "portal-public-media",
-    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/public/portal-public-media/projects/sup_1798053261349_7f2wqv/31372.jpg",
-    "cloudPath": "projects/sup_1798053261349_7f2wqv/31372.jpg",
-    "createdAt": "2026-12-24T10:06:42.851+00:00",
-    "updatedAt": "2026-12-24T10:06:42.87595+00:00"
   },
   "upl_mxzqjxvk_fb18e556935b": {
     "id": "upl_mxzqjxvk_fb18e556935b",
@@ -143,96 +107,6 @@
     "createdAt": "2026-12-24T10:06:43.868+00:00",
     "updatedAt": "2026-12-24T10:06:43.903625+00:00"
   },
-  "upl_mxyl98dm_45123a0c31f8": {
-    "id": "upl_mxyl98dm_45123a0c31f8",
-    "originalName": "passport-1797936979458.jpg",
-    "mimeType": "image/jpeg",
-    "assetKind": "image",
-    "sizeBytes": 25050,
-    "sha256": "47ff0840743c404993bae92a40bf3ce6bf8383edab69700e389399be8866dedf",
-    "blobHash": "47ff0840743c404993bae92a40bf3ce6bf8383edab69700e389399be8866dedf",
-    "visibility": "private",
-    "category": "agent-passport",
-    "folder": "Election & Agents",
-    "uploadedBy": "yakubusanishagari@gmail.com",
-    "storageBucket": "media-vault",
-    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/election---agents/sup_1798053196574_1y35ud/passport-1797936979458.jpg",
-    "cloudPath": "election---agents/sup_1798053196574_1y35ud/passport-1797936979458.jpg",
-    "createdAt": "2026-12-24T10:06:44.456+00:00",
-    "updatedAt": "2026-12-24T10:06:44.476217+00:00"
-  },
-  "upl_mxyynbm6_bb606d248122": {
-    "id": "upl_mxyynbm6_bb606d248122",
-    "originalName": "82810.jpg",
-    "mimeType": "image/jpeg",
-    "assetKind": "image",
-    "sizeBytes": 103860,
-    "sha256": "b1f63b23959625e71708280fed2e11c4b7af34f1a1b4224181da55b1ebe22863",
-    "blobHash": "b1f63b23959625e71708280fed2e11c4b7af34f1a1b4224181da55b1ebe22863",
-    "visibility": "public",
-    "category": "admin-gallery",
-    "folder": "Gallery & Videos",
-    "uploadedBy": "yakubusanishagari@gmail.com",
-    "storageBucket": "portal-public-media",
-    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/public/portal-public-media/gallery---videos/sup_1798053194373_qtcvk7/82810.jpg",
-    "cloudPath": "gallery---videos/sup_1798053194373_qtcvk7/82810.jpg",
-    "createdAt": "2026-12-24T10:06:45.964+00:00",
-    "updatedAt": "2026-12-24T10:06:46.016184+00:00"
-  },
-  "upl_mxyyj7dr_2c9afeeadc4c": {
-    "id": "upl_mxyyj7dr_2c9afeeadc4c",
-    "originalName": "82810.jpg",
-    "mimeType": "image/jpeg",
-    "assetKind": "image",
-    "sizeBytes": 103860,
-    "sha256": "b1f63b23959625e71708280fed2e11c4b7af34f1a1b4224181da55b1ebe22863",
-    "blobHash": "b1f63b23959625e71708280fed2e11c4b7af34f1a1b4224181da55b1ebe22863",
-    "visibility": "public",
-    "category": "admin-gallery",
-    "folder": "Gallery & Videos",
-    "uploadedBy": "yakubusanishagari@gmail.com",
-    "storageBucket": "portal-public-media",
-    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/public/portal-public-media/gallery---videos/sup_1798053192265_phyv0e/82810.jpg",
-    "cloudPath": "gallery---videos/sup_1798053192265_phyv0e/82810.jpg",
-    "createdAt": "2026-12-24T10:06:46.953+00:00",
-    "updatedAt": "2026-12-24T10:07:05.01935+00:00"
-  },
-  "upl_mxyyuorj_d1bb73b1c3f2": {
-    "id": "upl_mxyyuorj_d1bb73b1c3f2",
-    "originalName": "82810.jpg",
-    "mimeType": "image/jpeg",
-    "assetKind": "image",
-    "sizeBytes": 103860,
-    "sha256": "b1f63b23959625e71708280fed2e11c4b7af34f1a1b4224181da55b1ebe22863",
-    "blobHash": "b1f63b23959625e71708280fed2e11c4b7af34f1a1b4224181da55b1ebe22863",
-    "visibility": "public",
-    "category": "admin-gallery",
-    "folder": "Gallery & Videos",
-    "uploadedBy": "yakubusanishagari@gmail.com",
-    "storageBucket": "portal-public-media",
-    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/public/portal-public-media/gallery---videos/sup_1798053189755_dnnbw6/82810.jpg",
-    "cloudPath": "gallery---videos/sup_1798053189755_dnnbw6/82810.jpg",
-    "createdAt": "2026-12-24T10:07:06.037+00:00",
-    "updatedAt": "2026-12-24T10:07:06.054831+00:00"
-  },
-  "upl_mxywodxg_efe56d460671": {
-    "id": "upl_mxywodxg_efe56d460671",
-    "originalName": "28306.jpg",
-    "mimeType": "image/jpeg",
-    "assetKind": "image",
-    "sizeBytes": 159047,
-    "sha256": "75316d987d91d254c9779741ff4a58b4b60721fe868ef7556c62ce0d4ff459b5",
-    "blobHash": "75316d987d91d254c9779741ff4a58b4b60721fe868ef7556c62ce0d4ff459b5",
-    "visibility": "public",
-    "category": "admin-gallery",
-    "folder": "Gallery & Videos",
-    "uploadedBy": "yakubusanishagari@gmail.com",
-    "storageBucket": "portal-public-media",
-    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/public/portal-public-media/gallery---videos/sup_1798053186067_jginc7/28306.jpg",
-    "cloudPath": "gallery---videos/sup_1798053186067_jginc7/28306.jpg",
-    "createdAt": "2026-12-24T10:07:07.358+00:00",
-    "updatedAt": "2026-12-24T10:07:07.382251+00:00"
-  },
   "upl_my0iddm2_24dfb54be3ed": {
     "id": "upl_my0iddm2_24dfb54be3ed",
     "originalName": "81790.jpg",
@@ -268,24 +142,6 @@
     "cloudPath": "gallery---videos/sup_1798046979127_232dkq/59036.jpg",
     "createdAt": "2026-12-24T10:07:09.506+00:00",
     "updatedAt": "2026-12-24T10:07:09.525271+00:00"
-  },
-  "upl_mxzq1d3d_9d32b9933312": {
-    "id": "upl_mxzq1d3d_9d32b9933312",
-    "originalName": "83520.jpg",
-    "mimeType": "image/jpeg",
-    "assetKind": "image",
-    "sizeBytes": 380729,
-    "sha256": "5f15d5aac13072955f2d3953042b8de27252c6b5ff2b27a64eb2d112ce73a8de",
-    "blobHash": "5f15d5aac13072955f2d3953042b8de27252c6b5ff2b27a64eb2d112ce73a8de",
-    "visibility": "public",
-    "category": "admin-gallery",
-    "folder": "Gallery & Videos",
-    "uploadedBy": "yakubusanishagari@gmail.com",
-    "storageBucket": "portal-public-media",
-    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/public/portal-public-media/gallery---videos/sup_1798046607425_eckw2o/83520.jpg",
-    "cloudPath": "gallery---videos/sup_1798046607425_eckw2o/83520.jpg",
-    "createdAt": "2026-12-24T10:07:11.869+00:00",
-    "updatedAt": "2026-12-24T10:07:11.899782+00:00"
   },
   "upl_mxywys2d_24221b583a8c": {
     "id": "upl_mxywys2d_24221b583a8c",
@@ -412,24 +268,6 @@
     "cloudPath": "gallery---videos/sup_1798039745317_wugk8z/84002.jpg",
     "createdAt": "2026-12-24T10:07:21.813+00:00",
     "updatedAt": "2026-12-24T10:07:21.832622+00:00"
-  },
-  "upl_my0af8b5_e82ae330063e": {
-    "id": "upl_my0af8b5_e82ae330063e",
-    "originalName": "84258.jpg",
-    "mimeType": "image/jpeg",
-    "assetKind": "image",
-    "sizeBytes": 50306,
-    "sha256": "581fc86ee12898e5cee3c9478cf335f98fdbe1ede72b392368030e6c2e952e0d",
-    "blobHash": "581fc86ee12898e5cee3c9478cf335f98fdbe1ede72b392368030e6c2e952e0d",
-    "visibility": "public",
-    "category": "admin-gallery",
-    "folder": "Gallery & Videos",
-    "uploadedBy": "yakubusanishagari@gmail.com",
-    "storageBucket": "portal-public-media",
-    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/public/portal-public-media/gallery---videos/sup_1798039712923_k9i0i9/84258.jpg",
-    "cloudPath": "gallery---videos/sup_1798039712923_k9i0i9/84258.jpg",
-    "createdAt": "2026-12-24T10:07:22.343+00:00",
-    "updatedAt": "2026-12-24T10:07:22.361665+00:00"
   },
   "upl_my08xi90_0a77b3d3a9f9": {
     "id": "upl_my08xi90_0a77b3d3a9f9",
@@ -697,12 +535,11 @@
     "category": "agent-passport",
     "folder": "Election & Agents",
     "uploadedBy": "shagari-south-ward-c762",
-    "ownerAgentId": "ag-my2tn3av-c272",
     "storageBucket": "media-vault",
     "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my2tn3av-c272/passports/sup_1798194663760_5ip0oh/passport-1798194663759.jpg",
     "cloudPath": "agents/ag-my2tn3av-c272/passports/sup_1798194663760_5ip0oh/passport-1798194663759.jpg",
     "createdAt": "2026-12-25T10:31:08.026+00:00",
-    "updatedAt": "2026-12-25T10:31:08.061397+00:00"
+    "updatedAt": "2026-12-27T13:53:42.383061+00:00"
   },
   "upl_my2unn0d_33e564f8c5e4": {
     "id": "upl_my2unn0d_33e564f8c5e4",
@@ -716,31 +553,11 @@
     "category": "ec8a-evidence",
     "folder": "Election & Agents",
     "uploadedBy": "shagari-south-ward-c762",
-    "ownerAgentId": "ag-my2tn3av-c272",
     "storageBucket": "media-vault",
     "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my2tn3av-c272/ec8a/sup_1798194625734_463q81/17981945908798696666561010016400.jpg",
     "cloudPath": "agents/ag-my2tn3av-c272/ec8a/sup_1798194625734_463q81/17981945908798696666561010016400.jpg",
     "createdAt": "2026-12-25T10:30:33.278+00:00",
-    "updatedAt": "2026-12-25T10:30:33.316511+00:00"
-  },
-  "upl_my31h0vi_69dee728301e": {
-    "id": "upl_my31h0vi_69dee728301e",
-    "originalName": "form-ec8a.jpg",
-    "mimeType": "image/jpeg",
-    "assetKind": "image",
-    "sizeBytes": 185559,
-    "sha256": "da8ebb5727368e518ee4e2d87f731490722c29e795d63a186572d6500f1fe48d",
-    "blobHash": "da8ebb5727368e518ee4e2d87f731490722c29e795d63a186572d6500f1fe48d",
-    "visibility": "private",
-    "category": "ec8a-evidence",
-    "folder": "Election & Agents",
-    "uploadedBy": "yusuf-sani-fc4e",
-    "ownerAgentId": "ag-my2xpbul-fa97",
-    "storageBucket": "media-vault",
-    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my2xpbul-fa97/ec8a/sup_1798206075758_fe32uo/form-ec8a.jpg",
-    "cloudPath": "agents/ag-my2xpbul-fa97/ec8a/sup_1798206075758_fe32uo/form-ec8a.jpg",
-    "createdAt": "2026-12-25T13:41:21.966+00:00",
-    "updatedAt": "2026-12-25T13:41:22.037638+00:00"
+    "updatedAt": "2026-12-27T13:53:42.383061+00:00"
   },
   "upl_my32p7g8_c42396e240eb": {
     "id": "upl_my32p7g8_c42396e240eb",
@@ -754,12 +571,11 @@
     "category": "agent-passport",
     "folder": "Election & Agents",
     "uploadedBy": "yusuf-sani-fc4e",
-    "ownerAgentId": "ag-my2xpbul-fa97",
     "storageBucket": "media-vault",
     "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my2xpbul-fa97/passports/sup_1798208136128_dnvwmp/passport-1798208116325.jpg",
     "cloudPath": "agents/ag-my2xpbul-fa97/passports/sup_1798208136128_dnvwmp/passport-1798208116325.jpg",
     "createdAt": "2026-12-25T14:15:43.352+00:00",
-    "updatedAt": "2026-12-25T14:15:43.426431+00:00"
+    "updatedAt": "2026-12-27T13:53:42.383061+00:00"
   },
   "upl_my35clgu_66bea8c44d12": {
     "id": "upl_my35clgu_66bea8c44d12",
@@ -791,12 +607,11 @@
     "category": "National ID",
     "folder": "News & Press",
     "uploadedBy": "SADIYA SANI",
-    "ownerAgentId": "ag-my35qjho-a902",
     "storageBucket": "media-vault",
     "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my35qjho-a902/upl_my3iton4_f59c81e19253_Usmanu_Danfodiyo_University__Sokoto_-_Student_Information_System___Dashboard.pdf",
     "cloudPath": "agents/ag-my35qjho-a902/upl_my3iton4_f59c81e19253_Usmanu_Danfodiyo_University__Sokoto_-_Student_Information_System___Dashboard.pdf",
     "createdAt": "2026-12-25T21:47:06.675+00:00",
-    "updatedAt": "2026-12-25T21:47:07.030854+00:00"
+    "updatedAt": "2026-12-27T13:59:30.641657+00:00"
   },
   "upl_my3incv6_a89af929a5a4": {
     "id": "upl_my3incv6_a89af929a5a4",
@@ -810,12 +625,11 @@
     "category": "passport_photo",
     "folder": "Election & Agents",
     "uploadedBy": "SADIYA SANI",
-    "ownerAgentId": "ag-my35qjho-a902",
     "storageBucket": "media-vault",
     "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my35qjho-a902/upl_my3incv6_a89af929a5a4_85436.jpg",
     "cloudPath": "agents/ag-my35qjho-a902/upl_my3incv6_a89af929a5a4_85436.jpg",
     "createdAt": "2026-12-25T21:42:11.347+00:00",
-    "updatedAt": "2026-12-25T21:42:11.427903+00:00"
+    "updatedAt": "2026-12-27T13:59:30.641657+00:00"
   },
   "upl_my3dvay3_dc26f40106ac": {
     "id": "upl_my3dvay3_dc26f40106ac",
@@ -829,12 +643,11 @@
     "category": "agent-passport",
     "folder": "Election & Agents",
     "uploadedBy": "sady-d27e",
-    "ownerAgentId": "ag-my35qjho-a902",
     "storageBucket": "media-vault",
     "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my35qjho-a902/upl_my3dvay3_dc26f40106ac_passport-1798226901288.jpg",
     "cloudPath": "agents/ag-my35qjho-a902/upl_my3dvay3_dc26f40106ac_passport-1798226901288.jpg",
     "createdAt": "2026-12-25T19:28:23.838+00:00",
-    "updatedAt": "2026-12-25T19:28:23.910144+00:00"
+    "updatedAt": "2026-12-27T13:59:30.641657+00:00"
   },
   "upl_my3dumia_8f6012780bab": {
     "id": "upl_my3dumia_8f6012780bab",
@@ -848,12 +661,11 @@
     "category": "agent-passport",
     "folder": "Election & Agents",
     "uploadedBy": "sady-d27e",
-    "ownerAgentId": "ag-my35qjho-a902",
     "storageBucket": "media-vault",
     "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my35qjho-a902/upl_my3dumia_8f6012780bab_passport-1798226869470.jpg",
     "cloudPath": "agents/ag-my35qjho-a902/upl_my3dumia_8f6012780bab_passport-1798226869470.jpg",
     "createdAt": "2026-12-25T19:27:52.349+00:00",
-    "updatedAt": "2026-12-25T19:27:52.430597+00:00"
+    "updatedAt": "2026-12-27T13:59:30.641657+00:00"
   },
   "upl_my3947td_1ed35b2ad994": {
     "id": "upl_my3947td_1ed35b2ad994",
@@ -867,12 +679,11 @@
     "category": "ec8a-evidence",
     "folder": "Election & Agents",
     "uploadedBy": "yaalhajj-e748",
-    "ownerAgentId": "ag-my37fit1-e35d",
     "storageBucket": "media-vault",
     "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my37fit1-e35d/upl_my3947td_1ed35b2ad994_80200.jpg",
     "cloudPath": "agents/ag-my37fit1-e35d/upl_my3947td_1ed35b2ad994_80200.jpg",
     "createdAt": "2026-12-25T17:15:23.295+00:00",
-    "updatedAt": "2026-12-25T17:15:23.452866+00:00"
+    "updatedAt": "2026-12-26T13:43:53.584946+00:00"
   },
   "upl_my37nhtd_3ca3feb1cd1e": {
     "id": "upl_my37nhtd_3ca3feb1cd1e",
@@ -886,11 +697,10 @@
     "category": "ec8a-evidence",
     "folder": "Election & Agents",
     "uploadedBy": "yaalhajj-e748",
-    "ownerAgentId": "ag-my37fit1-e35d",
     "storageBucket": "media-vault",
     "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-my37fit1-e35d/upl_my37nhtd_3ca3feb1cd1e_form-ec8a.jpg",
     "cloudPath": "agents/ag-my37fit1-e35d/upl_my37nhtd_3ca3feb1cd1e_form-ec8a.jpg",
     "createdAt": "2026-12-25T16:34:21.968+00:00",
-    "updatedAt": "2026-12-25T16:34:22.045008+00:00"
+    "updatedAt": "2026-12-26T13:43:53.584946+00:00"
   }
 }

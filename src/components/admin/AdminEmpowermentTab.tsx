@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, CheckSquare, HardDrive, Image as ImageIcon, Loader2, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, CheckSquare, HardDrive, Image as ImageIcon, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { EmpowermentProgram } from '../../types';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface Props {
   programs: EmpowermentProgram[];
@@ -28,6 +29,8 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
   const [vaultOpen, setVaultOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EmpowermentProgram | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [newProg, setNewProg] = useState({
@@ -151,6 +154,27 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
     }
   };
 
+  const confirmDeleteProgram = async () => {
+    const prog = deleteTarget;
+    if (!prog || busyKey) return;
+    setDeleteError(null);
+    setBanner(null);
+    setBusyKey(`del:${prog.id}`);
+    try {
+      const ok = await onDeleteProgram(prog.id);
+      if (ok) {
+        setDeleteTarget(null);
+        setBanner({ type: 'success', text: `Deleted programme "${prog.title}" and any unsubmitted drafts.` });
+      } else {
+        setDeleteError(`Failed to delete programme "${prog.title}". Please try again.`);
+      }
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : `Failed to delete programme "${prog.title}".`);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   return (
     <div className="w-full min-w-0 space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-stone-200 pb-4">
@@ -187,8 +211,8 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
             )}
             <span>{banner.text}</span>
           </div>
-          <button type="button" onClick={() => setBanner(null)} className="px-2 font-bold cursor-pointer">
-            ✕
+          <button type="button" onClick={() => setBanner(null)} className="p-1 cursor-pointer hover:opacity-70 transition" aria-label="Dismiss message">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -474,16 +498,12 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={busyKey === `del:${p.id}`}
-                      onClick={() =>
-                        void handleRowAction(
-                          `del:${p.id}`,
-                          () => onDeleteProgram(p.id),
-                          `Deleted programme "${p.title}".`,
-                          `Failed to delete programme "${p.title}".`
-                        )
-                      }
-                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-3 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                      disabled={Boolean(busyKey)}
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleteTarget(p);
+                      }}
+                      className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-700 text-rose-700 hover:text-white disabled:opacity-60 disabled:cursor-not-allowed px-3 py-2 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                       title="Delete Programme"
                     >
                       {busyKey === `del:${p.id}` ? (
@@ -511,6 +531,28 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
           setNewProg(prev => ({ ...prev, imageUrl: asset.url }));
           setVaultOpen(false);
         }}
+      />
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Empowerment Programme"
+        itemName={deleteTarget?.title}
+        description="This permanently removes the empowerment programme from Supabase and the public portal."
+        cascadeItems={[
+          'Empowerment programme listing',
+          'Unsubmitted application drafts linked to this programme',
+          'Exclusive banner image if not shared elsewhere',
+        ]}
+        confirmLabel="Delete Programme"
+        loading={Boolean(deleteTarget && busyKey === `del:${deleteTarget.id}`)}
+        error={deleteError}
+        onCancel={() => {
+          if (!busyKey) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteProgram()}
       />
     </div>
   );

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, Award, CheckCircle2, Download, Loader2, Printer, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { ProgramApplication } from '../../types';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 interface Props {
   applications: ProgramApplication[];
@@ -24,6 +25,8 @@ export const AdminApplicationsTab: React.FC<Props> = ({
   const [appProgramFilter, setAppProgramFilter] = useState('ALL');
   const [refreshing, setRefreshing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ProgramApplication | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleExportCSV = () => {
@@ -93,19 +96,28 @@ export const AdminApplicationsTab: React.FC<Props> = ({
     }
   };
 
-  const handleDeleteRow = async (id: string) => {
+  const handleDeleteRow = (app: ProgramApplication) => {
     if (deletingId) return;
-    setDeletingId(id);
+    setDeleteError(null);
+    setDeleteTarget(app);
+  };
+
+  const confirmDeleteApplication = async () => {
+    const app = deleteTarget;
+    if (!app || deletingId) return;
+    setDeletingId(app.id);
+    setDeleteError(null);
     setBanner(null);
     try {
-      const ok = await onDelete(id);
-      setBanner(
-        ok
-          ? { type: 'success', text: 'Application deleted successfully.' }
-          : { type: 'error', text: 'Unable to delete application. Please retry.' }
-      );
+      const ok = await onDelete(app.id);
+      if (ok) {
+        setDeleteTarget(null);
+        setBanner({ type: 'success', text: `Application ${app.referenceNumber} deleted successfully.` });
+      } else {
+        setDeleteError('Unable to delete application. Please retry.');
+      }
     } catch (err: any) {
-      setBanner({ type: 'error', text: err?.message || 'Network error while deleting application.' });
+      setDeleteError(err?.message || 'Network error while deleting application.');
     } finally {
       setDeletingId(null);
     }
@@ -293,8 +305,8 @@ export const AdminApplicationsTab: React.FC<Props> = ({
                       )}
                       <button
                         disabled={Boolean(deletingId)}
-                        onClick={() => void handleDeleteRow(app.id)}
-                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 disabled:opacity-50 disabled:cursor-not-allowed text-rose-700 hover:text-white px-2.5 py-1.5 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
+                        onClick={() => handleDeleteRow(app)}
+                        className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-600 disabled:opacity-50 disabled:cursor-not-allowed text-rose-700 hover:text-white px-2.5 py-2 rounded-xl border border-rose-200 transition-all shadow-xs cursor-pointer text-xs font-bold uppercase"
                         title="Delete Submission"
                       >
                         {deletingId === app.id ? (
@@ -311,6 +323,27 @@ export const AdminApplicationsTab: React.FC<Props> = ({
           </table>
         </div>
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Programme Application"
+        itemName={
+          deleteTarget
+            ? `${deleteTarget.applicantName} (${deleteTarget.referenceNumber})`
+            : undefined
+        }
+        description="This permanently removes this empowerment application and cleans up any unshared uploaded credential or passport files."
+        confirmLabel="Delete Application"
+        loading={Boolean(deleteTarget && deletingId === deleteTarget.id)}
+        error={deleteError}
+        onCancel={() => {
+          if (!deletingId) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteApplication()}
+      />
     </div>
   );
 };

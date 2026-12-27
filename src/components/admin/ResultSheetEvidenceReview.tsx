@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileCheck, FileText, Loader2, Search, ShieldCheck, XCircle, ZoomIn, Eye } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileCheck, FileText, Loader2, Search, ShieldCheck, X, XCircle, ZoomIn, Eye } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport } from '../../types';
 import { reviewAdminEc8aApi } from '../../utils/electionApi';
 import { ProtectedImage } from '../ProtectedImage';
@@ -105,8 +105,8 @@ export const ResultSheetEvidenceReview: React.FC<Props> = ({ electionReports, se
             <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
             <span>{actionSuccess}</span>
           </div>
-          <button type="button" onClick={() => setActionSuccess(null)} className="px-2 font-bold cursor-pointer">
-            ✕
+          <button type="button" onClick={() => setActionSuccess(null)} className="p-1 cursor-pointer hover:opacity-70 transition" aria-label="Dismiss message">
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
@@ -168,105 +168,113 @@ export const ResultSheetEvidenceReview: React.FC<Props> = ({ electionReports, se
         </div>
       )}
 
-      {/* Review Modal */}
+      {/* Review Full-Screen View */}
       {selectedReport && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-fadeIn overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-4xl w-full p-6 sm:p-8 space-y-6 shadow-2xl border border-[#C6A15B] my-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b border-stone-100 pb-3">
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-5xl mx-auto w-full flex justify-between items-center gap-4">
               <div>
-                <h3 className="font-['Manrope'] font-black text-lg text-[#103C2E] uppercase">
-                  Form EC8A Document Review & Audit
+                <h3 className="font-['Manrope'] font-black text-base sm:text-lg text-white uppercase">
+                  Form EC8A Document Review &amp; Audit
                 </h3>
-                <span className="text-xs text-stone-500">Polling Unit: {selectedReport.pollingUnitName}</span>
+                <span className="text-xs text-emerald-200">Polling Unit: {selectedReport.pollingUnitName}</span>
               </div>
-              <button onClick={() => setSelectedReport(null)} className="text-stone-400 hover:text-stone-700 cursor-pointer">
-                ✕
+              <button
+                onClick={() => setSelectedReport(null)}
+                className="bg-white/10 hover:bg-rose-700 text-white px-3 py-2 rounded-xl text-xs font-bold cursor-pointer transition inline-flex items-center gap-1.5"
+              >
+                <span>Close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
+          </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Photo Zoom View */}
-              <div className="bg-stone-900 rounded-2xl overflow-hidden flex items-center justify-center min-h-[320px] max-h-[480px]">
-                <ProtectedImage src={selectedReport.ec8aPhotoUrl} viewerRole="admin" alt="EC8A Full" className="w-full h-full object-contain" fallbackText="Loading EC8A Photograph..." />
-              </div>
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+            <div className="max-w-5xl mx-auto w-full bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-[#C6A15B]/60">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Photo Zoom View */}
+                <div className="bg-stone-900 rounded-2xl overflow-hidden flex items-center justify-center min-h-[360px] max-h-[65vh]">
+                  <ProtectedImage src={selectedReport.ec8aPhotoUrl} viewerRole="admin" alt="EC8A Full" className="w-full h-full object-contain" fallbackText="Loading EC8A Photograph..." />
+                </div>
 
-              {/* Vote Comparison & Audit Actions */}
-              <div className="space-y-4 text-xs">
-                <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 space-y-2">
-                  <h4 className="font-bold text-[#103C2E] uppercase text-xs">Agent Transmitted Figures</h4>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div>Registered: <strong>{selectedReport.totalRegisteredVoters}</strong></div>
-                    <div>Accredited: <strong>{selectedReport.totalAccreditedVoters}</strong></div>
-                    <div>Valid Votes: <strong className="text-emerald-700">{selectedReport.totalValidVotes}</strong></div>
-                    <div>Rejected: <strong className="text-rose-700">{selectedReport.rejectedVotes}</strong></div>
-                    <div>Danmaje Votes: <strong className="text-emerald-800 font-bold">{selectedReport.danmajeVotes}</strong></div>
-                    <div>Opponent Votes: <strong className="text-rose-800 font-bold">{selectedReport.opponentVotes}</strong></div>
+                {/* Vote Comparison & Audit Actions */}
+                <div className="space-y-4 text-xs">
+                  <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 space-y-2">
+                    <h4 className="font-bold text-[#103C2E] uppercase text-xs">Agent Transmitted Figures</h4>
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div>Registered: <strong>{selectedReport.totalRegisteredVoters}</strong></div>
+                      <div>Accredited: <strong>{selectedReport.totalAccreditedVoters}</strong></div>
+                      <div>Valid Votes: <strong className="text-emerald-700">{selectedReport.totalValidVotes}</strong></div>
+                      <div>Rejected: <strong className="text-rose-700">{selectedReport.rejectedVotes}</strong></div>
+                      <div>Danmaje Votes: <strong className="text-emerald-800 font-bold">{selectedReport.danmajeVotes}</strong></div>
+                      <div>Opponent Votes: <strong className="text-rose-800 font-bold">{selectedReport.opponentVotes}</strong></div>
+                    </div>
+                    {selectedReport.notes && (
+                      <div className="pt-2 border-t border-stone-200 text-[11px] text-stone-600">
+                        <strong>Agent Notes:</strong> {selectedReport.notes}
+                      </div>
+                    )}
                   </div>
-                  {selectedReport.notes && (
-                    <div className="pt-2 border-t border-stone-200 text-[11px] text-stone-600">
-                      <strong>Agent Notes:</strong> {selectedReport.notes}
+
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-[#103C2E] uppercase">Reviewer Audit Notes / Reason for Decision</label>
+                    <textarea
+                      rows={4}
+                      placeholder="Enter verification comments, discrepancy remarks, or approval authorization..."
+                      value={reviewNote}
+                      onChange={(e) => setReviewNote(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#103C2E] resize-none"
+                    ></textarea>
+                  </div>
+
+                  {actionError && (
+                    <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl text-xs flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                        <span>{actionError}</span>
+                      </div>
+                      {lastFailedDecision && (
+                        <button
+                          type="button"
+                          disabled={submittingDecision}
+                          onClick={() => void submitEvidenceDecision(selectedReport.id, lastFailedDecision)}
+                          className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] shrink-0 cursor-pointer disabled:opacity-60"
+                        >
+                          Retry
+                        </button>
+                      )}
                     </div>
                   )}
-                </div>
 
-                <div className="space-y-1.5">
-                  <label className="font-bold text-[#103C2E] uppercase">Reviewer Audit Notes / Reason for Decision</label>
-                  <textarea
-                    rows={3}
-                    placeholder="Enter verification comments, discrepancy remarks, or approval authorization..."
-                    value={reviewNote}
-                    onChange={(e) => setReviewNote(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#103C2E] resize-none"
-                  ></textarea>
-                </div>
+                  <div className="flex gap-3 pt-2">
+                    <button
+                      type="button"
+                      disabled={submittingDecision}
+                      onClick={() => void submitEvidenceDecision(selectedReport.id, 'APPROVED')}
+                      className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white py-3.5 rounded-xl font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60 disabled:cursor-not-allowed transition"
+                    >
+                      {pendingDecision === 'APPROVED' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4" />
+                      )}
+                      <span>{pendingDecision === 'APPROVED' ? 'Approving...' : 'Approve Evidence'}</span>
+                    </button>
 
-                {actionError && (
-                  <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3 rounded-xl text-xs flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                      <span>{actionError}</span>
-                    </div>
-                    {lastFailedDecision && (
-                      <button
-                        type="button"
-                        disabled={submittingDecision}
-                        onClick={() => void submitEvidenceDecision(selectedReport.id, lastFailedDecision)}
-                        className="px-2.5 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg font-bold text-[11px] shrink-0 cursor-pointer disabled:opacity-60"
-                      >
-                        Retry
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={submittingDecision}
+                      onClick={() => void submitEvidenceDecision(selectedReport.id, 'REJECTED')}
+                      className="flex-1 bg-rose-700 hover:bg-rose-800 text-white py-3.5 rounded-xl font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60 disabled:cursor-not-allowed transition"
+                    >
+                      {pendingDecision === 'REJECTED' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <XCircle className="w-4 h-4" />
+                      )}
+                      <span>{pendingDecision === 'REJECTED' ? 'Rejecting...' : 'Reject Evidence'}</span>
+                    </button>
                   </div>
-                )}
-
-                <div className="flex gap-3 pt-2">
-                  <button
-                    type="button"
-                    disabled={submittingDecision}
-                    onClick={() => void submitEvidenceDecision(selectedReport.id, 'APPROVED')}
-                    className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white py-3 rounded-xl font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60 disabled:cursor-not-allowed transition"
-                  >
-                    {pendingDecision === 'APPROVED' ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="w-4 h-4" />
-                    )}
-                    <span>{pendingDecision === 'APPROVED' ? 'Approving...' : 'Approve Evidence'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={submittingDecision}
-                    onClick={() => void submitEvidenceDecision(selectedReport.id, 'REJECTED')}
-                    className="flex-1 bg-rose-700 hover:bg-rose-800 text-white py-3 rounded-xl font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow disabled:opacity-60 disabled:cursor-not-allowed transition"
-                  >
-                    {pendingDecision === 'REJECTED' ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <XCircle className="w-4 h-4" />
-                    )}
-                    <span>{pendingDecision === 'REJECTED' ? 'Rejecting...' : 'Reject Evidence'}</span>
-                  </button>
                 </div>
               </div>
             </div>

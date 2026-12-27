@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MessageSquare, ThumbsUp, User, ShieldCheck, Clock, AlertCircle, RefreshCw } from 'lucide-react';
+import { MessageSquare, ThumbsUp, User, ShieldCheck, Clock, AlertCircle, RefreshCw, X } from 'lucide-react';
 import { TownHallTopic } from '../types';
 import {
   fetchTownHallTopics,
@@ -111,13 +111,13 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) =
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-8 py-10 space-y-8 animate-fadeIn">
       {/* Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-8 sm:p-12 shadow-2xl space-y-4 border border-emerald-500/30 relative overflow-hidden">
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-6 sm:p-12 shadow-2xl space-y-4 border border-emerald-500/30 relative overflow-hidden">
         <div className="flex items-center gap-3">
           <span className="inline-block text-xs font-extrabold uppercase tracking-widest text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-full border border-emerald-500/40">
             Constituency Town Hall & Civic Debate
           </span>
         </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold font-['Manrope'] text-white">
+        <h1 className="text-2xl sm:text-4xl font-extrabold font-['Manrope'] text-white leading-tight">
           COMMUNITY PRIORITY VOTING & TOWN HALL FORUM
         </h1>
         <p className="text-stone-300 text-sm sm:text-base max-w-2xl leading-relaxed font-light">
@@ -160,57 +160,76 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) =
         </div>
       )}
 
-      {/* New Topic Modal */}
+      {/* New Topic Full-Screen View */}
       {showNewTopicModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-5 shadow-2xl border-2 border-[#103C2E]">
-            <div className="flex justify-between items-center border-b border-stone-100 pb-3">
-              <h3 className="font-['Manrope'] font-extrabold text-[#103C2E] text-lg uppercase">
-                Submit Town Hall Proposal
-              </h3>
-              <button onClick={() => setShowNewTopicModal(false)} className="text-stone-400 hover:text-stone-700 cursor-pointer">
-                ✕
+        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          {/* Top Full-Screen Header */}
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-3xl mx-auto w-full flex items-center justify-between gap-4">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-widest text-[#C6A15B] block">
+                  Constituency Town Hall Forum
+                </span>
+                <h3 className="font-['Manrope'] font-extrabold text-base sm:text-lg uppercase">
+                  Submit Town Hall Proposal
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewTopicModal(false)}
+                className="bg-white/10 hover:bg-rose-700 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition cursor-pointer min-h-[38px] inline-flex items-center gap-1.5"
+                aria-label="Close Town Hall Proposal Form"
+              >
+                <span>Close</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
+          </div>
 
-            {createError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{createError}</span>
-              </div>
-            )}
+          {/* Scrollable Form Body */}
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+            <form
+              id="townhall-proposal-form"
+              onSubmit={handleCreateTopic}
+              className="max-w-3xl mx-auto w-full bg-white rounded-2xl border border-stone-200 shadow-sm p-6 sm:p-10 space-y-6 text-sm"
+            >
+              {createError && (
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{createError}</span>
+                </div>
+              )}
 
-            <form onSubmit={handleCreateTopic} className="space-y-4 text-xs">
-              <div className="space-y-1">
-                <label className="font-bold text-[#103C2E] uppercase">Your Full Name *</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#103C2E] uppercase block">Your Full Name *</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. Malam Aminu Yabo"
                   value={newAuthor}
                   onChange={(e) => setNewAuthor(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#103C2E]"
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-[#103C2E] uppercase">Proposal Title *</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#103C2E] uppercase block">Proposal Title *</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. Construction of Primary Healthcare Center"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-bold"
+                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl font-bold focus:outline-none focus:border-[#103C2E]"
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-[#103C2E] uppercase">Category</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#103C2E] uppercase block">Category</label>
                 <select
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-bold"
+                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl font-bold focus:outline-none focus:border-[#103C2E]"
                 >
                   <option value="Water & Infrastructure">Water & Infrastructure</option>
                   <option value="Youth Empowerment">Youth Empowerment</option>
@@ -220,35 +239,39 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) =
                 </select>
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold text-[#103C2E] uppercase">Detailed Description *</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#103C2E] uppercase block">Detailed Description *</label>
                 <textarea
-                  rows={4}
+                  rows={6}
                   required
                   placeholder="Explain the community benefit and urgency of this proposal..."
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
+                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#103C2E]"
                 ></textarea>
               </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNewTopicModal(false)}
-                  className="bg-stone-100 hover:bg-stone-200 text-stone-700 px-4 py-2.5 rounded-xl font-bold uppercase cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingTopic}
-                  className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl font-bold uppercase shadow cursor-pointer"
-                >
-                  {creatingTopic ? 'Publishing...' : 'Publish Proposal'}
-                </button>
-              </div>
             </form>
+          </div>
+
+          {/* Sticky Bottom Action Bar */}
+          <div className="shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
+            <div className="max-w-3xl mx-auto w-full flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowNewTopicModal(false)}
+                className="bg-stone-100 hover:bg-stone-200 text-stone-700 px-5 py-2.5 rounded-xl text-xs font-bold uppercase cursor-pointer min-h-[42px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="townhall-proposal-form"
+                disabled={creatingTopic}
+                className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl text-xs font-bold uppercase shadow cursor-pointer min-h-[42px]"
+              >
+                {creatingTopic ? 'Publishing...' : 'Publish Proposal'}
+              </button>
+            </div>
           </div>
         </div>
       )}

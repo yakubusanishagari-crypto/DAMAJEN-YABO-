@@ -22,6 +22,7 @@ import {
   type AuthenticatedRequest,
 } from './auth.ts';
 import { buildAgentIdCardPdf, buildElectionAnalyticsPdf } from './pdfGenerator.ts';
+import { dispatchNotificationEvent } from './notifications.ts';
 import { storageBackend } from './storageBackend.ts';
 import {
   extractSupabaseFailureDetail,
@@ -36,7 +37,7 @@ import {
   type SupabaseFailureDetail,
 } from './supabaseClient.ts';
 import {
-  deleteAgentFromSupabase,
+  deleteAgentCascadeFromSupabase,
   isSessionRevokedInSupabase,
   isSupabaseDbReady,
   loadElectionStateFromSupabase,
@@ -55,7 +56,14 @@ import {
   syncVerificationRecordToSupabase,
   updateAgentSubmissionStatusInSupabase,
 } from './supabaseDb.ts';
-import { loadStoredUpload, registerCloudBackedUpload, saveValidatedUpload } from './uploads.ts';
+import {
+  cleanupExclusiveUploadIds,
+  extractUploadIdFromUrl,
+  findAgentOwnedUploadIds,
+  loadStoredUpload,
+  registerCloudBackedUpload,
+  saveValidatedUpload,
+} from './uploads.ts';
 import {
   adminReviewAgentApplicationSchema,
   adminReviewDecisionSchema,
@@ -442,25 +450,63 @@ function parseCookies(req: express.Request): Record<string, string> {
   return cookies;
 }
 
+function isAgentHttpsRequest(req: express.Request): boolean {
+  return Boolean(
+    process.env.VERCEL ||
+      process.env.NODE_ENV === 'production' ||
+      req.secure ||
+      req.headers['x-forwarded-proto'] === 'https'
+  );
+}
+
 function setAgentCookie(res: express.Response, signedToken: string, req: express.Request) {
-  const isProd = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production' || req.secure);
-  res.cookie(AGENT_COOKIE_NAME, signedToken, {
-    httpOnly: true,
-    sameSite: isProd ? 'none' : 'lax',
-    secure: isProd,
-    path: '/api',
-    maxAge: 24 * 60 * 60 * 1000,
-  });
+  const isProd = isAgentHttpsRequest(req);
+  const attrs = [
+    `${AGENT_COOKIE_NAME}=${encodeURIComponent(signedToken)}`,
+    'Path=/api',
+    'HttpOnly',
+    `Max-Age=${24 * 60 * 60}`,
+  ];
+  if (isProd) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  res.setHeader('Set-Cookie', attrs.join('; '));
 }
 
 function clearAgentCookie(res: express.Response, req: express.Request) {
-  const isProd = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production' || req.secure);
-  res.clearCookie(AGENT_COOKIE_NAME, {
-    httpOnly: true,
-    sameSite: isProd ? 'none' : 'lax',
-    secure: isProd,
-    path: '/api',
-  });
+  const isProd = isAgentHttpsRequest(req);
+  const attrs = [
+    `${AGENT_COOKIE_NAME}=`,
+    'Path=/api',
+    'HttpOnly',
+    'Max-Age=0',
+  ];
+  if (isProd) {
+    attrs.push('Secure', 'SameSite=None', 'Partitioned');
+  } else {
+    attrs.push('SameSite=Lax');
+  }
+  res.setHeader('Set-Cookie', attrs.join('; '));
+}
+
+function isSameOriginOrAgentClientHeader(req: express.Request): boolean {
+  const customHeader = req.headers['x-requested-with'];
+  if (customHeader === 'DanmajeAgentClient' || customHeader === 'DanmajeAdminClient') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '') as string;
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host;
+      return originHost.toLowerCase() === host.split(',')[0].trim().toLowerCase();
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 function normalizeCredentialInput(raw: string): string {
@@ -852,19 +898,27 @@ export class ElectionBackendStore {
     this.enqueueSupabaseSync(persistRevokedSessionToSupabase(sessionId, 'agent', expiry));
   }
 
-  public resolveAgentSession(req: express.Request): { session: AgentSessionRecord | null; agent: StoredAgentRecord | null } {
+  public resolveAgentSession(req: express.Request): {
+    session: AgentSessionRecord | null;
+    agent: StoredAgentRecord | null;
+    source: 'bearer' | 'header' | 'cookie' | null;
+  } {
     const authHeader = req.headers.authorization;
     let rawToken = '';
+    let source: 'bearer' | 'header' | 'cookie' | null = null;
     if (typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')) {
       rawToken = authHeader.slice(7).trim();
+      source = 'bearer';
     } else if (typeof req.headers['x-agent-session'] === 'string') {
       rawToken = req.headers['x-agent-session'].trim();
+      source = 'header';
     } else {
       const cookies = parseCookies(req);
       rawToken = cookies[AGENT_COOKIE_NAME] || '';
+      if (rawToken) source = 'cookie';
     }
 
-    if (!rawToken) return { session: null, agent: null };
+    if (!rawToken) return { session: null, agent: null, source: null };
 
     const now = Date.now();
     const revoked = new Set(Array.isArray(this.state.revokedSessionIds) ? this.state.revokedSessionIds : []);
@@ -873,13 +927,13 @@ export class ElectionBackendStore {
     if (rawToken.startsWith('s1.')) {
       const claims = verifyStatelessPayload<{ v?: number; sid?: string; aid?: string; tok?: string; iat?: number; exp?: number }>(rawToken);
       if (!claims || !claims.sid || !claims.aid || !claims.exp || claims.exp <= now || revoked.has(claims.sid)) {
-        return { session: null, agent: null };
+        return { session: null, agent: null, source: null };
       }
       const agent =
         this.state.agents.find((a) => a.id === claims.aid) ||
         (claims.tok ? this.state.agents.find((a) => a.token === claims.tok || a.uniqueToken === claims.tok) : undefined) ||
         null;
-      if (!agent) return { session: null, agent: null };
+      if (!agent) return { session: null, agent: null, source: null };
 
       let existingSession = this.state.agentSessions.find((s) => s.id === claims.sid);
       if (!existingSession) {
@@ -896,23 +950,23 @@ export class ElectionBackendStore {
       } else {
         existingSession.lastActivityAt = now;
       }
-      return { session: existingSession, agent };
+      return { session: existingSession, agent, source };
     }
 
     // 2. Fallback: legacy HMAC sessionId token
     const sessionId = verifySignedToken(rawToken);
-    if (!sessionId || revoked.has(sessionId)) return { session: null, agent: null };
+    if (!sessionId || revoked.has(sessionId)) return { session: null, agent: null, source: null };
 
     const session = this.state.agentSessions.find((s) => s.id === sessionId);
     if (!session || session.expiresAt <= now) {
-      return { session: null, agent: null };
+      return { session: null, agent: null, source: null };
     }
 
     const agent = this.state.agents.find((a) => a.id === session.agentId) || null;
-    if (!agent) return { session: null, agent: null };
+    if (!agent) return { session: null, agent: null, source: null };
 
     session.lastActivityAt = now;
-    return { session, agent };
+    return { session, agent, source };
   }
 
   public computeAnalyticsSummary() {
@@ -1022,6 +1076,14 @@ async function requireAgentAuth(req: express.Request, res: express.Response, nex
       code: 'AGENT_UNAUTHENTICATED',
     });
   }
+  if (resolved.source === 'cookie' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase())) {
+    if (!isSameOriginOrAgentClientHeader(req)) {
+      return res.status(403).json({
+        error: 'Cross-site request blocked. Please reload the agent portal and retry.',
+        code: 'CSRF_CHECK_FAILED',
+      });
+    }
+  }
   if (resolved.agent.status === 'REVOKED' || resolved.agent.status === 'SUSPENDED' || resolved.agent.status === 'REJECTED') {
     return res.status(403).json({
       error: `Your agent accreditation is currently ${resolved.agent.status}. Contact Central Election Command.`,
@@ -1065,7 +1127,10 @@ async function provisionAgentSupabaseSession(agent: StoredAgentRecord, plainPass
   }
 }
 
-export function mountElectionRoutes(app: express.Application) {
+export function mountElectionRoutes(
+  app: express.Application,
+  options?: { collectExternalReferencedUploadIds?: () => Set<string> }
+) {
   type AgentReq = express.Request & { agentRecord?: StoredAgentRecord };
 
   // 1. Public Master Catalog (Elections, Parties, Candidates, LGAs, Wards, Polling Units, Non-PII Assigned PU Tokens)
@@ -3545,36 +3610,221 @@ export function mountElectionRoutes(app: express.Application) {
     '/api/admin/agents/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
-      await ensureElectionFreshFromSupabase().catch(() => undefined);
-      const before = electionStore.state.agents.length;
-      electionStore.state.agents = electionStore.state.agents.filter((a) => a.id !== req.params.id);
-      if (electionStore.state.agents.length === before) {
+      try {
+        await ensureElectionFreshFromSupabase();
+      } catch (err: any) {
+        return res.status(503).json({
+          error: err?.message || 'Unable to verify agent records against database.',
+          code: 'DATABASE_UNAVAILABLE',
+        });
+      }
+
+      const target = electionStore.state.agents.find((a) => a.id === req.params.id);
+      if (!target) {
         return res.status(404).json({ error: 'Agent not found.' });
       }
-      electionStore.state.agentAssignments = electionStore.state.agentAssignments.filter((asg) => asg.agentId !== req.params.id);
-      electionStore.saveState();
 
+      const targetTokens = new Set(
+        [target.token, target.uniqueToken]
+          .map((t) => String(t || '').trim())
+          .filter(Boolean)
+      );
+
+      // Strictly scope all child operational records to THIS target agent ONLY.
+      const reportsToDelete = electionStore.state.electionReports.filter((r) => {
+        const repAgentId = (r as unknown as { agentId?: string }).agentId;
+        if (repAgentId) {
+          return repAgentId === target.id;
+        }
+        return Boolean(r.linkId && targetTokens.has(String(r.linkId).trim()));
+      });
+      const reportIdSet = new Set(reportsToDelete.map((r) => r.id));
+
+      const ec8aToDelete = electionStore.state.ec8aDocuments.filter((d) => {
+        if (d.agentId) {
+          return d.agentId === target.id;
+        }
+        return Boolean(d.reportId && reportIdSet.has(d.reportId));
+      });
+      const ec8aIdSet = new Set(ec8aToDelete.map((d) => d.id));
+
+      const incidentsToDelete = electionStore.state.electionIncidents.filter((inc) => {
+        if (inc.agentId) {
+          return inc.agentId === target.id;
+        }
+        return Boolean(inc.linkId && targetTokens.has(String(inc.linkId).trim()));
+      });
+      const incidentIdSet = new Set(incidentsToDelete.map((i) => i.id));
+
+      const cardsToDelete = electionStore.state.agentIdCards.filter((c) => c.agentId === target.id);
+      const cardIdSet = new Set(cardsToDelete.map((c) => c.id));
+      const cardTokens = Array.from(
+        new Set(
+          [
+            ...cardsToDelete.map((c) => c.qrVerificationToken),
+            ...Array.from(targetTokens),
+          ]
+            .map((t) => String(t || '').trim())
+            .filter(Boolean)
+        )
+      );
+
+      const assignmentsToDelete = electionStore.state.agentAssignments.filter(
+        (asg) => asg.agentId === target.id
+      );
+
+      const voteScoresToDeleteCount = electionStore.state.candidateVoteScores.filter((s) =>
+        reportIdSet.has(s.reportId)
+      ).length;
+
+      const notificationsToDelete = electionStore.state.notifications.filter(
+        (n) =>
+          n.recipientRole === 'AGENT' &&
+          (n.recipientId === target.id || targetTokens.has(String(n.recipientId || '').trim()))
+      );
+      const notificationIdSet = new Set(notificationsToDelete.map((n) => n.id));
+
+      const activeSessionsToRevoke = electionStore.state.agentSessions.filter(
+        (s) => s.agentId === target.id
+      );
+
+      // Collect upload IDs owned by or attached exclusively to this agent's records.
+      const candidateMediaIds = new Set<string>(findAgentOwnedUploadIds(target.id));
+      const addUploadFromUrl = (set: Set<string>, rawUrl?: string | null) => {
+        const extracted = extractUploadIdFromUrl(rawUrl);
+        if (extracted) set.add(extracted);
+      };
+      addUploadFromUrl(candidateMediaIds, target.passportPhotoUrl);
+      for (const card of cardsToDelete) addUploadFromUrl(candidateMediaIds, card.passportPhotoUrl);
+      for (const rep of reportsToDelete) addUploadFromUrl(candidateMediaIds, rep.ec8aPhotoUrl);
+      for (const doc of ec8aToDelete) addUploadFromUrl(candidateMediaIds, doc.fileUrl);
+
+      // Protect any upload ID still referenced by portal pages or ANY OTHER agent/report/EC8A.
+      const stillReferencedIds = options?.collectExternalReferencedUploadIds
+        ? options.collectExternalReferencedUploadIds()
+        : new Set<string>();
+      for (const ag of electionStore.state.agents) {
+        if (ag.id === target.id) continue;
+        addUploadFromUrl(stillReferencedIds, ag.passportPhotoUrl);
+      }
+      for (const card of electionStore.state.agentIdCards) {
+        if (cardIdSet.has(card.id)) continue;
+        addUploadFromUrl(stillReferencedIds, card.passportPhotoUrl);
+      }
+      for (const rep of electionStore.state.electionReports) {
+        if (reportIdSet.has(rep.id)) continue;
+        addUploadFromUrl(stillReferencedIds, rep.ec8aPhotoUrl);
+      }
+      for (const doc of electionStore.state.ec8aDocuments) {
+        if (ec8aIdSet.has(doc.id)) continue;
+        addUploadFromUrl(stillReferencedIds, doc.fileUrl);
+      }
+
+      const targetAuthEmail = (target.authLoginEmail || target.email || '').trim().toLowerCase();
+      const adminUsesEmail = targetAuthEmail
+        ? authEngine.listUsers().some((u) => (u.email || '').trim().toLowerCase() === targetAuthEmail)
+        : false;
+      const otherAgentSharesUid = Boolean(
+        target.ownerUid &&
+          electionStore.state.agents.some(
+            (a) => a.id !== target.id && a.ownerUid && a.ownerUid === target.ownerUid
+          )
+      );
+      const deleteAuthUser = Boolean(target.ownerUid && !adminUsesEmail && !otherAgentSharesUid);
+
+      // Execute authoritative PostgreSQL cascade BEFORE mutating local state (fail closed).
+      try {
+        await deleteAgentCascadeFromSupabase({
+          agentId: target.id,
+          ownerUid: target.ownerUid,
+          deleteAuthUser,
+          cardTokens,
+          reportIds: Array.from(reportIdSet),
+          ec8aIds: Array.from(ec8aIdSet),
+          incidentIds: Array.from(incidentIdSet),
+          notificationIds: Array.from(notificationIdSet),
+        });
+      } catch (err: any) {
+        const statusCode =
+          typeof err?.status === 'number' && err.status >= 400 && err.status < 600
+            ? err.status
+            : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Unable to delete agent cascade in PostgreSQL.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+
+      // Clean up exclusively owned media assets & Supabase Storage files without failing if already missing.
+      let deletedMediaIds: string[] = [];
+      try {
+        deletedMediaIds = await cleanupExclusiveUploadIds(candidateMediaIds, stillReferencedIds, {
+          force: true,
+        });
+      } catch (mediaErr: any) {
+        console.warn(
+          'Exclusive agent media cleanup warning after agent delete:',
+          mediaErr instanceof Error ? mediaErr.message : mediaErr
+        );
+      }
+
+      // Now mutate in-memory state and revoke active agent sessions.
+      electionStore.state.agents = electionStore.state.agents.filter((a) => a.id !== target.id);
+      electionStore.state.agentAssignments = electionStore.state.agentAssignments.filter(
+        (asg) => asg.agentId !== target.id
+      );
+      electionStore.state.agentIdCards = electionStore.state.agentIdCards.filter(
+        (c) => !cardIdSet.has(c.id)
+      );
+      electionStore.state.electionReports = electionStore.state.electionReports.filter(
+        (r) => !reportIdSet.has(r.id)
+      );
+      electionStore.state.candidateVoteScores = electionStore.state.candidateVoteScores.filter(
+        (s) => !reportIdSet.has(s.reportId)
+      );
+      electionStore.state.ec8aDocuments = electionStore.state.ec8aDocuments.filter(
+        (d) => !ec8aIdSet.has(d.id)
+      );
+      electionStore.state.electionIncidents = electionStore.state.electionIncidents.filter(
+        (i) => !incidentIdSet.has(i.id)
+      );
+      electionStore.state.notifications = electionStore.state.notifications.filter(
+        (n) => !notificationIdSet.has(n.id)
+      );
+
+      for (const ses of activeSessionsToRevoke) {
+        electionStore.revokeAgentSession(ses.id, ses.expiresAt);
+      }
+
+      electionStore.saveState();
       electionStore.logAudit({
         actorEmail: req.adminSession!.email,
         actorRole: req.adminSession!.role,
-        action: 'Deleted Agent Record',
+        action: 'Deleted Agent & Cascaded Operational Records',
         entityType: 'agent',
-        entityId: req.params.id,
+        entityId: target.id,
         status: 'WARNING',
         ip: authEngine.getClientIp(req),
-        details: `Removed agent ${req.params.id} from constituency register.`,
+        details: `Deleted agent ${target.fullName || target.agentName} (${target.id}) with cascade: reports=${reportIdSet.size}, ec8a=${ec8aIdSet.size}, incidents=${incidentIdSet.size}, idCards=${cardIdSet.size}, assignments=${assignmentsToDelete.length}, media=${deletedMediaIds.length}.`,
       });
 
-      try {
-        await deleteAgentFromSupabase(req.params.id);
-        await electionStore.flushSupabaseSyncs();
-      } catch (err) {
-        return res.status(500).json({
-          error: err instanceof Error ? err.message : 'Unable to delete agent from PostgreSQL.',
-        });
-      }
+      await electionStore.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
-      return res.json({ success: true });
+
+      return res.json({
+        success: true,
+        deletedAgentId: target.id,
+        deletedCounts: {
+          assignments: assignmentsToDelete.length,
+          idCards: cardIdSet.size,
+          electionReports: reportIdSet.size,
+          candidateVoteScores: voteScoresToDeleteCount,
+          ec8aDocuments: ec8aIdSet.size,
+          incidents: incidentIdSet.size,
+          notifications: notificationIdSet.size,
+          mediaAssets: deletedMediaIds.length,
+        },
+      });
     }
   );
 
@@ -4175,6 +4425,27 @@ export function mountElectionRoutes(app: express.Application) {
       }
 
       await storageBackend.flushPendingWrites();
+
+      if (status === 'VERIFIED' || status === 'REJECTED') {
+        void dispatchNotificationEvent({
+          event: status === 'VERIFIED' ? 'REPORT_VERIFIED' : 'REPORT_REJECTED',
+          summary: `Election report ${status} for ${updated.pollingUnitName} (${updated.pollingUnitCode || updated.id})`,
+          recipientPhone: matchedAgent?.phone,
+          smsMessage: `Danmaje Yabo Portal: Your polling unit report for ${updated.pollingUnitName} has been marked ${status}. Note: ${reply.slice(0, 120)}`,
+          payload: {
+            reportId: updated.id,
+            status,
+            pollingUnitName: updated.pollingUnitName,
+            pollingUnitCode: updated.pollingUnitCode,
+            ward: updated.ward,
+            localGovernment: updated.localGovernment,
+            agentName: matchedAgent?.fullName || matchedAgent?.agentName || updated.agentName,
+            reviewedBy: req.adminSession!.email,
+            notes: reply,
+          },
+        }).catch(() => undefined);
+      }
+
       return res.json(updated);
     }
   );
@@ -4278,6 +4549,25 @@ export function mountElectionRoutes(app: express.Application) {
       }
 
       await storageBackend.flushPendingWrites();
+
+      void dispatchNotificationEvent({
+        event: decision === 'APPROVED' ? 'EC8A_APPROVED' : 'EC8A_REJECTED',
+        summary: `Form EC8A ${decision} for ${updated.pollingUnitName} (${updated.pollingUnitCode || updated.id})`,
+        recipientPhone: matchedAgent?.phone,
+        smsMessage: `Danmaje Yabo Portal: Form EC8A evidence for ${updated.pollingUnitName} was ${decision}. Note: ${note.slice(0, 120)}`,
+        payload: {
+          reportId: updated.id,
+          decision,
+          pollingUnitName: updated.pollingUnitName,
+          pollingUnitCode: updated.pollingUnitCode,
+          ward: updated.ward,
+          localGovernment: updated.localGovernment,
+          agentName: matchedAgent?.fullName || matchedAgent?.agentName || updated.agentName,
+          reviewedBy: req.adminSession!.email,
+          notes: note,
+        },
+      }).catch(() => undefined);
+
       return res.json(updated);
     }
   );

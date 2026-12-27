@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { GalleryItem } from '../types';
 import { 
   Image as ImageIcon, Video, Calendar, X, ZoomIn, Play, 
-  ExternalLink, Shield, Film, Filter, Share2 
+  ExternalLink, Shield, Film, Filter, Share2, ArrowLeft, ArrowRight 
 } from 'lucide-react';
 import { YouTubeVideoTheater } from '../components/YouTubeVideoTheater';
 import { Language, t, Translations } from '../utils/i18n';
@@ -224,7 +224,7 @@ export const GalleryPage: React.FC<Props> = ({
 
                   <div className="pt-2 border-t border-stone-100 flex items-center justify-between text-xs font-bold text-[#103C2E]">
                     <span>{isVideo ? t('clickToPlayVideo', currentLang, translations) : t('viewHighResPhoto', currentLang, translations)}</span>
-                    <span className="text-[#C6A15B]">{isRtl ? '←' : '→'}</span>
+                    <span className="text-[#C6A15B]">{isRtl ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}</span>
                   </div>
                 </div>
               </div>
@@ -244,51 +244,54 @@ export const GalleryPage: React.FC<Props> = ({
         />
       )}
 
-      {/* B. PHOTOGRAPH LIGHTBOX MODAL */}
+      {/* B. PHOTOGRAPH LIGHTBOX — FULL SCREEN */}
       {activePhoto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#FAF9F5] w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden border border-[#C6A15B]/40 max-h-[90vh] flex flex-col my-auto">
-            <div className="bg-[#103C2E] text-white p-4 sm:p-5 flex items-center justify-between">
-              <div>
-                <span className="bg-[#C6A15B] text-[#09291F] text-[10px] uppercase font-extrabold px-2.5 py-0.5 rounded">
-                  {getCategoryLabel(activePhoto.category)}
+        <div className="fixed inset-0 z-50 bg-[#0A1D16] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+            <div className="max-w-6xl mx-auto w-full flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-[#C6A15B] uppercase tracking-wider block">
+                  {getCategoryLabel(activePhoto.category)} · {activePhoto.date}
                 </span>
-                <h3 className="text-sm sm:text-base font-bold font-['Manrope'] mt-1 truncate max-w-lg">
+                <h3 className="text-base sm:text-xl font-bold font-['Manrope'] mt-0.5 truncate">
                   {activePhoto.title}
                 </h3>
               </div>
               <button
                 onClick={() => setActivePhoto(null)}
-                className="text-white/80 hover:text-white p-1 cursor-pointer"
+                className="bg-rose-950/60 hover:bg-rose-900 text-rose-100 border border-rose-700/50 px-3 py-2 rounded-xl transition cursor-pointer flex items-center gap-1.5 text-xs font-bold shrink-0 min-h-[40px]"
                 aria-label="Close image"
               >
-                <X className="w-6 h-6" />
+                <X className="w-5 h-5" />
+                <span className="hidden sm:inline uppercase">Close</span>
               </button>
             </div>
+          </div>
 
-            <div className="p-4 sm:p-6 overflow-y-auto flex-1 flex flex-col items-center space-y-4">
-              <div className="max-h-[60vh] rounded-xl overflow-hidden shadow-lg bg-black/5">
-                <PersistentImg
-                  src={activePhoto.imageUrl}
-                  alt={activePhoto.title}
-                  className="max-h-[60vh] w-auto object-contain mx-auto"
-                />
-              </div>
-
-              <div className="w-full text-left rtl:text-right space-y-1 bg-white p-4 rounded-xl border border-stone-200">
-                <div className="text-xs text-stone-500 font-semibold">
-                  {t('startDate', currentLang, translations)}: {activePhoto.date}
-                </div>
-                <p className="text-xs sm:text-sm text-stone-700 leading-relaxed font-light">
-                  {activePhoto.description}
-                </p>
-              </div>
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 flex flex-col items-center justify-center gap-6">
+            <div className="max-w-5xl w-full flex-1 flex items-center justify-center min-h-[260px]">
+              <PersistentImg
+                src={activePhoto.imageUrl}
+                alt={activePhoto.title}
+                className="max-h-[68vh] w-auto max-w-full object-contain rounded-xl shadow-2xl mx-auto"
+              />
             </div>
 
-            <div className="p-4 bg-stone-100 border-t border-stone-200 flex justify-end">
+            <div className="max-w-4xl w-full text-left rtl:text-right space-y-1 bg-white/95 p-5 rounded-2xl border border-[#C6A15B]/30">
+              <div className="text-xs text-stone-500 font-semibold">
+                {t('startDate', currentLang, translations)}: {activePhoto.date}
+              </div>
+              <p className="text-xs sm:text-sm text-stone-800 leading-relaxed font-light">
+                {activePhoto.description}
+              </p>
+            </div>
+          </div>
+
+          <div className="shrink-0 px-4 sm:px-8 py-4 bg-[#071913] border-t border-white/10">
+            <div className="max-w-6xl mx-auto w-full flex justify-end">
               <button
                 onClick={() => setActivePhoto(null)}
-                className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2 rounded-xl text-xs font-bold cursor-pointer uppercase tracking-wider"
+                className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] px-6 py-2.5 rounded-xl text-xs font-bold cursor-pointer uppercase tracking-wider min-h-[42px]"
               >
                 {t('closeBtn', currentLang, translations).toUpperCase()}
               </button>

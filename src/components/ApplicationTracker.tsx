@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ProgramApplication } from '../types';
-import { Search, CheckCircle2, Clock, AlertCircle, FileText, ArrowRight, Printer, Shield, ChevronRight, Download, RefreshCw, Award, Sparkles } from 'lucide-react';
+import { Search, CheckCircle2, Clock, AlertCircle, FileText, ArrowRight, Printer, Shield, ChevronRight, Download, RefreshCw, Award } from 'lucide-react';
 import { ApplicationSlipModal } from './ApplicationSlipModal';
 import { CongratulationOfferModal } from './CongratulationOfferModal';
 import { trackCitizenApplication } from '../utils/apiSync';
@@ -229,7 +229,7 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
                     {/* Circle Indicator */}
                     <div className={`absolute -left-6 sm:-left-8 w-6 h-6 sm:w-8 sm:h-8 rounded-full flex items-center justify-center font-bold text-xs transition-all ${
                       isPassed ? 'bg-emerald-600 text-white shadow-md' :
-                      isCurrent ? 'bg-[#103C2E] text-white ring-4 ring-emerald-200 animate-pulse' :
+                      isCurrent ? 'bg-[#103C2E] text-white ring-4 ring-emerald-200' :
                       'bg-stone-100 text-stone-400 border border-stone-300'
                     }`}>
                       {isPassed ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
