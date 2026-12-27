@@ -33,32 +33,32 @@ export const AgentAnalyticsView: React.FC<Props> = ({
   const validRatio = accredited > 0 ? Math.round((valid / accredited) * 100) : 0;
 
   return (
-    <div className="space-y-6 bg-gradient-to-br from-stone-50 via-white to-emerald-50/40 p-6 rounded-2xl border-2 border-[#103C2E]/20 shadow-md">
-      <div className="flex items-center justify-between border-b border-stone-200 pb-3">
-        <div className="flex items-center gap-2">
-          <BarChart3 className="w-5 h-5 text-[#103C2E]" />
-          <h3 className="font-['Manrope'] font-extrabold text-sm sm:text-base text-[#103C2E] uppercase tracking-wider">
-            Polling Unit Analytics & Visual Breakdown
+    <div className="space-y-5 bg-stone-50/70 p-4 sm:p-6 rounded-2xl border border-[#103C2E]/20 shadow-xs w-full min-w-0 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <BarChart3 className="w-5 h-5 text-[#103C2E] shrink-0" />
+          <h3 className="font-['Manrope'] font-extrabold text-sm sm:text-base text-[#103C2E] uppercase tracking-wider break-words">
+            Polling Unit Analytics &amp; Visual Breakdown
           </h3>
         </div>
-        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full">
+        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-md shrink-0">
           Real-Time Chart Feed
         </span>
       </div>
 
       {/* 1. VOTE SHARE BAR CHART */}
-      <div className="space-y-3">
-        <span className="text-xs font-bold text-stone-700 uppercase tracking-wider block flex items-center gap-1.5">
-          <Award className="w-4 h-4 text-[#C6A15B]" />
+      <div className="space-y-3 min-w-0">
+        <span className="text-xs font-bold text-stone-700 uppercase tracking-wider flex items-center gap-1.5">
+          <Award className="w-4 h-4 text-[#C6A15B] shrink-0" />
           <span>Candidate Vote Share (Bar Chart Comparison)</span>
         </span>
 
-        <div className="space-y-2.5 bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
+        <div className="space-y-2.5 bg-white p-4 rounded-xl border border-stone-200 shadow-xs min-w-0">
           {/* Bar 1: Danmaje */}
           <div className="space-y-1">
-            <div className="flex justify-between text-xs font-bold">
-              <span className="text-emerald-900">{danmajeParty || 'APC'} (Hon. Umar Yusuf)</span>
-              <span className="text-emerald-700 font-mono">{danmajeVotes} Votes ({danmajeShare}%)</span>
+            <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5 text-xs font-bold">
+              <span className="text-emerald-900 min-w-0 break-words">{danmajeParty || 'APC'} (Hon. Umar Yusuf)</span>
+              <span className="text-emerald-700 font-mono tabular-nums shrink-0">{danmajeVotes} Votes ({danmajeShare}%)</span>
             </div>
             <div className="w-full bg-stone-100 h-5 rounded-lg overflow-hidden p-0.5 border border-emerald-200">
               <div 
@@ -70,9 +70,9 @@ export const AgentAnalyticsView: React.FC<Props> = ({
 
           {/* Bar 2: Opponent */}
           <div className="space-y-1">
-            <div className="flex justify-between text-xs font-bold">
-              <span className="text-rose-900">{opponentParty || 'PDP'} (Primary Opponent)</span>
-              <span className="text-rose-700 font-mono">{opponentVotes} Votes ({opponentShare}%)</span>
+            <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5 text-xs font-bold">
+              <span className="text-rose-900 min-w-0 break-words">{opponentParty || 'PDP'} (Primary Opponent)</span>
+              <span className="text-rose-700 font-mono tabular-nums shrink-0">{opponentVotes} Votes ({opponentShare}%)</span>
             </div>
             <div className="w-full bg-stone-100 h-5 rounded-lg overflow-hidden p-0.5 border border-rose-200">
               <div 
@@ -84,9 +84,9 @@ export const AgentAnalyticsView: React.FC<Props> = ({
 
           {/* Bar 3: Others */}
           <div className="space-y-1">
-            <div className="flex justify-between text-xs font-bold">
-              <span className="text-stone-700">Other Parties Combined</span>
-              <span className="text-stone-600 font-mono">{otherVotes} Votes ({otherShare}%)</span>
+            <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5 text-xs font-bold">
+              <span className="text-stone-700 min-w-0 break-words">Other Parties Combined</span>
+              <span className="text-stone-600 font-mono tabular-nums shrink-0">{otherVotes} Votes ({otherShare}%)</span>
             </div>
             <div className="w-full bg-stone-100 h-5 rounded-lg overflow-hidden p-0.5 border border-stone-200">
               <div 

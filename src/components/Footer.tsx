@@ -31,12 +31,12 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
   const isRtl = currentLang === 'ar';
 
   return (
-    <footer className={`bg-gradient-to-b from-[#0B3B2C] via-[#082E22] to-[#061B14] text-white/90 pt-16 pb-12 border-t-2 border-emerald-700/60 relative z-30 ${isRtl ? 'rtl text-right' : ''}`}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 space-y-14">
+    <footer className={`bg-gradient-to-b from-[#0B3B2C] via-[#082E22] to-[#061B14] text-white/90 pt-10 pb-8 border-t-2 border-emerald-700/60 relative z-30 ${isRtl ? 'rtl text-right' : ''}`}>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 sm:space-y-8">
         {/* ========================================================================= */}
         {/* 1. WORLD-CLASS REDESIGNED 4-ACTION FOOTER HUB (WhatsApp, Gallery, Projects, Email) */}
         {/* ========================================================================= */}
-        <div className="relative bg-gradient-to-br from-[#092e22]/90 via-[#052017]/95 to-[#02120c]/98 backdrop-blur-2xl border-2 border-emerald-500/40 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-emerald-950/60 overflow-hidden">
+        <div className="relative bg-gradient-to-br from-[#092e22]/90 via-[#052017]/95 to-[#02120c]/98 backdrop-blur-2xl border-2 border-emerald-500/40 rounded-2xl p-4 sm:p-6 shadow-xl shadow-emerald-950/60 overflow-hidden">
           {/* Ambient decorative glowing backdrops */}
           <div className="absolute -right-20 -top-20 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
           <div className="absolute -left-20 -bottom-20 w-72 h-72 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none"></div>
@@ -184,7 +184,7 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
         {/* ========================================================================= */}
         {/* 2. MAIN FOOTER DIRECTORY & PARLIAMENTARY DETAILS */}
         {/* ========================================================================= */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6 sm:gap-8">
           {/* Col 1: Representative Identity & Official Crest (lg:col-span-4) */}
           <div className="lg:col-span-4 space-y-4">
             <div className="flex items-center space-x-3 rtl:space-x-reverse">

@@ -501,7 +501,7 @@ export const AdminProjectsTab: React.FC<Props> = ({
 
       {/* Edit Project Form */}
       {editingProject && (
-        <form onSubmit={handleUpdateSubmit} className="bg-emerald-50/70 p-6 sm:p-8 rounded-3xl shadow-lg border-2 border-[#103C2E] space-y-4">
+        <form onSubmit={handleUpdateSubmit} className="bg-emerald-50/70 p-4 sm:p-6 rounded-2xl shadow-md border-2 border-[#103C2E] space-y-4">
           <div className="flex justify-between items-center border-b border-emerald-200 pb-3">
             <h4 className="font-['Manrope'] font-bold text-[#103C2E] text-base uppercase">
               EDIT PROJECT: {editingProject.title}

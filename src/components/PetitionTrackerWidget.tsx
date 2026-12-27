@@ -121,44 +121,45 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-8 py-10 space-y-8 animate-fadeIn">
+    <div className="portal-narrow-page space-y-6 animate-fadeIn">
       {/* Header Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-6 sm:p-12 shadow-2xl space-y-4 border border-emerald-500/30 text-center relative overflow-hidden">
-        <span className="inline-block text-[11px] sm:text-xs font-extrabold uppercase tracking-widest text-emerald-200 bg-emerald-900/60 px-3 sm:px-4 py-1.5 rounded-full border border-emerald-500/40">
-          Constituency Transparency & Tracking Desk
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 border border-emerald-500/30 text-center relative overflow-hidden">
+        <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-md border border-emerald-500/40">
+          Constituency Transparency &amp; Tracking Desk
         </span>
-        <h1 className="text-2xl sm:text-5xl font-extrabold font-['Manrope'] text-white leading-tight">
-          PETITION & APPLICATION TICKET TRACKER
+        <h1 className="text-xl sm:text-3xl font-extrabold font-['Manrope'] text-white leading-tight">
+          Petition &amp; Application Ticket Tracker
         </h1>
-        <p className="text-stone-300 text-sm sm:text-base max-w-xl mx-auto leading-relaxed font-light">
+        <p className="text-stone-200 text-xs sm:text-sm max-w-xl mx-auto leading-relaxed">
           Generate a new tracking ticket or petition, or enter your official reference number to inspect live committee progress.
         </p>
 
         {/* Action Buttons */}
-        <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+        <div className="pt-1 flex flex-wrap items-center justify-center gap-2.5">
           <button
+            type="button"
             onClick={() => setShowGenerateModal(true)}
-            className="bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] px-7 py-3.5 rounded-2xl font-black text-xs uppercase tracking-wider shadow-xl transition cursor-pointer border border-[#E5C16C] flex items-center gap-2"
+            className="w-full sm:w-auto justify-center bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] px-5 py-2.5 rounded-xl font-extrabold text-xs uppercase tracking-wider shadow-sm transition cursor-pointer border border-[#E5C16C] flex items-center gap-2"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>Generate New Petition / Ticket</span>
           </button>
         </div>
 
         {/* Search Bar Form */}
-        <form onSubmit={handleTrack} className="max-w-xl mx-auto pt-2 flex flex-col sm:flex-row gap-3">
+        <form onSubmit={handleTrack} className="max-w-xl mx-auto pt-1 flex flex-col sm:flex-row gap-2.5 w-full">
           <input
             type="text"
             required
-            placeholder="Enter reference number e.g. DAN-PET-2026-..."
+            placeholder="Enter reference e.g. DAN-PET-2026-..."
             value={searchRef}
             onChange={(e) => setSearchRef(e.target.value)}
-            className="flex-1 px-5 py-4 bg-white text-[#09291F] rounded-2xl font-mono text-sm shadow-xl focus:outline-none"
+            className="flex-1 min-w-0 px-4 py-3 bg-white text-[#09291F] rounded-xl font-mono text-xs sm:text-sm shadow-sm focus:outline-none"
           />
           <button
             type="submit"
             disabled={isTracking}
-            className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-wider shadow-xl transition cursor-pointer border border-emerald-400"
+            className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white px-6 py-3 rounded-xl font-extrabold text-xs uppercase tracking-wider shadow-sm transition cursor-pointer border border-emerald-400 shrink-0"
           >
             {isTracking ? 'Checking...' : 'Track Status'}
           </button>
@@ -206,19 +207,20 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
         </div>
       )}
 
-      {/* Generate Ticket Full-Screen Form */}
+      {/* Generate Ticket Centered Modal */}
       {showGenerateModal && (
-        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
-          {/* Top Sticky Header */}
-          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
-            <div className="max-w-3xl mx-auto w-full flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <FileText className="w-5 h-5 text-[#C6A15B] shrink-0" />
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-fadeIn">
+          <div className="w-full max-w-2xl max-h-[92dvh] bg-white rounded-2xl border border-stone-200 shadow-2xl flex flex-col overflow-hidden">
+          {/* Top Header */}
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-6 py-3.5 border-b border-[#C6A15B]/40">
+            <div className="w-full flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileText className="w-4 h-4 text-[#C6A15B] shrink-0" />
                 <div className="min-w-0">
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#C6A15B] block">
-                    Constituency Liaison & Grievance Desk
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#C6A15B] block truncate">
+                    Constituency Liaison &amp; Grievance Desk
                   </span>
-                  <h3 className="font-['Manrope'] font-extrabold text-sm sm:text-lg uppercase truncate">
+                  <h3 className="font-['Manrope'] font-extrabold text-sm sm:text-base uppercase truncate">
                     Generate New Petition / Service Ticket
                   </h3>
                 </div>
@@ -229,17 +231,17 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
                 className="bg-white/10 hover:bg-rose-700 text-white p-2 rounded-lg transition cursor-pointer shrink-0"
                 aria-label="Close Petition Form"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
           {/* Scrollable Form Canvas */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5">
             <form
               id="petition-ticket-form"
               onSubmit={handleGenerateTicket}
-              className="max-w-3xl mx-auto w-full bg-white rounded-2xl border border-stone-200 shadow-sm p-6 sm:p-10 space-y-5 text-sm relative"
+              className="w-full space-y-4 text-xs sm:text-sm relative"
             >
               <div className="absolute -left-[9999px] h-0 overflow-hidden" aria-hidden="true">
                 <input
@@ -325,26 +327,26 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-[#103C2E] uppercase block">Detailed Description *</label>
                 <textarea
-                  rows={6}
+                  rows={4}
                   required
                   minLength={10}
                   maxLength={5000}
                   placeholder="Provide details regarding your petition, request, or service ticket (min 10 chars)..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl font-medium focus:outline-none focus:border-[#103C2E]"
+                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-medium focus:outline-none focus:border-[#103C2E]"
                 ></textarea>
               </div>
             </form>
           </div>
 
-          {/* Sticky Bottom Action Bar */}
-          <div className="shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
-            <div className="max-w-3xl mx-auto w-full flex items-center justify-end gap-3">
+          {/* Bottom Action Bar */}
+          <div className="shrink-0 bg-stone-50 px-4 sm:px-6 py-3.5 border-t border-stone-200">
+            <div className="w-full flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setShowGenerateModal(false)}
-                className="bg-stone-100 hover:bg-stone-200 text-stone-700 px-5 py-2.5 rounded-xl text-xs font-bold uppercase cursor-pointer min-h-[42px]"
+                className="w-full sm:w-auto bg-white hover:bg-stone-100 border border-stone-300 text-stone-700 px-5 py-2.5 rounded-xl text-xs font-bold uppercase cursor-pointer"
               >
                 Cancel
               </button>
@@ -352,18 +354,19 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
                 type="submit"
                 form="petition-ticket-form"
                 disabled={submittingTicket}
-                className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl text-xs font-bold uppercase shadow cursor-pointer min-h-[42px]"
+                className="w-full sm:w-auto bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-5 py-2.5 rounded-xl text-xs font-bold uppercase shadow-sm cursor-pointer"
               >
                 {submittingTicket ? 'Submitting...' : 'Generate Ticket & Reference'}
               </button>
             </div>
+          </div>
           </div>
         </div>
       )}
 
       {/* Result Card */}
       {hasSearched && searchedResult && (
-        <div className="bg-white rounded-3xl p-6 sm:p-10 shadow-2xl border border-stone-200 space-y-6 animate-fadeIn">
+        <div className="bg-white rounded-2xl p-5 sm:p-6 shadow-sm border border-stone-200 space-y-5 animate-fadeIn">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-stone-100 pb-5">
             <div>
               <span className="text-xs font-bold text-stone-500 uppercase tracking-wider">Reference Number</span>

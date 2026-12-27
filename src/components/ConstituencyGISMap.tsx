@@ -23,28 +23,29 @@ export const ConstituencyGISMap: React.FC<Props> = ({ projects, currentLang }) =
   });
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-10 space-y-8 animate-fadeIn">
+    <div className="portal-page space-y-6 animate-fadeIn">
       {/* Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-8 sm:p-12 shadow-2xl space-y-4 border border-emerald-500/30 relative overflow-hidden">
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 border border-emerald-500/30 relative overflow-hidden">
         <div className="flex items-center gap-3">
-          <span className="inline-block text-xs font-extrabold uppercase tracking-widest text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-full border border-emerald-500/40">
-            Interactive GIS & Constituency Project Map
+          <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-md border border-emerald-500/40">
+            Interactive GIS &amp; Constituency Project Map
           </span>
         </div>
-        <h1 className="text-3xl sm:text-4xl font-extrabold font-['Manrope'] text-white">
-          YABO / SHAGARI GIS INFRASTRUCTURE MAPPING
+        <h1 className="text-xl sm:text-3xl font-extrabold font-['Manrope'] text-white leading-tight">
+          Yabo / Shagari GIS Infrastructure Mapping
         </h1>
-        <p className="text-stone-300 text-sm sm:text-base max-w-2xl leading-relaxed font-light">
+        <p className="text-stone-200 text-xs sm:text-sm max-w-2xl leading-relaxed">
           Geographically inspect verified constituency projects, solar water boreholes, school renovations, and road networks across all wards in Yabo and Shagari Local Government Areas.
         </p>
 
         {/* Filter Pills */}
-        <div className="pt-2 flex flex-wrap gap-3 items-center">
+        <div className="pt-1 flex flex-wrap gap-2 items-center">
           {(['All', 'Yabo', 'Shagari'] as const).map(lga => (
             <button
               key={lga}
+              type="button"
               onClick={() => setSelectedLGA(lga)}
-              className={`px-5 py-2.5 rounded-xl font-bold text-xs uppercase transition cursor-pointer shadow-sm ${
+              className={`px-4 py-2 rounded-xl font-bold text-xs uppercase transition cursor-pointer shadow-xs ${
                 selectedLGA === lga
                   ? 'bg-white text-[#09291F] border border-emerald-400'
                   : 'bg-emerald-950/70 text-emerald-200 border border-emerald-500/40 hover:bg-emerald-900'
@@ -57,9 +58,9 @@ export const ConstituencyGISMap: React.FC<Props> = ({ projects, currentLang }) =
       </div>
 
       {/* GIS Grid / Map Viewer */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Interactive Ward Map Grid Simulation */}
-        <div className="lg:col-span-7 bg-[#072118] p-6 sm:p-8 rounded-3xl shadow-2xl border border-emerald-500/40 text-white space-y-6 relative overflow-hidden">
+        <div className="lg:col-span-7 min-w-0 bg-[#072118] p-4 sm:p-6 rounded-2xl shadow-lg border border-emerald-500/40 text-white space-y-4 relative overflow-hidden">
           <div className="flex justify-between items-center border-b border-emerald-500/30 pb-4">
             <div>
               <h3 className="font-['Manrope'] font-extrabold text-lg uppercase text-[#D4AF37]">

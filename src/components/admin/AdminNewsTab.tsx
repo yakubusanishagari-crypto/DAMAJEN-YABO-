@@ -404,7 +404,7 @@ export const AdminNewsTab: React.FC<Props> = ({
 
       {/* Publish New Article Form */}
       {showAddNews && (
-        <form onSubmit={handleCreateSubmit} className="bg-white p-6 sm:p-8 rounded-3xl shadow-lg border border-stone-200 space-y-5">
+        <form onSubmit={handleCreateSubmit} className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-stone-200 space-y-4">
           <div className="flex justify-between items-center border-b border-stone-100 pb-3">
             <h4 className="font-['Manrope'] font-bold text-[#103C2E] text-base uppercase">
               PUBLISH NEWS / PRESS RELEASE DISPATCH
@@ -614,7 +614,7 @@ export const AdminNewsTab: React.FC<Props> = ({
 
       {/* Edit News Modal / Form */}
       {editingNews && (
-        <form onSubmit={handleUpdateSubmit} className="bg-emerald-50/70 p-6 sm:p-8 rounded-3xl shadow-lg border-2 border-[#103C2E] space-y-4">
+        <form onSubmit={handleUpdateSubmit} className="bg-emerald-50/70 p-4 sm:p-6 rounded-2xl shadow-md border-2 border-[#103C2E] space-y-4">
           <div className="flex justify-between items-center border-b border-emerald-200 pb-3">
             <h4 className="font-['Manrope'] font-bold text-[#103C2E] text-base uppercase">
               EDIT NEWS ARTICLE: {editingNews.title}

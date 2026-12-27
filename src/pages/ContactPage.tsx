@@ -45,15 +45,15 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
   };
 
   return (
-    <div className={`max-w-7xl mx-auto px-4 sm:px-8 py-12 space-y-12 ${isRtl ? 'rtl text-right' : ''}`}>
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-8 sm:p-12 shadow-2xl space-y-4 border border-emerald-500/30 relative overflow-hidden">
+    <div className={`portal-page space-y-6 ${isRtl ? 'rtl text-right' : ''}`}>
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 border border-emerald-500/30 relative overflow-hidden">
         <div className="flex items-center gap-3">
-          <img src="/official_logo.png" alt="Official Seal" className="w-10 h-10 rounded-full border border-emerald-400 object-contain bg-[#07241A] shadow-md shrink-0" />
+          <img src="/official_logo.png" alt="Official Seal" className="w-9 h-9 rounded-full border border-emerald-400 object-contain bg-[#07241A] shadow-md shrink-0" />
           <span className="inline-block text-xs font-extrabold uppercase tracking-widest text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-full border border-emerald-500/40">
             {currentLang === 'ha' ? 'OFISHIN SADARWA NA MAZABA' : currentLang === 'ar' ? 'مكتب التواصل وخدمة الدائرة' : 'CONSTITUENCY LIAISON'}
           </span>
         </div>
-        <h1 className="text-3xl sm:text-5xl font-extrabold font-['Manrope'] text-white">
+        <h1 className="text-2xl sm:text-4xl font-extrabold font-['Manrope'] text-white">
           {currentLang === 'en' ? 'CONTACT THE OFFICE' : t('contactOffice', currentLang, translations).toUpperCase()}
         </h1>
         <p className="text-stone-300 text-sm sm:text-base max-w-2xl leading-relaxed font-light">
@@ -65,11 +65,11 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
         {/* Left: Office Information */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="bg-white p-8 rounded-3xl shadow-xl border border-stone-200/80 space-y-6">
-            <h3 className="font-['Manrope'] font-bold text-2xl text-[#103C2E]">
+        <div className="lg:col-span-5 space-y-5 min-w-0">
+          <div className="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-stone-200 space-y-5">
+            <h3 className="font-['Manrope'] font-bold text-lg sm:text-xl text-[#103C2E]">
               {currentLang === 'en' ? 'OFFICE LOCATIONS & LIAISON DESKS' : t('officeLocationsTitle', currentLang, translations).toUpperCase()}
             </h3>
             
@@ -159,9 +159,9 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
         </div>
 
         {/* Right: Contact Form */}
-        <div className="lg:col-span-7">
-          <div className="bg-white p-8 sm:p-10 rounded-3xl shadow-xl border border-stone-200/80 space-y-6">
-            <h3 className="font-['Manrope'] font-bold text-2xl text-[#103C2E]">
+        <div className="lg:col-span-7 min-w-0">
+          <div className="bg-white p-5 sm:p-7 rounded-2xl shadow-sm border border-stone-200 space-y-5">
+            <h3 className="font-['Manrope'] font-bold text-lg sm:text-xl text-[#103C2E]">
               {currentLang === 'en' ? 'SEND OFFICIAL MESSAGE OR PETITION' : currentLang === 'ha' ? 'AIKA SAKO KO KORAFI' : 'إرسال رسالة أو تقديم طلب'}
             </h3>
             

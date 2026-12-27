@@ -63,15 +63,15 @@ export const LegislativePage: React.FC<Props> = ({
   const isRtl = currentLang === 'ar';
 
   return (
-    <div className={`max-w-7xl mx-auto px-4 sm:px-8 py-12 space-y-12 ${isRtl ? 'rtl text-right' : ''}`}>
+    <div className={`portal-page space-y-6 ${isRtl ? 'rtl text-right' : ''}`}>
       {/* Header Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-8 sm:p-14 shadow-xl space-y-4 relative overflow-hidden border border-emerald-500/30">
-        <div className="relative z-10 max-w-3xl space-y-3">
-          <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-bold uppercase tracking-wider text-emerald-200">
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 relative overflow-hidden border border-emerald-500/30">
+        <div className="relative z-10 max-w-3xl space-y-2.5">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-bold uppercase tracking-wider text-emerald-200">
             <img src="/official_logo.png" alt="Official Seal" className="w-5 h-5 rounded-full object-contain shrink-0" />
             <span>{t('legPageBadge', currentLang, translations)}</span>
           </div>
-          <h1 className="text-3xl sm:text-5xl font-extrabold font-['Manrope']">
+          <h1 className="text-2xl sm:text-4xl font-extrabold font-['Manrope']">
             {t('legPageTitle', currentLang, translations)}
           </h1>
           <p className="text-stone-300 text-sm sm:text-base leading-relaxed font-light">
@@ -81,7 +81,7 @@ export const LegislativePage: React.FC<Props> = ({
       </div>
 
       {/* Search & Filter Bar */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-200 grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
         <div className="relative">
           <Search className={`w-4 h-4 text-stone-400 absolute top-3.5 ${isRtl ? 'right-3.5' : 'left-3.5'}`} />
           <input
@@ -123,7 +123,7 @@ export const LegislativePage: React.FC<Props> = ({
       {/* Legislative Cards with Stages Progression */}
       <div className="space-y-6">
         {filteredRecords.length === 0 ? (
-          <div className="py-16 text-center text-stone-500 bg-white rounded-2xl border border-stone-200 space-y-2">
+          <div className="py-10 sm:py-12 text-center text-stone-500 bg-white rounded-2xl border border-stone-200 space-y-2">
             <Landmark className="w-10 h-10 text-stone-300 mx-auto" />
             <p className="text-lg font-semibold text-[#103C2E]">{t('noLegFound', currentLang, translations)}</p>
             <p className="text-xs text-stone-500">{t('noProjectsFoundSub', currentLang, translations)}</p>
@@ -132,7 +132,7 @@ export const LegislativePage: React.FC<Props> = ({
           filteredRecords.map((record) => (
             <div 
               key={record.id} 
-              className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-stone-200 hover:border-[#C6A15B]/60 transition-all duration-300 space-y-5"
+              className="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-stone-200 hover:border-[#C6A15B]/60 transition-all duration-300 space-y-4"
             >
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-stone-100 pb-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">

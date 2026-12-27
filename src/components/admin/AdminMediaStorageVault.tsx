@@ -948,11 +948,11 @@ export const AdminMediaStorageVault: React.FC<Props> = ({
 
       {/* Stored Files View (Grid or High-Density Table) */}
       {loading ? (
-        <div className="py-12 text-center text-xs text-stone-500">
+        <div className="py-8 text-center text-xs text-stone-500">
           Loading stored assets from Supabase Storage &amp; PostgreSQL vault...
         </div>
       ) : filteredFiles.length === 0 ? (
-        <div className="py-12 text-center bg-stone-50 rounded-xl border border-dashed border-stone-300 space-y-2">
+        <div className="py-8 text-center bg-stone-50 rounded-xl border border-dashed border-stone-300 space-y-2 px-4">
           <HardDrive className="w-8 h-8 text-stone-400 mx-auto" />
           <p className="text-xs font-semibold text-stone-600">
             No matching files found in this folder or filter.

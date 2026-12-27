@@ -620,7 +620,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
   };
 
   return (
-    <div className={`${embedded ? 'py-8 sm:py-12' : 'min-h-screen py-6 sm:py-10'} bg-[#FAF9F5] px-4 sm:px-8 ${verifiedAgentLink && !submittedSuccess ? 'pb-28' : ''}`}>
+    <div className={`${embedded ? 'py-5 sm:py-8' : 'min-h-screen py-5 sm:py-8'} bg-[#FAF9F5] px-4 sm:px-8 ${verifiedAgentLink && !submittedSuccess ? 'pb-24' : ''}`}>
       <div className={`${verifiedAgentLink ? 'max-w-5xl' : 'max-w-xl'} mx-auto space-y-6 transition-all`}>
         
         {/* Navigation Bar / Return */}
@@ -659,7 +659,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
         </div>
 
         {/* Main Content Box */}
-        <div className="bg-white rounded-3xl shadow-xl border border-stone-200 p-6 sm:p-8">
+        <div className="bg-white rounded-2xl shadow-lg border border-stone-200 p-4 sm:p-6">
           
           {/* STATE 1: PRIMARY SUBMISSION SAVED (FULL SUCCESS OR PARTIAL SECONDARY SYNC WARNING) */}
           {submittedSuccess ? (
@@ -1360,7 +1360,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 {agentTab === 'dashboard' && (
                   <div className="space-y-6 text-xs">
                     {/* Distinguished Welcome Card */}
-                    <div className="bg-[#103C2E] text-white rounded-3xl p-6 sm:p-8 shadow-lg border border-[#C6A15B]/50 relative overflow-hidden">
+                    <div className="bg-[#103C2E] text-white rounded-2xl p-4 sm:p-6 shadow-md border border-[#C6A15B]/50 relative overflow-hidden">
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
                         <div className="space-y-2.5 max-w-2xl">
                           <div className="flex items-center gap-2 text-[#D4AF37] text-[11px] font-black uppercase tracking-widest">
@@ -1579,7 +1579,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 )}
 
                 {agentTab === 'profile' && (
-                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-5 text-xs shadow-sm">
+                  <div className="bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 space-y-4 text-xs shadow-sm">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-200 pb-4">
                       <div>
                         <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
@@ -1649,7 +1649,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 )}
 
                 {agentTab === 'assignment' && (
-                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-5 text-xs shadow-sm">
+                  <div className="bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 space-y-4 text-xs shadow-sm">
                     <div className="border-b border-stone-200 pb-4">
                       <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
                         POLLING UNIT JURISDICTION
@@ -1684,7 +1684,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 )}
 
                 {agentTab === 'documents' && (
-                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                  <div className="bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 space-y-4 text-xs shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-4">
                       <div>
                         <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
@@ -1703,7 +1703,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       </button>
                     </div>
                     {agentReports.filter(r => r.ec8aPhotoUrl).length === 0 ? (
-                      <div className="text-stone-500 py-12 text-center bg-stone-50 rounded-2xl border border-stone-200">
+                      <div className="text-stone-500 py-8 px-4 text-center bg-stone-50 rounded-2xl border border-stone-200">
                         No Form EC8A photographs uploaded yet. Open the <strong>EC8A Cam</strong> icon below to capture and submit your result sheet.
                       </div>
                     ) : (
@@ -1739,7 +1739,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 )}
 
                 {agentTab === 'incident' && (
-                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-5 text-xs shadow-sm">
+                  <div className="bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 space-y-4 text-xs shadow-sm">
                     <div className="border-b border-stone-200 pb-4">
                       <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
                         SITUATION ROOM ESCALATION
@@ -1842,7 +1842,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 )}
 
                 {agentTab === 'history' && (
-                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                  <div className="bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 space-y-4 text-xs shadow-sm">
                     <div className="border-b border-stone-200 pb-4">
                       <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
                         AUDIT TRAIL
@@ -1852,7 +1852,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       </h3>
                     </div>
                     {agentReports.length === 0 ? (
-                      <div className="text-stone-500 py-12 text-center bg-stone-50 rounded-2xl border border-stone-200">
+                      <div className="text-stone-500 py-8 px-4 text-center bg-stone-50 rounded-2xl border border-stone-200">
                         No submissions recorded yet.
                       </div>
                     ) : (
@@ -1890,7 +1890,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 )}
 
                 {agentTab === 'verification' && (
-                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                  <div className="bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 space-y-4 text-xs shadow-sm">
                     <div className="border-b border-stone-200 pb-4">
                       <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
                         SECURITY & ACCREDITATION CLEARANCE
@@ -1945,7 +1945,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 )}
 
                 {agentTab === 'notifications' && (
-                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                  <div className="bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 space-y-4 text-xs shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-4">
                       <div>
                         <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
@@ -2044,7 +2044,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 )}
 
                 {agentTab === 'support' && (
-                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                  <div className="bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 space-y-4 text-xs shadow-sm">
                     <div className="border-b border-stone-200 pb-4">
                       <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
                         HELP DESK
@@ -2077,7 +2077,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 )}
 
                 {agentTab === 'security' && (
-                  <div className="bg-white p-6 sm:p-8 rounded-3xl border border-stone-200 space-y-4 text-xs shadow-sm">
+                  <div className="bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 space-y-4 text-xs shadow-sm">
                     <div className="border-b border-stone-200 pb-4">
                       <span className="text-[10px] font-black uppercase tracking-widest text-[#C6A15B] block">
                         ACCOUNT PROTECTION

@@ -1214,8 +1214,9 @@ export const AdminDashboard: React.FC<Props> = ({
           </div>
         </aside>
 
-        {/* FULL SCREEN FLUID CONTENT CANVAS */}
-        <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 bg-[#FAF9F5]">
+        {/* RESPONSIVE CENTERED CONTENT CANVAS */}
+        <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-clip p-3 sm:p-5 lg:p-6 bg-[#FAF9F5]">
+          <div className="w-full max-w-[1440px] mx-auto min-w-0">
           {cmsError && (
             <div className="mb-6 bg-rose-50 border border-rose-200 text-rose-900 px-4 py-3 rounded-xl flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs font-bold">
@@ -1433,6 +1434,7 @@ export const AdminDashboard: React.FC<Props> = ({
               onClose={() => setSlipModalApp(null)}
             />
           )}
+          </div>
         </main>
       </div>
     </div>

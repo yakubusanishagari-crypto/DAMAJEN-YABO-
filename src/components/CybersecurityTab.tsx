@@ -14,6 +14,7 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  Mail,
   MonitorSmartphone,
   RefreshCw,
   Send,
@@ -22,8 +23,7 @@ import {
   ShieldCheck,
   Smartphone,
   Unlock,
-  UserX,
-  Webhook
+  UserX
 } from 'lucide-react';
 import {
   adminFetch,
@@ -31,8 +31,8 @@ import {
   setInMemoryAuthToken
 } from '../utils/adminAuth';
 import {
-  NotificationChannelToggles,
-  NotificationConfigResponse,
+  EmailNotificationConfigResponse,
+  EmailNotificationToggles,
   SecurityOverviewPayload,
   TotpSetupResponse,
   TotpStatusResponse,
@@ -98,19 +98,19 @@ export const CybersecurityTab: React.FC<Props> = ({
   const [copiedTotpKey, setCopiedTotpKey] = useState(false);
   const [totpFeedback, setTotpFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Real-Time Webhook & SMS Notification state (Chief Admin only)
-  const [notifConfig, setNotifConfig] = useState<NotificationConfigResponse | null>(null);
-  const [notifWebhookUrl, setNotifWebhookUrl] = useState('');
-  const [notifWebhookSecret, setNotifWebhookSecret] = useState('');
-  const [notifClearSecret, setNotifClearSecret] = useState(false);
-  const [notifToggles, setNotifToggles] = useState<NotificationChannelToggles>({
-    webhookEnabled: true,
-    smsEnabled: true,
-    notifyOnEc8aReview: true,
-    notifyOnEmpowermentOffer: true,
-    notifyOnBackupIntegrityAlert: true,
+  // Email-Only Notification state (Chief Admin only)
+  const [notifConfig, setNotifConfig] = useState<EmailNotificationConfigResponse | null>(null);
+  const [notifRecipientsText, setNotifRecipientsText] = useState('');
+  const [notifToggles, setNotifToggles] = useState<EmailNotificationToggles>({
+    emailEnabled: true,
+    notifyOnAgentEvents: true,
+    notifyOnElectionReports: true,
+    notifyOnContactForms: true,
+    notifyOnApplicationsAndPetitions: true,
+    notifyOnTownHall: true,
+    notifyOnSecurityAlerts: true,
   });
-  const [notifTestPhone, setNotifTestPhone] = useState('');
+  const [notifTestEmail, setNotifTestEmail] = useState('');
   const [notifSaving, setNotifSaving] = useState(false);
   const [notifTesting, setNotifTesting] = useState(false);
   const [notifFeedback, setNotifFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -127,7 +127,7 @@ export const CybersecurityTab: React.FC<Props> = ({
       if (totp) setTotpStatus(totp);
       if (notif) {
         setNotifConfig(notif);
-        setNotifWebhookUrl(notif.webhookUrl || '');
+        setNotifRecipientsText((notif.recipientEmails || []).join(', '));
         setNotifToggles(notif.toggles);
       }
       setActionError(null);
@@ -206,19 +206,15 @@ export const CybersecurityTab: React.FC<Props> = ({
     setNotifFeedback(null);
     try {
       const updated = await saveNotificationConfig({
-        webhookUrl: notifWebhookUrl.trim(),
-        ...(notifWebhookSecret.trim() ? { webhookSecret: notifWebhookSecret.trim() } : {}),
-        ...(notifClearSecret ? { clearWebhookSecret: true } : {}),
+        recipientEmails: notifRecipientsText,
         toggles: notifToggles,
       });
       setNotifConfig(updated);
-      setNotifWebhookUrl(updated.webhookUrl || '');
-      setNotifWebhookSecret('');
-      setNotifClearSecret(false);
+      setNotifRecipientsText((updated.recipientEmails || []).join(', '));
       setNotifToggles(updated.toggles);
-      setNotifFeedback({ type: 'ok', text: 'Notification channels and event triggers saved securely.' });
+      setNotifFeedback({ type: 'ok', text: 'Email notification recipients and event preferences saved.' });
     } catch (err: any) {
-      setNotifFeedback({ type: 'err', text: err?.message || 'Unable to save notification settings.' });
+      setNotifFeedback({ type: 'err', text: err?.message || 'Unable to save email notification settings.' });
     } finally {
       setNotifSaving(false);
     }
@@ -228,24 +224,26 @@ export const CybersecurityTab: React.FC<Props> = ({
     setNotifTesting(true);
     setNotifFeedback(null);
     try {
-      const res = await sendTestNotification(notifTestPhone.trim() || undefined);
+      const res = await sendTestNotification(notifTestEmail.trim() || undefined);
       setNotifConfig(res.config);
-      const sentCount = res.results.filter(r => r.status === 'SENT').length;
-      const skippedCount = res.results.filter(r => r.status === 'SKIPPED_UNCONFIGURED').length;
-      const failedCount = res.results.filter(r => r.status === 'FAILED' || r.status === 'BLOCKED_SSRF').length;
-      if (failedCount > 0) {
+      const result = res.results[0];
+      if (!result) {
+        setNotifFeedback({ type: 'err', text: 'No delivery result returned.' });
+      } else if (result.status === 'SENT') {
+        setNotifFeedback({ type: 'ok', text: `Test email sent to ${result.recipient}.` });
+      } else if (result.status === 'SKIPPED_UNCONFIGURED') {
         setNotifFeedback({
           type: 'err',
-          text: `Test finished: ${sentCount} sent, ${failedCount} failed/blocked, ${skippedCount} unconfigured.`
+          text: result.error || 'Email provider is not yet configured in server environment variables.'
         });
       } else {
         setNotifFeedback({
-          type: 'ok',
-          text: `Test finished: ${sentCount} sent, ${skippedCount} skipped (unconfigured provider).`
+          type: 'err',
+          text: result.error || `Test email ended with status ${result.status}.`
         });
       }
     } catch (err: any) {
-      setNotifFeedback({ type: 'err', text: err?.message || 'Failed to dispatch test notification.' });
+      setNotifFeedback({ type: 'err', text: err?.message || 'Failed to send test email.' });
     } finally {
       setNotifTesting(false);
     }
@@ -1130,41 +1128,43 @@ export const CybersecurityTab: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Real-Time Webhook & SMS Notifications Panel */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-stone-200 p-6 space-y-4">
+        {/* Email-Only Notifications Panel */}
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-stone-200 p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 pb-3">
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 min-w-0">
               <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-[#C6A15B]" />
+                <Bell className="w-4 h-4 text-[#C6A15B] shrink-0" />
                 <h4 className="font-['Manrope'] font-bold text-base text-[#103C2E]">
-                  Real-Time Webhook &amp; SMS Notifications
+                  Email Notifications (Email-Only)
                 </h4>
               </div>
               <p className="text-xs text-stone-500">
-                Dispatches signed HTTPS webhooks and Termii/Twilio SMS alerts for EC8A reviews, empowerment offers, and backup integrity alerts.
+                All portal alerts are delivered exclusively via branded HTML and plain-text emails. SMS, webhook, and push channels are disabled.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-              <span
-                className={`px-2 py-1 rounded-lg border ${
-                  notifConfig?.webhookConfigured
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : 'bg-stone-100 text-stone-600 border-stone-200'
-                }`}
-              >
-                Webhook: {notifConfig?.webhookConfigured ? 'Ready' : 'Not set'}
-              </span>
-              <span
-                className={`px-2 py-1 rounded-lg border ${
-                  notifConfig?.smsConfigured
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : 'bg-amber-50 text-amber-800 border-amber-200'
-                }`}
-              >
-                SMS: {notifConfig?.smsConfigured ? notifConfig.smsProvider.toUpperCase() : 'Env not set'}
-              </span>
-            </div>
+            <span
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 ${
+                notifConfig?.emailConfigured
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              {notifConfig?.emailConfigured
+                ? `Provider: ${notifConfig.emailProvider.toUpperCase()}`
+                : 'Provider Not Configured'}
+            </span>
           </div>
+
+          {notifConfig && !notifConfig.emailConfigured && notifConfig.missingEnvVars.length > 0 && (
+            <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-1">
+              <div className="font-bold">Server email credentials required to send live emails</div>
+              <p className="text-[11px] leading-relaxed">
+                Set these server-side environment variables:{' '}
+                <span className="font-mono font-semibold">{notifConfig.missingEnvVars.join(', ')}</span>.
+                No email credentials are ever stored in or exposed to the browser.
+              </p>
+            </div>
+          )}
 
           {notifFeedback && (
             <div
@@ -1184,77 +1184,50 @@ export const CybersecurityTab: React.FC<Props> = ({
           )}
 
           <form onSubmit={handleSaveNotifications} className="space-y-4 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="notif-webhook-url" className="text-[11px] font-bold text-stone-600 flex items-center gap-1 mb-1">
-                  <Webhook className="w-3.5 h-3.5 text-[#103C2E]" />
-                  <span>HTTPS Webhook URL</span>
-                </label>
-                <input
-                  id="notif-webhook-url"
-                  type="text"
-                  placeholder="https://hooks.example.org/danmaje"
-                  value={notifWebhookUrl}
-                  onChange={e => setNotifWebhookUrl(e.target.value)}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="notif-webhook-secret" className="text-[11px] font-bold text-stone-600">
-                    HMAC Signing Secret
-                  </label>
-                  {notifConfig?.hasWebhookSecret && (
-                    <span className="text-[10px] font-mono text-stone-500">
-                      {notifConfig.webhookSecretMasked}
-                    </span>
-                  )}
-                </div>
-                <input
-                  id="notif-webhook-secret"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder={notifConfig?.hasWebhookSecret ? 'Leave blank to keep current secret' : 'Optional signing secret'}
-                  value={notifWebhookSecret}
-                  onChange={e => setNotifWebhookSecret(e.target.value)}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs"
-                />
-                {notifConfig?.hasWebhookSecret && (
-                  <label className="inline-flex items-center gap-1.5 mt-1 text-[11px] text-stone-500 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={notifClearSecret}
-                      onChange={e => setNotifClearSecret(e.target.checked)}
-                      className="w-3.5 h-3.5 rounded border-stone-300"
-                    />
-                    <span>Clear stored webhook secret on save</span>
-                  </label>
-                )}
-              </div>
+            <div>
+              <label htmlFor="notif-email-recipients" className="text-[11px] font-bold text-stone-600 flex items-center gap-1.5 mb-1">
+                <Mail className="w-3.5 h-3.5 text-[#103C2E]" />
+                <span>Admin Recipient Email Addresses (comma-separated)</span>
+              </label>
+              <input
+                id="notif-email-recipients"
+                type="text"
+                placeholder="admin@example.org, coordinator@example.org"
+                value={notifRecipientsText}
+                onChange={e => setNotifRecipientsText(e.target.value)}
+                className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs"
+              />
+              {notifConfig && notifConfig.envRecipientEmails.length > 0 && (
+                <p className="text-[11px] text-stone-500 mt-1">
+                  Environment default recipients:{' '}
+                  <span className="font-mono text-stone-700">{notifConfig.envRecipientEmails.join(', ')}</span>
+                </p>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {(
                 [
-                  ['webhookEnabled', 'Webhook channel'],
-                  ['smsEnabled', 'SMS channel'],
-                  ['notifyOnEc8aReview', 'EC8A & report reviews'],
-                  ['notifyOnEmpowermentOffer', 'Empowerment offers'],
-                  ['notifyOnBackupIntegrityAlert', 'Backup integrity alerts'],
+                  ['emailEnabled', 'Email channel active'],
+                  ['notifyOnAgentEvents', 'Agent registrations & reviews'],
+                  ['notifyOnElectionReports', 'Reports & Form EC8A reviews'],
+                  ['notifyOnContactForms', 'Contact form submissions'],
+                  ['notifyOnApplicationsAndPetitions', 'Applications & petitions'],
+                  ['notifyOnTownHall', 'Town Hall submissions'],
+                  ['notifyOnSecurityAlerts', 'Security & backup alerts'],
                 ] as const
               ).map(([key, label]) => (
                 <label
                   key={key}
-                  className="flex items-center gap-2 px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl cursor-pointer select-none"
+                  className="flex items-center gap-2 px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl cursor-pointer select-none min-w-0"
                 >
                   <input
                     type="checkbox"
                     checked={Boolean(notifToggles[key])}
                     onChange={e => setNotifToggles(prev => ({ ...prev, [key]: e.target.checked }))}
-                    className="w-4 h-4 rounded border-stone-300 text-[#103C2E] focus:ring-[#103C2E]"
+                    className="w-4 h-4 rounded border-stone-300 text-[#103C2E] focus:ring-[#103C2E] shrink-0"
                   />
-                  <span className="font-semibold text-stone-700">{label}</span>
+                  <span className="font-semibold text-stone-700 leading-snug">{label}</span>
                 </label>
               ))}
             </div>
@@ -1266,39 +1239,39 @@ export const CybersecurityTab: React.FC<Props> = ({
                 className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-4 py-2.5 rounded-xl font-bold text-xs cursor-pointer transition inline-flex items-center justify-center gap-1.5"
               >
                 {notifSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{notifSaving ? 'Saving...' : 'Save Notification Settings'}</span>
+                <span>{notifSaving ? 'Saving...' : 'Save Email Settings'}</span>
               </button>
 
-              <div className="flex flex-1 gap-2">
+              <div className="flex flex-1 flex-col xs:flex-row gap-2 min-w-0">
                 <input
-                  type="tel"
-                  placeholder="Optional test SMS (+234...)"
-                  value={notifTestPhone}
-                  onChange={e => setNotifTestPhone(e.target.value)}
+                  type="email"
+                  placeholder="Optional test email recipient"
+                  value={notifTestEmail}
+                  onChange={e => setNotifTestEmail(e.target.value)}
                   className="flex-1 min-w-0 px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-mono"
                 />
                 <button
                   type="button"
                   disabled={notifTesting}
                   onClick={() => void handleSendTestNotification()}
-                  className="bg-stone-100 hover:bg-stone-200 disabled:opacity-60 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl font-bold text-xs cursor-pointer transition inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="bg-stone-100 hover:bg-stone-200 disabled:opacity-60 text-[#103C2E] border border-stone-300 px-3.5 py-2 rounded-xl font-bold text-xs cursor-pointer transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   {notifTesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 text-[#C6A15B]" />}
-                  <span>{notifTesting ? 'Testing...' : 'Send Test'}</span>
+                  <span>{notifTesting ? 'Sending...' : 'Send Test Email'}</span>
                 </button>
               </div>
             </div>
           </form>
 
-          {/* Compact Recent Delivery Log */}
+          {/* Compact Recent Email Delivery Log */}
           <div className="border-t border-stone-100 pt-3 space-y-2">
             <div className="flex items-center justify-between text-[11px] font-bold text-stone-500 uppercase">
-              <span>Recent Delivery Log</span>
+              <span>Recent Email Delivery Log</span>
               <span className="font-mono">{notifConfig?.recentDeliveries.length ?? 0} shown</span>
             </div>
             {!notifConfig || notifConfig.recentDeliveries.length === 0 ? (
               <div className="py-4 text-center text-xs text-stone-500 border border-dashed border-stone-200 rounded-xl">
-                No webhook or SMS deliveries recorded yet.
+                No email deliveries recorded yet.
               </div>
             ) : (
               <div className="overflow-x-auto max-h-48 overflow-y-auto border border-stone-200 rounded-xl">
@@ -1306,10 +1279,10 @@ export const CybersecurityTab: React.FC<Props> = ({
                   <thead className="bg-stone-50 sticky top-0">
                     <tr className="border-b border-stone-200 text-stone-500 font-bold uppercase">
                       <th className="py-2 px-2.5">Time</th>
-                      <th className="py-2 px-2">Channel</th>
                       <th className="py-2 px-2">Event</th>
+                      <th className="py-2 px-2">Recipient</th>
                       <th className="py-2 px-2">Status</th>
-                      <th className="py-2 px-2.5">Summary</th>
+                      <th className="py-2 px-2.5">Details</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
@@ -1318,18 +1291,18 @@ export const CybersecurityTab: React.FC<Props> = ({
                         <td className="py-2 px-2.5 font-mono text-stone-500 tabular-nums whitespace-nowrap">
                           {entry.createdAt.replace('T', ' ').slice(5, 19)}
                         </td>
-                        <td className="py-2 px-2 font-bold text-stone-700 whitespace-nowrap">
-                          {entry.channel}
-                        </td>
                         <td className="py-2 px-2 font-mono text-[#103C2E] whitespace-nowrap">
                           {entry.event}
+                        </td>
+                        <td className="py-2 px-2 text-stone-600 max-w-[160px] truncate" title={entry.recipient}>
+                          {entry.recipient}
                         </td>
                         <td className="py-2 px-2 whitespace-nowrap">
                           <span
                             className={`font-bold ${
                               entry.status === 'SENT'
                                 ? 'text-emerald-700'
-                                : entry.status === 'SKIPPED_UNCONFIGURED'
+                                : entry.status === 'SKIPPED_UNCONFIGURED' || entry.status === 'DEDUPLICATED'
                                 ? 'text-amber-700'
                                 : 'text-rose-700'
                             }`}
@@ -1337,8 +1310,8 @@ export const CybersecurityTab: React.FC<Props> = ({
                             {entry.status}
                           </span>
                         </td>
-                        <td className="py-2 px-2.5 text-stone-600 max-w-[260px] truncate" title={entry.error || entry.summary}>
-                          {entry.error || entry.summary}
+                        <td className="py-2 px-2.5 text-stone-600 max-w-[240px] truncate" title={entry.error || entry.subject || entry.summary}>
+                          {entry.error || entry.subject || entry.summary}
                         </td>
                       </tr>
                     ))}

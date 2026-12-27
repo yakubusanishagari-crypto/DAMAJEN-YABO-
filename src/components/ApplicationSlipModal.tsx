@@ -347,9 +347,9 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
       </div>
 
       {/* Scrollable Slip Canvas */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 print:p-0 print:overflow-visible">
+      <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 print:p-0 print:overflow-visible">
         <div
-          className="max-w-5xl mx-auto w-full bg-white rounded-2xl shadow-sm border border-[#C6A15B]/60 p-6 sm:p-10 space-y-6 text-[#103C2E] print:rounded-none print:border-none print:shadow-none print:p-0"
+          className="max-w-4xl mx-auto w-full bg-white rounded-2xl shadow-sm border border-[#C6A15B]/60 p-4 sm:p-7 space-y-5 text-[#103C2E] print:rounded-none print:border-none print:shadow-none print:p-0"
           id="official-print-slip"
           ref={slipRef}
         >
@@ -553,7 +553,7 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
             </span>
             <ul className="list-disc list-inside space-y-1 text-[11px] font-light">
               <li>Keep this printed acknowledgment slip safe for official identification.</li>
-              <li>Verification desk officers will review submitted records and notify shortlisted beneficiaries via SMS and phone call.</li>
+              <li>Verification desk officers will review submitted records and notify shortlisted beneficiaries via email.</li>
               <li>When invited, bring this slip alongside your original NIN slip and Local Government Indigene Certificate.</li>
               <li>Track live updates at <strong>danmayeyabo.gov.ng</strong> using reference: <strong className="font-mono text-[#103C2E]">{application.referenceNumber}</strong>.</li>
             </ul>

@@ -139,8 +139,8 @@ export const DossierReviewModal: React.FC<Props> = ({
         </div>
 
         {/* Scrollable Main Content */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
-          <div className="max-w-5xl mx-auto w-full bg-white rounded-2xl border border-stone-200 shadow-sm p-6 sm:p-10 space-y-5 text-xs">
+        <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+          <div className="max-w-4xl mx-auto w-full bg-white rounded-2xl border border-stone-200 shadow-sm p-4 sm:p-6 space-y-5 text-xs">
             {/* Section 1: Contact Info */}
             <div className="space-y-2">
               <h4 className="font-black text-xs uppercase tracking-wider text-[#103C2E] flex items-center gap-1.5 border-b border-stone-200 pb-1">
@@ -427,8 +427,8 @@ export const DossierReviewModal: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
-            <div className="max-w-4xl mx-auto w-full bg-white p-6 sm:p-10 rounded-2xl border border-stone-200 shadow-sm text-center space-y-4">
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+            <div className="max-w-4xl mx-auto w-full bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 shadow-sm text-center space-y-4">
               {previewDocModal.dataUrl &&
               (previewDocModal.dataUrl.startsWith('data:image') ||
                 (previewDocModal.dataUrl.startsWith('/api/files/') &&
@@ -441,7 +441,7 @@ export const DossierReviewModal: React.FC<Props> = ({
                   fallbackText="Loading protected document image..."
                 />
               ) : (
-                <div className="space-y-3 py-12">
+                <div className="space-y-3 py-8">
                   <FileText className="w-16 h-16 mx-auto text-[#103C2E]" />
                   <p className="font-bold text-base text-[#103C2E]">{previewDocModal.name}</p>
                   <p className="text-xs text-stone-500">{previewDocModal.size || 'Verified Document'} • Uploaded {previewDocModal.uploadedAt || 'During Submission'}</p>

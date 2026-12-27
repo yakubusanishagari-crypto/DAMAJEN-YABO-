@@ -32,7 +32,7 @@ export const LegalPage: React.FC<Props> = ({ type, setCurrentTab, currentLang, t
   const isRtl = currentLang === 'ar';
 
   return (
-    <div className={`max-w-4xl mx-auto px-4 sm:px-8 py-12 space-y-8 animate-fadeIn ${isRtl ? 'rtl text-right' : ''}`}>
+    <div className={`portal-narrow-page space-y-5 animate-fadeIn ${isRtl ? 'rtl text-right' : ''}`}>
       {/* Back button */}
       <button
         onClick={() => {
@@ -46,26 +46,26 @@ export const LegalPage: React.FC<Props> = ({ type, setCurrentTab, currentLang, t
       </button>
 
       {/* Main Container */}
-      <div className="bg-white rounded-3xl shadow-sm border border-stone-200 overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
         {/* Header Banner */}
-        <div className="bg-[#103C2E] text-white p-8 sm:p-10 relative overflow-hidden">
-          <div className="flex items-center gap-3 mb-3">
+        <div className="bg-[#103C2E] text-white p-5 sm:p-8 relative overflow-hidden">
+          <div className="flex items-center gap-3 mb-2.5">
             <img src="/official_logo.png" alt="Official Seal" className="w-9 h-9 rounded-full border border-[#D4AF37] object-contain bg-[#07241A] shadow-md shrink-0" />
             <span className="text-xs font-bold uppercase tracking-widest text-[#D4AF37]">
               {t('legalOfficeCharter', currentLang, translations)}
             </span>
           </div>
 
-          <h1 className="text-2xl sm:text-4xl font-extrabold font-['Manrope'] text-white">
+          <h1 className="text-xl sm:text-3xl font-extrabold font-['Manrope'] text-white">
             {currentTitle}
           </h1>
-          <p className="text-xs sm:text-sm text-stone-300 mt-2">
+          <p className="text-xs sm:text-sm text-stone-300 mt-1.5">
             {t('legalOfficeSub', currentLang, translations)}
           </p>
         </div>
 
         {/* Content Body */}
-        <div className="p-8 sm:p-12 space-y-8 text-stone-800 text-sm sm:text-base leading-relaxed">
+        <div className="p-5 sm:p-8 space-y-6 text-stone-800 text-sm sm:text-base leading-relaxed">
           {type === 'privacy' && (
             <>
               <div className="bg-emerald-50 border border-emerald-200 p-4 rounded-xl text-xs sm:text-sm text-[#103C2E] space-y-1">

@@ -341,7 +341,7 @@ export default function App() {
           />
         )}
         {currentTab === 'gis-map' && (
-          <Suspense fallback={<div className="py-20 text-center text-sm text-stone-500">Loading Constituency GIS Map...</div>}>
+          <Suspense fallback={<div className="py-12 text-center text-sm text-stone-500">Loading Constituency GIS Map...</div>}>
             <ConstituencyGISMap projects={projects} currentLang={currentLang} />
           </Suspense>
         )}
@@ -352,12 +352,12 @@ export default function App() {
           <PetitionTrackerWidget currentLang={currentLang} />
         )}
         {currentTab === 'gazette' && (
-          <Suspense fallback={<div className="py-20 text-center text-sm text-stone-500">Loading Gazette Exporter...</div>}>
+          <Suspense fallback={<div className="py-12 text-center text-sm text-stone-500">Loading Gazette Exporter...</div>}>
             <ParliamentaryGazetteExporter legislative={legislative} projects={projects} programs={programs} currentLang={currentLang} />
           </Suspense>
         )}
         {(currentTab === 'agent-portal' || currentTab === 'agent-register') && (
-          <Suspense fallback={<div className="py-20 text-center text-sm font-semibold text-[#103C2E]">Loading Election Agent Portal...</div>}>
+          <Suspense fallback={<div className="py-12 text-center text-sm font-semibold text-[#103C2E]">Loading Election Agent Portal...</div>}>
             <AgentElectionPortal
               embedded
               initialMode={currentTab === 'agent-register' ? 'register' : isInitialRecoveryRoute ? 'recovery' : 'login'}

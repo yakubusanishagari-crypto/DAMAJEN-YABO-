@@ -64,10 +64,10 @@ export const AgentQrVerificationModal: React.FC<Props> = ({ agentId, token, onCl
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
-        <div className="max-w-2xl mx-auto w-full bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-[#C6A15B]/60 space-y-6">
+      <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+        <div className="max-w-2xl mx-auto w-full bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-[#C6A15B]/60 space-y-5">
           {loading ? (
-            <div className="py-16 text-center space-y-3">
+            <div className="py-10 text-center space-y-3">
               <RefreshCw className="w-8 h-8 text-[#103C2E] animate-spin mx-auto" />
               <p className="text-xs sm:text-sm font-semibold text-stone-600">
                 Verifying cryptographic QR signature against Central Registry...

@@ -139,27 +139,28 @@ export const ParliamentaryGazetteExporter: React.FC<Props> = ({ legislative, pro
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-8 py-10 space-y-8 animate-fadeIn">
+    <div className="portal-narrow-page space-y-6 animate-fadeIn">
       {/* Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-8 sm:p-12 shadow-2xl space-y-4 border border-emerald-500/30 text-center relative overflow-hidden">
-        <span className="inline-block text-xs font-extrabold uppercase tracking-widest text-emerald-200 bg-emerald-900/60 px-4 py-1.5 rounded-full border border-emerald-500/40">
-          Official Parliamentary Gazette & Hansard
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-6 sm:p-8 shadow-lg space-y-3 border border-emerald-500/30 text-center relative overflow-hidden">
+        <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-md border border-emerald-500/40">
+          Official Parliamentary Gazette &amp; Hansard
         </span>
-        <h1 className="text-3xl sm:text-5xl font-extrabold font-['Manrope'] text-white">
-          PARLIAMENTARY SCORECARD & GAZETTE EXPORTER
+        <h1 className="text-xl sm:text-3xl font-extrabold font-['Manrope'] text-white leading-tight">
+          Parliamentary Scorecard &amp; Gazette Exporter
         </h1>
-        <p className="text-stone-300 text-sm sm:text-base max-w-xl mx-auto leading-relaxed font-light">
+        <p className="text-stone-200 text-xs sm:text-sm max-w-xl mx-auto leading-relaxed">
           Generate, preview, and print the certified true copy of the official legislative scorecard and constituency project gazette for Hon. Umar Yusuf (Danmaje Yabo).
         </p>
 
-        <div className="pt-4 flex justify-center">
+        <div className="pt-2 flex justify-center">
           <button
+            type="button"
             onClick={handleGenerateGazette}
             disabled={exporting}
-            className="bg-white hover:bg-emerald-50 text-[#09291F] px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-wider shadow-xl transition cursor-pointer border border-emerald-400 flex items-center gap-2.5"
+            className="w-full sm:w-auto justify-center bg-white hover:bg-emerald-50 text-[#09291F] px-6 py-3 rounded-xl font-extrabold text-xs uppercase tracking-wider shadow-sm transition cursor-pointer border border-emerald-400 flex items-center gap-2 text-center"
           >
-            <Download className="w-4 h-4 text-[#103C2E]" />
-            <span>{exporting ? 'GENERATING GAZETTE...' : 'GENERATE & PRINT OFFICIAL GAZETTE PDF'}</span>
+            <Download className="w-4 h-4 text-[#103C2E] shrink-0" />
+            <span>{exporting ? 'Generating Gazette...' : 'Generate & Print Official Gazette PDF'}</span>
           </button>
         </div>
       </div>

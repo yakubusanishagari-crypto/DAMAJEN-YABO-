@@ -36,9 +36,9 @@ import {
   verifyActiveTotpForUser,
 } from './totp.ts';
 import {
-  dispatchNotificationEvent,
-  getPublicNotificationConfig,
-  updateNotificationConfig,
+  dispatchEmailNotification,
+  getPublicEmailNotificationConfig,
+  updateEmailNotificationConfig,
 } from './notifications.ts';
 import {
   analyticsTrackSchema,
@@ -668,17 +668,25 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
             `Verified ${report.totalChecked} snapshot(s): ${report.passedCount} passed, ${report.failedCount} failed.`
           );
           if (report.failedCount > 0) {
-            void dispatchNotificationEvent({
+            void dispatchEmailNotification({
               event: 'BACKUP_INTEGRITY_FAILED',
+              subject: `[Security Alert] Backup Integrity Check Failed (${report.failedCount})`,
+              heading: 'Scheduled Backup Integrity Alert',
+              intro: `The automated backup integrity check detected ${report.failedCount} failed snapshot(s).`,
               summary: `Backup integrity check detected ${report.failedCount} failed snapshot(s)`,
-              payload: {
-                reportId: report.id,
-                checkedAt: report.checkedAt,
-                totalChecked: report.totalChecked,
-                passedCount: report.passedCount,
-                failedCount: report.failedCount,
-                failedIds: report.results.filter((r) => !r.ok).map((r) => r.id),
-              },
+              severity: 'danger',
+              dedupeKey: `backup-integrity:${report.id}`,
+              details: [
+                { label: 'Report ID', value: report.id },
+                { label: 'Checked At', value: report.checkedAt },
+                { label: 'Total Checked', value: String(report.totalChecked) },
+                { label: 'Passed', value: String(report.passedCount) },
+                { label: 'Failed', value: String(report.failedCount) },
+                {
+                  label: 'Failed Snapshot IDs',
+                  value: report.results.filter((r) => !r.ok).map((r) => r.id).join(', ') || 'See admin dashboard',
+                },
+              ],
             }).catch(() => undefined);
           }
         })
@@ -1240,16 +1248,30 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         'Chief Administrator disabled two-factor authentication.'
       );
       await authEngine.flushSupabaseSyncs().catch(() => undefined);
+      void dispatchEmailNotification({
+        event: 'SECURITY_ALERT',
+        subject: '[Security Alert] Chief Admin TOTP 2FA Disabled',
+        heading: 'Two-Factor Authentication Disabled',
+        intro: 'A Chief Administrator disabled TOTP two-factor authentication on the portal.',
+        summary: `TOTP 2FA disabled by ${req.adminUser!.email}`,
+        severity: 'warning',
+        recipientEmails: [req.adminUser!.email],
+        details: [
+          { label: 'Account', value: req.adminUser!.email },
+          { label: 'Role', value: req.adminUser!.role },
+          { label: 'IP Address', value: authEngine.getClientIp(req) },
+        ],
+      }).catch(() => undefined);
       return res.json({ enabled: false });
     }
   );
 
-  // 4D. Real-Time Webhook & SMS Notification Config & Test (Chief Admin only)
+  // 4D. Email-Only Notification Config & Test (Chief Admin only)
   app.get(
     '/api/admin/notifications/config',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     (_req, res) => {
-      return res.json(getPublicNotificationConfig());
+      return res.json(getPublicEmailNotificationConfig());
     }
   );
 
@@ -1258,28 +1280,24 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
       const body = (req.body || {}) as {
-        webhookUrl?: string;
-        webhookSecret?: string;
-        clearWebhookSecret?: boolean;
+        recipientEmails?: string[] | string;
         toggles?: Record<string, boolean>;
       };
-      const updated = await updateNotificationConfig({
-        webhookUrl: body.webhookUrl,
-        webhookSecret: body.webhookSecret,
-        clearWebhookSecret: Boolean(body.clearWebhookSecret),
+      const updated = await updateEmailNotificationConfig({
+        recipientEmails: body.recipientEmails,
         toggles: body.toggles,
         updatedBy: req.adminUser!.email,
       });
       if (!updated.ok) {
-        return res.status(400).json({ error: updated.error || 'Invalid notification configuration.' });
+        return res.status(400).json({ error: updated.error || 'Invalid email notification configuration.' });
       }
       authEngine.logEvent(
         req.adminUser!.email,
         req.adminUser!.role,
-        'Notification Settings Updated',
+        'Email Notification Settings Updated',
         'SUCCESS',
         authEngine.getClientIp(req),
-        'Updated webhook/SMS real-time notification settings.'
+        'Updated email-only notification recipients and event toggles.'
       );
       await authEngine.flushSupabaseSyncs().catch(() => undefined);
       return res.json(updated.config);
@@ -1290,22 +1308,26 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/admin/notifications/test',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
-      const testPhone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : undefined;
-      const results = await dispatchNotificationEvent({
-        event: 'TEST_PING',
-        summary: `Manual test notification triggered by ${req.adminUser!.email}`,
-        recipientPhone: testPhone,
-        smsMessage: testPhone ? 'Danmaje Yabo Portal: Test SMS notification verified successfully.' : undefined,
-        payload: {
-          triggeredBy: req.adminUser!.email,
-          message: 'Test webhook delivery from Danmaje Yabo Election & Constituency Portal.',
-          sentAt: new Date().toISOString(),
-        },
+      const testEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+      const result = await dispatchEmailNotification({
+        event: 'TEST_EMAIL',
+        subject: 'Danmaje Yabo Portal — Test Email Notification',
+        heading: 'Email Notification Test Successful',
+        intro: 'This confirms the portal email-only notification system can reach your inbox.',
+        summary: `Manual test email triggered by ${req.adminUser!.email}`,
+        severity: 'success',
+        recipientEmails: testEmail ? [testEmail] : undefined,
+        includeAdmins: !testEmail,
+        details: [
+          { label: 'Triggered By', value: req.adminUser!.email },
+          { label: 'Target', value: testEmail || 'Configured admin recipient list' },
+          { label: 'Sent At', value: new Date().toISOString() },
+        ],
         forceTest: true,
       });
       return res.json({
-        results,
-        config: getPublicNotificationConfig(),
+        results: [result],
+        config: getPublicEmailNotificationConfig(),
       });
     }
   );
@@ -1608,6 +1630,19 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       const result = authEngine.setEmergencyLockdown(req.adminSession!, enabled, ip);
       await authEngine.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
+      void dispatchEmailNotification({
+        event: 'SECURITY_ALERT',
+        subject: `[Security Alert] Emergency Lockdown ${enabled ? 'ENABLED' : 'DISABLED'}`,
+        heading: `Emergency Lockdown ${enabled ? 'Activated' : 'Lifted'}`,
+        intro: `Portal public write lockdown was ${enabled ? 'enabled' : 'disabled'} by an administrator.`,
+        summary: `Emergency lockdown ${enabled ? 'enabled' : 'disabled'} by ${req.adminSession!.email}`,
+        severity: enabled ? 'danger' : 'info',
+        details: [
+          { label: 'Changed By', value: req.adminSession!.email },
+          { label: 'Lockdown Status', value: enabled ? 'ACTIVE (Public writes blocked)' : 'INACTIVE' },
+          { label: 'IP Address', value: ip },
+        ],
+      }).catch(() => undefined);
       res.json({ success: true, ...result });
     }
   );
@@ -1624,6 +1659,20 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       }
       await authEngine.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
+      void dispatchEmailNotification({
+        event: 'SECURITY_ALERT',
+        subject: `[Security Alert] IP Address Blocked: ${String(ip || '').trim()}`,
+        heading: 'IP Address Added to Firewall Blocklist',
+        intro: 'A Chief Administrator blocked an IP address from accessing the portal.',
+        summary: `Blocked IP ${String(ip || '').trim()} (${String(reason || 'Manual block')})`,
+        severity: 'warning',
+        details: [
+          { label: 'Blocked IP', value: String(ip || '').trim() },
+          { label: 'Reason', value: String(reason || 'Manual security block').trim() },
+          { label: 'Blocked By', value: req.adminSession!.email },
+          { label: 'Actor IP', value: actorIp },
+        ],
+      }).catch(() => undefined);
       return res.status(201).json({ success: true, blockedIps: result.blockedIps });
     }
   );
@@ -2339,6 +2388,23 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       await syncContactToSupabase(item);
       store.contacts.unshift(item);
       await persistAppStoreAsync();
+      void dispatchEmailNotification({
+        event: 'CONTACT_SUBMITTED',
+        subject: `New Contact Enquiry: ${item.name}`,
+        heading: 'New Contact Form Submission',
+        intro: `A new enquiry was submitted through the portal contact form by ${item.name}.`,
+        summary: `Contact enquiry from ${item.name} (${item.email || 'no email'})`,
+        severity: 'info',
+        dedupeKey: `contact:${item.id}`,
+        details: [
+          { label: 'Reference ID', value: item.id },
+          { label: 'Sender Name', value: item.name },
+          { label: 'Email', value: item.email || '' },
+          { label: 'Phone', value: item.phone || '' },
+          { label: 'Message', value: String(item.message || '').slice(0, 800) },
+          { label: 'Date', value: item.date },
+        ],
+      }).catch(() => undefined);
       return res.status(201).json(item);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Failed to submit enquiry to database.' });
@@ -2519,6 +2585,26 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       await syncApplicationToSupabase(appItem);
       store.applications.unshift(appItem);
       await persistAppStoreAsync();
+      void dispatchEmailNotification({
+        event: 'APPLICATION_SUBMITTED',
+        subject: `New Empowerment Application: ${appItem.referenceNumber}`,
+        heading: 'New Empowerment Application Received',
+        intro: `${appItem.applicantName} submitted an application for ${appItem.programTitle}.`,
+        summary: `Application ${appItem.referenceNumber} submitted by ${appItem.applicantName}`,
+        severity: 'info',
+        dedupeKey: `application:${appItem.id}`,
+        recipientEmails: appItem.email ? [appItem.email] : undefined,
+        details: [
+          { label: 'Reference Number', value: appItem.referenceNumber },
+          { label: 'Program', value: appItem.programTitle },
+          { label: 'Applicant', value: appItem.applicantName },
+          { label: 'Email', value: appItem.email || '' },
+          { label: 'Phone', value: appItem.phone || '' },
+          { label: 'LGA / Ward', value: [appItem.lga, appItem.wardOrTown].filter(Boolean).join(' · ') },
+          { label: 'Status', value: appItem.status },
+          { label: 'Date', value: appItem.date },
+        ],
+      }).catch(() => undefined);
       return res.status(201).json(appItem);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Failed to save application to database.' });
@@ -2610,25 +2696,28 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           ['APPROVED', 'WAITLISTED', 'REJECTED'].includes(updated.status)
         ) {
           const isApproved = updated.status === 'APPROVED';
-          void dispatchNotificationEvent({
+          void dispatchEmailNotification({
             event: isApproved ? 'EMPOWERMENT_OFFER_APPROVED' : 'EMPOWERMENT_STATUS_UPDATED',
+            subject: `Empowerment Application ${updated.status}: ${updated.referenceNumber || updated.id}`,
+            heading: isApproved
+              ? 'Empowerment Application Approved'
+              : `Empowerment Application Status: ${updated.status}`,
+            intro: isApproved
+              ? `Application ${updated.referenceNumber || updated.id} by ${updated.applicantName} for ${updated.programTitle} has been approved.`
+              : `Application ${updated.referenceNumber || updated.id} by ${updated.applicantName} moved from ${prevStatus} to ${updated.status}.`,
             summary: `Empowerment application ${updated.referenceNumber || updated.id} updated to ${updated.status}`,
-            recipientPhone: updated.phone,
-            smsMessage: isApproved
-              ? `Congratulations ${updated.applicantName}! Your ${updated.programTitle} application (${updated.referenceNumber}) is APPROVED. Check danmayeyabo.gov.ng for your offer letter.`
-              : `Danmaje Yabo Portal: Your application (${updated.referenceNumber}) status is now ${updated.status}.`,
-            payload: {
-              applicationId: updated.id,
-              referenceNumber: updated.referenceNumber,
-              applicantName: updated.applicantName,
-              programTitle: updated.programTitle,
-              previousStatus: prevStatus,
-              status: updated.status,
-              awardGrantPackage: updated.awardGrantPackage || null,
-              wardOrTown: updated.wardOrTown,
-              lga: updated.lga,
-              updatedAt: new Date().toISOString(),
-            },
+            severity: isApproved ? 'success' : updated.status === 'REJECTED' ? 'warning' : 'info',
+            dedupeKey: `application-status:${updated.id}:${updated.status}`,
+            recipientEmails: updated.email ? [updated.email] : undefined,
+            details: [
+              { label: 'Reference Number', value: updated.referenceNumber || updated.id },
+              { label: 'Applicant', value: updated.applicantName },
+              { label: 'Program', value: updated.programTitle },
+              { label: 'Previous Status', value: prevStatus },
+              { label: 'New Status', value: updated.status },
+              { label: 'Grant Package', value: updated.awardGrantPackage || '' },
+              { label: 'Ward / LGA', value: [updated.wardOrTown, updated.lga].filter(Boolean).join(' · ') },
+            ],
           }).catch(() => undefined);
         }
 
@@ -2751,6 +2840,27 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       await syncPetitionToSupabase(item);
       store.petitions.unshift(item);
       await persistAppStoreAsync();
+      void dispatchEmailNotification({
+        event: 'PETITION_SUBMITTED',
+        subject: `New Constituency Petition: ${item.referenceNumber}`,
+        heading: 'New Petition / Enquiry Submitted',
+        intro: `${item.applicantName} submitted a constituency petition: ${item.programTitle}.`,
+        summary: `Petition ${item.referenceNumber} submitted by ${item.applicantName}`,
+        severity: 'info',
+        dedupeKey: `petition:${item.id}`,
+        recipientEmails:
+          item.email && item.email !== 'constituent@danmayeyabo.gov.ng' ? [item.email] : undefined,
+        details: [
+          { label: 'Reference Number', value: item.referenceNumber },
+          { label: 'Category', value: item.programCategory || 'Constituency Petition' },
+          { label: 'Subject', value: item.programTitle },
+          { label: 'Submitted By', value: item.applicantName },
+          { label: 'Ward / Town', value: item.wardOrTown || '' },
+          { label: 'Phone', value: item.phone || '' },
+          { label: 'Statement', value: String(item.statement || '').slice(0, 800) },
+          { label: 'Date', value: item.date },
+        ],
+      }).catch(() => undefined);
       return res.status(201).json(item);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Failed to submit petition to database.' });
@@ -2850,6 +2960,23 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       await syncTopicToSupabase(topic);
       store.townHallTopics.unshift(topic);
       await persistAppStoreAsync();
+      void dispatchEmailNotification({
+        event: 'TOWNHALL_SUBMITTED',
+        subject: `New Town Hall Submission: ${topic.title}`,
+        heading: 'New Town Hall Question / Proposal',
+        intro: `${topic.author} posted a new Town Hall submission in ${topic.category}.`,
+        summary: `Town Hall submission "${topic.title}" by ${topic.author}`,
+        severity: 'info',
+        dedupeKey: `townhall:${topic.id}`,
+        details: [
+          { label: 'Topic ID', value: topic.id },
+          { label: 'Title', value: topic.title },
+          { label: 'Category', value: topic.category },
+          { label: 'Author', value: topic.author },
+          { label: 'Description', value: String(topic.description || '').slice(0, 800) },
+          { label: 'Date', value: topic.date },
+        ],
+      }).catch(() => undefined);
       return res.status(201).json(topic);
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'Failed to create town hall topic in database.' });
@@ -3911,17 +4038,26 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           `Verified ${report.totalChecked} snapshot(s): ${report.passedCount} passed, ${report.failedCount} failed.`
         );
         if (report.failedCount > 0) {
-          void dispatchNotificationEvent({
+          void dispatchEmailNotification({
             event: 'BACKUP_INTEGRITY_FAILED',
+            subject: `[Security Alert] Manual Backup Integrity Check Failed (${report.failedCount})`,
+            heading: 'Backup Integrity Verification Alert',
+            intro: `A manual backup integrity check by ${req.adminSession!.email} found ${report.failedCount} failed snapshot(s).`,
             summary: `Manual integrity check found ${report.failedCount} failed backup(s)`,
-            payload: {
-              reportId: report.id,
-              checkedAt: report.checkedAt,
-              totalChecked: report.totalChecked,
-              passedCount: report.passedCount,
-              failedCount: report.failedCount,
-              failedIds: report.results.filter((r) => !r.ok).map((r) => r.id),
-            },
+            severity: 'danger',
+            dedupeKey: `backup-integrity:${report.id}`,
+            details: [
+              { label: 'Report ID', value: report.id },
+              { label: 'Run By', value: req.adminSession!.email },
+              { label: 'Checked At', value: report.checkedAt },
+              { label: 'Total Checked', value: String(report.totalChecked) },
+              { label: 'Passed', value: String(report.passedCount) },
+              { label: 'Failed', value: String(report.failedCount) },
+              {
+                label: 'Failed Snapshot IDs',
+                value: report.results.filter((r) => !r.ok).map((r) => r.id).join(', ') || 'See admin dashboard',
+              },
+            ],
           }).catch(() => undefined);
         }
         await authEngine.flushSupabaseSyncs().catch(() => undefined);

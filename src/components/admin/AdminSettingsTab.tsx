@@ -813,7 +813,7 @@ export const AdminSettingsTab: React.FC<Props> = ({
 
       {/* Sub-Tab 2: Headline Statistics */}
       {settingsTab === 'stats' && (
-        <form onSubmit={handleSaveStatsSubmit} className="bg-white rounded-3xl shadow-sm border border-stone-200 p-6 sm:p-8 space-y-6">
+        <form onSubmit={handleSaveStatsSubmit} className="bg-white rounded-2xl shadow-sm border border-stone-200 p-4 sm:p-6 space-y-5">
           <div className="flex justify-between items-center border-b border-stone-100 pb-3">
             <div>
               <h4 className="font-bold text-[#103C2E] text-base uppercase">Homepage Headline Counters</h4>
@@ -895,7 +895,7 @@ export const AdminSettingsTab: React.FC<Props> = ({
 
       {/* Sub-Tab 3: Multilingual Dictionary */}
       {settingsTab === 'translations' && (
-        <div className="bg-white rounded-3xl shadow-sm border border-stone-200 p-6 sm:p-8 space-y-5">
+        <div className="bg-white rounded-2xl shadow-sm border border-stone-200 p-4 sm:p-6 space-y-4">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-stone-100 pb-3">
             <div>
               <h4 className="font-bold text-[#103C2E] text-base uppercase">Multilingual Dictionary Editor</h4>
@@ -982,7 +982,7 @@ export const AdminSettingsTab: React.FC<Props> = ({
       {/* Sub-Tab 4: Security & Session */}
       {settingsTab === 'security' && (
         <div className="space-y-6">
-          <div className="bg-white rounded-3xl shadow-sm border border-stone-200 p-6 sm:p-8 space-y-5">
+          <div className="bg-white rounded-2xl shadow-sm border border-stone-200 p-4 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-stone-100 pb-4">
               <div>
                 <h4 className="font-bold text-[#103C2E] text-base uppercase">Session &amp; Password Security</h4>
@@ -1351,7 +1351,7 @@ export const AdminSettingsTab: React.FC<Props> = ({
             </form>
           </div>
 
-          <div className="bg-white rounded-3xl shadow-sm border border-stone-200 p-6 sm:p-8 space-y-4">
+          <div className="bg-white rounded-2xl shadow-sm border border-stone-200 p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <h4 className="font-bold text-[#103C2E] text-sm uppercase">Server Authentication Audit Trail</h4>
               <button

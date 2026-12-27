@@ -175,15 +175,15 @@ export const Home: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-20 pb-20 overflow-x-hidden">
+    <div className="space-y-8 sm:space-y-10 pb-8 sm:pb-10 overflow-x-clip">
       {/* 1. PROFESSIONAL HERO SECTION */}
       <section className="relative bg-gradient-to-br from-[#0B3B2C] via-[#0E4A38] to-[#072B20] text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 py-16 sm:py-24 relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-12 relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
           
-          <div className="lg:col-span-7 space-y-6">
+          <div className="lg:col-span-7 space-y-4 sm:space-y-5 min-w-0">
             {/* Official Kicker Plate */}
-            <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-xs font-semibold text-emerald-200 tracking-wider uppercase">
-              <img src="/official_logo.png" alt="Official Constituency Seal" className="w-5 h-5 rounded-full object-contain border border-emerald-400/60" />
+            <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-xs font-semibold text-emerald-200 tracking-wider uppercase max-w-full">
+              <img src="/official_logo.png" alt="Official Constituency Seal" className="w-5 h-5 rounded-full object-contain border border-emerald-400/60 shrink-0" />
               <span>{t('heroWelcome', currentLang, translations)}</span>
               <span className="text-white/40">·</span>
               <span className="text-white/80 font-medium">10th National Assembly</span>
@@ -210,10 +210,10 @@ export const Home: React.FC<Props> = ({
             </p>
 
             {/* Prominent Action Buttons with World-Class Aesthetics */}
-            <div className="flex flex-wrap items-center gap-4 pt-3">
+            <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
                 onClick={() => navigateTo('projects')}
-                className="bg-white hover:bg-emerald-50 active:scale-[0.98] text-[#09291F] font-bold px-8 py-4 rounded-xl shadow-xl transition-all duration-200 transform hover:-translate-y-0.5 flex items-center gap-2.5 text-sm sm:text-base border border-emerald-400 cursor-pointer"
+                className="bg-white hover:bg-emerald-50 active:scale-[0.98] text-[#09291F] font-bold px-5 sm:px-7 py-3 sm:py-3.5 rounded-xl shadow-lg transition-all duration-200 flex items-center gap-2 text-xs sm:text-sm border border-emerald-400 cursor-pointer"
               >
                 <span>{t('exploreProjects', currentLang, translations).toUpperCase()}</span>
                 <ArrowRight className="w-4 h-4 shrink-0 text-[#09291F]" />
@@ -221,14 +221,14 @@ export const Home: React.FC<Props> = ({
 
               <button
                 onClick={() => navigateTo('contact')}
-                className="bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white border border-emerald-400/60 font-bold px-7 py-4 rounded-xl transition-all duration-200 transform hover:-translate-y-0.5 flex items-center gap-2 text-sm sm:text-base shadow-xl cursor-pointer"
+                className="bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white border border-emerald-400/60 font-bold px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl transition-all duration-200 flex items-center gap-2 text-xs sm:text-sm shadow-lg cursor-pointer"
               >
                 <span>{t('contactOffice', currentLang, translations).toUpperCase()}</span>
               </button>
 
               <button
                 onClick={() => navigateTo('about')}
-                className="bg-emerald-700/90 hover:bg-emerald-600 active:scale-[0.98] text-white border border-emerald-500/60 font-bold px-7 py-4 rounded-xl transition-all duration-200 transform hover:-translate-y-0.5 flex items-center gap-2 text-sm sm:text-base shadow-xl cursor-pointer"
+                className="bg-emerald-700/90 hover:bg-emerald-600 active:scale-[0.98] text-white border border-emerald-500/60 font-bold px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl transition-all duration-200 flex items-center gap-2 text-xs sm:text-sm shadow-lg cursor-pointer"
               >
                 <span>{t('readFullBio', currentLang, translations).toUpperCase()}</span>
                 <ChevronRight className="w-4 h-4 shrink-0 text-emerald-200" />
@@ -299,9 +299,9 @@ export const Home: React.FC<Props> = ({
       </section>
 
       {/* 2. KEY INFORMATION AND STATISTICS */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-8 -mt-12 sm:-mt-16 relative z-20">
-        <div className="bg-white border-t-4 border-t-[#C6A15B] border border-stone-200 rounded-3xl shadow-2xl p-6 sm:p-10">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8 divide-y lg:divide-y-0 lg:divide-x divide-stone-100">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-5 sm:-mt-6 relative z-20">
+        <div className="bg-white border-t-4 border-t-[#C6A15B] border border-stone-200 rounded-2xl shadow-lg p-4 sm:p-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6 divide-y lg:divide-y-0 lg:divide-x divide-stone-100">
             
             {/* Stat 1: Projects */}
             <div className="space-y-3 px-3 py-2 text-center group">
@@ -383,8 +383,8 @@ export const Home: React.FC<Props> = ({
       </section>
 
       {/* 3. ABOUT THE REPRESENTATIVE (HOMEPAGE SPOTLIGHT) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-8">
-        <div className="bg-white rounded-3xl p-8 sm:p-12 shadow-sm border border-stone-200 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="bg-white rounded-2xl p-5 sm:p-8 shadow-sm border border-stone-200 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
           <div className="lg:col-span-5 relative">
             <div className="aspect-[4/3] rounded-2xl overflow-hidden bg-stone-100 shadow-md border border-stone-200">
               <img
@@ -450,7 +450,7 @@ export const Home: React.FC<Props> = ({
 
       {/* 4. AREAS OF IMPACT */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8">
-        <div className="text-center max-w-2xl mx-auto mb-12 space-y-2">
+        <div className="text-center max-w-2xl mx-auto mb-6 sm:mb-8 space-y-2">
           <span className="text-xs font-bold uppercase tracking-wider text-[#C6A15B]">
             {t('areasOfImpact', currentLang, translations)}
           </span>
@@ -538,7 +538,7 @@ export const Home: React.FC<Props> = ({
       </section>
 
       {/* 5. FEATURED CONSTITUENCY PROJECTS */}
-      <section className="bg-stone-50 py-16 border-y border-stone-200">
+      <section className="bg-stone-50 py-10 sm:py-12 border-y border-stone-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 space-y-10">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
             <div>
@@ -581,7 +581,7 @@ export const Home: React.FC<Props> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             {filteredFeaturedProjects.length === 0 ? (
-              <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-2 text-stone-500">
+              <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-6 sm:p-8 text-center space-y-2 text-stone-500">
                 <Building2 className="w-9 h-9 text-stone-300 mx-auto" />
                 <p className="text-sm font-bold text-[#103C2E]">No constituency projects published yet.</p>
                 <p className="text-xs text-stone-500">Verified infrastructure records will appear here once published.</p>
@@ -670,14 +670,14 @@ export const Home: React.FC<Props> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {featuredLegislative.length === 0 ? (
-            <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-2 text-stone-500">
+            <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-6 sm:p-8 text-center space-y-2 text-stone-500">
               <Landmark className="w-9 h-9 text-stone-300 mx-auto" />
               <p className="text-sm font-bold text-[#103C2E]">No legislative records published yet.</p>
               <p className="text-xs text-stone-500">Bills, motions, and committee activities will appear here once published.</p>
             </div>
           ) : (
             featuredLegislative.map((item) => (
-              <div key={item.id} className="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-stone-200 flex flex-col justify-between space-y-5 hover:border-[#C6A15B]/50 transition-all hover:shadow-md">
+              <div key={item.id} className="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-stone-200 flex flex-col justify-between space-y-4 hover:border-[#C6A15B]/50 transition-all hover:shadow-md">
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 text-xs text-stone-500 font-semibold">
                     <span className="text-[#103C2E] bg-stone-100 px-2 py-0.5 rounded font-bold">{item.category}</span>
@@ -712,7 +712,7 @@ export const Home: React.FC<Props> = ({
       {/* 6B. FEATURED VIDEO & PARLIAMENTARY BROADCAST */}
       <section className="max-w-7xl mx-auto px-4 sm:px-8">
         {featuredVideo ? (
-          <div className="bg-gradient-to-br from-[#072118] via-[#0E3529] to-[#0A261E] rounded-3xl p-6 sm:p-10 lg:p-12 text-white border border-emerald-500/40 shadow-2xl relative overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="bg-gradient-to-br from-[#072118] via-[#0E3529] to-[#0A261E] rounded-2xl p-5 sm:p-8 text-white border border-emerald-500/40 shadow-lg relative overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             <div className="absolute right-0 bottom-0 w-80 h-80 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none"></div>
 
             <div className="lg:col-span-6 space-y-4 relative z-10">
@@ -858,7 +858,7 @@ export const Home: React.FC<Props> = ({
             </div>
           </div>
         ) : (
-          <div className="bg-gradient-to-br from-[#072118] via-[#0E3529] to-[#0A261E] rounded-3xl p-8 sm:p-10 text-white border border-emerald-500/40 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="bg-gradient-to-br from-[#072118] via-[#0E3529] to-[#0A261E] rounded-2xl p-5 sm:p-7 text-white border border-emerald-500/40 shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <span className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
                 Official Video Dispatch
@@ -882,7 +882,7 @@ export const Home: React.FC<Props> = ({
       </section>
 
       {/* 7. EMPOWERMENT AND COMMUNITY PROGRAMMES */}
-      <section className="bg-gradient-to-br from-[#103C2E]/5 to-[#103C2E]/10 py-16 border-y border-[#C6A15B]/20">
+      <section className="bg-gradient-to-br from-[#103C2E]/5 to-[#103C2E]/10 py-10 sm:py-12 border-y border-[#C6A15B]/20">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 space-y-8">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
             <div>
@@ -907,14 +907,14 @@ export const Home: React.FC<Props> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {featuredPrograms.length === 0 ? (
-              <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-2 text-stone-500">
+              <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-6 sm:p-8 text-center space-y-2 text-stone-500">
                 <HeartHandshake className="w-9 h-9 text-stone-300 mx-auto" />
                 <p className="text-sm font-bold text-[#103C2E]">No empowerment programmes open yet.</p>
                 <p className="text-xs text-stone-500">Community grants, training tracks, and support initiatives will appear here once published.</p>
               </div>
             ) : (
               featuredPrograms.map((prog) => (
-                <div key={prog.id} className="bg-white p-6 sm:p-8 rounded-2xl shadow-sm border border-stone-200 flex flex-col justify-between space-y-4 hover:shadow-md transition">
+                <div key={prog.id} className="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-stone-200 flex flex-col justify-between space-y-4 hover:shadow-md transition">
                   <div className="space-y-3">
                     <div className="flex items-center gap-2 text-xs text-stone-500 font-semibold">
                       <span className="bg-[#103C2E]/10 text-[#103C2E] px-2.5 py-0.5 rounded font-bold">{prog.category}</span>
@@ -982,7 +982,7 @@ export const Home: React.FC<Props> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           {latestNews.length === 0 ? (
-            <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-2 text-stone-500">
+            <div className="col-span-full bg-white rounded-2xl border border-stone-200 p-6 sm:p-8 text-center space-y-2 text-stone-500">
               <FileText className="w-9 h-9 text-stone-300 mx-auto" />
               <p className="text-sm font-bold text-[#103C2E]">No news articles published yet.</p>
               <p className="text-xs text-stone-500">Official constituency announcements and press releases will appear here once published.</p>
@@ -1044,28 +1044,28 @@ export const Home: React.FC<Props> = ({
       </section>
 
       {/* 9. CITIZEN ENGAGEMENT AND ENQUIRY */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-8">
-        <div className="bg-gradient-to-r from-[#072118] via-[#0E3529] to-[#0A261E] text-white rounded-3xl p-8 sm:p-14 relative overflow-hidden shadow-2xl border border-emerald-500/30">
-          <div className="relative z-10 max-w-2xl space-y-4">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="bg-gradient-to-r from-[#072118] via-[#0E3529] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 relative overflow-hidden shadow-lg border border-emerald-500/30">
+          <div className="relative z-10 max-w-2xl space-y-3">
             <span className="inline-block bg-emerald-700/80 text-white text-xs font-bold px-3 py-1 rounded-md border border-emerald-400/50 uppercase tracking-wider">
               CONSTITUENCY LIAISON DESK
             </span>
-            <h2 className="text-2xl sm:text-4xl font-extrabold font-['Manrope'] tracking-tight">
+            <h2 className="text-xl sm:text-3xl font-extrabold font-['Manrope'] tracking-tight">
               {t('citizenEngagementTitle', currentLang, translations)}
             </h2>
             <p className="text-white/85 text-sm sm:text-base leading-relaxed font-light">
               {t('citizenEngagementDesc', currentLang, translations)}
             </p>
-            <div className="pt-2 flex flex-wrap gap-4">
+            <div className="pt-2 flex flex-wrap gap-3">
               <button
                 onClick={() => navigateTo('contact')}
-                className="bg-white hover:bg-emerald-50 active:scale-[0.98] text-[#09291F] font-extrabold px-8 py-4 rounded-xl shadow-lg transition-all transform hover:-translate-y-0.5 text-sm sm:text-base border border-emerald-400 cursor-pointer uppercase tracking-wider"
+                className="bg-white hover:bg-emerald-50 active:scale-[0.98] text-[#09291F] font-extrabold px-5 sm:px-7 py-3 rounded-xl shadow-md transition-all text-xs sm:text-sm border border-emerald-400 cursor-pointer uppercase tracking-wider"
               >
                 <span>{t('submitEnquiryBtn', currentLang, translations).toUpperCase()}</span>
               </button>
               <button
                 onClick={() => navigateTo('empowerment')}
-                className="bg-[#0B3B2C] hover:bg-[#07241A] active:scale-[0.98] text-white font-extrabold px-8 py-4 rounded-xl shadow-xl transition-all transform hover:-translate-y-0.5 text-sm sm:text-base border border-emerald-400/50 cursor-pointer uppercase tracking-wider"
+                className="bg-[#0B3B2C] hover:bg-[#07241A] active:scale-[0.98] text-white font-extrabold px-5 sm:px-7 py-3 rounded-xl shadow-md transition-all text-xs sm:text-sm border border-emerald-400/50 cursor-pointer uppercase tracking-wider"
               >
                 <span>{t('applyEmpowermentBtn', currentLang, translations).toUpperCase()}</span>
               </button>
@@ -1236,7 +1236,7 @@ export const Home: React.FC<Props> = ({
                   {activeNews.title}
                 </h2>
 
-                <div className="text-sm sm:text-base text-stone-700 leading-relaxed space-y-4 bg-white p-6 sm:p-8 rounded-2xl border border-stone-200">
+                <div className="text-sm sm:text-base text-stone-700 leading-relaxed space-y-4 bg-white p-4 sm:p-6 rounded-2xl border border-stone-200">
                   {activeNews.content.split('\n\n').map((paragraph, idx) => (
                     <p key={idx}>{paragraph}</p>
                   ))}
@@ -1409,7 +1409,7 @@ export const Home: React.FC<Props> = ({
                   </div>
 
                   <p className="text-[11px] text-stone-500 leading-relaxed">
-                    Please retain this tracking reference. The Constituency Screening Committee will contact qualified applicants via SMS/Phone.
+                    Please retain this tracking reference. The Constituency Screening Committee will contact qualified applicants via email.
                   </p>
 
                   <button

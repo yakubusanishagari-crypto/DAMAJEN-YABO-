@@ -399,7 +399,7 @@ export const AdminAnalyticsTab: React.FC<Props> = ({
         </div>
 
         {dailyEntries.length === 0 ? (
-          <div className="py-12 text-center space-y-2 text-xs text-stone-500">
+          <div className="py-8 text-center space-y-2 text-xs text-stone-500">
             <BarChart3 className="w-8 h-8 mx-auto text-stone-300" />
             <p className="font-semibold text-stone-700">No traffic recorded for the selected window</p>
             <p className="text-stone-400">

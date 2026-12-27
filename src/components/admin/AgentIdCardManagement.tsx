@@ -510,8 +510,8 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
-            <div className="max-w-4xl mx-auto w-full bg-white rounded-2xl p-6 sm:p-8 space-y-6 shadow-sm border border-[#C6A15B]/60">
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+            <div className="max-w-4xl mx-auto w-full bg-white rounded-2xl p-4 sm:p-6 space-y-5 shadow-sm border border-[#C6A15B]/60">
               <div className="flex flex-col sm:flex-row gap-6 bg-stone-50 p-5 rounded-2xl border border-stone-200">
                 <div className="w-36 h-44 rounded-2xl overflow-hidden border-2 border-[#103C2E] bg-white shrink-0 mx-auto sm:mx-0 shadow-sm">
                   {selectedAgent.passportPhotoUrl ? (

@@ -218,7 +218,7 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
       )}
 
       {showAddProg && (
-        <form onSubmit={handleCreateSubmit} className="bg-white p-6 sm:p-8 rounded-3xl shadow-md border border-stone-200 space-y-4">
+        <form onSubmit={handleCreateSubmit} className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-stone-200 space-y-4">
           <h4 className="font-bold text-[#103C2E] text-sm uppercase">ADD NEW EMPOWERMENT PROGRAMME</h4>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <input

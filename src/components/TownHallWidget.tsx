@@ -109,30 +109,31 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) =
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-8 py-10 space-y-8 animate-fadeIn">
+    <div className="portal-page space-y-6 animate-fadeIn">
       {/* Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-6 sm:p-12 shadow-2xl space-y-4 border border-emerald-500/30 relative overflow-hidden">
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 border border-emerald-500/30 relative overflow-hidden">
         <div className="flex items-center gap-3">
-          <span className="inline-block text-xs font-extrabold uppercase tracking-widest text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-full border border-emerald-500/40">
-            Constituency Town Hall & Civic Debate
+          <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-md border border-emerald-500/40">
+            Constituency Town Hall &amp; Civic Debate
           </span>
         </div>
-        <h1 className="text-2xl sm:text-4xl font-extrabold font-['Manrope'] text-white leading-tight">
-          COMMUNITY PRIORITY VOTING & TOWN HALL FORUM
+        <h1 className="text-xl sm:text-3xl font-extrabold font-['Manrope'] text-white leading-tight">
+          Community Priority Voting &amp; Town Hall Forum
         </h1>
-        <p className="text-stone-300 text-sm sm:text-base max-w-2xl leading-relaxed font-light">
+        <p className="text-stone-200 text-xs sm:text-sm max-w-2xl leading-relaxed">
           Participate directly in legislative priority setting. Vote on constituency projects, submit town hall discussion topics, and deliberate with fellow citizens of Yabo and Shagari.
         </p>
-        <div className="pt-2">
+        <div className="pt-1">
           <button
+            type="button"
             onClick={() => {
               setCreateError('');
               setShowNewTopicModal(true);
             }}
-            className="bg-white hover:bg-emerald-50 text-[#09291F] font-bold px-6 py-3.5 rounded-xl text-xs uppercase shadow-lg transition cursor-pointer flex items-center gap-2 border border-emerald-400"
+            className="w-full sm:w-auto justify-center bg-white hover:bg-emerald-50 text-[#09291F] font-bold px-5 py-2.5 rounded-xl text-xs uppercase shadow-sm transition cursor-pointer flex items-center gap-2 border border-emerald-400"
           >
-            <MessageSquare className="w-4 h-4 text-[#103C2E]" />
-            <span>SUBMIT NEW TOWN HALL PROPOSAL</span>
+            <MessageSquare className="w-4 h-4 text-[#103C2E] shrink-0" />
+            <span>Submit New Town Hall Proposal</span>
           </button>
         </div>
       </div>
@@ -160,38 +161,38 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) =
         </div>
       )}
 
-      {/* New Topic Full-Screen View */}
+      {/* New Topic Centered Modal */}
       {showNewTopicModal && (
-        <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">
-          {/* Top Full-Screen Header */}
-          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
-            <div className="max-w-3xl mx-auto w-full flex items-center justify-between gap-4">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-[#C6A15B] block">
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-fadeIn">
+          <div className="w-full max-w-2xl max-h-[92dvh] bg-white rounded-2xl border border-stone-200 shadow-2xl flex flex-col overflow-hidden">
+          {/* Top Header */}
+          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-6 py-3.5 border-b border-[#C6A15B]/40">
+            <div className="w-full flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#C6A15B] block truncate">
                   Constituency Town Hall Forum
                 </span>
-                <h3 className="font-['Manrope'] font-extrabold text-base sm:text-lg uppercase">
+                <h3 className="font-['Manrope'] font-extrabold text-sm sm:text-base uppercase truncate">
                   Submit Town Hall Proposal
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowNewTopicModal(false)}
-                className="bg-white/10 hover:bg-rose-700 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition cursor-pointer min-h-[38px] inline-flex items-center gap-1.5"
+                className="bg-white/10 hover:bg-rose-700 text-white p-2 rounded-lg transition cursor-pointer shrink-0"
                 aria-label="Close Town Hall Proposal Form"
               >
-                <span>Close</span>
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
           {/* Scrollable Form Body */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5">
             <form
               id="townhall-proposal-form"
               onSubmit={handleCreateTopic}
-              className="max-w-3xl mx-auto w-full bg-white rounded-2xl border border-stone-200 shadow-sm p-6 sm:p-10 space-y-6 text-sm"
+              className="w-full space-y-4 text-xs sm:text-sm"
             >
               {createError && (
                 <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
@@ -242,24 +243,24 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) =
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-[#103C2E] uppercase block">Detailed Description *</label>
                 <textarea
-                  rows={6}
+                  rows={4}
                   required
                   placeholder="Explain the community benefit and urgency of this proposal..."
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
-                  className="w-full px-4 py-3 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#103C2E]"
+                  className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-[#103C2E]"
                 ></textarea>
               </div>
             </form>
           </div>
 
           {/* Sticky Bottom Action Bar */}
-          <div className="shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
-            <div className="max-w-3xl mx-auto w-full flex items-center justify-end gap-3">
+          <div className="shrink-0 bg-stone-50 px-4 sm:px-6 py-3.5 border-t border-stone-200">
+            <div className="w-full flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setShowNewTopicModal(false)}
-                className="bg-stone-100 hover:bg-stone-200 text-stone-700 px-5 py-2.5 rounded-xl text-xs font-bold uppercase cursor-pointer min-h-[42px]"
+                className="w-full sm:w-auto bg-stone-200 hover:bg-stone-300 text-stone-800 px-5 py-2.5 rounded-xl text-xs font-bold uppercase cursor-pointer min-h-[42px]"
               >
                 Cancel
               </button>
@@ -267,19 +268,20 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) =
                 type="submit"
                 form="townhall-proposal-form"
                 disabled={creatingTopic}
-                className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl text-xs font-bold uppercase shadow cursor-pointer min-h-[42px]"
+                className="w-full sm:w-auto bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white px-6 py-2.5 rounded-xl text-xs font-bold uppercase shadow cursor-pointer min-h-[42px]"
               >
                 {creatingTopic ? 'Publishing...' : 'Publish Proposal'}
               </button>
             </div>
           </div>
+          </div>
         </div>
       )}
 
       {/* Topics List */}
-      <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-4 sm:gap-5">
         {topics.map(topic => (
-          <div key={topic.id} className="bg-white rounded-3xl p-6 sm:p-8 shadow-xl border border-stone-200/80 space-y-4">
+          <div key={topic.id} className="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-stone-200 space-y-3.5 min-w-0">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase px-3 py-1 rounded-full border border-emerald-300">

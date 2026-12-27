@@ -710,80 +710,85 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
       )}
 
       {/* Subview Toggle Bar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 pb-3">
+      <div className="grid grid-cols-1 xs:grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 border-b border-stone-200 pb-3 w-full min-w-0">
         <button
+          type="button"
           onClick={() => setSubView('transmission')}
-          className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
             subView === 'transmission'
-              ? 'bg-[#103C2E] text-white shadow-md'
+              ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
-          <CheckSquare className="w-4 h-4" />
-          <span>Agent Registration Applications</span>
+          <CheckSquare className="w-4 h-4 shrink-0" />
+          <span className="break-words">Agent Registration Applications</span>
           {pendingAgentCount > 0 && (
-            <span className="bg-amber-400 text-[#09291F] px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums">
+            <span className="bg-amber-400 text-[#09291F] px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums shrink-0">
               {pendingAgentCount}
             </span>
           )}
         </button>
 
         <button
+          type="button"
           onClick={() => { void syncFromServer(false); setSubView('id_cards'); }}
-          className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
             subView === 'id_cards'
-              ? 'bg-[#103C2E] text-white shadow-md'
+              ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
-          <CreditCard className="w-4 h-4 text-[#D4AF37]" />
-          <span>ID Card Enrollments & Registry</span>
+          <CreditCard className="w-4 h-4 text-[#D4AF37] shrink-0" />
+          <span className="break-words">ID Card Enrollments &amp; Registry</span>
           {pendingIdCardCount > 0 && (
-            <span className="bg-amber-400 text-[#09291F] px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums">
+            <span className="bg-amber-400 text-[#09291F] px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums shrink-0">
               {pendingIdCardCount}
             </span>
           )}
         </button>
 
         <button
+          type="button"
           onClick={() => { void syncFromServer(false); setSubView('inquiries'); }}
-          className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
             subView === 'inquiries'
-              ? 'bg-[#103C2E] text-white shadow-md'
+              ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
-          <MessageSquare className="w-4 h-4 text-emerald-400" />
-          <span>Inquiries & Incident Logs</span>
+          <MessageSquare className="w-4 h-4 text-emerald-500 shrink-0" />
+          <span className="break-words">Inquiries &amp; Incident Logs</span>
           {openIncidentsCount > 0 && (
-            <span className="bg-rose-500 text-white px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums">
+            <span className="bg-rose-500 text-white px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums shrink-0">
               {openIncidentsCount}
             </span>
           )}
         </button>
 
         <button
+          type="button"
           onClick={() => setSubView('analytics')}
-          className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
             subView === 'analytics'
-              ? 'bg-[#103C2E] text-white shadow-md'
+              ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
-          <BarChart3 className="w-4 h-4 text-[#D4AF37]" />
-          <span>Election Analytics</span>
+          <BarChart3 className="w-4 h-4 text-[#D4AF37] shrink-0" />
+          <span className="break-words">Election Analytics</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setSubView('evidence_review')}
-          className={`px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer flex items-center gap-2 ${
+          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
             subView === 'evidence_review'
-              ? 'bg-[#103C2E] text-white shadow-md'
+              ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
-          <FileCheck className="w-4 h-4 text-emerald-400" />
-          <span>Form EC8A Evidence Review</span>
+          <FileCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+          <span className="break-words">Form EC8A Evidence Review</span>
         </button>
       </div>
 
@@ -1023,8 +1028,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
-            <div className="max-w-3xl mx-auto w-full bg-white rounded-2xl p-6 sm:p-8 space-y-5 shadow-sm border border-[#C6A15B]/60">
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+            <div className="max-w-3xl mx-auto w-full bg-white rounded-2xl p-4 sm:p-6 space-y-4 shadow-sm border border-[#C6A15B]/60">
 
             {/* Applicant Submitted Registration Information */}
             <div className="bg-stone-50 border border-stone-200 rounded-2xl p-3.5 text-xs space-y-1.5">
@@ -1295,8 +1300,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
-            <div className="max-w-3xl mx-auto w-full bg-white rounded-2xl p-6 sm:p-8 space-y-5 shadow-sm border border-[#C6A15B]/60">
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+            <div className="max-w-3xl mx-auto w-full bg-white rounded-2xl p-4 sm:p-6 space-y-4 shadow-sm border border-[#C6A15B]/60">
             <form onSubmit={handleSubmitEditAgent} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1788,8 +1793,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 print:p-0 print:overflow-visible">
-            <div className="max-w-5xl mx-auto w-full bg-white rounded-2xl p-6 sm:p-10 space-y-6 shadow-sm border-2 border-[#103C2E] print:border-none print:shadow-none print:p-4">
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 print:p-0 print:overflow-visible">
+            <div className="max-w-4xl mx-auto w-full bg-white rounded-2xl p-4 sm:p-7 space-y-5 shadow-sm border-2 border-[#103C2E] print:border-none print:shadow-none print:p-4">
               {/* PRINTABLE DOCKET CANVAS */}
               <div id="printable-election-docket" className="space-y-6 text-[#103C2E]">
               

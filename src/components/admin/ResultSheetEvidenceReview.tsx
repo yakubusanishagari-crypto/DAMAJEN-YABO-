@@ -112,7 +112,7 @@ export const ResultSheetEvidenceReview: React.FC<Props> = ({ electionReports, se
       )}
 
       {reportsWithEvidence.length === 0 ? (
-        <div className="bg-white p-12 rounded-3xl border border-stone-200 text-center text-stone-400 text-xs">
+        <div className="bg-white p-8 rounded-2xl border border-stone-200 text-center text-stone-400 text-xs">
           No Form EC8A photographic evidence has been uploaded by agents yet.
         </div>
       ) : (
@@ -189,11 +189,11 @@ export const ResultSheetEvidenceReview: React.FC<Props> = ({ electionReports, se
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
-            <div className="max-w-5xl mx-auto w-full bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-[#C6A15B]/60">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
+            <div className="max-w-5xl mx-auto w-full bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-[#C6A15B]/60">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {/* Photo Zoom View */}
-                <div className="bg-stone-900 rounded-2xl overflow-hidden flex items-center justify-center min-h-[360px] max-h-[65vh]">
+                <div className="bg-stone-900 rounded-2xl overflow-hidden flex items-center justify-center min-h-[240px] sm:min-h-[320px] max-h-[60vh]">
                   <ProtectedImage src={selectedReport.ec8aPhotoUrl} viewerRole="admin" alt="EC8A Full" className="w-full h-full object-contain" fallbackText="Loading EC8A Photograph..." />
                 </div>
 

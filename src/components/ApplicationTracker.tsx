@@ -84,9 +84,9 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
   const currentStageIdx = currentApp ? getStageIndex(currentApp.status) : 0;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Lookup Card */}
-      <div className="bg-white rounded-3xl p-6 sm:p-10 shadow-xl border border-stone-200/80">
+      <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-stone-200/80">
         <div className="max-w-3xl space-y-3 mb-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#103C2E]/10 text-[#103C2E] text-xs font-bold uppercase tracking-wider">
             <Shield className="w-3.5 h-3.5 text-[#C6A15B]" />
@@ -152,7 +152,7 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
 
       {/* Application Status Result */}
       {currentApp && (
-        <div className="bg-white rounded-3xl p-6 sm:p-10 shadow-xl border border-[#C6A15B]/30 space-y-8 animate-fadeIn">
+        <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-[#C6A15B]/30 space-y-6 animate-fadeIn">
           
           {/* Header Summary */}
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-6 border-b border-stone-200">

@@ -92,13 +92,13 @@ export const BiographyPage: React.FC<Props> = ({ setCurrentTab, currentLang, tra
   ];
 
   return (
-    <div className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-12 overflow-x-hidden ${isRTL ? 'rtl font-serif' : ''}`} dir={isRTL ? 'rtl' : 'ltr'}>
+    <div className={`portal-page space-y-6 overflow-x-clip ${isRTL ? 'rtl font-serif' : ''}`} dir={isRTL ? 'rtl' : 'ltr'}>
       
       {/* 1. EXECUTIVE BIOGRAPHY HERO BANNER */}
-      <section className="relative bg-gradient-to-br from-[#072118] via-[#0E3529] to-[#0A261E] text-white rounded-3xl p-6 sm:p-10 lg:p-14 shadow-2xl overflow-hidden border border-emerald-500/30">
+      <section className="relative bg-gradient-to-br from-[#072118] via-[#0E3529] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 lg:p-10 shadow-lg overflow-hidden border border-emerald-500/30">
         <div className="absolute bottom-0 left-10 w-80 h-80 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none"></div>
 
-        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
           
           {/* Text & Representative Overview */}
           <div className="lg:col-span-7 space-y-5">
@@ -581,7 +581,7 @@ export const BiographyPage: React.FC<Props> = ({ setCurrentTab, currentLang, tra
       </section>
 
       {/* 3. CONSTITUENCY CITIZEN CHARTER & PROMINENT CONTACT OFFICE SECTION */}
-      <section className="bg-gradient-to-r from-[#072118] via-[#0E3529] to-[#0A261E] rounded-3xl p-8 sm:p-12 text-white shadow-2xl border border-emerald-500/40 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+      <section className="bg-gradient-to-r from-[#072118] via-[#0E3529] to-[#0A261E] rounded-2xl p-5 sm:p-8 text-white shadow-lg border border-emerald-500/40 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         <div className="lg:col-span-8 space-y-4">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-semibold text-emerald-200 uppercase tracking-wider">
             <OfficialCrest size="sm" className="w-4 h-4 shrink-0" />

@@ -548,7 +548,7 @@ export const AdminGalleryTab: React.FC<Props> = ({
 
       {/* Media Form */}
       {showAddMedia && (
-        <form onSubmit={handleSubmit} className="bg-white p-6 sm:p-8 rounded-3xl shadow-md border border-stone-200 space-y-4">
+        <form onSubmit={handleSubmit} className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-stone-200 space-y-4">
           <div className="flex justify-between items-center border-b border-stone-100 pb-3">
             <h4 className="font-bold text-[#103C2E] text-sm uppercase">
               {editingMedia ? 'EDIT MEDIA RECORD' : 'ADD NEW MEDIA RECORD'}

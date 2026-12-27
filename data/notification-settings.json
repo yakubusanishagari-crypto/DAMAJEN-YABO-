@@ -1,0 +1,13 @@
+{
+  "recipientEmails": [],
+  "toggles": {
+    "emailEnabled": true,
+    "notifyOnAgentEvents": true,
+    "notifyOnElectionReports": true,
+    "notifyOnContactForms": true,
+    "notifyOnApplicationsAndPetitions": true,
+    "notifyOnTownHall": true,
+    "notifyOnSecurityAlerts": true
+  },
+  "updatedAt": "2026-12-27T19:02:00.000Z"
+}

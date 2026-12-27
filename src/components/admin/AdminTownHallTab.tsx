@@ -177,12 +177,12 @@ export const AdminTownHallTab: React.FC<Props> = ({
       {/* List */}
       <div className="space-y-4">
         {filtered.length === 0 ? (
-          <div className="bg-white rounded-3xl border border-stone-200 p-12 text-center text-xs text-stone-500">
+          <div className="bg-white rounded-2xl border border-stone-200 p-8 text-center text-xs text-stone-500">
             No citizen Town Hall proposals match the selected filter.
           </div>
         ) : (
           filtered.map((topic) => (
-            <div key={topic.id} className="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm space-y-4 text-xs">
+            <div key={topic.id} className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5 text-xs">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-stone-100 pb-3">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">

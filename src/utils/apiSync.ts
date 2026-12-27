@@ -1742,71 +1742,69 @@ export async function runBackupIntegrityCheck(): Promise<BackupIntegrityReport> 
   return parseJsonOrThrow<BackupIntegrityReport>(res, 'Failed to run backup integrity check');
 }
 
-export interface NotificationChannelToggles {
-  webhookEnabled: boolean;
-  smsEnabled: boolean;
-  notifyOnEc8aReview: boolean;
-  notifyOnEmpowermentOffer: boolean;
-  notifyOnBackupIntegrityAlert: boolean;
+export interface EmailNotificationToggles {
+  emailEnabled: boolean;
+  notifyOnAgentEvents: boolean;
+  notifyOnElectionReports: boolean;
+  notifyOnContactForms: boolean;
+  notifyOnApplicationsAndPetitions: boolean;
+  notifyOnTownHall: boolean;
+  notifyOnSecurityAlerts: boolean;
 }
 
-export interface NotificationDeliveryLogEntry {
+export interface EmailDeliveryLogEntry {
   id: string;
   event: string;
-  channel: 'WEBHOOK' | 'SMS';
+  channel: 'EMAIL';
   recipient: string;
-  status: 'SENT' | 'FAILED' | 'SKIPPED_UNCONFIGURED' | 'BLOCKED_SSRF';
+  subject: string;
+  status: 'SENT' | 'FAILED' | 'SKIPPED_UNCONFIGURED' | 'DEDUPLICATED';
   httpStatus?: number | null;
-  provider?: string;
+  provider?: 'smtp' | 'resend' | 'test-transport' | 'none';
   summary: string;
   error?: string;
   createdAt: string;
 }
 
-export interface NotificationConfigResponse {
-  webhookUrl: string;
-  webhookConfigured: boolean;
-  webhookSource: 'env' | 'settings' | 'none';
-  hasWebhookSecret: boolean;
-  webhookSecretMasked: string;
-  smsConfigured: boolean;
-  smsProvider: 'termii' | 'twilio' | 'none';
-  toggles: NotificationChannelToggles;
+export interface EmailNotificationConfigResponse {
+  emailConfigured: boolean;
+  emailProvider: 'smtp' | 'resend' | 'test-transport' | 'none';
+  emailFromConfigured: boolean;
+  missingEnvVars: string[];
+  recipientEmails: string[];
+  envRecipientEmails: string[];
+  toggles: EmailNotificationToggles;
   updatedAt: string;
   updatedBy: string | null;
-  recentDeliveries: NotificationDeliveryLogEntry[];
+  recentDeliveries: EmailDeliveryLogEntry[];
 }
 
-export async function fetchNotificationConfig(): Promise<NotificationConfigResponse> {
+export async function fetchNotificationConfig(): Promise<EmailNotificationConfigResponse> {
   const res = await adminFetch('/api/admin/notifications/config');
-  return parseJsonOrThrow<NotificationConfigResponse>(res, 'Failed to fetch notification settings');
+  return parseJsonOrThrow<EmailNotificationConfigResponse>(res, 'Failed to fetch email notification settings');
 }
 
 export async function saveNotificationConfig(payload: {
-  webhookUrl?: string;
-  webhookSecret?: string;
-  clearWebhookSecret?: boolean;
-  toggles?: Partial<NotificationChannelToggles>;
-}): Promise<NotificationConfigResponse> {
+  recipientEmails?: string[] | string;
+  toggles?: Partial<EmailNotificationToggles>;
+}): Promise<EmailNotificationConfigResponse> {
   const res = await adminFetch('/api/admin/notifications/config', {
     method: 'PUT',
     body: JSON.stringify(payload)
   });
-  return parseJsonOrThrow<NotificationConfigResponse>(res, 'Failed to save notification settings');
+  return parseJsonOrThrow<EmailNotificationConfigResponse>(res, 'Failed to save email notification settings');
 }
 
-export async function sendTestNotification(phone?: string): Promise<{
-  results: NotificationDeliveryLogEntry[];
-  config: NotificationConfigResponse;
+export async function sendTestNotification(email?: string): Promise<{
+  results: EmailDeliveryLogEntry[];
+  config: EmailNotificationConfigResponse;
 }> {
   const res = await adminFetch('/api/admin/notifications/test', {
     method: 'POST',
-    body: JSON.stringify(phone ? { phone } : {})
+    body: JSON.stringify(email ? { email } : {})
   });
   return parseJsonOrThrow<{
-    results: NotificationDeliveryLogEntry[];
-    config: NotificationConfigResponse;
-  }>(res, 'Failed to send test notification');
+    results: EmailDeliveryLogEntry[];
+    config: EmailNotificationConfigResponse;
+  }>(res, 'Failed to send test email notification');
 }
-
-

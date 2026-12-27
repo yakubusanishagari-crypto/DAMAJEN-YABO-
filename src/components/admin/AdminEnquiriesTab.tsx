@@ -223,7 +223,7 @@ export const AdminEnquiriesTab: React.FC<Props> = ({
         ))}
 
         {filteredContacts.length === 0 && (
-          <div className="bg-white p-12 rounded-3xl border border-stone-200 text-center text-stone-500 text-xs">
+          <div className="bg-white p-8 rounded-2xl border border-stone-200 text-center text-stone-500 text-xs">
             No citizen enquiries matched your filter.
           </div>
         )}

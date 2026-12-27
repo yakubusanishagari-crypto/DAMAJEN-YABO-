@@ -280,9 +280,9 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
       </div>
 
       {/* Scrollable Award Document Canvas */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 print:p-0 print:overflow-visible">
+      <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 print:p-0 print:overflow-visible">
         <div
-          className="max-w-5xl mx-auto w-full bg-white rounded-2xl shadow-sm border-2 border-[#D4AF37]/70 p-6 sm:p-10 space-y-6 text-[#103C2E] print:rounded-none print:border-none print:shadow-none print:p-0"
+          className="max-w-4xl mx-auto w-full bg-white rounded-2xl shadow-sm border-2 border-[#D4AF37]/70 p-4 sm:p-7 space-y-5 text-[#103C2E] print:rounded-none print:border-none print:shadow-none print:p-0"
           id="official-congrat-offer"
           ref={offerRef}
         >

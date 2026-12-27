@@ -22,7 +22,7 @@ import {
   type AuthenticatedRequest,
 } from './auth.ts';
 import { buildAgentIdCardPdf, buildElectionAnalyticsPdf } from './pdfGenerator.ts';
-import { dispatchNotificationEvent } from './notifications.ts';
+import { dispatchEmailNotification } from './notifications.ts';
 import { storageBackend } from './storageBackend.ts';
 import {
   extractSupabaseFailureDetail,
@@ -1448,6 +1448,25 @@ export function mountElectionRoutes(
     await storageBackend.flushPendingWrites();
     setAgentCookie(res, sessionToken, req);
 
+    void dispatchEmailNotification({
+      event: 'AGENT_REGISTERED',
+      subject: `New Agent Registration: ${d.fullName}`,
+      heading: 'New Agent Registration Submitted',
+      intro: `${d.fullName} (@${normUsername}) registered as a polling unit agent and awaits administrator review.`,
+      summary: `New agent registration: ${d.fullName} for ${resolvedPuRecord.name}`,
+      severity: 'info',
+      dedupeKey: `agent-register:${id}`,
+      recipientEmails: normEmail ? [normEmail] : undefined,
+      details: [
+        { label: 'Agent Name', value: d.fullName },
+        { label: 'Username', value: `@${normUsername}` },
+        { label: 'Email', value: normEmail },
+        { label: 'Requested Polling Unit', value: `${resolvedPuRecord.name} (${resolvedPuRecord.code})` },
+        { label: 'Ward / LGA', value: `${wardHierarchyCheck.ward.name} · ${wardHierarchyCheck.lga.name}` },
+        { label: 'Status', value: 'PENDING (Awaiting Admin Review)' },
+      ],
+    }).catch(() => undefined);
+
     return res.status(201).json({
       agentToken: sessionToken,
       message:
@@ -2217,6 +2236,25 @@ export function mountElectionRoutes(
 
     electionStore.saveState();
     await storageBackend.flushPendingWrites();
+
+    void dispatchEmailNotification({
+      event: 'REPORT_SUBMITTED',
+      subject: `Election Report ${existingReport ? 'Updated' : 'Submitted'}: ${agent.pollingUnitName}`,
+      heading: `Polling Unit Report ${existingReport ? 'Updated' : 'Transmitted'}`,
+      intro: `An election result docket was transmitted for ${agent.pollingUnitName} (${agent.pollingUnitCode || 'N/A'}).`,
+      summary: `Election report ${existingReport ? 'updated' : 'submitted'} for ${agent.pollingUnitName}`,
+      severity: 'info',
+      dedupeKey: `report-submit:${reportId}:${nowIso.slice(0, 16)}`,
+      details: [
+        { label: 'Report ID', value: reportId },
+        { label: 'Polling Unit', value: `${agent.pollingUnitName} (${agent.pollingUnitCode || 'N/A'})` },
+        { label: 'Ward / LGA', value: [agent.ward, agent.localGovernment].filter(Boolean).join(' · ') },
+        { label: 'Valid Votes', value: String(d.totalValidVotes ?? 0) },
+        { label: 'Danmaje Votes', value: String(d.danmajeVotes ?? 0) },
+        { label: 'Opponent Votes', value: String(d.opponentVotes ?? 0) },
+        { label: 'Action', value: existingReport ? 'Updated Submission' : 'New Submission' },
+      ],
+    }).catch(() => undefined);
 
     // STAGE 2: Secondary database operations (each isolated so primary save is never masked as failed)
     const secondaryFailures: SupabaseFailureDetail[] = [];
@@ -3332,6 +3370,45 @@ export function mountElectionRoutes(
       });
 
       await storageBackend.flushPendingWrites();
+
+      const agentDecisionEvent =
+        decision === 'APPROVE'
+          ? 'AGENT_APPROVED'
+          : decision === 'REJECT'
+          ? 'AGENT_REJECTED'
+          : decision === 'SUSPEND'
+          ? 'AGENT_SUSPENDED'
+          : 'AGENT_REACTIVATED';
+      const agentDecisionVerb =
+        decision === 'APPROVE'
+          ? 'Approved'
+          : decision === 'REJECT'
+          ? 'Rejected'
+          : decision === 'SUSPEND'
+          ? 'Suspended'
+          : 'Reactivated';
+
+      void dispatchEmailNotification({
+        event: agentDecisionEvent,
+        subject: `Agent Application ${agentDecisionVerb}: ${updated.fullName || updated.agentName}`,
+        heading: `Agent Registration ${agentDecisionVerb}`,
+        intro:
+          notes ||
+          `Agent account for ${updated.fullName || updated.agentName} (${updated.pollingUnitName || 'Polling Unit'}) was ${agentDecisionVerb.toLowerCase()} by ${req.adminSession!.email}.`,
+        summary: `Agent ${updated.fullName || updated.agentName} marked ${agentDecisionVerb}`,
+        severity: decision === 'REJECT' || decision === 'SUSPEND' ? 'warning' : 'success',
+        dedupeKey: `agent-review:${updated.id}:${decision}`,
+        recipientEmails: updated.email ? [updated.email] : undefined,
+        details: [
+          { label: 'Agent Name', value: String(updated.fullName || updated.agentName || '') },
+          { label: 'Username', value: updated.username ? `@${updated.username}` : '' },
+          { label: 'Decision', value: agentDecisionVerb },
+          { label: 'Polling Unit', value: `${updated.pollingUnitName || 'Pending'} (${updated.pollingUnitCode || 'N/A'})` },
+          { label: 'Reviewed By', value: req.adminSession!.email },
+          { label: 'Notes', value: notes || '' },
+        ],
+      }).catch(() => undefined);
+
       return res.json({
         ...electionStore.sanitizeAgentForAdmin(updated),
         ...(activeAssignment ? { assignment: activeAssignment } : {}),
@@ -4427,22 +4504,24 @@ export function mountElectionRoutes(
       await storageBackend.flushPendingWrites();
 
       if (status === 'VERIFIED' || status === 'REJECTED') {
-        void dispatchNotificationEvent({
+        void dispatchEmailNotification({
           event: status === 'VERIFIED' ? 'REPORT_VERIFIED' : 'REPORT_REJECTED',
+          subject: `Election Report ${status}: ${updated.pollingUnitName}`,
+          heading: `Election Report ${status}`,
+          intro: `The polling unit report for ${updated.pollingUnitName} (${updated.pollingUnitCode || updated.id}) has been marked ${status}.`,
           summary: `Election report ${status} for ${updated.pollingUnitName} (${updated.pollingUnitCode || updated.id})`,
-          recipientPhone: matchedAgent?.phone,
-          smsMessage: `Danmaje Yabo Portal: Your polling unit report for ${updated.pollingUnitName} has been marked ${status}. Note: ${reply.slice(0, 120)}`,
-          payload: {
-            reportId: updated.id,
-            status,
-            pollingUnitName: updated.pollingUnitName,
-            pollingUnitCode: updated.pollingUnitCode,
-            ward: updated.ward,
-            localGovernment: updated.localGovernment,
-            agentName: matchedAgent?.fullName || matchedAgent?.agentName || updated.agentName,
-            reviewedBy: req.adminSession!.email,
-            notes: reply,
-          },
+          severity: status === 'VERIFIED' ? 'success' : 'warning',
+          dedupeKey: `report-verify:${updated.id}:${status}`,
+          recipientEmails: matchedAgent?.email ? [matchedAgent.email] : undefined,
+          details: [
+            { label: 'Report ID', value: updated.id },
+            { label: 'Status', value: status },
+            { label: 'Polling Unit', value: `${updated.pollingUnitName} (${updated.pollingUnitCode || 'N/A'})` },
+            { label: 'Ward / LGA', value: [updated.ward, updated.localGovernment].filter(Boolean).join(' · ') },
+            { label: 'Agent', value: String(matchedAgent?.fullName || matchedAgent?.agentName || updated.agentName || '') },
+            { label: 'Reviewed By', value: req.adminSession!.email },
+            { label: 'Review Note', value: reply },
+          ],
         }).catch(() => undefined);
       }
 
@@ -4550,22 +4629,24 @@ export function mountElectionRoutes(
 
       await storageBackend.flushPendingWrites();
 
-      void dispatchNotificationEvent({
+      void dispatchEmailNotification({
         event: decision === 'APPROVED' ? 'EC8A_APPROVED' : 'EC8A_REJECTED',
+        subject: `Form EC8A Evidence ${decision}: ${updated.pollingUnitName}`,
+        heading: `Form EC8A Evidence ${decision}`,
+        intro: `Form EC8A evidence for ${updated.pollingUnitName} (${updated.pollingUnitCode || updated.id}) was ${decision.toLowerCase()}.`,
         summary: `Form EC8A ${decision} for ${updated.pollingUnitName} (${updated.pollingUnitCode || updated.id})`,
-        recipientPhone: matchedAgent?.phone,
-        smsMessage: `Danmaje Yabo Portal: Form EC8A evidence for ${updated.pollingUnitName} was ${decision}. Note: ${note.slice(0, 120)}`,
-        payload: {
-          reportId: updated.id,
-          decision,
-          pollingUnitName: updated.pollingUnitName,
-          pollingUnitCode: updated.pollingUnitCode,
-          ward: updated.ward,
-          localGovernment: updated.localGovernment,
-          agentName: matchedAgent?.fullName || matchedAgent?.agentName || updated.agentName,
-          reviewedBy: req.adminSession!.email,
-          notes: note,
-        },
+        severity: decision === 'APPROVED' ? 'success' : 'warning',
+        dedupeKey: `ec8a-review:${updated.id}:${decision}`,
+        recipientEmails: matchedAgent?.email ? [matchedAgent.email] : undefined,
+        details: [
+          { label: 'Report ID', value: updated.id },
+          { label: 'Decision', value: decision },
+          { label: 'Polling Unit', value: `${updated.pollingUnitName} (${updated.pollingUnitCode || 'N/A'})` },
+          { label: 'Ward / LGA', value: [updated.ward, updated.localGovernment].filter(Boolean).join(' · ') },
+          { label: 'Agent', value: String(matchedAgent?.fullName || matchedAgent?.agentName || updated.agentName || '') },
+          { label: 'Reviewed By', value: req.adminSession!.email },
+          { label: 'Notes', value: note },
+        ],
       }).catch(() => undefined);
 
       return res.json(updated);

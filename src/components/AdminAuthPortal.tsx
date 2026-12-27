@@ -681,7 +681,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
         </div>
 
         {/* Right Authentication Form Column */}
-        <div className="lg:col-span-7 bg-white p-6 sm:p-10 flex flex-col justify-center relative">
+        <div className="lg:col-span-7 bg-white p-5 sm:p-8 flex flex-col justify-center relative min-w-0">
           <button
             type="button"
             onClick={onClose}
@@ -694,7 +694,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
 
           {/* LOADING STATE */}
           {view === 'loading' && (
-            <div className="py-12 space-y-4">
+            <div className="py-8 space-y-4">
               <div className="h-6 w-48 bg-stone-200 rounded animate-pulse" />
               <div className="h-4 w-72 bg-stone-100 rounded animate-pulse" />
               <div className="space-y-3 pt-4">

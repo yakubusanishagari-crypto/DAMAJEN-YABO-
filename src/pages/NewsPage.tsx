@@ -53,15 +53,15 @@ export const NewsPage: React.FC<Props> = ({
   const isRtl = currentLang === 'ar';
 
   return (
-    <div className={`max-w-7xl mx-auto px-4 sm:px-8 py-12 space-y-12 ${isRtl ? 'rtl text-right' : ''}`}>
+    <div className={`portal-page space-y-6 ${isRtl ? 'rtl text-right' : ''}`}>
       {/* Header */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-8 sm:p-14 shadow-xl space-y-4 relative overflow-hidden border border-emerald-500/30">
-        <div className="relative z-10 max-w-3xl space-y-3">
-          <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-bold uppercase tracking-wider text-emerald-200">
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 relative overflow-hidden border border-emerald-500/30">
+        <div className="relative z-10 max-w-3xl space-y-2.5">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-bold uppercase tracking-wider text-emerald-200">
             <img src="/official_logo.png" alt="Official Seal" className="w-5 h-5 rounded-full object-contain shrink-0" />
             <span>{t('newsPageBadge', currentLang, translations)}</span>
           </div>
-          <h1 className="text-3xl sm:text-5xl font-extrabold font-['Manrope']">
+          <h1 className="text-2xl sm:text-4xl font-extrabold font-['Manrope']">
             {t('newsPageTitle', currentLang, translations)}
           </h1>
           <p className="text-stone-300 text-sm sm:text-base leading-relaxed font-light">
@@ -71,7 +71,7 @@ export const NewsPage: React.FC<Props> = ({
       </div>
 
       {/* Search & Category Filter */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-stone-200 flex flex-col md:flex-row gap-4 justify-between items-center">
+      <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 flex flex-col md:flex-row gap-3 sm:gap-4 justify-between items-stretch md:items-center">
         <div className="relative w-full md:w-96">
           <Search className={`w-4 h-4 text-stone-400 absolute top-3.5 ${isRtl ? 'right-3.5' : 'left-3.5'}`} />
           <input
@@ -123,7 +123,7 @@ export const NewsPage: React.FC<Props> = ({
               </div>
             )}
           </div>
-          <div className="lg:col-span-5 p-8 sm:p-10 flex flex-col justify-between space-y-6">
+          <div className="lg:col-span-5 p-5 sm:p-7 flex flex-col justify-between space-y-4">
             <div className="space-y-4">
               <div className="flex items-center gap-3 text-xs text-stone-500">
                 <span className="bg-[#103C2E]/10 text-[#103C2E] px-3 py-1 rounded-full font-semibold">
@@ -154,7 +154,7 @@ export const NewsPage: React.FC<Props> = ({
       {/* News Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
         {filteredNews.length === 0 ? (
-          <div className="col-span-full py-16 text-center text-stone-500 bg-white rounded-2xl border border-stone-200 space-y-2">
+          <div className="col-span-full py-10 sm:py-12 text-center text-stone-500 bg-white rounded-2xl border border-stone-200 space-y-2">
             <Newspaper className="w-10 h-10 text-stone-300 mx-auto" />
             <p className="text-lg font-semibold text-[#103C2E]">No news articles published yet.</p>
             <p className="text-xs text-stone-500">Official constituency press releases and announcements will appear here once published.</p>
@@ -266,7 +266,7 @@ export const NewsPage: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="space-y-4 text-sm sm:text-base leading-relaxed whitespace-pre-line bg-white p-6 sm:p-8 rounded-2xl border border-stone-200 font-light">
+              <div className="space-y-4 text-sm sm:text-base leading-relaxed whitespace-pre-line bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 font-light">
                 {activeArticle.content}
               </div>
 

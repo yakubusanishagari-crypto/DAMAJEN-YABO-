@@ -512,16 +512,16 @@ export const EmpowermentPage: React.FC<Props> = ({
   const isRtl = currentLang === 'ar';
 
   return (
-    <div className={`max-w-7xl mx-auto px-4 sm:px-8 py-12 space-y-12 ${isRtl ? 'rtl text-right' : ''}`}>
+    <div className={`portal-page space-y-6 ${isRtl ? 'rtl text-right' : ''}`}>
       {/* Header Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-8 sm:p-14 shadow-2xl space-y-6 relative overflow-hidden border border-emerald-500/30">
-        <div className="relative z-10 max-w-4xl space-y-4">
-          <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-black uppercase tracking-wider text-emerald-200">
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-4 relative overflow-hidden border border-emerald-500/30">
+        <div className="relative z-10 max-w-4xl space-y-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-black uppercase tracking-wider text-emerald-200">
             <img src="/official_logo.png" alt="Official Seal" className="w-5 h-5 rounded-full object-contain shrink-0" />
-            <span>FEDERAL CONSTITUENCY CITIZEN ADVANCEMENT & EMPOWERMENT PORTAL</span>
+            <span className="break-words">FEDERAL CONSTITUENCY CITIZEN ADVANCEMENT & EMPOWERMENT PORTAL</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl font-black font-['Manrope'] text-white uppercase tracking-tight">
+          <h1 className="text-2xl sm:text-4xl font-black font-['Manrope'] text-white uppercase tracking-tight">
             EMPOWERMENT & SCHOLARSHIP APPLICATION PORTAL
           </h1>
 
@@ -530,7 +530,7 @@ export const EmpowermentPage: React.FC<Props> = ({
           </p>
 
           {/* Portal Main Navigation Switch */}
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <button
               onClick={() => setActiveMainTab('programs')}
               className={`px-6 py-3.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer shadow-md uppercase tracking-wider flex items-center gap-2 ${
@@ -597,18 +597,18 @@ export const EmpowermentPage: React.FC<Props> = ({
           </div>
 
           {/* Programs Cards Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {filteredPrograms.length === 0 ? (
-              <div className="col-span-full py-16 text-center text-stone-500 bg-white rounded-3xl border border-stone-200 space-y-2">
+              <div className="col-span-full py-8 sm:py-10 text-center text-stone-500 bg-white rounded-2xl border border-stone-200 space-y-2">
                 <Award className="w-10 h-10 text-stone-300 mx-auto" />
-                <p className="text-lg font-semibold text-[#103C2E]">No empowerment programmes available yet.</p>
+                <p className="text-base sm:text-lg font-semibold text-[#103C2E]">No empowerment programmes available yet.</p>
                 <p className="text-xs text-stone-500">Published constituent support schemes and application openings will appear here.</p>
               </div>
             ) : (
               filteredPrograms.map((program) => (
                 <div 
                   key={program.id} 
-                  className="bg-white rounded-3xl shadow-md border border-stone-200/90 p-8 flex flex-col justify-between space-y-6 hover:shadow-2xl hover:border-[#C6A15B]/60 transition-all duration-300 hover:-translate-y-1.5"
+                  className="bg-white rounded-2xl shadow-sm border border-stone-200 p-5 sm:p-6 flex flex-col justify-between space-y-4 hover:shadow-lg hover:border-[#C6A15B]/60 transition-all duration-300"
                 >
                   <div className="space-y-4">
                     <div className="flex justify-between items-center text-xs">
