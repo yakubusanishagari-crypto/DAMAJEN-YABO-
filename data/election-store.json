@@ -7,8 +7,8 @@
       "electionType": "House of Representatives",
       "electionDate": "2026-10-18",
       "status": "ACTIVE",
-      "createdAt": "2026-12-28T15:59:51.878Z",
-      "updatedAt": "2026-12-28T15:59:51.878Z"
+      "createdAt": "2026-12-28T16:14:06.485Z",
+      "updatedAt": "2026-12-28T16:14:06.485Z"
     }
   ],
   "politicalParties": [
@@ -17,40 +17,40 @@
       "code": "APC",
       "name": "All Progressives Congress",
       "colorHex": "#103C2E",
-      "createdAt": "2026-12-28T15:59:51.878Z",
-      "updatedAt": "2026-12-28T15:59:51.878Z"
+      "createdAt": "2026-12-28T16:14:06.485Z",
+      "updatedAt": "2026-12-28T16:14:06.485Z"
     },
     {
       "id": "pty-pdp",
       "code": "PDP",
       "name": "Peoples Democratic Party",
       "colorHex": "#B91C1C",
-      "createdAt": "2026-12-28T15:59:51.878Z",
-      "updatedAt": "2026-12-28T15:59:51.878Z"
+      "createdAt": "2026-12-28T16:14:06.485Z",
+      "updatedAt": "2026-12-28T16:14:06.485Z"
     },
     {
       "id": "pty-lp",
       "code": "LP",
       "name": "Labour Party",
       "colorHex": "#059669",
-      "createdAt": "2026-12-28T15:59:51.878Z",
-      "updatedAt": "2026-12-28T15:59:51.878Z"
+      "createdAt": "2026-12-28T16:14:06.485Z",
+      "updatedAt": "2026-12-28T16:14:06.485Z"
     },
     {
       "id": "pty-nnpp",
       "code": "NNPP",
       "name": "New Nigeria Peoples Party",
       "colorHex": "#2563EB",
-      "createdAt": "2026-12-28T15:59:51.878Z",
-      "updatedAt": "2026-12-28T15:59:51.878Z"
+      "createdAt": "2026-12-28T16:14:06.485Z",
+      "updatedAt": "2026-12-28T16:14:06.485Z"
     },
     {
       "id": "pty-apga",
       "code": "APGA",
       "name": "All Progressives Grand Alliance",
       "colorHex": "#D97706",
-      "createdAt": "2026-12-28T15:59:51.878Z",
-      "updatedAt": "2026-12-28T15:59:51.878Z"
+      "createdAt": "2026-12-28T16:14:06.485Z",
+      "updatedAt": "2026-12-28T16:14:06.485Z"
     }
   ],
   "candidates": [
@@ -61,8 +61,8 @@
       "partyCode": "APC",
       "fullName": "Hon. Umar Yusuf (Danmaje Yabo)",
       "isPrimaryCandidate": true,
-      "createdAt": "2026-12-28T15:59:51.878Z",
-      "updatedAt": "2026-12-28T15:59:51.878Z"
+      "createdAt": "2026-12-28T16:14:06.485Z",
+      "updatedAt": "2026-12-28T16:14:06.485Z"
     },
     {
       "id": "cand-opponent",
@@ -71,8 +71,8 @@
       "partyCode": "PDP",
       "fullName": "Main Challenger (PDP)",
       "isPrimaryCandidate": false,
-      "createdAt": "2026-12-28T15:59:51.878Z",
-      "updatedAt": "2026-12-28T15:59:51.878Z"
+      "createdAt": "2026-12-28T16:14:06.485Z",
+      "updatedAt": "2026-12-28T16:14:06.485Z"
     },
     {
       "id": "cand-others",
@@ -81,8 +81,8 @@
       "partyCode": "OTHERS",
       "fullName": "Other Registered Parties",
       "isPrimaryCandidate": false,
-      "createdAt": "2026-12-28T15:59:51.878Z",
-      "updatedAt": "2026-12-28T15:59:51.878Z"
+      "createdAt": "2026-12-28T16:14:06.485Z",
+      "updatedAt": "2026-12-28T16:14:06.485Z"
     }
   ],
   "lgas": [],
