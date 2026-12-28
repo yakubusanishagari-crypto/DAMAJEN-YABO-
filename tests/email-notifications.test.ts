@@ -242,6 +242,43 @@ describe('Email-Only Notification System', () => {
     const jsonStr = JSON.stringify(pub);
     assert.ok(!jsonStr.includes('supersecretapppassword'), 'Password must never appear in public config JSON');
     assert.ok(!jsonStr.includes('danmaje@gmail.com'), 'Raw user email should be masked in sender headers');
+    delete process.env.SMTP_SERVER;
+    delete process.env.SMTP_USERNAME;
+    delete process.env.SMTP_PASSWORD;
+  });
+
+  it('matches env var keys with trailing whitespace, zero-width chars, or lowercase and reports key names safely', () => {
+    process.env['SMTP_HOST '] = 'smtp.gmail.com';
+    process.env['smtp_user'] = 'portal@gmail.com';
+    process.env['\u200BSMTP_PASS'] = 'abcd efgh ijkl mnop';
+    process.env.VERCEL_ENV = 'production';
+    process.env.VERCEL_GIT_REPO_SLUG = 'danmajen-yabo';
+    process.env.VERCEL_GIT_COMMIT_SHA = 'abcdef1234567890';
+
+    try {
+      const pub = getPublicEmailNotificationConfig();
+      assert.equal(pub.emailConfigured, true);
+      assert.equal(pub.emailProvider, 'smtp');
+      assert.equal(pub.diagnostics.smtp.matchedKeys.host, 'SMTP_HOST ');
+      assert.equal(pub.diagnostics.smtp.matchedKeys.user, 'smtp_user');
+      assert.equal(pub.diagnostics.smtp.matchedKeys.pass, '\u200BSMTP_PASS');
+      assert.equal(pub.diagnostics.exactKeyPresence.SMTP_HOST, 'missing');
+      assert.ok(pub.diagnostics.detectedMailEnvKeys.some((k) => k.key === 'SMTP_HOST ' && k.status === 'non-empty'));
+      assert.equal(pub.diagnostics.runtimeEnvironment.vercelEnv, 'production');
+      assert.equal(pub.diagnostics.runtimeEnvironment.gitRepoSlug, 'danmajen-yabo');
+      assert.equal(pub.diagnostics.runtimeEnvironment.gitCommitShort, 'abcdef1');
+      const jsonStr = JSON.stringify(pub);
+      assert.ok(!jsonStr.includes('abcd efgh ijkl mnop'), 'Raw password must never be leaked');
+      assert.ok(!jsonStr.includes('portal@gmail.com'), 'Raw user email must never be leaked');
+    } finally {
+      delete process.env['SMTP_HOST '];
+      delete process.env['smtp_user'];
+      delete process.env['\u200BSMTP_PASS'];
+      if (SAVED_ENV.VERCEL_ENV === undefined) delete process.env.VERCEL_ENV;
+      else process.env.VERCEL_ENV = SAVED_ENV.VERCEL_ENV;
+      delete process.env.VERCEL_GIT_REPO_SLUG;
+      delete process.env.VERCEL_GIT_COMMIT_SHA;
+    }
   });
 
   it('removes legacy webhook, Termii, and Twilio delivery code from notification modules', () => {

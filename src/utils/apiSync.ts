@@ -1766,12 +1766,18 @@ export interface EmailDeliveryLogEntry {
   createdAt: string;
 }
 
+export type ExactEnvKeyStatus = 'present' | 'empty' | 'missing';
+
 export interface SafeEmailDiagnostics {
   runtimeEnvironment: {
     isVercel: boolean;
     vercelEnv: string;
     nodeEnv: string;
     serverTimestamp: string;
+    vercelRegion?: string;
+    gitCommitShort?: string;
+    gitRepoSlug?: string;
+    deploymentHost?: string;
   };
   detectedProvider: 'smtp' | 'resend' | 'test-transport' | 'none';
   smtp: {
@@ -1790,11 +1796,20 @@ export interface SafeEmailDiagnostics {
     isAppPasswordFormat: boolean;
     fromConfigured: boolean;
     fromFormatted: string;
+    matchedKeys?: {
+      host: string;
+      port: string;
+      user: string;
+      pass: string;
+      from: string;
+    };
   };
   resend: {
     apiKeyConfigured: boolean;
     apiKeyPrefix: string;
   };
+  exactKeyPresence?: Record<string, ExactEnvKeyStatus>;
+  detectedMailEnvKeys?: Array<{ key: string; status: 'non-empty' | 'empty' }>;
   missingRequiredVars: string[];
 }
 
@@ -1813,7 +1828,7 @@ export interface EmailNotificationConfigResponse {
 }
 
 export async function fetchNotificationConfig(): Promise<EmailNotificationConfigResponse> {
-  const res = await adminFetch('/api/admin/notifications/config');
+  const res = await adminFetch('/api/admin/notifications/config', { cache: 'no-store' });
   return parseJsonOrThrow<EmailNotificationConfigResponse>(res, 'Failed to fetch email notification settings');
 }
 

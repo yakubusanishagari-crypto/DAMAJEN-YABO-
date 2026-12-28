@@ -1337,6 +1337,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/admin/notifications/verify-smtp',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       const result = await verifySmtpConnection();
       authEngine.logEvent(
         req.adminUser!.email,

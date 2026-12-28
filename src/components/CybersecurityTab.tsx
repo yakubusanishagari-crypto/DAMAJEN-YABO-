@@ -117,6 +117,7 @@ export const CybersecurityTab: React.FC<Props> = ({
   const [notifSaving, setNotifSaving] = useState(false);
   const [notifTesting, setNotifTesting] = useState(false);
   const [notifVerifying, setNotifVerifying] = useState(false);
+  const [notifRefreshing, setNotifRefreshing] = useState(false);
   const [smtpVerifyResult, setSmtpVerifyResult] = useState<VerifySmtpResult | null>(null);
   const [notifFeedback, setNotifFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -245,6 +246,20 @@ export const CybersecurityTab: React.FC<Props> = ({
       setNotifFeedback({ type: 'err', text: err?.message || 'Failed to verify SMTP server connection.' });
     } finally {
       setNotifVerifying(false);
+    }
+  };
+
+  const handleRefreshDiagnostics = async () => {
+    setNotifRefreshing(true);
+    try {
+      const refreshed = await fetchNotificationConfig();
+      setNotifConfig(refreshed);
+      setNotifRecipientsText((refreshed.recipientEmails || []).join(', '));
+      setNotifToggles(refreshed.toggles);
+    } catch (err: any) {
+      setNotifFeedback({ type: 'err', text: err?.message || 'Unable to refresh server diagnostics.' });
+    } finally {
+      setNotifRefreshing(false);
     }
   };
 
@@ -1191,15 +1206,57 @@ export const CybersecurityTab: React.FC<Props> = ({
                   <Server className="w-4 h-4 text-[#103C2E]" />
                   <span>Production Mail Server Diagnostics</span>
                 </div>
-                <div className="flex items-center gap-2 text-[11px] font-mono">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
                   <span className="text-stone-500">Environment:</span>
                   <span className="px-2 py-0.5 rounded bg-white border border-stone-200 font-bold text-stone-800">
                     {notifConfig.diagnostics.runtimeEnvironment.isVercel
                       ? `Vercel (${notifConfig.diagnostics.runtimeEnvironment.vercelEnv})`
                       : 'Server Runtime'}
                   </span>
+                  <button
+                    type="button"
+                    disabled={notifRefreshing}
+                    onClick={() => void handleRefreshDiagnostics()}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-stone-100 border border-stone-300 text-stone-700 font-sans font-semibold cursor-pointer disabled:opacity-60"
+                    title="Re-read live server environment diagnostics"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${notifRefreshing ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
                 </div>
               </div>
+
+              {(notifConfig.diagnostics.runtimeEnvironment.deploymentHost ||
+                notifConfig.diagnostics.runtimeEnvironment.gitRepoSlug ||
+                notifConfig.diagnostics.runtimeEnvironment.gitCommitShort ||
+                notifConfig.diagnostics.runtimeEnvironment.vercelRegion) && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-mono text-stone-600 bg-white border border-stone-200 rounded-lg px-2.5 py-1.5">
+                  {notifConfig.diagnostics.runtimeEnvironment.deploymentHost && (
+                    <span className="truncate max-w-full">
+                      <span className="text-stone-400">host:</span>{' '}
+                      <span className="font-semibold text-stone-800">{notifConfig.diagnostics.runtimeEnvironment.deploymentHost}</span>
+                    </span>
+                  )}
+                  {notifConfig.diagnostics.runtimeEnvironment.gitRepoSlug && (
+                    <span>
+                      <span className="text-stone-400">repo:</span>{' '}
+                      <span className="font-semibold text-stone-800">{notifConfig.diagnostics.runtimeEnvironment.gitRepoSlug}</span>
+                    </span>
+                  )}
+                  {notifConfig.diagnostics.runtimeEnvironment.gitCommitShort && (
+                    <span>
+                      <span className="text-stone-400">commit:</span>{' '}
+                      <span className="font-semibold text-stone-800">{notifConfig.diagnostics.runtimeEnvironment.gitCommitShort}</span>
+                    </span>
+                  )}
+                  {notifConfig.diagnostics.runtimeEnvironment.vercelRegion && (
+                    <span>
+                      <span className="text-stone-400">region:</span>{' '}
+                      <span className="font-semibold text-stone-800">{notifConfig.diagnostics.runtimeEnvironment.vercelRegion}</span>
+                    </span>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-[11px]">
                 <div className="p-2.5 rounded-lg bg-white border border-stone-200 space-y-1">
@@ -1258,6 +1315,48 @@ export const CybersecurityTab: React.FC<Props> = ({
                 </div>
               </div>
 
+              {notifConfig.diagnostics.exactKeyPresence && (
+                <div className="space-y-1.5 pt-2 border-t border-stone-200/70">
+                  <div className="text-[10px] font-bold uppercase text-stone-500">
+                    Server Runtime Variable Check (Key Status Only — No Values Exposed)
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[10px] font-mono">
+                    {Object.entries(notifConfig.diagnostics.exactKeyPresence).map(([key, status]) => (
+                      <div
+                        key={key}
+                        className={`px-2 py-1 rounded border flex items-center justify-between gap-1 min-w-0 ${
+                          status === 'present'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : status === 'empty'
+                            ? 'bg-amber-50 border-amber-200 text-amber-800'
+                            : 'bg-white border-stone-200 text-stone-500'
+                        }`}
+                      >
+                        <span className="truncate font-semibold">{key}</span>
+                        <span className="shrink-0 uppercase text-[9px] font-bold">{status}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {notifConfig.diagnostics.detectedMailEnvKeys && (
+                <div className="text-[10px] font-mono text-stone-600 pt-1.5 border-t border-stone-200/60 break-words">
+                  <span className="font-sans font-semibold text-stone-500">Related env key names seen by server: </span>
+                  {notifConfig.diagnostics.detectedMailEnvKeys.length > 0 ? (
+                    <span>
+                      {notifConfig.diagnostics.detectedMailEnvKeys
+                        .map((item) => `${item.key} (${item.status})`)
+                        .join(', ')}
+                    </span>
+                  ) : (
+                    <span className="text-rose-700 font-semibold">
+                      None — this serverless function received zero SMTP, MAIL, EMAIL, GMAIL, or RESEND environment variables.
+                    </span>
+                  )}
+                </div>
+              )}
+
               {notifConfig.diagnostics.smtp.fromFormatted && (
                 <div className="text-[11px] text-stone-600 flex items-center gap-1.5 pt-1 border-t border-stone-200/60">
                   <span className="font-semibold text-stone-500">Sender Header (FROM):</span>
@@ -1268,13 +1367,21 @@ export const CybersecurityTab: React.FC<Props> = ({
           )}
 
           {notifConfig && !notifConfig.emailConfigured && notifConfig.missingEnvVars.length > 0 && (
-            <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-1">
+            <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-1.5">
               <div className="font-bold">Server email credentials required to send live emails</div>
               <p className="text-[11px] leading-relaxed">
-                Set these server-side environment variables:{' '}
+                Missing in this live server runtime:{' '}
                 <span className="font-mono font-semibold">{notifConfig.missingEnvVars.join(', ')}</span>.
                 No email credentials are ever stored in or exposed to the browser.
               </p>
+              {notifConfig.diagnostics?.runtimeEnvironment.isVercel &&
+                (notifConfig.diagnostics.detectedMailEnvKeys?.length ?? 0) === 0 && (
+                  <ul className="text-[11px] list-disc pl-4 space-y-0.5 text-amber-950">
+                    <li>Confirm the Vercel project where you saved the variables matches the <span className="font-mono">host / repo</span> shown above.</li>
+                    <li>Confirm the <strong>Production</strong> environment checkbox is selected on each variable.</li>
+                    <li>Click <strong>Redeploy</strong> (with cache disabled) <em>after</em> saving — Vercel only injects env vars into new deployments.</li>
+                  </ul>
+                )}
             </div>
           )}
 

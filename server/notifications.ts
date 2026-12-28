@@ -210,14 +210,36 @@ export function cleanEnvString(raw: unknown): string {
   return str;
 }
 
-export function getEnvFirst(...keys: string[]): string {
+function findEnvEntry(...keys: string[]): { matchedKey: string; value: string } {
+  // 1. Fast exact match
   for (const k of keys) {
     const val = process.env[k];
     if (val !== undefined && val !== null && String(val).trim() !== '') {
-      return String(val);
+      return { matchedKey: k, value: String(val) };
     }
   }
-  return '';
+  // 2. Fallback: trimmed + zero-width stripped + case-insensitive match on process.env KEY names
+  //    Catches Vercel dashboard mistakes like "SMTP_HOST ", "smtp_host", or "\u200BSMTP_HOST"
+  const envKeys = Object.keys(process.env);
+  const targetLowerSet = new Set(keys.map((k) => k.toLowerCase()));
+  for (const rawKey of envKeys) {
+    const normalizedKey = rawKey
+      .replace(/[\u200B-\u200D\uFEFF\u0000-\u001F]/g, '')
+      .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+      .trim()
+      .toLowerCase();
+    if (targetLowerSet.has(normalizedKey)) {
+      const val = process.env[rawKey];
+      if (val !== undefined && val !== null && String(val).trim() !== '') {
+        return { matchedKey: rawKey, value: String(val) };
+      }
+    }
+  }
+  return { matchedKey: '', value: '' };
+}
+
+export function getEnvFirst(...keys: string[]): string {
+  return findEnvEntry(...keys).value;
 }
 
 export interface NormalizedSmtpHostResult {
@@ -351,6 +373,13 @@ export interface SafeSmtpDiagnostics {
   isAppPasswordFormat: boolean;
   fromConfigured: boolean;
   fromFormatted: string;
+  matchedKeys: {
+    host: string;
+    port: string;
+    user: string;
+    pass: string;
+    from: string;
+  };
 }
 
 export interface ResolvedSmtpConfig {
@@ -369,12 +398,61 @@ export interface ResolvedSmtpConfig {
 }
 
 export function resolveSmtpConfig(): ResolvedSmtpConfig {
-  const rawHost = getEnvFirst('SMTP_HOST', 'SMTP_SERVER', 'MAIL_HOST', 'EMAIL_HOST', 'VITE_SMTP_HOST', 'GMAIL_SMTP_HOST');
-  const rawUser = getEnvFirst('SMTP_USER', 'SMTP_USERNAME', 'EMAIL_USER', 'MAIL_USER', 'VITE_SMTP_USER');
-  const rawPass = getEnvFirst('SMTP_PASS', 'SMTP_PASSWORD', 'EMAIL_PASS', 'EMAIL_PASSWORD', 'MAIL_PASS', 'GMAIL_APP_PASSWORD');
-  const rawPort = getEnvFirst('SMTP_PORT', 'MAIL_PORT', 'EMAIL_PORT');
-  const rawSecure = getEnvFirst('SMTP_SECURE', 'MAIL_SECURE');
-  const rawFrom = getEnvFirst('EMAIL_FROM', 'MAIL_FROM', 'SMTP_FROM', 'VITE_EMAIL_FROM');
+  const hostEntry = findEnvEntry(
+    'SMTP_HOST',
+    'SMTP_HOST_NAME',
+    'SMTP_HOSTNAME',
+    'SMTP_SERVER',
+    'MAIL_HOST',
+    'MAIL_SERVER',
+    'EMAIL_HOST',
+    'VITE_SMTP_HOST',
+    'NEXT_PUBLIC_SMTP_HOST',
+    'GMAIL_SMTP_HOST'
+  );
+  const userEntry = findEnvEntry(
+    'SMTP_USER',
+    'SMTP_USERNAME',
+    'SMTP_EMAIL',
+    'EMAIL_USER',
+    'EMAIL_ADDRESS',
+    'MAIL_USER',
+    'GMAIL_USER',
+    'GMAIL_EMAIL',
+    'GMAIL_ADDRESS',
+    'VITE_SMTP_USER',
+    'NEXT_PUBLIC_SMTP_USER'
+  );
+  const passEntry = findEnvEntry(
+    'SMTP_PASS',
+    'SMTP_PASSWORD',
+    'EMAIL_PASS',
+    'EMAIL_PASSWORD',
+    'MAIL_PASS',
+    'MAIL_PASSWORD',
+    'GMAIL_APP_PASSWORD',
+    'GMAIL_PASS',
+    'GMAIL_PASSWORD',
+    'APP_PASSWORD'
+  );
+  const portEntry = findEnvEntry('SMTP_PORT', 'MAIL_PORT', 'EMAIL_PORT');
+  const secureEntry = findEnvEntry('SMTP_SECURE', 'MAIL_SECURE');
+  const fromEntry = findEnvEntry(
+    'EMAIL_FROM',
+    'MAIL_FROM',
+    'SMTP_FROM',
+    'FROM_EMAIL',
+    'GMAIL_FROM',
+    'VITE_EMAIL_FROM',
+    'NEXT_PUBLIC_EMAIL_FROM'
+  );
+
+  const rawHost = hostEntry.value;
+  const rawUser = userEntry.value;
+  const rawPass = passEntry.value;
+  const rawPort = portEntry.value;
+  const rawSecure = secureEntry.value;
+  const rawFrom = fromEntry.value;
 
   const hostRes = normalizeSmtpHost(rawHost, rawUser);
 
@@ -469,6 +547,13 @@ export function resolveSmtpConfig(): ResolvedSmtpConfig {
       isAppPasswordFormat: passRes.isAppPasswordFormat,
       fromConfigured: Boolean(from),
       fromFormatted: maskedFrom,
+      matchedKeys: {
+        host: hostEntry.matchedKey,
+        port: portEntry.matchedKey,
+        user: userEntry.matchedKey,
+        pass: passEntry.matchedKey,
+        from: fromEntry.matchedKey,
+      },
     },
   };
 }
@@ -593,12 +678,18 @@ async function appendDeliveryLog(entry: EmailDeliveryLogEntry): Promise<void> {
   }
 }
 
+export type ExactEnvKeyStatus = 'present' | 'empty' | 'missing';
+
 export interface SafeEmailDiagnostics {
   runtimeEnvironment: {
     isVercel: boolean;
     vercelEnv: string;
     nodeEnv: string;
     serverTimestamp: string;
+    vercelRegion: string;
+    gitCommitShort: string;
+    gitRepoSlug: string;
+    deploymentHost: string;
   };
   detectedProvider: 'smtp' | 'resend' | 'test-transport' | 'none';
   smtp: ResolvedSmtpConfig['diagnostics'];
@@ -606,8 +697,18 @@ export interface SafeEmailDiagnostics {
     apiKeyConfigured: boolean;
     apiKeyPrefix: string;
   };
+  exactKeyPresence: Record<string, ExactEnvKeyStatus>;
+  detectedMailEnvKeys: Array<{ key: string; status: 'non-empty' | 'empty' }>;
   missingRequiredVars: string[];
 }
+
+function getExactEnvKeyStatus(name: string): ExactEnvKeyStatus {
+  if (!(name in process.env)) return 'missing';
+  const val = process.env[name];
+  return val !== undefined && String(val).trim() !== '' ? 'present' : 'empty';
+}
+
+const MAIL_ENV_KEY_PATTERN = /smtp|mail|email|gmail|resend|app_pass|notif/i;
 
 export function getSafeEmailDiagnostics(): SafeEmailDiagnostics {
   const smtp = resolveSmtpConfig();
@@ -618,6 +719,32 @@ export function getSafeEmailDiagnostics(): SafeEmailDiagnostics {
   const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
   const vercelEnv = process.env.VERCEL_ENV || (isVercel ? 'detected' : 'none');
   const nodeEnv = process.env.NODE_ENV || 'development';
+  const vercelRegion = cleanEnvString(process.env.VERCEL_REGION);
+  const gitCommitShort = cleanEnvString(process.env.VERCEL_GIT_COMMIT_SHA).slice(0, 7);
+  const gitRepoSlug = cleanEnvString(process.env.VERCEL_GIT_REPO_SLUG);
+  const deploymentHost = cleanEnvString(process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL);
+
+  const exactKeyPresence: Record<string, ExactEnvKeyStatus> = {
+    SMTP_HOST: getExactEnvKeyStatus('SMTP_HOST'),
+    SMTP_PORT: getExactEnvKeyStatus('SMTP_PORT'),
+    SMTP_USER: getExactEnvKeyStatus('SMTP_USER'),
+    SMTP_PASS: getExactEnvKeyStatus('SMTP_PASS'),
+    EMAIL_FROM: getExactEnvKeyStatus('EMAIL_FROM'),
+    RESEND_API_KEY: getExactEnvKeyStatus('RESEND_API_KEY'),
+  };
+
+  // Safe: exposes KEY NAMES and non-empty boolean ONLY — never any value or secret
+  const detectedMailEnvKeys = Object.keys(process.env)
+    .filter((k) => MAIL_ENV_KEY_PATTERN.test(k))
+    .sort()
+    .slice(0, 30)
+    .map((key) => ({
+      key,
+      status:
+        process.env[key] !== undefined && String(process.env[key]).trim() !== ''
+          ? ('non-empty' as const)
+          : ('empty' as const),
+    }));
 
   return {
     runtimeEnvironment: {
@@ -625,6 +752,10 @@ export function getSafeEmailDiagnostics(): SafeEmailDiagnostics {
       vercelEnv,
       nodeEnv,
       serverTimestamp: new Date().toISOString(),
+      vercelRegion,
+      gitCommitShort,
+      gitRepoSlug,
+      deploymentHost,
     },
     detectedProvider: provider || 'none',
     smtp: smtp.diagnostics,
@@ -632,6 +763,8 @@ export function getSafeEmailDiagnostics(): SafeEmailDiagnostics {
       apiKeyConfigured: Boolean(resendKey),
       apiKeyPrefix: resendKey ? `${resendKey.slice(0, 3)}***` : '',
     },
+    exactKeyPresence,
+    detectedMailEnvKeys,
     missingRequiredVars: missing,
   };
 }
