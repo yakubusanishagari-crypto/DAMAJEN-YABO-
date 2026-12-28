@@ -1,16 +1,16 @@
 {
   "usr-1": {
     "enabled": true,
-    "encryptedSecret": "gcm:v2:83af0c4e2c7f367db69d8e1e:9ed86f0555d22620cdba7c36c2c57fb4:9a423f5a04907cbaf553c8f7b5d14db724f8a7aec0e45d49637952aece4aeac2",
+    "encryptedSecret": "gcm:v2:404b3d18f1bce66a880c88f1:3995f211b5ebf5e4db0bd7f263e934d0:756d07085c9edf8f4304048eaaf27e6710d96f64a83c4154e9ea5d01c2490f47",
     "pendingEncryptedSecret": null,
     "pendingKeySource": null,
     "pendingKeyFingerprint": null,
     "pendingCreatedAt": null,
-    "enabledAt": "2026-12-28T16:14:07.913Z",
-    "lastVerifiedStep": 59949148,
+    "enabledAt": "2026-12-28T19:41:47.154Z",
+    "lastVerifiedStep": 59949563,
     "resetAt": null,
     "keySource": "TOTP_ENCRYPTION_KEY",
-    "keyFingerprint": "2b5b9f316ef9",
-    "updatedAt": "2026-12-28T16:14:07.913Z"
+    "keyFingerprint": "b44b7a151ddd",
+    "updatedAt": "2026-12-28T19:41:47.154Z"
   }
 }

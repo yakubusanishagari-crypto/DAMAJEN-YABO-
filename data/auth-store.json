@@ -8,52 +8,52 @@
       "role": "Chief Administrator",
       "status": "Active",
       "permissions": "Full Access (All Modules & Security Controls)",
-      "passwordHash": "00abd442fdb877f335452372ff891ea6669791dae1bfb6077afc5902a39150ce0a9ff78a1d782a1926658429fa0898f2f87ffe147922018aec390d94667db72f",
-      "salt": "010aafc76a3792208c8c01e3cabd6c34",
+      "passwordHash": "e5ad8a86bde964f38c57207564477e8508d6b2f50127dd4f6b4162dfdf0024e3afc44e9b8eb069de7d14ba9fe4f6ae7411c634cdf25e9902c7b5cb203edbd621",
+      "salt": "716e72b5d266aa02f23459db9cb4ce87",
       "mustChangePassword": false,
       "failedAttempts": 0,
       "lockedUntil": null,
       "recoveryFailedAttempts": 0,
       "recoveryLockedUntil": null,
-      "lastLoginAt": "2026-12-28T16:14:07.105Z",
-      "passwordUpdatedAt": "2026-12-28T16:14:06.577Z",
-      "createdAt": "2026-12-28T16:14:06.268Z",
+      "lastLoginAt": "2026-12-28T19:41:46.342Z",
+      "passwordUpdatedAt": "2026-12-28T19:41:45.800Z",
+      "createdAt": "2026-12-28T19:41:45.509Z",
       "rotatedEnvFingerprint": "c799dd19bf5ee885ae51f4aae0344f37b5b578521a8360b2635c3a7f933343b4",
       "recoveryCodeHashes": [
         {
-          "id": "rc-1798474447567-0",
-          "salt": "8f92cd23764543b771e3464d3edcdad4",
-          "hash": "bc811cd674a3aaccb28bee90d251314b0a742c9df442fd1027e6a40020c445d837fa6ea1a3e84728f1a8197c760366c83f8a59ab0b2e9c71448e125be06daf7d",
+          "id": "rc-1798486906821-0",
+          "salt": "dbb8396227c7dc364e0fe160b585110f",
+          "hash": "1a1d1501c041d1b95f4649645cb21308ad96126c35ad0c07115dc6f10df2b7343fa3759e8a0b4ee783039ede94770f5d9ad09d18db4200f4d475ba68884d4f39",
           "used": false
         },
         {
-          "id": "rc-1798474447617-1",
-          "salt": "c84715e9c9ee440dcada4c51c8c11963",
-          "hash": "91916bc11b6a42c8930df760fcea51abde67ab15c05b98340991e82f62ca08bc8c314a0a98aa2ce70af2548ce3302a80f64a7e1d204d40f0c1ab12197f5a1269",
+          "id": "rc-1798486906871-1",
+          "salt": "d8075b7ad8532d37053d52b2c4a429b8",
+          "hash": "a4efde5018a381aa1d9ade84fd7c454f965b8b2865b730152ffe68bdae433d9d18ddb378f2423be0cea74ca282b50e4697393ebd5c040df4a6e51efbaee95cec",
           "used": false
         },
         {
-          "id": "rc-1798474447666-2",
-          "salt": "a3116fda7f54e3bff1afdd4f4565e455",
-          "hash": "a64c226039413ef77a2e67f4122e632ef281e484fe7d97819341f43202ed55382f1b16b5e61d536b718a4036daf4fa6f9b5e57e38feac02db9369847b6298b55",
+          "id": "rc-1798486906925-2",
+          "salt": "e24371ce025f4c1d338d05f40942634f",
+          "hash": "7a11e3a61ae7475d29c4471db6c5241e4536f7d2d84bf29d488b2d337ba70495c2625caa18303f98d0998d849e8fe87707571d2f64072040eb270a512462ad44",
           "used": false
         },
         {
-          "id": "rc-1798474447715-3",
-          "salt": "c966df589e5c9cfe6f8056efffac1960",
-          "hash": "bb23f1c65929cb013b9f93977c225433dfdfc56dc5beab680427182021108d3638c799ece88b0dc9573edf43b73e22c430cdf4bf7aee72a68a830f799e298ebf",
+          "id": "rc-1798486906974-3",
+          "salt": "de982573bf7f918975d0ee77a3edee58",
+          "hash": "f370ae4c0620b75065375f43d0bcb58b2d6c047a50227d2bcc4f09f73cd7515f0e3d0f1f5a01d767257435bf526e9b6c670aa5f083de628f10668cf2e3449940",
           "used": false
         },
         {
-          "id": "rc-1798474447765-4",
-          "salt": "e841740ee93e3bec3b5da09bb2b66bce",
-          "hash": "1201f7592cf98633fcf1a740fa7646f66dc2672eef73ea41e4027c79b6c9f2f7afac882144a43cf737a7e0d5c14f986f527e7fd37129cf7e8cd49597d251ac74",
+          "id": "rc-1798486907021-4",
+          "salt": "4815e060dfc60152fdbd4e9a4a7d349b",
+          "hash": "fc528cd25a673ee1a529fe968d1ad998c2093fdf3c02a8565d98478502e162043ef580642a34623a49f07fcbb68bc759ad925d294ed314edc5d4d2a24de11f59",
           "used": false
         },
         {
-          "id": "rc-1798474447817-5",
-          "salt": "2638456b60f3573c7cbcc29878d0412d",
-          "hash": "4f0915f69373f91e5d2b7e428f55100f931e8bdc89754ab376864f2f6477761cc7519464bd8f24cc6f6035a2170e5e76554eca0427c7fea23ef3eb7286f75cef",
+          "id": "rc-1798486907068-5",
+          "salt": "38e9dfe54b29e725f082da74e06ce2be",
+          "hash": "7cb03cae17986c2c697b2358fbf5d423e945d34c40302b02c9347d1f28a006e57c9b50550831106b5b2322d71ecacd97d0815039de89b36743827fbb59073492",
           "used": false
         }
       ]
@@ -61,18 +61,18 @@
   ],
   "auditLogs": [
     {
-      "id": "aud-1798474447914-a1b553",
-      "timestamp": "2026-12-28T16:14:07.914Z",
+      "id": "aud-1798486907155-5774be",
+      "timestamp": "2026-12-28T19:41:47.155Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP 2FA Enabled",
       "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:2b5b9f316ef9)."
+      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:b44b7a151ddd)."
     },
     {
-      "id": "aud-1798474446455-9fb5fb",
-      "timestamp": "2026-12-28T16:14:06.455Z",
+      "id": "aud-1798486905673-7d72bf",
+      "timestamp": "2026-12-28T19:41:45.673Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "First Login Verified (Credential Update Required)",
@@ -81,8 +81,8 @@
       "details": "Initial password verified. Redirected to mandatory credential update."
     },
     {
-      "id": "aud-1798474446900-3fcfb4",
-      "timestamp": "2026-12-28T16:14:06.901Z",
+      "id": "aud-1798486906119-716bc6",
+      "timestamp": "2026-12-28T19:41:46.119Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "Mandatory First-Login Credential Update Completed",
@@ -91,28 +91,28 @@
       "details": "Updated initial password to permanent strong password and generated recovery codes."
     },
     {
-      "id": "aud-1798474446979-02d7e1",
-      "timestamp": "2026-12-28T16:14:06.979Z",
+      "id": "aud-1798486906208-6c83a0",
+      "timestamp": "2026-12-28T19:41:46.208Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Setup Initiated",
       "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:2b5b9f316ef9)."
+      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:b44b7a151ddd)."
     },
     {
-      "id": "aud-1798474447012-e4e2bc",
-      "timestamp": "2026-12-28T16:14:07.012Z",
+      "id": "aud-1798486906240-582412",
+      "timestamp": "2026-12-28T19:41:46.240Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP 2FA Enabled",
       "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:2b5b9f316ef9)."
+      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:b44b7a151ddd)."
     },
     {
-      "id": "aud-1798474447087-ef2012",
-      "timestamp": "2026-12-28T16:14:07.087Z",
+      "id": "aud-1798486906334-d0e4bf",
+      "timestamp": "2026-12-28T19:41:46.334Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Challenge Issued",
@@ -121,8 +121,8 @@
       "details": "Password verified; awaiting 6-digit authenticator confirmation."
     },
     {
-      "id": "aud-1798474447106-bf0605",
-      "timestamp": "2026-12-28T16:14:07.106Z",
+      "id": "aud-1798486906343-2d6e59",
+      "timestamp": "2026-12-28T19:41:46.343Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "Administrator Login Successful",
@@ -131,18 +131,18 @@
       "details": "Authenticated session issued (Standard 30m idle)."
     },
     {
-      "id": "aud-1798474447133-be0360",
-      "timestamp": "2026-12-28T16:14:07.133Z",
+      "id": "aud-1798486906377-e48bd5",
+      "timestamp": "2026-12-28T19:41:46.377Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Setup Initiated",
       "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Generated pending authenticator enrollment key using stable server key source (ENCRYPTION_KEY, fp:8db7016d9359)."
+      "details": "Generated pending authenticator enrollment key using stable server key source (ENCRYPTION_KEY, fp:003cbbb0d756)."
     },
     {
-      "id": "aud-1798474447460-aac025",
-      "timestamp": "2026-12-28T16:14:07.460Z",
+      "id": "aud-1798486906706-3f5532",
+      "timestamp": "2026-12-28T19:41:46.706Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "Backup Recovery Codes Regenerated",
@@ -151,18 +151,18 @@
       "details": "Fresh single-use recovery codes generated after TOTP enrollment/re-enrollment."
     },
     {
-      "id": "aud-1798474447460-5134c2",
-      "timestamp": "2026-12-28T16:14:07.460Z",
+      "id": "aud-1798486906707-066795",
+      "timestamp": "2026-12-28T19:41:46.707Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP 2FA Re-Enrolled",
       "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:2b5b9f316ef9)."
+      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:b44b7a151ddd)."
     },
     {
-      "id": "aud-1798474447476-14afc8",
-      "timestamp": "2026-12-28T16:14:07.476Z",
+      "id": "aud-1798486906724-527306",
+      "timestamp": "2026-12-28T19:41:46.724Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Pending Setup Cleared",
@@ -171,18 +171,18 @@
       "details": "The pending authenticator key was saved with a different server encryption key and has been safely cleared (existing 2FA settings were preserved). Restart setup to generate a fresh QR code and manual key."
     },
     {
-      "id": "aud-1798474447497-6baaa3",
-      "timestamp": "2026-12-28T16:14:07.497Z",
+      "id": "aud-1798486906749-de313d",
+      "timestamp": "2026-12-28T19:41:46.749Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Setup Initiated",
       "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:2b5b9f316ef9)."
+      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:b44b7a151ddd)."
     },
     {
-      "id": "aud-1798474447818-07e30f",
-      "timestamp": "2026-12-28T16:14:07.818Z",
+      "id": "aud-1798486907069-932599",
+      "timestamp": "2026-12-28T19:41:47.069Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "Backup Recovery Codes Regenerated",
@@ -191,28 +191,28 @@
       "details": "Fresh single-use recovery codes generated after TOTP enrollment/re-enrollment."
     },
     {
-      "id": "aud-1798474447819-b606f1",
-      "timestamp": "2026-12-28T16:14:07.819Z",
+      "id": "aud-1798486907070-4a4445",
+      "timestamp": "2026-12-28T19:41:47.070Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP 2FA Re-Enrolled",
       "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:2b5b9f316ef9)."
+      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:b44b7a151ddd)."
     },
     {
-      "id": "aud-1798474447843-bbdd05",
-      "timestamp": "2026-12-28T16:14:07.843Z",
+      "id": "aud-1798486907090-be92ee",
+      "timestamp": "2026-12-28T19:41:47.090Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Setup Initiated",
       "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:2b5b9f316ef9)."
+      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:b44b7a151ddd)."
     },
     {
-      "id": "aud-1798474447850-eb1237",
-      "timestamp": "2026-12-28T16:14:07.850Z",
+      "id": "aud-1798486907105-0d8bbe",
+      "timestamp": "2026-12-28T19:41:47.105Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Pending Setup Cleared",
@@ -221,18 +221,18 @@
       "details": "Incomplete pending authenticator setup cleared; existing active 2FA configuration preserved."
     },
     {
-      "id": "aud-1798474447877-a72d37",
-      "timestamp": "2026-12-28T16:14:07.877Z",
+      "id": "aud-1798486907126-7ffe98",
+      "timestamp": "2026-12-28T19:41:47.126Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Setup Initiated",
       "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:2b5b9f316ef9)."
+      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:b44b7a151ddd)."
     },
     {
-      "id": "aud-1798474447890-fae722",
-      "timestamp": "2026-12-28T16:14:07.890Z",
+      "id": "aud-1798486907132-1e925a",
+      "timestamp": "2026-12-28T19:41:47.132Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Pending Setup Cleared",
@@ -241,18 +241,18 @@
       "details": "The pending authenticator key was saved with a different server encryption key and has been safely cleared (existing 2FA settings were preserved). Restart setup to generate a fresh QR code and manual key."
     },
     {
-      "id": "aud-1798474447907-942b01",
-      "timestamp": "2026-12-28T16:14:07.907Z",
+      "id": "aud-1798486907148-51f1f0",
+      "timestamp": "2026-12-28T19:41:47.148Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Setup Initiated",
       "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:2b5b9f316ef9)."
+      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:b44b7a151ddd)."
     }
   ],
   "bootstrapClaimed": true,
-  "sessionSecret": "b89e84c750c4e001b9fa279bd7bb7a7f31fb440d225c9b3c0011f8b4e9819565",
+  "sessionSecret": "cf5d0d43865bf797cb9bfbced66b7eabf149220b319a2bd15b80b34756b78e0c",
   "sessions": [
     {
       "id": "d6b3ce65754d44d18ba0fda8308bcc357f58675446b72e2d9475ef4ea43677b9",
@@ -275,67 +275,41 @@
       "ip": "test-agent"
     },
     {
-      "id": "0feebc483ec9cd8802fea8e3c71c9b025eb782a0e6d55a67522756787d2e2e1e",
-      "userId": "usr-1798473566682",
-      "email": "mgr-totp-test@danmajeyabo.gov.ng",
+      "id": "e6789074ba96ea61b837bed79ffd7df190c9dc1247327f9b7d8f901bcd1ab588",
+      "userId": "usr-1798486903084",
+      "email": "manager.cleanup.test@danmajeyabo.gov.ng",
       "role": "Content Manager",
       "scope": "FULL_ACCESS",
       "rememberMe": false,
-      "createdAt": 1798473567284,
-      "lastActivityAt": 1798473567492,
-      "expiresAt": 1798502367284,
+      "createdAt": 1798486903743,
+      "lastActivityAt": 1798486903827,
+      "expiresAt": 1798515703743,
       "idleTimeoutMs": 1800000,
       "ip": "::ffff:127.0.0.1"
     },
     {
-      "id": "cdcce3f603daf5171c780661e2f8309cb355d9fbdb83b44e5d88d0ef25bf15da",
-      "userId": "usr-1798473588747",
-      "email": "mgr-totp-test@danmajeyabo.gov.ng",
-      "role": "Content Manager",
-      "scope": "FULL_ACCESS",
-      "rememberMe": false,
-      "createdAt": 1798473589282,
-      "lastActivityAt": 1798473589525,
-      "expiresAt": 1798502389282,
-      "idleTimeoutMs": 1800000,
-      "ip": "::ffff:127.0.0.1"
-    },
-    {
-      "id": "1982ff93ec59644688789fcfc01f5dcfac9342b5476b3ce8ed04efb93fdab241",
-      "userId": "usr-1798474443403",
-      "email": "mgr-totp-test@danmajeyabo.gov.ng",
-      "role": "Content Manager",
-      "scope": "FULL_ACCESS",
-      "rememberMe": false,
-      "createdAt": 1798474443966,
-      "lastActivityAt": 1798474444212,
-      "expiresAt": 1798503243966,
-      "idleTimeoutMs": 1800000,
-      "ip": "::ffff:127.0.0.1"
-    },
-    {
-      "id": "9b7431439bd14475786b876911baaf264ef2b33ed021275002dfbeebb7cf3f04",
+      "id": "c92f723ae938f3f07cad4aa71ea70b8ca6a81fc4ab77a3ac98077ba5b3e1163d",
       "userId": "usr-1",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "scope": "FULL_ACCESS",
       "rememberMe": false,
-      "createdAt": 1798474446900,
-      "lastActivityAt": 1798474447008,
-      "expiresAt": 1798503246900,
+      "createdAt": 1798486906118,
+      "lastActivityAt": 1798486906237,
+      "expiresAt": 1798515706118,
       "idleTimeoutMs": 1800000,
       "ip": "127.0.0.1"
     },
     {
-      "id": "382767868882122b77ef72e66d444e337524489f24523354d7acc4f3b7496506",
+      "id": "be4d8b652d325596b64edc9149fcd3f156daba5dedf6ddf5d83b2161c08c6b89",
       "userId": "usr-1",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "scope": "FULL_ACCESS",
       "rememberMe": false,
-      "createdAt": 1798474447106,
-      "lastActivityAt": 1798474447912,
-      "expiresAt": 1798503247106,
+      "createdAt": 1798486906343,
+      "lastActivityAt": 1798486907153,
+      "expiresAt": 1798515706343,
       "idleTimeoutMs": 1800000,
       "ip": "127.0.0.1"
     }
@@ -374,7 +348,11 @@
     "708f54fa76784266fdb5769da2c7b0b1afe3574eedd680b855cd4864aea4df37",
     "3e3de7c07813d7fbad3932861c00c5673191f22eeed470d5cab50eb751451b9e",
     "922d5910d97bea55c3d03a8ff51645fbcccdac85e9de3eb997a2fca83850d8ea",
-    "6a9ec5f0ed6255b762e9df346c0a00ccee04c199f33f7705faf1ef470d056c16"
+    "6a9ec5f0ed6255b762e9df346c0a00ccee04c199f33f7705faf1ef470d056c16",
+    "d473414c2c41d72dca4ea80f402fe76e9dc53058449af368a2ea78cf927e1ee4",
+    "4fc62994ae25cf68bffe359d87f75123510ce214bac6254d94e8611da71f91a8",
+    "671fd075bc3f05668346b93dcf7de448ea9066ae0daa373faaffb96de32df7b7",
+    "6f46ce4289dd26224f6fc3fe9f10a1e43b7c0a5dee4541817aada335c0f0c356"
   ],
   "blockedIps": [],
   "emergencyLockdown": false

@@ -2,12 +2,16 @@ import type { GalleryItem, NewsArticle, Project } from '../src/types.ts';
 import {
   getRecentPersistenceErrors,
   getSupabaseEnvConfig,
+  inspectSupabaseServiceRoleConfig,
   isSupabaseAdminConfigured,
   normalizeSupabaseUrl,
+  probeSupabaseEffectiveDbRole,
   recordPersistenceError,
   supabaseProbeTable,
   supabaseRestRequest,
   type PersistenceErrorRecord,
+  type SupabaseEffectiveDbRoleProbe,
+  type SupabaseKeyDiagnostics,
   type TableProbeResult,
 } from './supabaseClient.ts';
 import { listSupabaseVaultAssets } from './supabaseStorage.ts';
@@ -86,6 +90,10 @@ export interface ServerPersistenceDiagnostics {
     serverUrlHost: string | null;
     viteUrlHost: string | null;
     envHostMismatch: boolean;
+  };
+  authContext: {
+    keyConfig: SupabaseKeyDiagnostics;
+    effectiveDbRoleProbe: SupabaseEffectiveDbRoleProbe;
   };
   hydration: {
     supabaseHydrated: boolean;
@@ -220,12 +228,14 @@ export async function runServerPersistenceDiagnostics(context: {
   const configuredHost = extractHost(cfg.url);
   const envHostMismatch = Boolean(serverUrlHost && viteUrlHost && serverUrlHost !== viteUrlHost);
 
-  const [tables, storageBuckets, vaultAudit] = await Promise.all([
+  const keyConfig = inspectSupabaseServiceRoleConfig();
+
+  const [tables, storageBuckets, vaultAudit, effectiveDbRoleProbe] = await Promise.all([
     Promise.all(ALL_AUTHORITATIVE_TABLES.map((t) => supabaseProbeTable(t))),
     probeStorageBuckets(),
     (async (): Promise<{ rows: Array<Record<string, unknown>> | null; error?: string }> => {
       if (!isSupabaseAdminConfigured()) {
-        return { rows: null, error: 'SUPABASE_SERVICE_ROLE_KEY is not configured.' };
+        return { rows: null, error: keyConfig.issueReason || 'SUPABASE_SERVICE_ROLE_KEY is not configured.' };
       }
       try {
         const rows = await listSupabaseVaultAssets();
@@ -237,6 +247,7 @@ export async function runServerPersistenceDiagnostics(context: {
         };
       }
     })(),
+    probeSupabaseEffectiveDbRole(),
   ]);
 
   const referencedIds = collectReferencedUploadIds(context);
@@ -261,6 +272,10 @@ export async function runServerPersistenceDiagnostics(context: {
       serverUrlHost,
       viteUrlHost,
       envHostMismatch,
+    },
+    authContext: {
+      keyConfig,
+      effectiveDbRoleProbe,
     },
     hydration: {
       supabaseHydrated: context.hydrated,

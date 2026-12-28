@@ -1,5 +1,7 @@
 import {
   SupabaseOperationError,
+  assertSupabaseServiceRoleReady,
+  getSupabaseEnvConfig,
   isSupabaseAdminConfigured,
   isSupabaseConfigured,
   isTransientSupabaseError,
@@ -12,6 +14,7 @@ import {
   supabasePatchEq,
   supabaseRestRequest,
   supabaseRpc,
+  supabaseRpcDetailed,
   supabaseSelectAll,
   supabaseUpsert,
 } from './supabaseClient.ts';
@@ -1682,7 +1685,13 @@ export async function discoverAgentRecordsInSupabase(params: {
     ownedMediaAssets: [],
     agentPassportPhotoUrl: null,
   };
-  if (!isSupabaseDbReady() || !params.agentId) return empty;
+  if (!params.agentId) return empty;
+  if (!isSupabaseDbReady()) {
+    if (isSupabaseConfigured() || Boolean(getSupabaseEnvConfig().serviceRoleKey)) {
+      assertSupabaseServiceRoleReady('polling_unit_agents', 'SELECT');
+    }
+    return empty;
+  }
 
   const agentId = String(params.agentId).trim();
   const tokenSet = new Set<string>(
@@ -1881,7 +1890,12 @@ export async function deleteAgentCascadeFromSupabase(params: {
   notificationIds: string[];
   verificationRecordIds?: string[];
 }): Promise<void> {
-  if (!isSupabaseDbReady()) return;
+  if (!isSupabaseDbReady()) {
+    if (isSupabaseConfigured() || Boolean(getSupabaseEnvConfig().serviceRoleKey)) {
+      assertSupabaseServiceRoleReady('agent_card_verifications', 'DELETE');
+    }
+    return;
+  }
   const {
     agentId,
     ownerUid,
@@ -1901,79 +1915,125 @@ export async function deleteAgentCascadeFromSupabase(params: {
     new Set([...cardTokens, ...cleanTokens].map((t) => String(t || '').trim()).filter(Boolean))
   );
 
-  // 1. Leaf vote tallies and EC8A document evidence
-  if (reportIds.length > 0) {
-    await supabaseDeleteIn('candidate_vote_scores', 'report_id', reportIds);
-    await supabaseDeleteIn('ec8a_documents', 'report_id', reportIds);
-  }
-  if (ec8aIds.length > 0) {
-    await supabaseDeleteIn('ec8a_documents', 'id', ec8aIds);
-  }
-  await supabaseDeleteEq('ec8a_documents', 'agent_id', agentId);
-
-  // 2. Agent-submitted incidents (real schema uses agent_id and id — NO link_id column)
-  if (incidentIds.length > 0) {
-    await supabaseDeleteIn('election_incidents', 'id', incidentIds);
-  }
-  await supabaseDeleteEq('election_incidents', 'agent_id', agentId);
-
-  // 3. Agent ID card verification snapshots & ID cards
-  if (cleanCardTokens.length > 0) {
-    await supabaseDeleteIn('agent_card_verifications', 'token', cleanCardTokens);
-  }
-  await supabaseDeleteEq('agent_id_cards', 'agent_id', agentId);
-
-  // 4. Agent PU assignments (never touches shared polling_units / wards / lgas)
-  await supabaseDeleteEq('agent_assignments', 'agent_id', agentId);
-
-  // 5. Agent election reports (real schema uses `link_token`, NOT `link_id`)
-  if (reportIds.length > 0) {
-    await supabaseDeleteIn('election_reports', 'id', reportIds);
-  }
-  await supabaseDeleteEq('election_reports', 'agent_id', agentId);
-  if (cleanTokens.length > 0) {
-    await supabaseDeleteIn('election_reports', 'link_token', cleanTokens);
-  }
-
-  // 6. Agent-targeted notifications (strictly scoped to recipient_role='AGENT')
-  if (notificationIds.length > 0) {
-    await supabaseDeleteIn('notifications', 'id', notificationIds);
-  }
-  if (cleanTokens.length > 0) {
-    const res = await supabaseRestRequest(
-      `/rest/v1/notifications?recipient_role=eq.AGENT&recipient_id=in.(${encodeURIComponent(
-        buildPostgrestInClause(cleanTokens)
-      )})`,
+  // Prefer single-transaction atomic PostgreSQL RPC from migration 0014 (restricted to service_role).
+  // Fall back to sequential PostgREST DELETEs ONLY if the RPC function is not yet deployed (404 / PGRST202 / 42883).
+  let atomicHandled = false;
+  try {
+    const rpcResult = await supabaseRpcDetailed<{
+      verified?: boolean;
+      deletedCounts?: Record<string, number>;
+      remainingCounts?: Record<string, number>;
+    }>(
+      'delete_agent_cascade_atomic',
       {
-        method: 'DELETE',
-        useServiceRole: true,
-      }
+        p_agent_id: agentId,
+        p_tokens: cleanTokens,
+        p_card_tokens: cleanCardTokens,
+        p_report_ids: reportIds,
+      },
+      { recordErrorOn404: false }
     );
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new SupabaseOperationError({
-        table: 'notifications',
-        operation: 'DELETE',
-        status: res.status,
-        code: null,
-        pgMessage: errText || `Failed to delete agent notifications (HTTP ${res.status}).`,
-        rawBody: errText,
-      });
+    if (rpcResult && rpcResult.verified === true) {
+      atomicHandled = true;
+    }
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const rpcMissing = err.status === 404 || err.code === 'PGRST202' || err.code === '42883';
+      if (!rpcMissing) {
+        throw err;
+      }
+    } else {
+      throw err;
     }
   }
 
-  // 7. Verification records (by explicit ID, agent_id, AND target_id for all agent-owned entities)
-  if (verificationRecordIds.length > 0) {
-    await supabaseDeleteIn('verification_records', 'id', verificationRecordIds);
-  }
-  await supabaseDeleteEq('verification_records', 'agent_id', agentId);
-  const allTargetIds = Array.from(new Set([agentId, ...cardIds, ...reportIds, ...ec8aIds, ...incidentIds]));
-  if (allTargetIds.length > 0) {
-    await supabaseDeleteIn('verification_records', 'target_id', allTargetIds);
-  }
+  if (!atomicHandled) {
+    // 1. Leaf vote tallies and EC8A document evidence
+    if (reportIds.length > 0) {
+      await supabaseDeleteIn('candidate_vote_scores', 'report_id', reportIds);
+      await supabaseDeleteIn('ec8a_documents', 'report_id', reportIds);
+    }
+    if (ec8aIds.length > 0) {
+      await supabaseDeleteIn('ec8a_documents', 'id', ec8aIds);
+    }
+    await supabaseDeleteEq('ec8a_documents', 'agent_id', agentId);
 
-  // 8. Parent agent row (audit logs remain strictly append-only for compliance)
-  await supabaseDeleteEq('polling_unit_agents', 'id', agentId);
+    // 2. Agent-submitted incidents (real schema uses agent_id and id — NO link_id column)
+    if (incidentIds.length > 0) {
+      await supabaseDeleteIn('election_incidents', 'id', incidentIds);
+    }
+    await supabaseDeleteEq('election_incidents', 'agent_id', agentId);
+
+    // 3. Agent ID card verification snapshots & ID cards
+    if (cleanCardTokens.length > 0) {
+      await supabaseDeleteIn('agent_card_verifications', 'token', cleanCardTokens);
+    }
+    await supabaseDeleteEq('agent_id_cards', 'agent_id', agentId);
+
+    // 4. Agent PU assignments (never touches shared polling_units / wards / lgas)
+    await supabaseDeleteEq('agent_assignments', 'agent_id', agentId);
+
+    // 5. Agent election reports (real schema uses `link_token`, NOT `link_id`)
+    if (reportIds.length > 0) {
+      await supabaseDeleteIn('election_reports', 'id', reportIds);
+    }
+    await supabaseDeleteEq('election_reports', 'agent_id', agentId);
+    if (cleanTokens.length > 0) {
+      await supabaseDeleteIn('election_reports', 'link_token', cleanTokens);
+    }
+
+    // 6. Agent-targeted notifications (strictly scoped to recipient_role='AGENT')
+    if (notificationIds.length > 0) {
+      await supabaseDeleteIn('notifications', 'id', notificationIds);
+    }
+    if (cleanTokens.length > 0) {
+      const res = await supabaseRestRequest(
+        `/rest/v1/notifications?recipient_role=eq.AGENT&recipient_id=in.(${encodeURIComponent(
+          buildPostgrestInClause(cleanTokens)
+        )})`,
+        {
+          method: 'DELETE',
+          headers: {
+            Prefer: 'return=minimal',
+          },
+          useServiceRole: true,
+        }
+      );
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        let code: string | null = null;
+        let pgMessage = errText || `Failed to delete agent notifications (HTTP ${res.status}).`;
+        try {
+          const parsed = JSON.parse(errText) as { code?: unknown; message?: unknown };
+          if (parsed?.code) code = String(parsed.code);
+          if (typeof parsed?.message === 'string' && parsed.message.trim()) pgMessage = parsed.message.trim();
+        } catch {
+          // ignore
+        }
+        throw new SupabaseOperationError({
+          table: 'notifications',
+          operation: 'DELETE',
+          status: res.status,
+          code,
+          pgMessage,
+          rawBody: errText,
+        });
+      }
+    }
+
+    // 7. Verification records (by explicit ID, agent_id, AND target_id for all agent-owned entities)
+    if (verificationRecordIds.length > 0) {
+      await supabaseDeleteIn('verification_records', 'id', verificationRecordIds);
+    }
+    await supabaseDeleteEq('verification_records', 'agent_id', agentId);
+    const allTargetIds = Array.from(new Set([agentId, ...cardIds, ...reportIds, ...ec8aIds, ...incidentIds]));
+    if (allTargetIds.length > 0) {
+      await supabaseDeleteIn('verification_records', 'target_id', allTargetIds);
+    }
+
+    // 8. Parent agent row (audit logs remain strictly append-only for compliance)
+    await supabaseDeleteEq('polling_unit_agents', 'id', agentId);
+  }
 
   // 9. Optional linked Supabase Auth user when not shared by an admin or remaining agent
   if (deleteAuthUser && ownerUid) {

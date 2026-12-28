@@ -12,6 +12,87 @@ export interface SupabaseStatusSummary {
   projectHost: string | null;
 }
 
+export type SupabaseKeyFormat = 'missing' | 'jwt' | 'sb_secret' | 'sb_publishable' | 'opaque';
+
+export interface SupabaseKeyDiagnostics {
+  hasUrl: boolean;
+  projectHost: string | null;
+  expectedProjectRef: string | null;
+  hasServiceRoleKey: boolean;
+  keyFormat: SupabaseKeyFormat;
+  effectiveKeyRole: string | null;
+  keyProjectRef: string | null;
+  projectRefMatches: boolean | null;
+  matchesAnonKey: boolean;
+  isServiceRoleValid: boolean;
+  issueReason: string | null;
+}
+
+export interface SupabaseEffectiveDbRoleProbe {
+  checked: boolean;
+  rpcAvailable: boolean;
+  effectiveDbRole: string | null;
+  sessionUser: string | null;
+  jwtRoleClaim: string | null;
+  isServiceRole: boolean | null;
+  roleBypassRls: boolean | null;
+  status: number | null;
+  code: string | null;
+  agentCardVerifications?: {
+    rlsEnabled: boolean | null;
+    rlsForced: boolean | null;
+    canSelect: boolean | null;
+    canDelete: boolean | null;
+    serviceRoleCanSelect: boolean | null;
+    serviceRoleCanDelete: boolean | null;
+    anonCanDelete: boolean | null;
+    authenticatedCanDelete: boolean | null;
+  } | null;
+  error?: string | null;
+  hint?: string | null;
+}
+
+function extractSupabaseProjectRefFromHost(host: string | null): string | null {
+  if (!host) return null;
+  const match = host.trim().toLowerCase().match(/^([a-z0-9-]+)\.supabase\.(?:co|in|net)$/i);
+  return match ? match[1] : null;
+}
+
+function decodeJwtPayloadSafe(token: string): Record<string, unknown> | null {
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const normalized = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padLen = (4 - (normalized.length % 4)) % 4;
+    const padded = normalized + '='.repeat(padLen);
+    const jsonStr = Buffer.from(padded, 'base64').toString('utf8');
+    const parsed = JSON.parse(jsonStr);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function detectSupabaseKeyFormat(key: string): SupabaseKeyFormat {
+  if (!key) return 'missing';
+  if (key.startsWith('sb_secret_')) return 'sb_secret';
+  if (key.startsWith('sb_publishable_')) return 'sb_publishable';
+  if (key.split('.').length === 3 && key.startsWith('eyJ')) return 'jwt';
+  return 'opaque';
+}
+
+function extractRefFromIssuer(iss: unknown): string | null {
+  if (typeof iss !== 'string' || !iss.trim()) return null;
+  try {
+    const host = new URL(iss).host;
+    return extractSupabaseProjectRefFromHost(host);
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeSupabaseUrl(raw: string | undefined): string {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return '';
@@ -50,14 +131,110 @@ export function getSupabaseEnvConfig(): SupabaseEnvConfig {
   return { url, anonKey, serviceRoleKey };
 }
 
+export function inspectSupabaseServiceRoleConfig(): SupabaseKeyDiagnostics {
+  const cfg = getSupabaseEnvConfig();
+  let projectHost: string | null = null;
+  if (cfg.url) {
+    try {
+      projectHost = new URL(cfg.url).host;
+    } catch {
+      projectHost = null;
+    }
+  }
+  const expectedProjectRef = extractSupabaseProjectRefFromHost(projectHost);
+  const keyFormat = detectSupabaseKeyFormat(cfg.serviceRoleKey);
+  const matchesAnonKey = Boolean(cfg.serviceRoleKey && cfg.anonKey && cfg.serviceRoleKey === cfg.anonKey);
+
+  let effectiveKeyRole: string | null = null;
+  let keyProjectRef: string | null = null;
+
+  if (keyFormat === 'jwt') {
+    const payload = decodeJwtPayloadSafe(cfg.serviceRoleKey);
+    if (payload) {
+      if (typeof payload.role === 'string' && payload.role.trim()) {
+        effectiveKeyRole = payload.role.trim();
+      }
+      if (typeof payload.ref === 'string' && payload.ref.trim()) {
+        keyProjectRef = payload.ref.trim();
+      } else {
+        keyProjectRef = extractRefFromIssuer(payload.iss);
+      }
+    }
+  } else if (keyFormat === 'sb_secret') {
+    effectiveKeyRole = 'service_role';
+  } else if (keyFormat === 'sb_publishable') {
+    effectiveKeyRole = 'anon';
+  }
+
+  const projectRefMatches =
+    expectedProjectRef && keyProjectRef ? keyProjectRef.toLowerCase() === expectedProjectRef.toLowerCase() : null;
+
+  let issueReason: string | null = null;
+  if (!cfg.url) {
+    issueReason = 'SUPABASE_URL is not configured on the server.';
+  } else if (!cfg.serviceRoleKey) {
+    issueReason = 'SUPABASE_SERVICE_ROLE_KEY is not configured on the server.';
+  } else if (keyFormat === 'sb_publishable') {
+    issueReason =
+      'SUPABASE_SERVICE_ROLE_KEY is set to a public publishable key (sb_publishable_...) instead of a server service_role or sb_secret_ key.';
+  } else if (matchesAnonKey) {
+    issueReason =
+      'SUPABASE_SERVICE_ROLE_KEY matches SUPABASE_ANON_KEY. Configure the dedicated Supabase service_role secret key on the server.';
+  } else if (keyFormat === 'jwt' && effectiveKeyRole && effectiveKeyRole !== 'service_role') {
+    issueReason = `SUPABASE_SERVICE_ROLE_KEY JWT carries role "${effectiveKeyRole}" instead of "service_role". PostgREST executes requests as "${effectiveKeyRole}".`;
+  } else if (projectRefMatches === false) {
+    issueReason = `SUPABASE_SERVICE_ROLE_KEY belongs to Supabase project "${keyProjectRef}", which does not match SUPABASE_URL host "${projectHost}".`;
+  }
+
+  return {
+    hasUrl: Boolean(cfg.url),
+    projectHost,
+    expectedProjectRef,
+    hasServiceRoleKey: Boolean(cfg.serviceRoleKey),
+    keyFormat,
+    effectiveKeyRole,
+    keyProjectRef,
+    projectRefMatches,
+    matchesAnonKey,
+    isServiceRoleValid: issueReason === null,
+    issueReason,
+  };
+}
+
 export function isSupabaseConfigured(): boolean {
   const cfg = getSupabaseEnvConfig();
   return Boolean(cfg.url && (cfg.serviceRoleKey || cfg.anonKey));
 }
 
 export function isSupabaseAdminConfigured(): boolean {
-  const cfg = getSupabaseEnvConfig();
-  return Boolean(cfg.url && cfg.serviceRoleKey);
+  return inspectSupabaseServiceRoleConfig().isServiceRoleValid;
+}
+
+export function assertSupabaseServiceRoleReady(
+  table = 'database',
+  operation: SupabaseSqlOperation = 'DELETE'
+): SupabaseKeyDiagnostics {
+  const diag = inspectSupabaseServiceRoleConfig();
+  if (!diag.isServiceRoleValid) {
+    const message = diag.issueReason || 'SUPABASE_SERVICE_ROLE_KEY is not configured for service_role access.';
+    recordPersistenceError({
+      operation,
+      table,
+      status: 503,
+      code: 'SUPABASE_ROLE_MISCONFIGURED',
+      message,
+      hint: `effectiveKeyRole=${diag.effectiveKeyRole || 'unknown'}, keyFormat=${diag.keyFormat}, host=${diag.projectHost || 'unset'}`,
+    });
+    throw new SupabaseOperationError({
+      table,
+      operation,
+      status: 503,
+      code: 'SUPABASE_ROLE_MISCONFIGURED',
+      pgMessage: message,
+      hint: 'Verify SUPABASE_SERVICE_ROLE_KEY in your server environment is the authentic service_role or sb_secret_ key for SUPABASE_URL.',
+    });
+  }
+  return diag;
 }
 
 export function getSupabaseStatusSummary(): SupabaseStatusSummary {
@@ -126,6 +303,32 @@ function withSupabaseTimeout(existing?: AbortSignal | null, timeoutMs = DEFAULT_
   return existing as AbortSignal;
 }
 
+function applySupabaseAuthHeaders(
+  headers: Headers,
+  apiKey: string,
+  options?: { useServiceRole?: boolean; accessToken?: string }
+): void {
+  headers.set('apikey', apiKey);
+  if (options?.useServiceRole) {
+    // Service-role requests must NEVER be downgraded by a user accessToken or send non-JWT sb_secret_ as Bearer.
+    if (apiKey.startsWith('sb_secret_')) {
+      headers.delete('Authorization');
+    } else {
+      headers.set('Authorization', `Bearer ${apiKey}`);
+    }
+    return;
+  }
+
+  const bearer = options?.accessToken || apiKey;
+  if (!headers.has('Authorization')) {
+    if (bearer.startsWith('sb_secret_') || bearer.startsWith('sb_publishable_')) {
+      headers.delete('Authorization');
+    } else {
+      headers.set('Authorization', `Bearer ${bearer}`);
+    }
+  }
+}
+
 export async function supabaseRestRequest(
   pathAndQuery: string,
   options: RequestInit & { useServiceRole?: boolean; accessToken?: string; timeoutMs?: number } = {}
@@ -135,27 +338,33 @@ export async function supabaseRestRequest(
     throw new Error('SUPABASE_URL is not configured.');
   }
 
-  const key = options.useServiceRole
-    ? cfg.serviceRoleKey || cfg.anonKey
-    : cfg.anonKey || cfg.serviceRoleKey;
-
-  if (!key) {
-    throw new Error('SUPABASE_ANON_KEY or SUPABASE_SERVICE_ROLE_KEY is not configured.');
+  let key: string;
+  if (options.useServiceRole) {
+    const diag = inspectSupabaseServiceRoleConfig();
+    if (!diag.isServiceRoleValid) {
+      throw new Error(diag.issueReason || 'SUPABASE_SERVICE_ROLE_KEY is required for service_role requests.');
+    }
+    key = cfg.serviceRoleKey;
+  } else {
+    key = cfg.anonKey || cfg.serviceRoleKey;
+    if (!key) {
+      throw new Error('SUPABASE_ANON_KEY or SUPABASE_SERVICE_ROLE_KEY is not configured.');
+    }
   }
 
-  const bearer = options.accessToken || key;
   const cleanPath = pathAndQuery.startsWith('/') ? pathAndQuery : `/${pathAndQuery}`;
   const headers = new Headers(options.headers);
-  headers.set('apikey', key);
-  if (!headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${bearer}`);
-  }
+  applySupabaseAuthHeaders(headers, key, {
+    useServiceRole: Boolean(options.useServiceRole),
+    accessToken: options.accessToken,
+  });
   if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
 
   const { useServiceRole, accessToken: _tok, timeoutMs, ...fetchInit } = options;
-  if (useServiceRole && cfg.serviceRoleKey) {
+  const method = String(fetchInit.method || 'GET').toUpperCase();
+  if (useServiceRole && cfg.serviceRoleKey && method !== 'DELETE') {
     const existingPrefer = headers.get('Prefer');
     if (!existingPrefer) {
       headers.set('Prefer', 'return=representation');
@@ -321,16 +530,15 @@ export async function supabaseAdminFindAuthUserByEmail(
   email: string
 ): Promise<{ id: string; email: string } | null> {
   const cfg = getSupabaseEnvConfig();
-  if (!cfg.url || !cfg.serviceRoleKey || !email) return null;
+  if (!isSupabaseAdminConfigured() || !email) return null;
   const cleanEmail = email.trim().toLowerCase();
   try {
+    const headers = new Headers();
+    applySupabaseAuthHeaders(headers, cfg.serviceRoleKey, { useServiceRole: true });
     const listRes = await fetch(
       `${cfg.url}/auth/v1/admin/users?page=1&per_page=50&filter=${encodeURIComponent(cleanEmail)}`,
       {
-        headers: {
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
-        },
+        headers,
         signal: withSupabaseTimeout(undefined, 5000),
       }
     );
@@ -351,7 +559,7 @@ export async function supabaseAdminCreateAuthUserStrict(params: {
   role?: string;
 }): Promise<{ ok: true; id: string; email: string } | { ok: false; exists: boolean; error: string }> {
   const cfg = getSupabaseEnvConfig();
-  if (!cfg.url || !cfg.serviceRoleKey || !params.email || !params.password) {
+  if (!isSupabaseAdminConfigured() || !params.email || !params.password) {
     return { ok: false, exists: false, error: 'Supabase Admin Auth is not configured.' };
   }
   const cleanEmail = params.email.trim().toLowerCase();
@@ -360,13 +568,11 @@ export async function supabaseAdminCreateAuthUserStrict(params: {
     return { ok: false, exists: true, error: 'An account with this email address already exists.' };
   }
   try {
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    applySupabaseAuthHeaders(headers, cfg.serviceRoleKey, { useServiceRole: true });
     const createRes = await fetch(`${cfg.url}/auth/v1/admin/users`, {
       method: 'POST',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: JSON.stringify({
         email: cleanEmail,
         password: params.password,
@@ -479,22 +685,20 @@ export async function supabaseAdminEnsureAuthUser(params: {
   role?: string;
 }): Promise<{ id: string; email: string } | null> {
   const cfg = getSupabaseEnvConfig();
-  if (!cfg.url || !cfg.serviceRoleKey || !params.email || !params.password) return null;
+  if (!isSupabaseAdminConfigured() || !params.email || !params.password) return null;
 
   const cleanEmail = params.email.trim().toLowerCase();
   try {
     // 1. Check if auth user exists by email via Admin API
     const existing = await supabaseAdminFindAuthUserByEmail(cleanEmail);
     const existingId = existing?.id || null;
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    applySupabaseAuthHeaders(headers, cfg.serviceRoleKey, { useServiceRole: true });
 
     if (existingId) {
       await fetch(`${cfg.url}/auth/v1/admin/users/${encodeURIComponent(existingId)}`, {
         method: 'PUT',
-        headers: {
-          apikey: cfg.serviceRoleKey,
-          Authorization: `Bearer ${cfg.serviceRoleKey}`,
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify({
           password: params.password,
           email_confirm: true,
@@ -510,11 +714,7 @@ export async function supabaseAdminEnsureAuthUser(params: {
 
     const createRes = await fetch(`${cfg.url}/auth/v1/admin/users`, {
       method: 'POST',
-      headers: {
-        apikey: cfg.serviceRoleKey,
-        Authorization: `Bearer ${cfg.serviceRoleKey}`,
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: JSON.stringify({
         email: cleanEmail,
         password: params.password,
@@ -538,14 +738,13 @@ export async function supabaseAdminEnsureAuthUser(params: {
 export async function supabaseAdminDeleteAuthUser(authUserId: string): Promise<void> {
   const cfg = getSupabaseEnvConfig();
   const cleanId = String(authUserId || '').trim();
-  if (!cfg.url || !cfg.serviceRoleKey || !cleanId) return;
+  if (!isSupabaseAdminConfigured() || !cleanId) return;
 
+  const headers = new Headers();
+  applySupabaseAuthHeaders(headers, cfg.serviceRoleKey, { useServiceRole: true });
   const res = await fetch(`${cfg.url}/auth/v1/admin/users/${encodeURIComponent(cleanId)}`, {
     method: 'DELETE',
-    headers: {
-      apikey: cfg.serviceRoleKey,
-      Authorization: `Bearer ${cfg.serviceRoleKey}`,
-    },
+    headers,
     signal: withSupabaseTimeout(undefined, 6000),
   });
   if (res.status === 404) {
@@ -564,20 +763,168 @@ export async function supabaseAdminDeleteAuthUser(authUserId: string): Promise<v
   }
 }
 
+export async function supabaseRpcDetailed<T = unknown>(
+  fnName: string,
+  params: Record<string, unknown>,
+  options?: { timeoutMs?: number; recordErrorOn404?: boolean }
+): Promise<T> {
+  assertSupabaseServiceRoleReady(`rpc/${fnName}`, 'DELETE');
+  const res = await supabaseRestRequest(`/rest/v1/rpc/${encodeURIComponent(fnName)}`, {
+    method: 'POST',
+    body: JSON.stringify(params),
+    useServiceRole: true,
+    timeoutMs: options?.timeoutMs,
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    const parsed = parseSupabaseErrorPayload(res.status, errText);
+    const isNotFound = res.status === 404 || parsed.code === 'PGRST202' || parsed.code === '42883';
+    if (isNotFound && options?.recordErrorOn404 === false) {
+      throw new SupabaseOperationError({
+        table: `rpc/${fnName}`,
+        operation: 'DELETE',
+        status: res.status,
+        code: parsed.code,
+        pgMessage: parsed.pgMessage,
+        details: parsed.details,
+        hint: parsed.hint,
+        rawBody: errText,
+      });
+    }
+    throw buildSupabaseOperationError(`rpc/${fnName}`, 'DELETE', res.status, errText);
+  }
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  const text = await res.text().catch(() => '');
+  if (!text) return undefined as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return undefined as T;
+  }
+}
+
 export async function supabaseRpc(
   fnName: string,
   params: Record<string, unknown>
 ): Promise<boolean> {
   if (!isSupabaseAdminConfigured()) return false;
   try {
-    const res = await supabaseRestRequest(`/rest/v1/rpc/${encodeURIComponent(fnName)}`, {
-      method: 'POST',
-      body: JSON.stringify(params),
-      useServiceRole: true,
-    });
-    return res.ok;
+    await supabaseRpcDetailed(fnName, params, { recordErrorOn404: false });
+    return true;
   } catch {
     return false;
+  }
+}
+
+export async function probeSupabaseEffectiveDbRole(): Promise<SupabaseEffectiveDbRoleProbe> {
+  const keyDiag = inspectSupabaseServiceRoleConfig();
+  if (!keyDiag.isServiceRoleValid) {
+    return {
+      checked: false,
+      rpcAvailable: false,
+      effectiveDbRole: keyDiag.effectiveKeyRole,
+      sessionUser: null,
+      jwtRoleClaim: keyDiag.effectiveKeyRole,
+      isServiceRole: false,
+      roleBypassRls: null,
+      status: null,
+      code: 'SUPABASE_ROLE_MISCONFIGURED',
+      agentCardVerifications: null,
+      error: keyDiag.issueReason,
+      hint: 'Update SUPABASE_SERVICE_ROLE_KEY on the server with the authentic service_role or sb_secret_ key matching SUPABASE_URL.',
+    };
+  }
+
+  try {
+    const raw = await supabaseRpcDetailed<Record<string, unknown>>(
+      'get_effective_request_role',
+      {},
+      { timeoutMs: 8000, recordErrorOn404: false }
+    );
+    const acv =
+      raw?.agentCardVerifications && typeof raw.agentCardVerifications === 'object'
+        ? (raw.agentCardVerifications as Record<string, unknown>)
+        : null;
+    const effectiveDbRole = typeof raw?.currentUser === 'string' ? raw.currentUser : null;
+    return {
+      checked: true,
+      rpcAvailable: true,
+      effectiveDbRole,
+      sessionUser: typeof raw?.sessionUser === 'string' ? raw.sessionUser : null,
+      jwtRoleClaim: typeof raw?.jwtRole === 'string' ? raw.jwtRole : null,
+      isServiceRole: typeof raw?.isServiceRole === 'boolean' ? raw.isServiceRole : effectiveDbRole === 'service_role',
+      roleBypassRls: typeof raw?.roleBypassRls === 'boolean' ? raw.roleBypassRls : null,
+      status: 200,
+      code: null,
+      agentCardVerifications: acv
+        ? {
+            rlsEnabled: typeof acv.rlsEnabled === 'boolean' ? acv.rlsEnabled : null,
+            rlsForced: typeof acv.rlsForced === 'boolean' ? acv.rlsForced : null,
+            canSelect: typeof acv.canSelect === 'boolean' ? acv.canSelect : null,
+            canDelete: typeof acv.canDelete === 'boolean' ? acv.canDelete : null,
+            serviceRoleCanSelect: typeof acv.serviceRoleCanSelect === 'boolean' ? acv.serviceRoleCanSelect : null,
+            serviceRoleCanDelete: typeof acv.serviceRoleCanDelete === 'boolean' ? acv.serviceRoleCanDelete : null,
+            anonCanDelete: typeof acv.anonCanDelete === 'boolean' ? acv.anonCanDelete : null,
+            authenticatedCanDelete:
+              typeof acv.authenticatedCanDelete === 'boolean' ? acv.authenticatedCanDelete : null,
+          }
+        : null,
+      error: null,
+      hint: null,
+    };
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const notDeployed = err.status === 404 || err.code === 'PGRST202' || err.code === '42883';
+      if (notDeployed) {
+        return {
+          checked: true,
+          rpcAvailable: false,
+          effectiveDbRole: keyDiag.effectiveKeyRole,
+          sessionUser: null,
+          jwtRoleClaim: keyDiag.effectiveKeyRole,
+          isServiceRole: keyDiag.keyFormat === 'jwt' || keyDiag.keyFormat === 'sb_secret' ? true : null,
+          roleBypassRls: null,
+          status: err.status,
+          code: err.code,
+          agentCardVerifications: null,
+          error: null,
+          hint: 'Run migration 0015_diagnostics_effective_role_and_card_verifications_audit.sql in Supabase SQL Editor to enable live PostgreSQL current_user & agent_card_verifications privilege diagnostics.',
+        };
+      }
+      return {
+        checked: true,
+        rpcAvailable: true,
+        effectiveDbRole: null,
+        sessionUser: null,
+        jwtRoleClaim: keyDiag.effectiveKeyRole,
+        isServiceRole: false,
+        roleBypassRls: null,
+        status: err.status,
+        code: err.code,
+        agentCardVerifications: null,
+        error: err.pgMessage,
+        hint:
+          err.status === 401 || err.status === 403 || err.code === '42501'
+            ? 'Database rejected the service_role-only diagnostic RPC. Check that SUPABASE_SERVICE_ROLE_KEY is an authentic service_role key for this project.'
+            : err.hint,
+      };
+    }
+    return {
+      checked: false,
+      rpcAvailable: false,
+      effectiveDbRole: keyDiag.effectiveKeyRole,
+      sessionUser: null,
+      jwtRoleClaim: keyDiag.effectiveKeyRole,
+      isServiceRole: null,
+      roleBypassRls: null,
+      status: null,
+      code: null,
+      agentCardVerifications: null,
+      error: err instanceof Error ? err.message : 'Unable to probe effective database role.',
+      hint: null,
+    };
   }
 }
 
@@ -712,12 +1059,12 @@ export function getRecentPersistenceErrors(): PersistenceErrorRecord[] {
   return [...recentPersistenceErrors];
 }
 
-function buildSupabaseOperationError(
-  table: string,
-  operation: SupabaseSqlOperation,
-  status: number,
-  rawBody: string
-): SupabaseOperationError {
+function parseSupabaseErrorPayload(status: number, rawBody: string): {
+  code: string | null;
+  pgMessage: string;
+  details: string | null;
+  hint: string | null;
+} {
   let code: string | null = null;
   let pgMessage = rawBody || `HTTP ${status}`;
   let details: string | null = null;
@@ -747,6 +1094,32 @@ function buildSupabaseOperationError(
   } catch {
     // Non-JSON response body
   }
+  return { code, pgMessage, details, hint };
+}
+
+function buildSupabaseOperationError(
+  table: string,
+  operation: SupabaseSqlOperation,
+  status: number,
+  rawBody: string
+): SupabaseOperationError {
+  const parsed = parseSupabaseErrorPayload(status, rawBody);
+  const code = parsed.code;
+  const pgMessage = parsed.pgMessage;
+  let details = parsed.details;
+  let hint = parsed.hint;
+
+  if (status === 401 || status === 403 || code === '42501') {
+    const keyDiag = inspectSupabaseServiceRoleConfig();
+    const roleSummary = `effectiveKeyRole=${keyDiag.effectiveKeyRole || 'unknown'}, keyFormat=${keyDiag.keyFormat}, projectHost=${keyDiag.projectHost || 'unset'}`;
+    details = details ? `${details}; ${roleSummary}` : roleSummary;
+    if (keyDiag.issueReason && !hint) {
+      hint = keyDiag.issueReason;
+    } else if (!hint && code === '42501') {
+      hint = `Verify SUPABASE_SERVICE_ROLE_KEY is an authentic service_role key and run migrations 0014 & 0015 (${roleSummary}).`;
+    }
+  }
+
   recordPersistenceError({
     operation,
     table,
@@ -926,13 +1299,14 @@ export async function supabaseDeleteEq(
   column: string,
   value: string
 ): Promise<void> {
-  if (!isSupabaseAdminConfigured()) {
-    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for authoritative PostgreSQL deletes.');
-  }
+  assertSupabaseServiceRoleReady(table, 'DELETE');
   const res = await supabaseRestRequest(
     `/rest/v1/${table}?${encodeURIComponent(column)}=eq.${encodeURIComponent(value)}`,
     {
       method: 'DELETE',
+      headers: {
+        Prefer: 'return=minimal',
+      },
       useServiceRole: true,
     }
   );
@@ -947,9 +1321,7 @@ export async function supabaseDeleteIn(
   column: string,
   values: string[]
 ): Promise<void> {
-  if (!isSupabaseAdminConfigured()) {
-    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for authoritative PostgreSQL deletes.');
-  }
+  assertSupabaseServiceRoleReady(table, 'DELETE');
   const uniqueValues = Array.from(new Set(values.map((v) => String(v || '').trim()).filter(Boolean)));
   if (uniqueValues.length === 0) return;
 
@@ -963,6 +1335,9 @@ export async function supabaseDeleteIn(
       `/rest/v1/${table}?${encodeURIComponent(column)}=in.(${encodeURIComponent(inClause)})`,
       {
         method: 'DELETE',
+        headers: {
+          Prefer: 'return=minimal',
+        },
         useServiceRole: true,
       }
     );
