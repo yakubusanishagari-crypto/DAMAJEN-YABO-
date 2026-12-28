@@ -1651,7 +1651,11 @@ async function supabaseSelectSafe<T>(
 ): Promise<T[]> {
   try {
     return await supabaseSelectAll<T>(table, query);
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[supabaseSelectSafe] Query failed on ${table} (${query}):`,
+      err instanceof Error ? err.message : String(err)
+    );
     return [];
   }
 }
@@ -1688,36 +1692,39 @@ export async function discoverAgentRecordsInSupabase(params: {
     (params.knownCardTokens || []).map((t) => String(t || '').trim()).filter(Boolean)
   );
 
-  // 1. Fetch parent agent row directly from DB to capture tokens/photo even on cold starts
+  // 1. Fetch parent agent row directly from DB to capture unique_token/photo even on cold starts
+  // Note: real schema column is `unique_token` (no `token` column on polling_unit_agents).
   const agentRows = await supabaseSelectSafe<Record<string, unknown>>(
     'polling_unit_agents',
-    `select=id,token,unique_token,passport_photo_url&id=eq.${encodeURIComponent(agentId)}`
+    `select=id,unique_token,passport_photo_url&id=eq.${encodeURIComponent(agentId)}`
   );
   let agentPassportPhotoUrl: string | null = null;
   for (const row of agentRows) {
-    if (typeof row.token === 'string' && row.token.trim()) tokenSet.add(row.token.trim());
     if (typeof row.unique_token === 'string' && row.unique_token.trim()) tokenSet.add(row.unique_token.trim());
     if (typeof row.passport_photo_url === 'string' && row.passport_photo_url.trim()) {
       agentPassportPhotoUrl = row.passport_photo_url.trim();
     }
   }
+  // Always include agentId itself because mapElectionReportToRow falls back link_token -> agent id
+  tokenSet.add(agentId);
   const tokens = Array.from(tokenSet);
 
-  // 2. Discover ALL election reports (by agent_id AND by link_id token) across ALL statuses
+  // 2. Discover ALL election reports (by agent_id AND by link_token) across ALL statuses
+  // Note: real schema column is `link_token` (NOT `link_id`).
   const reportMap = new Map<string, Record<string, unknown>>();
   const reportsByAgent = await supabaseSelectSafe<Record<string, unknown>>(
     'election_reports',
-    `select=id,agent_id,link_id,verification_status,ec8a_photo_url&agent_id=eq.${encodeURIComponent(agentId)}`
+    `select=id,agent_id,link_token,verification_status,ec8a_photo_url&agent_id=eq.${encodeURIComponent(agentId)}`
   );
   for (const r of reportsByAgent) {
     if (r.id) reportMap.set(String(r.id), r);
   }
   if (tokens.length > 0) {
-    const reportsByLink = await supabaseSelectSafe<Record<string, unknown>>(
+    const reportsByToken = await supabaseSelectSafe<Record<string, unknown>>(
       'election_reports',
-      `select=id,agent_id,link_id,verification_status,ec8a_photo_url&link_id=in.(${encodeURIComponent(buildPostgrestInClause(tokens))})`
+      `select=id,agent_id,link_token,verification_status,ec8a_photo_url&link_token=in.(${encodeURIComponent(buildPostgrestInClause(tokens))})`
     );
-    for (const r of reportsByLink) {
+    for (const r of reportsByToken) {
       if (r.id) reportMap.set(String(r.id), r);
     }
   }
@@ -1771,20 +1778,13 @@ export async function discoverAgentRecordsInSupabase(params: {
     voteScoreCount = scores.length;
   }
 
-  // 5. Discover field incidents (by agent_id AND by link_id token)
+  // 5. Discover field incidents (real schema has `agent_id` only, no link_id/link_token column)
   const incidentIdSet = new Set<string>();
   const incByAgent = await supabaseSelectSafe<{ id: string }>(
     'election_incidents',
     `select=id&agent_id=eq.${encodeURIComponent(agentId)}`
   );
   for (const i of incByAgent) if (i.id) incidentIdSet.add(String(i.id));
-  if (tokens.length > 0) {
-    const incByToken = await supabaseSelectSafe<{ id: string }>(
-      'election_incidents',
-      `select=id&link_id=in.(${encodeURIComponent(buildPostgrestInClause(tokens))})`
-    );
-    for (const i of incByToken) if (i.id) incidentIdSet.add(String(i.id));
-  }
 
   // 6. Discover agent ID cards & QR verification tokens
   const cardRows = await supabaseSelectSafe<Record<string, unknown>>(
@@ -1817,11 +1817,23 @@ export async function discoverAgentRecordsInSupabase(params: {
     `select=id&recipient_role=eq.AGENT&recipient_id=in.(${encodeURIComponent(buildPostgrestInClause(notifTargets))})`
   );
 
-  // 9. Discover verification_records linked to this agent
-  const verificationRows = await supabaseSelectSafe<{ id: string }>(
+  // 9. Discover verification_records linked by agent_id OR target_id
+  const verificationIdSet = new Set<string>();
+  const verByAgent = await supabaseSelectSafe<{ id: string }>(
     'verification_records',
     `select=id&agent_id=eq.${encodeURIComponent(agentId)}`
   );
+  for (const v of verByAgent) if (v.id) verificationIdSet.add(String(v.id));
+  const targetIdsForVer = Array.from(
+    new Set([agentId, ...cardIds, ...reportIds, ...ec8aIds, ...Array.from(incidentIdSet)])
+  );
+  if (targetIdsForVer.length > 0) {
+    const verByTarget = await supabaseSelectSafe<{ id: string }>(
+      'verification_records',
+      `select=id&target_id=in.(${encodeURIComponent(buildPostgrestInClause(targetIdsForVer))})`
+    );
+    for (const v of verByTarget) if (v.id) verificationIdSet.add(String(v.id));
+  }
 
   // 10. Discover media_vault_assets owned by this agent
   const mediaRows = await supabaseSelectSafe<Record<string, unknown>>(
@@ -1849,7 +1861,7 @@ export async function discoverAgentRecordsInSupabase(params: {
     cardPhotoUrls,
     assignmentCount: assignmentRows.length,
     notificationIds: notifRows.map((n) => String(n.id)).filter(Boolean),
-    verificationRecordIds: verificationRows.map((v) => String(v.id)).filter(Boolean),
+    verificationRecordIds: Array.from(verificationIdSet),
     voteScoreCount,
     ownedMediaAssets,
     agentPassportPhotoUrl,
@@ -1862,6 +1874,7 @@ export async function deleteAgentCascadeFromSupabase(params: {
   deleteAuthUser?: boolean;
   tokens?: string[];
   cardTokens: string[];
+  cardIds?: string[];
   reportIds: string[];
   ec8aIds: string[];
   incidentIds: string[];
@@ -1875,6 +1888,7 @@ export async function deleteAgentCascadeFromSupabase(params: {
     deleteAuthUser,
     tokens = [],
     cardTokens,
+    cardIds = [],
     reportIds,
     ec8aIds,
     incidentIds,
@@ -1882,7 +1896,7 @@ export async function deleteAgentCascadeFromSupabase(params: {
     verificationRecordIds = [],
   } = params;
 
-  const cleanTokens = Array.from(new Set(tokens.map((t) => String(t || '').trim()).filter(Boolean)));
+  const cleanTokens = Array.from(new Set([agentId, ...tokens].map((t) => String(t || '').trim()).filter(Boolean)));
   const cleanCardTokens = Array.from(
     new Set([...cardTokens, ...cleanTokens].map((t) => String(t || '').trim()).filter(Boolean))
   );
@@ -1897,14 +1911,11 @@ export async function deleteAgentCascadeFromSupabase(params: {
   }
   await supabaseDeleteEq('ec8a_documents', 'agent_id', agentId);
 
-  // 2. Agent-submitted incidents (by explicit ID, agent_id FK, and legacy link_id token)
+  // 2. Agent-submitted incidents (real schema uses agent_id and id — NO link_id column)
   if (incidentIds.length > 0) {
     await supabaseDeleteIn('election_incidents', 'id', incidentIds);
   }
   await supabaseDeleteEq('election_incidents', 'agent_id', agentId);
-  if (cleanTokens.length > 0) {
-    await supabaseDeleteIn('election_incidents', 'link_id', cleanTokens);
-  }
 
   // 3. Agent ID card verification snapshots & ID cards
   if (cleanCardTokens.length > 0) {
@@ -1915,24 +1926,23 @@ export async function deleteAgentCascadeFromSupabase(params: {
   // 4. Agent PU assignments (never touches shared polling_units / wards / lgas)
   await supabaseDeleteEq('agent_assignments', 'agent_id', agentId);
 
-  // 5. Agent election reports (ALL statuses: pending, awaiting review, approved, rejected, draft)
+  // 5. Agent election reports (real schema uses `link_token`, NOT `link_id`)
   if (reportIds.length > 0) {
     await supabaseDeleteIn('election_reports', 'id', reportIds);
   }
   await supabaseDeleteEq('election_reports', 'agent_id', agentId);
   if (cleanTokens.length > 0) {
-    await supabaseDeleteIn('election_reports', 'link_id', cleanTokens);
+    await supabaseDeleteIn('election_reports', 'link_token', cleanTokens);
   }
 
   // 6. Agent-targeted notifications (strictly scoped to recipient_role='AGENT')
   if (notificationIds.length > 0) {
     await supabaseDeleteIn('notifications', 'id', notificationIds);
   }
-  const notifTargets = Array.from(new Set([agentId, ...cleanTokens]));
-  if (notifTargets.length > 0) {
+  if (cleanTokens.length > 0) {
     const res = await supabaseRestRequest(
       `/rest/v1/notifications?recipient_role=eq.AGENT&recipient_id=in.(${encodeURIComponent(
-        buildPostgrestInClause(notifTargets)
+        buildPostgrestInClause(cleanTokens)
       )})`,
       {
         method: 'DELETE',
@@ -1952,11 +1962,15 @@ export async function deleteAgentCascadeFromSupabase(params: {
     }
   }
 
-  // 7. Verification records belonging strictly to this agent
+  // 7. Verification records (by explicit ID, agent_id, AND target_id for all agent-owned entities)
   if (verificationRecordIds.length > 0) {
     await supabaseDeleteIn('verification_records', 'id', verificationRecordIds);
   }
   await supabaseDeleteEq('verification_records', 'agent_id', agentId);
+  const allTargetIds = Array.from(new Set([agentId, ...cardIds, ...reportIds, ...ec8aIds, ...incidentIds]));
+  if (allTargetIds.length > 0) {
+    await supabaseDeleteIn('verification_records', 'target_id', allTargetIds);
+  }
 
   // 8. Parent agent row (audit logs remain strictly append-only for compliance)
   await supabaseDeleteEq('polling_unit_agents', 'id', agentId);
@@ -1964,6 +1978,33 @@ export async function deleteAgentCascadeFromSupabase(params: {
   // 9. Optional linked Supabase Auth user when not shared by an admin or remaining agent
   if (deleteAuthUser && ownerUid) {
     await supabaseAdminDeleteAuthUser(ownerUid);
+  }
+}
+
+export async function deleteOrphanedReportsFromSupabase(params: {
+  reportIds: string[];
+  ec8aIds: string[];
+  incidentIds: string[];
+}): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  const { reportIds, ec8aIds, incidentIds } = params;
+
+  const targetIds = Array.from(new Set([...reportIds, ...ec8aIds, ...incidentIds]));
+  if (targetIds.length > 0) {
+    await supabaseDeleteIn('verification_records', 'target_id', targetIds);
+  }
+  if (reportIds.length > 0) {
+    await supabaseDeleteIn('candidate_vote_scores', 'report_id', reportIds);
+    await supabaseDeleteIn('ec8a_documents', 'report_id', reportIds);
+  }
+  if (ec8aIds.length > 0) {
+    await supabaseDeleteIn('ec8a_documents', 'id', ec8aIds);
+  }
+  if (incidentIds.length > 0) {
+    await supabaseDeleteIn('election_incidents', 'id', incidentIds);
+  }
+  if (reportIds.length > 0) {
+    await supabaseDeleteIn('election_reports', 'id', reportIds);
   }
 }
 
@@ -1978,11 +2019,10 @@ export async function verifyAgentDeletionInSupabase(params: {
     return { verified: true, remaining: {} };
   }
   const { agentId, tokens = [], cardTokens = [], reportIds = [], deletedMediaIds = [] } = params;
-  const cleanTokens = Array.from(new Set(tokens.map((t) => String(t || '').trim()).filter(Boolean)));
+  const cleanTokens = Array.from(new Set([agentId, ...tokens].map((t) => String(t || '').trim()).filter(Boolean)));
   const cleanCardTokens = Array.from(
     new Set([...cardTokens, ...cleanTokens].map((t) => String(t || '').trim()).filter(Boolean))
   );
-  const notifTargets = Array.from(new Set([agentId, ...cleanTokens]));
 
   const [
     remAgents,
@@ -1995,7 +2035,6 @@ export async function verifyAgentDeletionInSupabase(params: {
     remEc8aByReport,
     remScores,
     remIncByAgent,
-    remIncByToken,
     remNotifs,
     remVerif,
     remMediaByOwner,
@@ -2014,7 +2053,7 @@ export async function verifyAgentDeletionInSupabase(params: {
     cleanTokens.length > 0
       ? supabaseSelectSafe<{ id: string }>(
           'election_reports',
-          `select=id&link_id=in.(${encodeURIComponent(buildPostgrestInClause(cleanTokens))})`
+          `select=id&link_token=in.(${encodeURIComponent(buildPostgrestInClause(cleanTokens))})`
         )
       : Promise.resolve([]),
     supabaseSelectSafe<{ id: string }>('ec8a_documents', `select=id&agent_id=eq.${encodeURIComponent(agentId)}`),
@@ -2031,15 +2070,9 @@ export async function verifyAgentDeletionInSupabase(params: {
         )
       : Promise.resolve([]),
     supabaseSelectSafe<{ id: string }>('election_incidents', `select=id&agent_id=eq.${encodeURIComponent(agentId)}`),
-    cleanTokens.length > 0
-      ? supabaseSelectSafe<{ id: string }>(
-          'election_incidents',
-          `select=id&link_id=in.(${encodeURIComponent(buildPostgrestInClause(cleanTokens))})`
-        )
-      : Promise.resolve([]),
     supabaseSelectSafe<{ id: string }>(
       'notifications',
-      `select=id&recipient_role=eq.AGENT&recipient_id=in.(${encodeURIComponent(buildPostgrestInClause(notifTargets))})`
+      `select=id&recipient_role=eq.AGENT&recipient_id=in.(${encodeURIComponent(buildPostgrestInClause(cleanTokens))})`
     ),
     supabaseSelectSafe<{ id: string }>('verification_records', `select=id&agent_id=eq.${encodeURIComponent(agentId)}`),
     supabaseSelectSafe<{ id: string }>('media_vault_assets', `select=id&owner_agent_id=eq.${encodeURIComponent(agentId)}`),
@@ -2053,7 +2086,7 @@ export async function verifyAgentDeletionInSupabase(params: {
 
   const remReportIds = new Set([...remReportsByAgent, ...remReportsByToken].map((r) => String(r.id)));
   const remEc8aIds = new Set([...remEc8aByAgent, ...remEc8aByReport].map((d) => String(d.id)));
-  const remIncIds = new Set([...remIncByAgent, ...remIncByToken].map((i) => String(i.id)));
+  const remIncIds = new Set(remIncByAgent.map((i) => String(i.id)));
   const remMediaIds = new Set([...remMediaByOwner, ...remMediaById].map((m) => String(m.id)));
 
   const remaining: Record<string, number> = {

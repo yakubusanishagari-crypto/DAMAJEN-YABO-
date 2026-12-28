@@ -18,6 +18,7 @@ import {
   deleteAdminAgentApi,
   fetchAdminAgentDeletePreviewApi,
   fetchAdminElectionOverviewApi,
+  purgeOrphanedReportsApi,
   respondAdminIncidentApi,
   reviewAdminAgentApplicationApi,
   updateAdminAgentApi,
@@ -30,11 +31,18 @@ interface Props {
   setAgents: React.Dispatch<React.SetStateAction<PollingUnitAgentLink[]>>;
   electionReports: ElectionReport[];
   setElectionReports: React.Dispatch<React.SetStateAction<ElectionReport[]>>;
+  isChiefAdmin?: boolean;
 }
 
 type AgentFilterTab = 'ALL' | 'PENDING' | 'APPROVED' | 'BLOCKED';
 
-export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReports, setElectionReports }) => {
+export const ElectionTab: React.FC<Props> = ({
+  agents,
+  setAgents,
+  electionReports,
+  setElectionReports,
+  isChiefAdmin = false,
+}) => {
   const [agentFilter, setAgentFilter] = useState<AgentFilterTab>('ALL');
   const [reviewTargetAgent, setReviewTargetAgent] = useState<PollingUnitAgentLink | null>(null);
   const [reviewDecision, setReviewDecision] = useState<'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE'>('APPROVE');
@@ -71,6 +79,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [deleteAgentError, setDeleteAgentError] = useState<string | null>(null);
   const [deletePreview, setDeletePreview] = useState<AgentDeletePreviewResponse | null>(null);
   const [deletePreviewLoading, setDeletePreviewLoading] = useState(false);
+  const [showPurgeOrphansModal, setShowPurgeOrphansModal] = useState(false);
+  const [purgingOrphans, setPurgingOrphans] = useState(false);
+  const [purgeOrphansError, setPurgeOrphansError] = useState<string | null>(null);
 
   const [showCollationDocket, setShowCollationDocket] = useState(false);
   const [subView, setSubView] = useState<'transmission' | 'id_cards' | 'inquiries' | 'analytics' | 'evidence_review'>('transmission');
@@ -238,6 +249,54 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const totalOpponentVotes = deduplicatedReports.reduce((acc, r) => acc + r.opponentVotes, 0);
   const totalOtherVotes = deduplicatedReports.reduce((acc, r) => acc + (r.otherPartyVotes || 0), 0);
   const netMargin = totalDanmajeVotes - totalOpponentVotes;
+
+  const orphanedReportIdSet = useMemo(() => {
+    const validAgentIds = new Set<string>();
+    const validTokensLower = new Set<string>();
+    for (const ag of agents) {
+      if (ag.id) {
+        validAgentIds.add(ag.id);
+        validTokensLower.add(ag.id.trim().toLowerCase());
+      }
+      if (ag.token) validTokensLower.add(ag.token.trim().toLowerCase());
+      if (ag.uniqueToken) validTokensLower.add(ag.uniqueToken.trim().toLowerCase());
+    }
+    const ids = new Set<string>();
+    for (const r of electionReports) {
+      const repAgentId = (r.agentId || '').trim();
+      if (repAgentId && validAgentIds.has(repAgentId)) continue;
+      const linkVal = (r.linkId || '').trim().toLowerCase();
+      if (linkVal && validTokensLower.has(linkVal)) continue;
+      ids.add(r.id);
+    }
+    for (const id of overviewSnapshot?.orphanedReportIds || []) {
+      if (electionReports.some((r) => r.id === id)) ids.add(id);
+    }
+    return ids;
+  }, [agents, electionReports, overviewSnapshot]);
+
+  const confirmPurgeOrphanedReports = async () => {
+    if (purgingOrphans) return;
+    setPurgingOrphans(true);
+    setPurgeOrphansError(null);
+    setActionBanner(null);
+    try {
+      const result = await purgeOrphanedReportsApi();
+      const c = result.purgedCounts;
+      setShowPurgeOrphansModal(false);
+      setActionBanner({
+        type: 'success',
+        text: `Permanently removed ${c.electionReports} orphaned report(s), ${c.candidateVoteScores} vote score(s), ${c.ec8aDocuments} EC8A file(s), and ${c.incidents} orphaned incident(s) from previously deleted agents.`,
+      });
+      await syncFromServer(false);
+    } catch (err: any) {
+      setPurgeOrphansError(
+        err?.message || 'Unable to purge orphaned election reports (Chief Administrator privilege required).'
+      );
+    } finally {
+      setPurgingOrphans(false);
+    }
+  };
 
   const availablePollingUnits = useMemo(
     () => overviewSnapshot?.master?.pollingUnits || [],
@@ -1542,7 +1601,9 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
               ) : (
                 filteredAgents.map(ag => {
                   const tokenVal = ag.token || ag.uniqueToken;
-                  const hasReport = electionReports.find(r => r.linkId === tokenVal || r.linkId === ag.id);
+                  const hasReport = electionReports.find(
+                    r => r.agentId === ag.id || r.linkId === tokenVal || r.linkId === ag.id
+                  );
                   const acctStatus = (ag.status || 'PENDING').toUpperCase();
                   const isBlocked = acctStatus === 'REVOKED' || acctStatus === 'SUSPENDED' || acctStatus === 'REJECTED';
                   const isPending = acctStatus === 'PENDING';
@@ -1678,19 +1739,21 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
                               )}
                             </button>
                           )}
-                          <button
-                            type="button"
-                            disabled={Boolean(busyAgentKey)}
-                            onClick={() => void handleDeleteAgent(ag)}
-                            className="text-rose-600 hover:text-rose-800 p-1.5 hover:bg-rose-50 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
-                            title="Delete Agent Record"
-                          >
-                            {busyAgentKey === `${ag.id}:DELETE` ? (
-                              <Loader2 className="w-4 h-4 animate-spin inline" />
-                            ) : (
-                              <Trash2 className="w-4 h-4 inline" />
-                            )}
-                          </button>
+                          {isChiefAdmin && (
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAgentKey)}
+                              onClick={() => void handleDeleteAgent(ag)}
+                              className="text-rose-600 hover:text-rose-800 p-1.5 hover:bg-rose-50 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
+                              title="Delete Agent Record"
+                            >
+                              {busyAgentKey === `${ag.id}:DELETE` ? (
+                                <Loader2 className="w-4 h-4 animate-spin inline" />
+                              ) : (
+                                <Trash2 className="w-4 h-4 inline" />
+                              )}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1713,14 +1776,41 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
               Live collation feed with custom candidate party affiliations, voter accreditation tallies, and agent incident inquiries.
             </p>
           </div>
-          <button
-            onClick={() => setShowCollationDocket(true)}
-            className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl text-xs font-black uppercase flex items-center gap-2 cursor-pointer shadow transition"
-          >
-            <Printer className="w-4 h-4 text-[#C6A15B]" />
-            <span>Official Collation Docket (Form EC8A)</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isChiefAdmin && orphanedReportIdSet.size > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPurgeOrphansError(null);
+                  setShowPurgeOrphansModal(true);
+                }}
+                className="bg-rose-700 hover:bg-rose-800 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase flex items-center gap-2 cursor-pointer shadow transition"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Delete {orphanedReportIdSet.size} Orphaned Report{orphanedReportIdSet.size === 1 ? '' : 's'}</span>
+              </button>
+            )}
+            <button
+              onClick={() => setShowCollationDocket(true)}
+              className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl text-xs font-black uppercase flex items-center gap-2 cursor-pointer shadow transition"
+            >
+              <Printer className="w-4 h-4 text-[#C6A15B]" />
+              <span>Official Collation Docket (Form EC8A)</span>
+            </button>
+          </div>
         </div>
+
+        {isChiefAdmin && orphanedReportIdSet.size > 0 && (
+          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+              <span>
+                <strong>{orphanedReportIdSet.size} leftover report(s)</strong> belong to previously deleted agent accounts and are no longer linked to any active agent. Use{' '}
+                <strong>Delete Orphaned Reports</strong> to permanently remove them from the database and recalculate totals.
+              </span>
+            </div>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -2219,6 +2309,31 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
           }
         }}
         onConfirm={() => void confirmDeleteAgent()}
+      />
+      <ConfirmDeleteModal
+        isOpen={isChiefAdmin && showPurgeOrphansModal}
+        title="Permanently Delete Orphaned Reports"
+        itemName={`${orphanedReportIdSet.size} report(s) from previously deleted agents`}
+        description="This permanently removes election reports, vote scores, EC8A attachments, and incident notes that are no longer linked to any existing agent account. Active agents' submissions and shared polling unit records remain completely untouched."
+        cascadeItems={[
+          `${orphanedReportIdSet.size} orphaned election report(s) currently visible in Module 12`,
+          'Linked candidate vote scores, EC8A document rows & exclusive evidence files',
+          `${overviewSnapshot?.orphanedIncidentsCount || 0} orphaned incident note(s) with no active agent`,
+          'Recalculates all totals, accredited voters & net margins immediately after deletion',
+        ]}
+        requireConfirmText="DELETE"
+        confirmInputLabel="Type DELETE to permanently remove all orphaned reports"
+        confirmLabel="Permanently Delete Orphaned Reports"
+        loadingLabel="Deleting & Recalculating..."
+        loading={purgingOrphans}
+        error={purgeOrphansError}
+        onCancel={() => {
+          if (!purgingOrphans) {
+            setShowPurgeOrphansModal(false);
+            setPurgeOrphansError(null);
+          }
+        }}
+        onConfirm={() => void confirmPurgeOrphanedReports()}
       />
     </div>
   );

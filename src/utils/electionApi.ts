@@ -100,6 +100,8 @@ export interface AdminElectionOverviewPayload {
     details: string;
     createdAt: string;
   }>;
+  orphanedReportIds?: string[];
+  orphanedIncidentsCount?: number;
   master: ElectionMasterCatalog & { agentAssignments?: Array<Record<string, any>> };
   analytics: Record<string, any>;
 }
@@ -738,6 +740,27 @@ export async function deleteAdminAgentApi(agentId: string): Promise<DeleteAdminA
     method: 'DELETE',
   });
   return parseJsonOrThrow<DeleteAdminAgentResponse>(res);
+}
+
+export interface PurgeOrphanedReportsResponse {
+  success: boolean;
+  purgedCounts: {
+    electionReports: number;
+    candidateVoteScores: number;
+    ec8aDocuments: number;
+    incidents: number;
+    mediaAssets: number;
+    storageFiles: number;
+  };
+  storageWarnings?: string[];
+}
+
+export async function purgeOrphanedReportsApi(): Promise<PurgeOrphanedReportsResponse> {
+  const res = await adminFetch('/api/admin/election/purge-orphaned-reports', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return parseJsonOrThrow<PurgeOrphanedReportsResponse>(res);
 }
 
 export async function approveAdminIdCardApi(agentId: string, notes?: string): Promise<PollingUnitAgentLink> {

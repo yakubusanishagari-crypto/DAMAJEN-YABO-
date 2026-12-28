@@ -1,1185 +1,321 @@
 {
   "users": [
     {
-      "id": "adm-chief-1",
-      "authUserId": "4a5ccef4-735e-4a3b-b547-0c0b7c52e2e0",
+      "id": "usr-1",
+      "authUserId": null,
       "email": "yakubusanishagari@gmail.com",
-      "name": "Chief Portal Administrator",
+      "name": "Chief Administrator",
       "role": "Chief Administrator",
       "status": "Active",
-      "permissions": "ALL",
-      "passwordHash": "b632b35d1155ed6b8c8cbea446f55c70876616358eba2f2bcdd4a38320fa1f7adad04f3468ce1b2e1e4cf44d0df995531d137e6d7e6a08302f5f46e352bf1b47",
-      "salt": "30d13084f570fdfc51ccac887ea827e4",
+      "permissions": "Full Access (All Modules & Security Controls)",
+      "passwordHash": "407cf17d5a62af478a4ba35020b0ae333d0f28bdb2efd2910f3a8c889a901752dfea04a5221fb9745b6135eddb5fcb9ee6debc89fa61075fa161607a7e05aa16",
+      "salt": "315f723805a594fbe69a818f13273ab3",
       "mustChangePassword": false,
       "failedAttempts": 0,
       "lockedUntil": null,
       "recoveryFailedAttempts": 0,
       "recoveryLockedUntil": null,
-      "lastLoginAt": "2026-12-27T14:14:51.034+00:00",
-      "passwordUpdatedAt": null,
-      "createdAt": "2026-12-22T15:53:49.501005+00:00",
+      "lastLoginAt": "2026-12-28T13:41:13.184Z",
+      "passwordUpdatedAt": "2026-12-28T13:41:13.470Z",
+      "createdAt": "2026-12-28T13:41:12.860Z",
+      "rotatedEnvFingerprint": "6087f794b9a8f55027ace78bb89c3c5fe78b23a031f454bab8db4d3b646a5fd8",
+      "recoveryCodeHashes": [
+        {
+          "id": "rc-1798465273583-0",
+          "salt": "65e3ec7cd55b0faca26b38f51902b9fa",
+          "hash": "20261120ae7358aca4e81a53d19f224193d372a29dd6cbf2380f14d9312ae4315e6e5183baf789d5a64204a3ad52ab175c9055570fe6c5d4998cea7022dadffd",
+          "used": false
+        },
+        {
+          "id": "rc-1798465273679-1",
+          "salt": "e31866844475239dbaccff659f5ce19f",
+          "hash": "8740a0edd59dd8f4e30aad72dca754a4d5d20925601275646a8604903d5b5ce28837baa33e47e67b09f2dadbc784701a3f00d4d3278af3db653cbffc1536fa24",
+          "used": false
+        },
+        {
+          "id": "rc-1798465273781-2",
+          "salt": "66871d8a9972f61040749cbd0ec2d001",
+          "hash": "ba4f06599a5f8cc5be2e951298ea38284bc50f8c99a5bbf51b99e1c0b916fbe33c819d1d332b6f3b6bc4dc28888f98bcb79d6460442b30838aa8520a519da30d",
+          "used": false
+        },
+        {
+          "id": "rc-1798465273887-3",
+          "salt": "95f7797483dca69c0ccceaeb6130eac4",
+          "hash": "ab64a54ee8d318ee79a28fee097abcee106163930f0c6e90b4729140f2cb27cab014f91c96f32909ffe54f357f44d8bb4a8a647e4eb9ddbe31f17ace86cb208c",
+          "used": false
+        },
+        {
+          "id": "rc-1798465273984-4",
+          "salt": "33c6324ee7e151e5fad8fb03cd40ee56",
+          "hash": "0119c7e0ad59abf80f50c9a375735347485baa0b5dc7f35fb4066f0fe41a3928a343d86b068488c8cee1e061258913d1677c7a4d4cc5a7198f775ee29d0549a1",
+          "used": false
+        },
+        {
+          "id": "rc-1798465274171-5",
+          "salt": "e2f53d5b8ffea193dab79dbbc3db88ae",
+          "hash": "62c2410e7dbe0f406dc30aa5990a4e14b776eb68818e9ecf099fd56aec2a072b62821da4cf3cf4bd2032420ae9f67a0599cad05d958ef49e865d771dae629ced",
+          "used": false
+        }
+      ]
+    },
+    {
+      "id": "usr-1798465274186",
+      "authUserId": null,
+      "email": "manager.cleanup.test@danmajeyabo.gov.ng",
+      "name": "Content Manager Test",
+      "role": "Content Manager",
+      "status": "Active",
+      "permissions": "Projects, News, Legislative, Empowerment, Gallery & Enquiries",
+      "passwordHash": "5cc09eab25e9571838d5cf3cf2b1523263234451be02304f2207d6da3d9e7b719e30fdb051ad3dc9ec1991972c3ccf618edd634b682a6f6f150fb7f12f1b7c52",
+      "salt": "eb966828d879d7c5bbf3f5e504b6573d",
+      "mustChangePassword": false,
+      "failedAttempts": 0,
+      "lockedUntil": null,
+      "recoveryFailedAttempts": 0,
+      "recoveryLockedUntil": null,
+      "lastLoginAt": "2026-12-28T13:41:14.484Z",
+      "passwordUpdatedAt": "2026-12-28T13:41:14.780Z",
+      "createdAt": "2026-12-28T13:41:14.356Z",
       "rotatedEnvFingerprint": null,
-      "recoveryCodeHashes": []
+      "recoveryCodeHashes": [
+        {
+          "id": "rc-1798465274953-0",
+          "salt": "14fc3d1810eede2deb06915978bee404",
+          "hash": "5c32b0c05861879a5bf37dbbd2addd5fda88d2fb39dc259cc5093046b8cd94c40052086db908083f19e831df62126dfdb13d7f32d972f06d33ba177aa6119c63",
+          "used": false
+        },
+        {
+          "id": "rc-1798465275060-1",
+          "salt": "de8787ec613d2ba162c9143e5f06deab",
+          "hash": "9db9afd0948e5e85b2e5c35a22395ff8c53fcfb8c369549b217cf3333260a7fa7d2dd583ce1b8dcae164de2969446f6c785dcf98ce903296fc18284e90d7e237",
+          "used": false
+        },
+        {
+          "id": "rc-1798465275166-2",
+          "salt": "db3ecee2feb67d2a5fda0bbf782bd53a",
+          "hash": "9c2087e7543f32203dd4cf4b47aaf7d9d22df4cea3f914938191759386a047e66b6966ead1b542123ea4b066b68e3f9a8620c4b76dccdb82f10e842f9b6f3c63",
+          "used": false
+        },
+        {
+          "id": "rc-1798465275273-3",
+          "salt": "e0c3e1e38ed1e467c421aab27be2a39c",
+          "hash": "8c287ba6dc3458812ee7b6eb5264f90dc2e3b5cf1bd5911a250b9551ada40b4a1e8a7a82fe2736ef15d03f3ac3adfc7eac284ff009b0ad647db9a98b7cdf6fb3",
+          "used": false
+        },
+        {
+          "id": "rc-1798465275385-4",
+          "salt": "4fc9d27dbe86c55c05d5bb59b857ed28",
+          "hash": "d42edec236b6f909cc5104a6592e2a03d173a870112ef127627d24e8e3da4ee7dbb532f572f0be65c50b543db9558ca63cbb5bf7c8975a8f96678620406c6299",
+          "used": false
+        },
+        {
+          "id": "rc-1798465275488-5",
+          "salt": "566da58ec4085eb490c2c07b7e4619d5",
+          "hash": "4331082c4fbef8a5c79256f05de92b3fc4025ed052fcaddae885f4920691379e236c0700ea8c5c8f67f59b9fe7c080c8909e1e1d1f83900338eaa24b0b5789c3",
+          "used": false
+        }
+      ]
     }
   ],
   "auditLogs": [
     {
-      "id": "aud-1798380891037-b4b0a9",
-      "timestamp": "2026-12-27T14:14:51.037+00:00",
+      "id": "aud-1798465276354-d74738",
+      "timestamp": "2026-12-28T13:41:16.355Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
+      "action": "Orphaned Agent Media Cleanup",
       "status": "SUCCESS",
-      "ip": "102.92.23.77",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+      "ip": "::ffff:127.0.0.1",
+      "details": "Run cleanup-1798465276171-r2h7uq: storageDeleted=18, alreadyMissing=1, metadataDeleted=19, failed=0, blocked=0, remaining=0."
     },
     {
-      "id": "aud-1798380765343-938fd0",
-      "timestamp": "2026-12-27T14:12:45.343+00:00",
+      "id": "aud-1798465273192-9859a4",
+      "timestamp": "2026-12-28T13:41:13.192Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
+      "action": "First Login Verified (Credential Update Required)",
       "status": "SUCCESS",
-      "ip": "102.92.23.77",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+      "ip": "::ffff:127.0.0.1",
+      "details": "Initial password verified. Redirected to mandatory credential update."
     },
     {
-      "id": "aud-1798380647493-56075f",
-      "timestamp": "2026-12-27T14:10:47.493+00:00",
+      "id": "aud-1798465274174-28e56e",
+      "timestamp": "2026-12-28T13:41:14.174Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
+      "action": "Mandatory First-Login Credential Update Completed",
       "status": "SUCCESS",
-      "ip": "102.92.40.133",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+      "ip": "::ffff:127.0.0.1",
+      "details": "Updated initial password to permanent strong password and generated recovery codes."
     },
     {
-      "id": "aud-1798380534782-f81ecd",
-      "timestamp": "2026-12-27T14:08:54.782+00:00",
+      "id": "aud-1798465274357-73acf8",
+      "timestamp": "2026-12-28T13:41:14.357Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
+      "action": "Created Staff Administrator Account",
       "status": "SUCCESS",
-      "ip": "102.92.40.133",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+      "ip": "::ffff:127.0.0.1",
+      "details": "Provisioned manager.cleanup.test@danmajeyabo.gov.ng as Content Manager (first-login password change enforced)."
     },
     {
-      "id": "aud-1798380265677-88ba88",
-      "timestamp": "2026-12-27T14:04:25.677+00:00",
+      "id": "aud-1798465274485-06f948",
+      "timestamp": "2026-12-28T13:41:14.485Z",
+      "email": "manager.cleanup.test@danmajeyabo.gov.ng",
+      "role": "Content Manager",
+      "action": "First Login Verified (Credential Update Required)",
+      "status": "SUCCESS",
+      "ip": "::ffff:127.0.0.1",
+      "details": "Initial password verified. Redirected to mandatory credential update."
+    },
+    {
+      "id": "aud-1798465275490-ce2287",
+      "timestamp": "2026-12-28T13:41:15.490Z",
+      "email": "manager.cleanup.test@danmajeyabo.gov.ng",
+      "role": "Content Manager",
+      "action": "Mandatory First-Login Credential Update Completed",
+      "status": "SUCCESS",
+      "ip": "::ffff:127.0.0.1",
+      "details": "Updated initial password to permanent strong password and generated recovery codes."
+    },
+    {
+      "id": "aud-1798465275869-8d1f5c",
+      "timestamp": "2026-12-28T13:41:15.869Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
+      "action": "Orphaned Agent Media Cleanup",
       "status": "WARNING",
-      "ip": "102.92.23.77",
-      "details": "Permanently deleted stored file upl_my0j4kh2_e0e345acbca1 (83876.jpg)."
+      "ip": "::ffff:127.0.0.1",
+      "details": "Run cleanup-1798465275771-hiyw1y: storageDeleted=15, alreadyMissing=0, metadataDeleted=15, failed=0, blocked=4, remaining=4."
     },
     {
-      "id": "aud-1798380260143-d4f983",
-      "timestamp": "2026-12-27T14:04:20.144+00:00",
+      "id": "aud-1798465275997-2a2138",
+      "timestamp": "2026-12-28T13:41:15.997Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
+      "action": "Orphaned Agent Media Cleanup",
       "status": "WARNING",
-      "ip": "102.92.23.77",
-      "details": "Permanently deleted stored file upl_mxzq1d3d_9d32b9933312 (83520.jpg)."
+      "ip": "::ffff:127.0.0.1",
+      "details": "Run cleanup-1798465275971-7qwhqq: storageDeleted=17, alreadyMissing=1, metadataDeleted=18, failed=1, blocked=0, remaining=1."
     },
     {
-      "id": "aud-1798380181521-0bb380",
-      "timestamp": "2026-12-27T14:03:01.522+00:00",
+      "id": "aud-1798465276069-1e28ce",
+      "timestamp": "2026-12-28T13:41:16.069Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "102.92.23.77",
-      "details": "Permanently deleted stored file upl_mxywodxg_efe56d460671 (28306.jpg)."
-    },
-    {
-      "id": "aud-1798380176970-10fe14",
-      "timestamp": "2026-12-27T14:02:56.97+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "102.92.23.77",
-      "details": "Permanently deleted stored file upl_mxyl98dm_45123a0c31f8 (passport-1797936979458.jpg)."
-    },
-    {
-      "id": "aud-1798380169301-56986c",
-      "timestamp": "2026-12-27T14:02:49.301+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "102.92.23.77",
-      "details": "Permanently deleted stored file upl_mxyyj7dr_2c9afeeadc4c (82810.jpg)."
-    },
-    {
-      "id": "aud-1798380164394-33916a",
-      "timestamp": "2026-12-27T14:02:44.394+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "102.92.23.77",
-      "details": "Permanently deleted stored file upl_my0ihmi7_5422af65dea9 (31372.jpg)."
-    },
-    {
-      "id": "aud-1798380158410-a2e096",
-      "timestamp": "2026-12-27T14:02:38.41+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "102.92.23.77",
-      "details": "Permanently deleted stored file upl_mxyyuorj_d1bb73b1c3f2 (82810.jpg)."
-    },
-    {
-      "id": "aud-1798380153213-6a3b0f",
-      "timestamp": "2026-12-27T14:02:33.213+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "102.92.23.77",
-      "details": "Permanently deleted stored file upl_mxyynbm6_bb606d248122 (82810.jpg)."
-    },
-    {
-      "id": "aud-1798380131115-f799c4",
-      "timestamp": "2026-12-27T14:02:11.115+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "102.92.23.77",
-      "details": "Permanently deleted stored file upl_my0af8b5_e82ae330063e (84258.jpg)."
-    },
-    {
-      "id": "aud-1798380117803-8eba69",
-      "timestamp": "2026-12-27T14:01:57.803+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "102.92.23.77",
-      "details": "Permanently deleted stored file upl_my31h0vi_69dee728301e (form-ec8a.jpg)."
-    },
-    {
-      "id": "aud-1798379871819-2091f8",
-      "timestamp": "2026-12-27T13:57:51.82+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.23.77",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798379742020-16bef6",
-      "timestamp": "2026-12-27T13:55:42.02+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.23.77",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798378055265-4f6c2f",
-      "timestamp": "2026-12-27T13:27:35.265+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.23.77",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798377979116-dc932d",
-      "timestamp": "2026-12-27T13:26:19.116+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.23.77",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798364848079-962add",
-      "timestamp": "2026-12-27T09:47:28.08+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.180",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798359600850-b13d4f",
-      "timestamp": "2026-12-27T08:20:00.85+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.180",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798359269883-e71d4a",
-      "timestamp": "2026-12-27T08:14:29.883+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.180",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798350650718-4427e9",
-      "timestamp": "2026-12-27T05:50:50.718+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.180",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798350346039-fe4459",
-      "timestamp": "2026-12-27T05:45:46.039+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.180",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798349700152-2b3d99",
-      "timestamp": "2026-12-27T05:35:00.152+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.180",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798322742433-967084",
-      "timestamp": "2026-12-26T22:05:42.433+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.90.98.224",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798322552859-b2a2be",
-      "timestamp": "2026-12-26T22:02:32.859+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.90.98.224",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798318237414-8627c1",
-      "timestamp": "2026-12-26T20:50:37.414+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.102.167",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798317122343-206d97",
-      "timestamp": "2026-12-26T20:32:02.343+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.90.98.125",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798296713670-5bca4f",
-      "timestamp": "2026-12-26T14:51:53.67+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "197.210.28.142",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798296486586-429fc8",
-      "timestamp": "2026-12-26T14:48:06.586+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "197.210.28.142",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798293206433-a2fed2",
-      "timestamp": "2026-12-26T13:53:26.433+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.90.102.79",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798293058853-a3b80b",
-      "timestamp": "2026-12-26T13:50:58.853+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.90.102.79",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798292527776-7f94ac",
-      "timestamp": "2026-12-26T13:42:07.776+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.90.102.79",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798281872816-e49f81",
-      "timestamp": "2026-12-26T10:44:32.816+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.39.126",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798280858649-5f30c5",
-      "timestamp": "2026-12-26T10:27:38.649+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.39.126",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798278813356-19b455",
-      "timestamp": "2026-12-26T09:53:33.356+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.105.88",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798277103313-1ba287",
-      "timestamp": "2026-12-26T09:25:03.313+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.39.126",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798270924275-f27022",
-      "timestamp": "2026-12-26T07:42:04.275+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.92.90",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798247470536-fda65f",
-      "timestamp": "2026-12-26T01:11:10.536+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Logged Out",
-      "status": "SUCCESS",
-      "ip": "102.91.101.128",
-      "details": "Session explicitly terminated."
-    },
-    {
-      "id": "aud-1798247467412-d56d83",
-      "timestamp": "2026-12-26T01:11:07.412+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.101.128",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798241660854-ab4182",
-      "timestamp": "2026-12-25T23:34:20.854+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.90.97.60",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798241219215-cda63e",
-      "timestamp": "2026-12-25T23:26:59.215+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.90.97.60",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798236410680-7c695e",
-      "timestamp": "2026-12-25T22:06:50.68+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Emergency Write Lockdown Lifted",
-      "status": "SUCCESS",
-      "ip": "102.91.96.219",
-      "details": "Public form submission endpoints restored to normal operation."
-    },
-    {
-      "id": "aud-1798236358778-5c127f",
-      "timestamp": "2026-12-25T22:05:58.778+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.96.219",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798236295222-46ecbd",
-      "timestamp": "2026-12-25T22:04:55.222+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Emergency Write Lockdown Activated",
-      "status": "WARNING",
-      "ip": "102.91.96.219",
-      "details": "Public form submissions (applications, petitions, enquiries) suspended at Express API layer."
-    },
-    {
-      "id": "aud-1798235885412-8ccef4",
-      "timestamp": "2026-12-25T21:58:05.412+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "102.91.96.219",
-      "details": "Permanently deleted stored file upl_my3iu8pr_44849769d664 (indigiene.pdf)."
-    },
-    {
-      "id": "aud-1798235681181-afc463",
-      "timestamp": "2026-12-25T21:54:41.181+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Manual Portal Backup Created",
-      "status": "SUCCESS",
-      "ip": "102.91.96.219",
-      "details": "Snapshot bkp_my3j3f58_4c861fe8 verified (SHA-256 f0d8994ab33b...)."
-    },
-    {
-      "id": "aud-1798235667510-3c72a4",
-      "timestamp": "2026-12-25T21:54:27.51+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Manual Portal Backup Created",
-      "status": "SUCCESS",
-      "ip": "102.91.96.219",
-      "details": "Snapshot bkp_my3j34qh_060ca3ff verified (SHA-256 ac39b8a566f2...)."
-    },
-    {
-      "id": "aud-1798235506711-0e226c",
-      "timestamp": "2026-12-25T21:51:46.711+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.96.219",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798234833468-0da8ee",
-      "timestamp": "2026-12-25T21:40:33.468+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.105.82",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798226369311-6a4160",
-      "timestamp": "2026-12-25T19:19:29.311+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.27",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798218580510-537e8d",
-      "timestamp": "2026-12-25T17:09:40.51+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.161",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798217445538-2edfdc",
-      "timestamp": "2026-12-25T16:50:45.538+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.161",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798215942143-33f510",
-      "timestamp": "2026-12-25T16:25:42.143+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.51.127",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798215779961-7f8dd5",
-      "timestamp": "2026-12-25T16:22:59.961+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.25.157",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798214856866-7dce80",
-      "timestamp": "2026-12-25T16:07:36.866+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.25.157",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798213038939-17098c",
-      "timestamp": "2026-12-25T15:37:18.939+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.69",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798212565979-b765a9",
-      "timestamp": "2026-12-25T15:29:25.979+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.69",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798211748393-c7fda0",
-      "timestamp": "2026-12-25T15:15:48.393+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.69",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798210578932-c158af",
-      "timestamp": "2026-12-25T14:56:18.932+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "102.91.77.69",
-      "details": "Incorrect password (4 attempts remaining before lockout)."
-    },
-    {
-      "id": "aud-1798208919609-05acda",
-      "timestamp": "2026-12-25T14:28:39.609+00:00",
-      "email": "nonexistent-probe@example.invalid",
-      "role": "Unknown",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Unrecognized administrator email."
-    },
-    {
-      "id": "aud-1798208919453-49e037",
-      "timestamp": "2026-12-25T14:28:39.453+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Logged Out",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Session explicitly terminated."
-    },
-    {
-      "id": "aud-1798208904434-5da59e",
-      "timestamp": "2026-12-25T14:28:24.435+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798208749852-a6a8a4",
-      "timestamp": "2026-12-25T14:25:49.852+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Logged Out",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Session explicitly terminated."
-    },
-    {
-      "id": "aud-1798208741893-898ad7",
-      "timestamp": "2026-12-25T14:25:41.893+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "127.0.0.1",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798208280086-456442",
-      "timestamp": "2026-12-25T14:18:00.086+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:800:1370:20ed:fc7c:5341:9a8f",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798208001955-3b06ee",
-      "timestamp": "2026-12-25T14:13:21.955+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "102.91.77.69",
-      "details": "Incorrect password (4 attempts remaining before lockout)."
-    },
-    {
-      "id": "aud-1798207960965-468235",
-      "timestamp": "2026-12-25T14:12:40.965+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "102.91.77.69",
-      "details": "Incorrect password (4 attempts remaining before lockout)."
-    },
-    {
-      "id": "aud-1798207607990-0fa47f",
-      "timestamp": "2026-12-25T14:06:47.99+00:00",
-      "email": "nonexistent-probe@example.invalid",
-      "role": "Unknown",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Unrecognized administrator email."
-    },
-    {
-      "id": "aud-1798207448707-d6d268",
-      "timestamp": "2026-12-25T14:04:08.707+00:00",
-      "email": "nonexistent-probe@example.invalid",
-      "role": "Unknown",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Unrecognized administrator email."
-    },
-    {
-      "id": "aud-1798206118454-4e0510",
-      "timestamp": "2026-12-25T13:41:58.454+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.89.46.200",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798205943694-d20f7e",
-      "timestamp": "2026-12-25T13:39:03.694+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "102.89.46.200",
-      "details": "Incorrect password (4 attempts remaining before lockout)."
-    },
-    {
-      "id": "aud-1798205930397-19d424",
-      "timestamp": "2026-12-25T13:38:50.397+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "102.89.46.200",
-      "details": "Incorrect password (4 attempts remaining before lockout)."
-    },
-    {
-      "id": "aud-1798205663121-75497a",
-      "timestamp": "2026-12-25T13:34:23.121+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Backup Recovery Codes Regenerated",
-      "status": "SUCCESS",
-      "ip": "102.89.46.200",
-      "details": "6 new single-use recovery codes issued."
-    },
-    {
-      "id": "aud-1798205487309-9ccdca",
-      "timestamp": "2026-12-25T13:31:27.309+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.89.46.200",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798204622248-9f5da2",
-      "timestamp": "2026-12-25T13:17:02.248+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Emergency Write Lockdown Lifted",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:814:160:cefa:808f:5e11:abd6",
-      "details": "Public form submission endpoints restored to normal operation."
-    },
-    {
-      "id": "aud-1798204612781-d13da1",
-      "timestamp": "2026-12-25T13:16:52.781+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Emergency Write Lockdown Activated",
-      "status": "WARNING",
-      "ip": "2c0f:f5c0:814:160:cefa:808f:5e11:abd6",
-      "details": "Public form submissions (applications, petitions, enquiries) suspended at Express API layer."
-    },
-    {
-      "id": "aud-1798204595752-621d82",
-      "timestamp": "2026-12-25T13:16:35.752+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:814:160:cefa:808f:5e11:abd6",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798201273176-e71796",
-      "timestamp": "2026-12-25T12:21:13.176+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.89.83.75",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798201223398-640460",
-      "timestamp": "2026-12-25T12:20:23.398+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "102.89.83.75",
-      "details": "Incorrect password (4 attempts remaining before lockout)."
-    },
-    {
-      "id": "aud-1798199782711-749f62",
-      "timestamp": "2026-12-25T11:56:22.711+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.89.83.75",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798199262408-726e06",
-      "timestamp": "2026-12-25T11:47:42.408+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Logged Out",
-      "status": "SUCCESS",
-      "ip": "102.89.83.75",
-      "details": "Session explicitly terminated."
-    },
-    {
-      "id": "aud-1798199169550-6f302a",
-      "timestamp": "2026-12-25T11:46:09.55+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.89.83.75",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798196810185-232ebd",
-      "timestamp": "2026-12-25T11:06:50.185+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.105.187",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798195012763-fb23d0",
-      "timestamp": "2026-12-25T10:36:52.763+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:564:11:5fb4:8b7d:45dd:b686",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798194809949-e7b40e",
-      "timestamp": "2026-12-25T10:33:29.949+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:564:11:5fb4:8b7d:45dd:b686",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798194482507-3a0efe",
-      "timestamp": "2026-12-25T10:28:02.507+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:564:11:5fb4:8b7d:45dd:b686",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798192754107-ec6ae0",
-      "timestamp": "2026-12-25T09:59:14.107+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:564:11:5fb4:8b7d:45dd:b686",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798176989234-22ca3e",
-      "timestamp": "2026-12-25T05:36:29.234+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:554:1621:da8d:1aad:d6c:cb0e",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798176393967-12dfba",
-      "timestamp": "2026-12-25T05:26:33.967+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:574:1919:bea6:f2ab:cf66:475f",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798147580363-e54714",
-      "timestamp": "2026-12-24T21:26:20.363+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.89.69.46",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798144160985-067449",
-      "timestamp": "2026-12-24T20:29:20.985+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.89.69.46",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798143669530-c8ad2c",
-      "timestamp": "2026-12-24T20:21:09.53+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.89.69.46",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798143479093-d28ae2",
-      "timestamp": "2026-12-24T20:17:59.093+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.89.69.46",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798141655297-e136da",
-      "timestamp": "2026-12-24T19:47:35.297+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.101.52",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798141306662-3400f0",
-      "timestamp": "2026-12-24T19:41:46.662+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:80c:2fa4:5b8f:3f01:bc45:2f95",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798137995770-ed9b25",
-      "timestamp": "2026-12-24T18:46:35.77+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:814:2a22:e618:702f:a224:d79b",
-      "details": "Updated metadata for 85416.jpg (folder: Election & Agents, visibility: private, pinned: true)."
-    },
-    {
-      "id": "aud-1798137993503-21930e",
-      "timestamp": "2026-12-24T18:46:33.503+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:814:2a22:e618:702f:a224:d79b",
-      "details": "Updated metadata for 85436.jpg (folder: News & Press, visibility: public, pinned: false)."
-    },
-    {
-      "id": "aud-1798137992740-3d7c19",
-      "timestamp": "2026-12-24T18:46:32.74+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:814:2a22:e618:702f:a224:d79b",
-      "details": "Updated metadata for form-ec8a.jpg (folder: Election & Agents, visibility: private, pinned: true)."
-    },
-    {
-      "id": "aud-1798137982460-f11b02",
-      "timestamp": "2026-12-24T18:46:22.461+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:814:2a22:e618:702f:a224:d79b",
-      "details": "Updated metadata for 85436.jpg (folder: News & Press, visibility: public, pinned: true)."
-    },
-    {
-      "id": "aud-1798137975906-8b32aa",
-      "timestamp": "2026-12-24T18:46:15.906+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:814:2a22:e618:702f:a224:d79b",
-      "details": "Updated metadata for 85436.jpg (folder: Projects, visibility: public, pinned: false)."
-    },
-    {
-      "id": "aud-1798137973819-7a4448",
-      "timestamp": "2026-12-24T18:46:13.819+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:814:2a22:e618:702f:a224:d79b",
-      "details": "Updated metadata for 85436.jpg (folder: Projects, visibility: public, pinned: false)."
-    },
-    {
-      "id": "aud-1798137244994-5628bf",
-      "timestamp": "2026-12-24T18:34:04.994+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Vault Asset Metadata Updated",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:576:f21:5975:45c3:eb64:5dd2",
-      "details": "Updated metadata for 85416.jpg (folder: Election & Agents, visibility: private, pinned: false)."
-    },
-    {
-      "id": "aud-1798137193088-208765",
-      "timestamp": "2026-12-24T18:33:13.088+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:576:f21:5975:45c3:eb64:5dd2",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798136975119-5d231b",
-      "timestamp": "2026-12-24T18:29:35.119+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:576:f21:5975:45c3:eb64:5dd2",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798136445146-587ed2",
-      "timestamp": "2026-12-24T18:20:45.146+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:812:2a65:99a5:6641:6044:80c0",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798135353284-6ad1eb",
-      "timestamp": "2026-12-24T18:02:33.284+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:812:2a65:99a5:6641:6044:80c0",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798135294161-ade186",
-      "timestamp": "2026-12-24T18:01:34.161+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "2c0f:f5c0:812:2a65:99a5:6641:6044:80c0",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798133294238-3e12ec",
-      "timestamp": "2026-12-24T17:28:14.238+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.102.237",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798126121285-041723",
-      "timestamp": "2026-12-24T15:28:41.285+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.88.108.128",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798125142132-8887ec",
-      "timestamp": "2026-12-24T15:12:22.132+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.88.108.128",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798124808607-5049ad",
-      "timestamp": "2026-12-24T15:06:48.607+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.88.108.128",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798124629045-46c9b8",
-      "timestamp": "2026-12-24T15:03:49.045+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.88.108.128",
-      "details": "Authenticated session issued (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798124535534-6841d1",
-      "timestamp": "2026-12-24T15:02:15.534+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
+      "action": "Orphaned Agent Media Retry Cleanup",
       "status": "SUCCESS",
-      "ip": "102.88.108.128",
-      "details": "Authenticated session issued (Standard 30m idle)."
+      "ip": "::ffff:127.0.0.1",
+      "details": "Run cleanup-1798465276066-6j66xj: storageDeleted=18, alreadyMissing=1, metadataDeleted=19, failed=0, blocked=0, remaining=0."
     },
     {
-      "id": "aud-1798124229836-3dacd7",
-      "timestamp": "2026-12-24T14:57:09.836+00:00",
+      "id": "aud-1798465276083-cfd7f8",
+      "timestamp": "2026-12-28T13:41:16.083Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
+      "action": "Orphaned Agent Media Cleanup Verification",
       "status": "SUCCESS",
-      "ip": "102.88.108.128",
-      "details": "Authenticated session issued (Standard 30m idle)."
+      "ip": "::ffff:127.0.0.1",
+      "details": "Verified=true, backupRows=19/19, storageRemaining=0, metadataRemaining=0, unrelatedPreserved=6."
     }
   ],
   "bootstrapClaimed": true,
-  "sessionSecret": "danmaje-yabo-stable-serverless-secret-key-2026-production",
-  "sessions": [],
+  "sessionSecret": "57843582d817e7c819d8e56aad5740d5867414ac0a9b4c53aec5e74aaf70c477",
+  "sessions": [
+    {
+      "id": "d6b3ce65754d44d18ba0fda8308bcc357f58675446b72e2d9475ef4ea43677b9",
+      "scope": "Chief Administrator",
+      "rememberMe": "127.0.0.1",
+      "createdAt": 1798465179489,
+      "lastActivityAt": 1798465179489,
+      "expiresAt": 1799069979489,
+      "idleTimeoutMs": 86400000,
+      "ip": "test-agent"
+    },
+    {
+      "id": "1bfe934f972571ad9ef3057f2464ebd5035cfb8fbaa65bd378b1f765dbebf6fc",
+      "scope": "Content Manager",
+      "rememberMe": "127.0.0.1",
+      "createdAt": 1798465179553,
+      "lastActivityAt": 1798465179553,
+      "expiresAt": 1799069979553,
+      "idleTimeoutMs": 86400000,
+      "ip": "test-agent"
+    },
+    {
+      "id": "6f4b4f9cca847a5d1d295a1d9fe104305e278f4c8fe7a4602cf37af13abbe5ce",
+      "userId": "test-chief-1",
+      "email": "chief-test@danmajeyabo.org",
+      "role": "Chief Administrator",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1798465220394,
+      "lastActivityAt": 1798465220394,
+      "expiresAt": 1798494020394,
+      "idleTimeoutMs": 1800000,
+      "ip": "127.0.0.1"
+    },
+    {
+      "id": "02fe69e3fc57e4b755eda73413c86384acb1ed893f9ecdda455adc5ab91b0765",
+      "userId": "test-manager-1",
+      "email": "manager-test@danmajeyabo.org",
+      "role": "Content Manager",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1798465220396,
+      "lastActivityAt": 1798465220396,
+      "expiresAt": 1798494020396,
+      "idleTimeoutMs": 1800000,
+      "ip": "127.0.0.1"
+    },
+    {
+      "id": "f29decb097a156bfd7e8fccdf52fc5a91af22c2a4006e8540db6ce895a6e93cb",
+      "userId": "usr-1798465246760",
+      "email": "manager.cleanup.test@danmajeyabo.gov.ng",
+      "role": "Content Manager",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1798465248290,
+      "lastActivityAt": 1798465248563,
+      "expiresAt": 1798494048290,
+      "idleTimeoutMs": 1800000,
+      "ip": "::ffff:127.0.0.1"
+    },
+    {
+      "id": "67221e9a1f6735828b48b62a02b8f417a6bd64fc9e096c8a0fabfc6ca43648b7",
+      "userId": "usr-1",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1798465274173,
+      "lastActivityAt": 1798465276179,
+      "expiresAt": 1798494074173,
+      "idleTimeoutMs": 1800000,
+      "ip": "::ffff:127.0.0.1"
+    },
+    {
+      "id": "785119842666cbbeab240de1556b7086c2b7d4e5d707c5f77216772c8c5b7d87",
+      "userId": "usr-1798465274186",
+      "email": "manager.cleanup.test@danmajeyabo.gov.ng",
+      "role": "Content Manager",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1798465275490,
+      "lastActivityAt": 1798465275653,
+      "expiresAt": 1798494075490,
+      "idleTimeoutMs": 1800000,
+      "ip": "::ffff:127.0.0.1"
+    }
+  ],
   "revokedSessionIds": [
     "3a0c3a91a0ca0ce5e7935599c745de952e45d2d47bf1d69e06f3d301c757219f",
-    "776e1386bb1598d47a6fc9355b6600ece64267b56aac71b901a260fa29a5d6b8"
+    "776e1386bb1598d47a6fc9355b6600ece64267b56aac71b901a260fa29a5d6b8",
+    "06ebd848f50a26ba9f6ff90cf59e14ea4ac14b5db934963d8fc1ffa34e248d10",
+    "de91f477712f9ce105c86a8210b060e4b50ff72f0123e80143f0a2e7dd357d8c",
+    "ffa793b79e9c987d6f2716ed94b02b4b716cbd23f3f68a2cb3b200403cd8d6bd",
+    "52b10060ab1bffeae2c4c247001713420c2caa7e13dfb80098c29fe07fc68481",
+    "0464562a6fc0147078bea888c4459f8f2297dd9f6fa1f589e4cb42fd5f6a58e4"
   ],
   "blockedIps": [],
   "emergencyLockdown": false

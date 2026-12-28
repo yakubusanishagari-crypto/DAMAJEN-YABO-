@@ -1368,6 +1368,7 @@ export const AdminDashboard: React.FC<Props> = ({
               setAgents={setAgents}
               electionReports={electionReports}
               setElectionReports={setElectionReports}
+              isChiefAdmin={adminRole === 'Chief Administrator'}
             />
           )}
 

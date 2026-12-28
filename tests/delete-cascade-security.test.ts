@@ -295,9 +295,33 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
         return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
       }
 
-      // Supabase PostgREST table routes
+      // Supabase PostgREST table routes (strictly guards against nonexistent schema columns!)
       if (pathname.startsWith('/rest/v1/')) {
         const table = pathname.replace('/rest/v1/', '').split('/')[0];
+        const forbiddenColsByTable: Record<string, string[]> = {
+          election_reports: ['link_id'],
+          election_incidents: ['link_id', 'link_token'],
+          polling_unit_agents: ['token'],
+        };
+        const forbidden = forbiddenColsByTable[table] || [];
+        const selectParam = parsed.searchParams.get('select') || '';
+        const selectedCols = selectParam
+          ? selectParam.split(',').map((s) => s.trim()).filter(Boolean)
+          : [];
+        for (const badCol of forbidden) {
+          if (parsed.searchParams.has(badCol) || selectedCols.includes(badCol)) {
+            return new Response(
+              JSON.stringify({
+                code: '42703',
+                message: `column ${table}.${badCol} does not exist`,
+              }),
+              {
+                status: 400,
+                headers: { 'Content-Type': 'application/json' },
+              }
+            );
+          }
+        }
         const rows = mockTables.get(table) || [];
         if (method === 'GET' || method === 'HEAD') {
           const matched = rows.filter((r) => rowMatchesUrlFilters(r, parsed.searchParams));
@@ -962,28 +986,29 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
     });
     assert.strictEqual(incBRes.status, 201);
 
-    // Seed multi-status reports for Agent A: pending (repAId already created), approved, rejected, draft, plus legacy link_id-only report
+    // Seed multi-status reports for Agent A using REAL column `link_token` (NOT nonexistent `link_id`)
     const repRows = mockTables.get('election_reports') || [];
     const agentARec = (mockTables.get('polling_unit_agents') || []).find((a) => a.id === regA.agent.id) || {};
-    const agentATokenStr = String(agentARec.token || agentARec.unique_token || regA.agent.id);
+    const agentATokenStr = String(agentARec.unique_token || regA.agent.id);
     const extraAgentAReports = [
-      { id: 'rep-a-approved', agent_id: regA.agent.id, link_id: agentATokenStr, status: 'APPROVED', verification_status: 'VERIFIED', total_valid_votes: 120 },
-      { id: 'rep-a-rejected', agent_id: regA.agent.id, link_id: agentATokenStr, status: 'REJECTED', verification_status: 'REJECTED', total_valid_votes: 80 },
-      { id: 'rep-a-draft', agent_id: regA.agent.id, link_id: agentATokenStr, status: 'DRAFT', verification_status: 'DRAFT', total_valid_votes: 50 },
-      { id: 'rep-a-legacy-link', agent_id: null, link_id: agentATokenStr, status: 'SUBMITTED', verification_status: 'PENDING', total_valid_votes: 45 },
+      { id: 'rep-a-approved', agent_id: regA.agent.id, link_token: agentATokenStr, verification_status: 'VERIFIED', total_registered_voters: 200, total_accredited_voters: 130, total_valid_votes: 120, rejected_votes: 5, danmaje_votes: 80, opponent_votes: 40, other_party_votes: 0 },
+      { id: 'rep-a-rejected', agent_id: regA.agent.id, link_token: agentATokenStr, verification_status: 'REJECTED', total_registered_voters: 150, total_accredited_voters: 90, total_valid_votes: 80, rejected_votes: 2, danmaje_votes: 50, opponent_votes: 30, other_party_votes: 0 },
+      { id: 'rep-a-draft', agent_id: regA.agent.id, link_token: agentATokenStr, verification_status: 'DRAFT', total_registered_voters: 100, total_accredited_voters: 60, total_valid_votes: 50, rejected_votes: 0, danmaje_votes: 30, opponent_votes: 20, other_party_votes: 0 },
+      { id: 'rep-a-legacy-link', agent_id: null, link_token: agentATokenStr, verification_status: 'PENDING', total_registered_voters: 100, total_accredited_voters: 50, total_valid_votes: 45, rejected_votes: 1, danmaje_votes: 25, opponent_votes: 20, other_party_votes: 0 },
     ];
     for (const r of extraAgentAReports) repRows.push(r);
     mockTables.set('election_reports', repRows);
 
-    // Seed vote scores, verification_records, agent notification, and an orphan file under media-vault/agents/<safeId>/
+    // Seed vote scores, verification_records (both agent_id AND agent_id=null target_id match), agent notification, and an orphan file under media-vault/agents/<safeId>/
     const scoreRows = mockTables.get('candidate_vote_scores') || [];
     scoreRows.push({ id: 'cvs-a-1', report_id: 'rep-a-approved', candidate_id: 'cand-1', votes: 120 });
     scoreRows.push({ id: 'cvs-b-keep', report_id: repBId, candidate_id: 'cand-1', votes: 300 });
     mockTables.set('candidate_vote_scores', scoreRows);
 
     const verRows = mockTables.get('verification_records') || [];
-    verRows.push({ id: 'ver-a-1', agent_id: regA.agent.id, status: 'VERIFIED' });
-    verRows.push({ id: 'ver-b-keep', agent_id: regB.agent.id, status: 'VERIFIED' });
+    verRows.push({ id: 'ver-a-1', agent_id: regA.agent.id, target_type: 'AGENT', target_id: regA.agent.id, decision: 'APPROVED' });
+    verRows.push({ id: 'ver-a-target-only', agent_id: null, target_type: 'ELECTION_REPORT', target_id: 'rep-a-approved', decision: 'VERIFIED' });
+    verRows.push({ id: 'ver-b-keep', agent_id: regB.agent.id, target_type: 'AGENT', target_id: regB.agent.id, decision: 'APPROVED' });
     mockTables.set('verification_records', verRows);
 
     const notifRows = mockTables.get('notifications') || [];
@@ -1193,6 +1218,11 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
     );
 
     // Admin election overview must reflect deletion cleanly and keep Agent B
+    assert.strictEqual(
+      (mockTables.get('verification_records') || []).some((v) => v.id === 'ver-a-target-only'),
+      false,
+      'Verification records linked by target_id must also be deleted even when agent_id is null'
+    );
     const overviewRes = await fetch(`${baseUrl}/api/admin/election/overview`, {
       headers: { Authorization: `Bearer ${chiefToken}` },
     });
@@ -1200,11 +1230,82 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
     const overview = (await overviewRes.json()) as {
       agents: Array<{ id: string }>;
       electionReports: Array<{ id: string }>;
+      orphanedReportIds?: string[];
+      analytics: { danmajeVotes: number; opponentVotes: number; totalReportsReceived: number };
     };
     assert.strictEqual(overview.agents.some((a) => a.id === regA.agent.id), false);
     assert.strictEqual(overview.electionReports.some((r) => r.id === repAId), false);
     assert.strictEqual(overview.agents.some((a) => a.id === regB.agent.id), true);
     assert.strictEqual(overview.electionReports.some((r) => r.id === repBId), true);
+    assert.strictEqual(overview.analytics.totalReportsReceived, 1);
+    assert.strictEqual(overview.analytics.danmajeVotes, 300);
+    assert.strictEqual(overview.analytics.opponentVotes, 120);
+
+    // Seed a leftover orphaned report from an agent deleted BEFORE this fix (agent_id = null, dead link_token)
+    const currReports = mockTables.get('election_reports') || [];
+    currReports.push({
+      id: 'rep-orphan-pre-fix',
+      agent_id: null,
+      link_token: 'dead-agent-tok-pre-fix',
+      agent_name: 'Previously Deleted Agent',
+      polling_unit_name: 'OLD PU',
+      polling_unit_code: '33-99-99-999',
+      verification_status: 'PENDING',
+      total_registered_voters: 300,
+      total_accredited_voters: 200,
+      total_valid_votes: 180,
+      rejected_votes: 5,
+      danmaje_votes: 110,
+      opponent_votes: 70,
+      other_party_votes: 0,
+    });
+    mockTables.set('election_reports', currReports);
+
+    const overviewWithOrphan = (await (
+      await fetch(`${baseUrl}/api/admin/election/overview`, {
+        headers: { Authorization: `Bearer ${chiefToken}` },
+      })
+    ).json()) as { orphanedReportIds?: string[]; analytics: { totalReportsReceived: number; danmajeVotes: number } };
+    assert.ok(
+      (overviewWithOrphan.orphanedReportIds || []).includes('rep-orphan-pre-fix'),
+      'Overview must detect orphaned reports from previously deleted agents'
+    );
+    assert.strictEqual(overviewWithOrphan.analytics.totalReportsReceived, 2);
+
+    // Non-Chief-Admin cannot purge orphaned reports
+    const deniedPurge = await fetch(`${baseUrl}/api/admin/election/purge-orphaned-reports`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${regB.agentToken}` },
+    });
+    assert.ok(deniedPurge.status === 401 || deniedPurge.status === 403);
+
+    // Chief Admin purges orphaned report; Agent B's report MUST remain untouched and totals recalculate
+    const purgeRes = await fetch(`${baseUrl}/api/admin/election/purge-orphaned-reports`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${chiefToken}` },
+    });
+    assert.strictEqual(purgeRes.status, 200);
+    const purgeBody = (await purgeRes.json()) as { success: boolean; purgedCounts: { electionReports: number } };
+    assert.strictEqual(purgeBody.success, true);
+    assert.strictEqual(purgeBody.purgedCounts.electionReports, 1);
+    assert.strictEqual(
+      (mockTables.get('election_reports') || []).some((r) => r.id === 'rep-orphan-pre-fix'),
+      false
+    );
+    assert.strictEqual(
+      (mockTables.get('election_reports') || []).some((r) => r.id === repBId),
+      true,
+      'Active agent B report must remain untouched after purging orphaned reports'
+    );
+    const overviewAfterPurge = (await (
+      await fetch(`${baseUrl}/api/admin/election/overview`, {
+        headers: { Authorization: `Bearer ${chiefToken}` },
+      })
+    ).json()) as { orphanedReportIds?: string[]; analytics: { totalReportsReceived: number; danmajeVotes: number; opponentVotes: number } };
+    assert.strictEqual((overviewAfterPurge.orphanedReportIds || []).length, 0);
+    assert.strictEqual(overviewAfterPurge.analytics.totalReportsReceived, 1);
+    assert.strictEqual(overviewAfterPurge.analytics.danmajeVotes, 300);
+    assert.strictEqual(overviewAfterPurge.analytics.opponentVotes, 120);
   });
 
   test('Migration 0013 enforces service_role DELETE grants on cascade tables while preserving audit logs & revoking public DELETE', () => {
@@ -1253,6 +1354,10 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
       assert.ok(sql.includes(fkTable), `Migration 0014 must reference ${fkTable}`);
     }
     assert.match(sql, /ON DELETE CASCADE/i);
+    assert.match(sql, /link_token/i);
+    assert.match(sql, /unique_token/i);
+    assert.doesNotMatch(sql, /\br\.link_id\b|\bidx_election_reports_link_id\b|\bidx_election_incidents_link_id\b/i);
+    assert.match(sql, /DELETE FROM public\.election_reports r[\s\S]*r\.agent_id IS NULL/i);
     assert.match(sql, /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.verification_records\s+TO service_role/i);
     assert.match(sql, /REVOKE DELETE ON ALL TABLES IN SCHEMA public FROM anon, authenticated/i);
     assert.match(sql, /GRANT SELECT, INSERT ON TABLE public\.election_audit_logs\s+TO service_role/i);

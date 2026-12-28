@@ -42,6 +42,16 @@ import {
   verifySmtpConnection,
 } from './notifications.ts';
 import {
+  CleanupBadRequestError,
+  CleanupConfigError,
+  CleanupConflictError,
+  executeOrphanedAgentMediaCleanup,
+  getCleanupConfigurationStatus,
+  getStoredCleanupState,
+  previewOrphanedAgentMediaCleanup,
+  verifyOrphanedAgentMediaCleanup,
+} from './orphanedMediaCleanup.ts';
+import {
   analyticsTrackSchema,
   applicationAdminUpdateSchema,
   applicationDraftSchema,
@@ -4370,6 +4380,137 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         lastHydrationError,
       });
       return res.json(diagnostics);
+    }
+  );
+
+  // Orphaned Agent Media Storage Cleanup (Chief Administrator ONLY — backed by public.media_vault_assets_cleanup_backup_20261228)
+  const sendCleanupError = (res: express.Response, err: unknown, fallbackMessage: string) => {
+    if (
+      err instanceof CleanupConfigError ||
+      err instanceof CleanupBadRequestError ||
+      err instanceof CleanupConflictError
+    ) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
+    const message = err instanceof Error ? err.message : fallbackMessage;
+    return res.status(500).json({ error: message || fallbackMessage });
+  };
+
+  app.get(
+    '/api/admin/cleanup-orphaned-agent-media/status',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const config = getCleanupConfigurationStatus();
+        const savedState = await getStoredCleanupState();
+        return res.json({ ...config, savedState });
+      } catch (err) {
+        return sendCleanupError(res, err, 'Failed to load orphaned media cleanup status.');
+      }
+    }
+  );
+
+  app.get(
+    '/api/admin/cleanup-orphaned-agent-media/preview',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const preview = await previewOrphanedAgentMediaCleanup();
+        return res.json(preview);
+      } catch (err) {
+        return sendCleanupError(res, err, 'Failed to preview orphaned agent media cleanup.');
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/cleanup-orphaned-agent-media',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+          ids?: unknown;
+          confirm?: unknown;
+          isRetry?: unknown;
+        };
+
+        if (body.confirm !== true) {
+          return res.status(400).json({
+            error: 'Explicit confirmation (confirm: true) is required before executing permanent storage cleanup.',
+          });
+        }
+
+        let validatedIds: string[] | undefined;
+        if (body.ids !== undefined) {
+          if (!Array.isArray(body.ids) || !body.ids.every((id) => typeof id === 'string')) {
+            return res.status(400).json({
+              error: 'Optional "ids" parameter must be an array of string record IDs.',
+            });
+          }
+          validatedIds = body.ids;
+        }
+
+        const actorEmail = req.adminSession!.email;
+        const actorRole = req.adminSession!.role;
+        const ip = authEngine.getClientIp(req);
+
+        const result = await executeOrphanedAgentMediaCleanup({
+          ids: validatedIds,
+          confirm: true,
+          isRetry: body.isRetry === true,
+          actorEmail,
+          actorRole,
+        });
+
+        authEngine.logEvent(
+          actorEmail,
+          actorRole,
+          body.isRetry === true ? 'Orphaned Agent Media Retry Cleanup' : 'Orphaned Agent Media Cleanup',
+          result.failedDeletions > 0 || result.blockedDeletions > 0 ? 'WARNING' : 'SUCCESS',
+          ip,
+          `Run ${result.runId}: storageDeleted=${result.filesSuccessfullyDeleted}, alreadyMissing=${result.filesAlreadyMissing}, metadataDeleted=${result.metadataSuccessfullyDeleted}, failed=${result.failedDeletions}, blocked=${result.blockedDeletions}, remaining=${result.remainingFiles}.`
+        );
+        await authEngine.flushSupabaseSyncs().catch(() => undefined);
+
+        return res.json(result);
+      } catch (err) {
+        return sendCleanupError(res, err, 'Failed to execute orphaned agent media cleanup.');
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/cleanup-orphaned-agent-media/verify',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const actorEmail = req.adminSession!.email;
+        const actorRole = req.adminSession!.role;
+        const ip = authEngine.getClientIp(req);
+
+        const verification = await verifyOrphanedAgentMediaCleanup({
+          actorEmail,
+          actorRole,
+        });
+
+        authEngine.logEvent(
+          actorEmail,
+          actorRole,
+          'Orphaned Agent Media Cleanup Verification',
+          verification.verified ? 'SUCCESS' : 'WARNING',
+          ip,
+          `Verified=${verification.verified}, backupRows=${verification.backupRecordCount}/${verification.expectedBackupCount}, storageRemaining=${verification.storageRemainingCount}, metadataRemaining=${verification.metadataRemainingCount}, unrelatedPreserved=${verification.unrelatedMediaPreservedCount}.`
+        );
+        await authEngine.flushSupabaseSyncs().catch(() => undefined);
+
+        return res.json(verification);
+      } catch (err) {
+        return sendCleanupError(res, err, 'Failed to verify orphaned agent media cleanup.');
+      }
     }
   );
 

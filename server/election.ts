@@ -38,6 +38,7 @@ import {
 } from './supabaseClient.ts';
 import {
   deleteAgentCascadeFromSupabase,
+  deleteOrphanedReportsFromSupabase,
   discoverAgentRecordsInSupabase,
   isSessionRevokedInSupabase,
   isSupabaseDbReady,
@@ -1062,6 +1063,48 @@ export async function ensureElectionFreshFromSupabase(): Promise<void> {
     })();
   }
   await inFlightElectionRefresh;
+}
+
+function findOrphanedElectionRecords(state: ElectionDatabaseState) {
+  const validAgentIds = new Set<string>();
+  const validAgentTokensLower = new Set<string>();
+  for (const ag of state.agents) {
+    if (ag.id) {
+      validAgentIds.add(ag.id);
+      validAgentTokensLower.add(ag.id.trim().toLowerCase());
+    }
+    if (ag.token) validAgentTokensLower.add(ag.token.trim().toLowerCase());
+    if (ag.uniqueToken) validAgentTokensLower.add(ag.uniqueToken.trim().toLowerCase());
+  }
+
+  const orphanedReports = state.electionReports.filter((r) => {
+    const repAgentId = String((r as unknown as { agentId?: string }).agentId || '').trim();
+    if (repAgentId && validAgentIds.has(repAgentId)) return false;
+    const linkVal = String(r.linkId || (r as unknown as { linkToken?: string }).linkToken || '')
+      .trim()
+      .toLowerCase();
+    if (linkVal && validAgentTokensLower.has(linkVal)) return false;
+    return true;
+  });
+  const orphanedReportIds = new Set(orphanedReports.map((r) => r.id));
+
+  const orphanedEc8a = state.ec8aDocuments.filter((d) => {
+    if (d.agentId && validAgentIds.has(d.agentId)) return false;
+    if (orphanedReportIds.has(d.reportId)) return true;
+    const hasSurvivingReport = state.electionReports.some(
+      (r) => r.id === d.reportId && !orphanedReportIds.has(r.id)
+    );
+    return !hasSurvivingReport && (!d.agentId || !validAgentIds.has(d.agentId));
+  });
+
+  const orphanedIncidents = state.electionIncidents.filter((inc) => {
+    if (inc.agentId && validAgentIds.has(inc.agentId)) return false;
+    const linkVal = String(inc.linkId || '').trim().toLowerCase();
+    if (linkVal && validAgentTokensLower.has(linkVal)) return false;
+    return true;
+  });
+
+  return { orphanedReports, orphanedEc8a, orphanedIncidents };
 }
 
 async function requireAgentAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -2114,6 +2157,7 @@ export function mountElectionRoutes(
 
     const report: ElectionReport = {
       id: reportId,
+      agentId: agent.id,
       linkId: effectiveToken,
       agentName: agent.fullName || agent.agentName,
       ward: agentWard,
@@ -2434,6 +2478,7 @@ export function mountElectionRoutes(
           }
         : {
             id: `rep_${Date.now().toString(36)}`,
+            agentId: agent.id,
             linkId: effectiveToken,
             agentName: agent.fullName || agent.agentName,
             ward: agentWard,
@@ -2782,6 +2827,7 @@ export function mountElectionRoutes(
         });
       }
       const analytics = electionStore.computeAnalyticsSummary();
+      const orphaned = findOrphanedElectionRecords(electionStore.state);
       return res.json({
         agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForAdmin(a)),
         electionReports: electionStore.state.electionReports,
@@ -2792,6 +2838,8 @@ export function mountElectionRoutes(
         notifications: electionStore.state.notifications.filter((n) => n.recipientRole === 'ADMIN').slice(0, 60),
         verificationRecords: electionStore.state.verificationRecords.slice(0, 100),
         auditLogs: electionStore.state.auditLogs.slice(0, 150),
+        orphanedReportIds: orphaned.orphanedReports.map((r) => r.id),
+        orphanedIncidentsCount: orphaned.orphanedIncidents.length,
         master: {
           elections: electionStore.state.elections,
           politicalParties: electionStore.state.politicalParties,
@@ -2802,6 +2850,167 @@ export function mountElectionRoutes(
           agentAssignments: electionStore.state.agentAssignments,
         },
         analytics,
+      });
+    }
+  );
+
+  app.post(
+    '/api/admin/election/purge-orphaned-reports',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        await ensureElectionFreshFromSupabase();
+      } catch (err: any) {
+        return res.status(503).json({
+          error: err?.message || 'Unable to verify election records against database.',
+          code: 'DATABASE_UNAVAILABLE',
+        });
+      }
+
+      const orphaned = findOrphanedElectionRecords(electionStore.state);
+      const reportIds = orphaned.orphanedReports.map((r) => r.id);
+      const ec8aIds = orphaned.orphanedEc8a.map((d) => d.id);
+      const incidentIds = orphaned.orphanedIncidents.map((i) => i.id);
+      const reportIdSet = new Set(reportIds);
+      const ec8aIdSet = new Set(ec8aIds);
+      const incidentIdSet = new Set(incidentIds);
+
+      if (reportIds.length === 0 && ec8aIds.length === 0 && incidentIds.length === 0) {
+        return res.json({
+          success: true,
+          purgedCounts: {
+            electionReports: 0,
+            candidateVoteScores: 0,
+            ec8aDocuments: 0,
+            incidents: 0,
+            mediaAssets: 0,
+            storageFiles: 0,
+          },
+        });
+      }
+
+      // Collect exclusive media/storage references from orphaned records only
+      const candidateMediaIds = new Set<string>();
+      const candidateStorageObjects = new Map<string, { bucket: string; storagePath: string }>();
+      const addUploadFromUrl = (set: Set<string>, rawUrl?: string | null) => {
+        const extracted = extractUploadIdFromUrl(rawUrl);
+        if (extracted) set.add(extracted);
+      };
+      const addStorageFromUrl = (rawUrl?: string | null) => {
+        const parsed = parseSupabaseStorageUrl(rawUrl);
+        if (parsed && !parsed.storagePath.includes('..')) {
+          candidateStorageObjects.set(`${parsed.bucket}:${parsed.storagePath}`, parsed);
+        }
+      };
+      for (const r of orphaned.orphanedReports) {
+        addUploadFromUrl(candidateMediaIds, r.ec8aPhotoUrl);
+        addStorageFromUrl(r.ec8aPhotoUrl);
+      }
+      for (const d of orphaned.orphanedEc8a) {
+        addUploadFromUrl(candidateMediaIds, d.fileUrl);
+        addStorageFromUrl(d.fileUrl);
+      }
+
+      // Protect any media still referenced by surviving agents, cards, reports, EC8A docs, or CMS pages
+      const stillReferencedIds = options?.collectExternalReferencedUploadIds
+        ? options.collectExternalReferencedUploadIds()
+        : new Set<string>();
+      const stillReferencedStorageKeys = new Set<string>();
+      const protectUrl = (rawUrl?: string | null) => {
+        addUploadFromUrl(stillReferencedIds, rawUrl);
+        const parsed = parseSupabaseStorageUrl(rawUrl);
+        if (parsed) stillReferencedStorageKeys.add(`${parsed.bucket}:${parsed.storagePath}`);
+      };
+      for (const ag of electionStore.state.agents) protectUrl(ag.passportPhotoUrl);
+      for (const card of electionStore.state.agentIdCards) protectUrl(card.passportPhotoUrl);
+      for (const rep of electionStore.state.electionReports) {
+        if (!reportIdSet.has(rep.id)) protectUrl(rep.ec8aPhotoUrl);
+      }
+      for (const doc of electionStore.state.ec8aDocuments) {
+        if (!ec8aIdSet.has(doc.id)) protectUrl(doc.fileUrl);
+      }
+
+      const voteScoreCount = electionStore.state.candidateVoteScores.filter((s) => reportIdSet.has(s.reportId)).length;
+
+      // Delete from PostgreSQL FIRST (fail-closed)
+      try {
+        await deleteOrphanedReportsFromSupabase({ reportIds, ec8aIds, incidentIds });
+      } catch (err: any) {
+        const statusCode =
+          typeof err?.status === 'number' && err.status >= 400 && err.status < 600
+            ? err.status
+            : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Unable to purge orphaned election reports from PostgreSQL.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+
+      let deletedMediaIds: string[] = [];
+      let deletedStorageObjectsCount = 0;
+      const storageWarnings: string[] = [];
+      try {
+        deletedMediaIds = await cleanupExclusiveUploadIds(candidateMediaIds, stillReferencedIds, {
+          force: true,
+        });
+      } catch (mediaErr: any) {
+        storageWarnings.push(mediaErr instanceof Error ? mediaErr.message : String(mediaErr));
+      }
+      if (isSupabaseAdminConfigured()) {
+        for (const [key, ref] of candidateStorageObjects.entries()) {
+          if (stillReferencedStorageKeys.has(key)) continue;
+          try {
+            await deleteFileFromSupabaseStorage(ref.bucket, ref.storagePath);
+            deletedStorageObjectsCount += 1;
+          } catch (stErr: any) {
+            storageWarnings.push(`${ref.bucket}/${ref.storagePath}: ${stErr instanceof Error ? stErr.message : String(stErr)}`);
+          }
+        }
+      }
+
+      electionStore.state.electionReports = electionStore.state.electionReports.filter(
+        (r) => !reportIdSet.has(r.id)
+      );
+      electionStore.state.candidateVoteScores = electionStore.state.candidateVoteScores.filter(
+        (s) => !reportIdSet.has(s.reportId)
+      );
+      electionStore.state.ec8aDocuments = electionStore.state.ec8aDocuments.filter(
+        (d) => !ec8aIdSet.has(d.id)
+      );
+      electionStore.state.electionIncidents = electionStore.state.electionIncidents.filter(
+        (i) => !incidentIdSet.has(i.id)
+      );
+      electionStore.state.verificationRecords = electionStore.state.verificationRecords.filter(
+        (v) =>
+          !reportIdSet.has(v.targetId || '') &&
+          !ec8aIdSet.has(v.targetId || '') &&
+          !incidentIdSet.has(v.targetId || '')
+      );
+      electionStore.saveState();
+      electionStore.logAudit({
+        actorEmail: req.adminSession!.email,
+        actorRole: req.adminSession!.role,
+        action: 'Purged Orphaned Election Reports from Deleted Agents',
+        entityType: 'election_report',
+        entityId: 'orphaned-cleanup',
+        status: 'WARNING',
+        ip: authEngine.getClientIp(req),
+        details: `Purged orphaned records: reports=${reportIds.length}, voteScores=${voteScoreCount}, ec8a=${ec8aIds.length}, incidents=${incidentIds.length}, mediaAssets=${deletedMediaIds.length}, storageObjects=${deletedStorageObjectsCount}.`,
+      });
+      await electionStore.flushSupabaseSyncs();
+      await storageBackend.flushPendingWrites();
+
+      return res.json({
+        success: true,
+        purgedCounts: {
+          electionReports: reportIds.length,
+          candidateVoteScores: voteScoreCount,
+          ec8aDocuments: ec8aIds.length,
+          incidents: incidentIds.length,
+          mediaAssets: deletedMediaIds.length,
+          storageFiles: deletedStorageObjectsCount,
+        },
+        ...(storageWarnings.length > 0 ? { storageWarnings } : {}),
       });
     }
   );
@@ -3711,7 +3920,7 @@ export function mountElectionRoutes(
 
       const targetTokens = Array.from(
         new Set(
-          [target.token, target.uniqueToken]
+          [target.id, target.token, target.uniqueToken]
             .map((t) => String(t || '').trim())
             .filter(Boolean)
         )
@@ -3720,7 +3929,7 @@ export function mountElectionRoutes(
 
       const memReports = electionStore.state.electionReports.filter((r) => {
         const repAgentId = (r as unknown as { agentId?: string }).agentId;
-        if (repAgentId) return repAgentId === target.id;
+        if (repAgentId === target.id) return true;
         return Boolean(r.linkId && tokenSet.has(String(r.linkId).trim()));
       });
       const memReportIds = new Set(memReports.map((r) => r.id));
@@ -3821,7 +4030,7 @@ export function mountElectionRoutes(
       }
 
       const targetTokens = new Set(
-        [target.token, target.uniqueToken]
+        [target.id, target.token, target.uniqueToken]
           .map((t) => String(t || '').trim())
           .filter(Boolean)
       );
@@ -3837,9 +4046,7 @@ export function mountElectionRoutes(
       // Strictly scope all child operational records to THIS target agent ONLY.
       const reportsToDelete = electionStore.state.electionReports.filter((r) => {
         const repAgentId = (r as unknown as { agentId?: string }).agentId;
-        if (repAgentId) {
-          return repAgentId === target.id;
-        }
+        if (repAgentId === target.id) return true;
         return Boolean(r.linkId && targetTokens.has(String(r.linkId).trim()));
       });
       const reportIdSet = new Set([...reportsToDelete.map((r) => r.id), ...discovered.reportIds]);
@@ -4000,6 +4207,7 @@ export function mountElectionRoutes(
           deleteAuthUser,
           tokens: Array.from(targetTokens),
           cardTokens,
+          cardIds: Array.from(cardIdSet),
           reportIds: Array.from(reportIdSet),
           ec8aIds: Array.from(ec8aIdSet),
           incidentIds: Array.from(incidentIdSet),
@@ -4079,23 +4287,33 @@ export function mountElectionRoutes(
       electionStore.state.agentIdCards = electionStore.state.agentIdCards.filter(
         (c) => !cardIdSet.has(c.id)
       );
-      electionStore.state.electionReports = electionStore.state.electionReports.filter(
-        (r) => !reportIdSet.has(r.id)
-      );
+      electionStore.state.electionReports = electionStore.state.electionReports.filter((r) => {
+        if (reportIdSet.has(r.id)) return false;
+        const repAgentId = (r as unknown as { agentId?: string }).agentId;
+        if (repAgentId === target.id) return false;
+        if (r.linkId && targetTokens.has(String(r.linkId).trim())) return false;
+        return true;
+      });
       electionStore.state.candidateVoteScores = electionStore.state.candidateVoteScores.filter(
         (s) => !reportIdSet.has(s.reportId)
       );
       electionStore.state.ec8aDocuments = electionStore.state.ec8aDocuments.filter(
-        (d) => !ec8aIdSet.has(d.id)
+        (d) => !ec8aIdSet.has(d.id) && d.agentId !== target.id && !reportIdSet.has(d.reportId)
       );
       electionStore.state.electionIncidents = electionStore.state.electionIncidents.filter(
-        (i) => !incidentIdSet.has(i.id)
+        (i) => !incidentIdSet.has(i.id) && i.agentId !== target.id
       );
       electionStore.state.notifications = electionStore.state.notifications.filter(
         (n) => !notificationIdSet.has(n.id)
       );
       electionStore.state.verificationRecords = electionStore.state.verificationRecords.filter(
-        (v) => !verificationIdSet.has(v.id) && v.agentId !== target.id
+        (v) =>
+          !verificationIdSet.has(v.id) &&
+          v.agentId !== target.id &&
+          !reportIdSet.has(v.targetId || '') &&
+          !ec8aIdSet.has(v.targetId || '') &&
+          !incidentIdSet.has(v.targetId || '') &&
+          !cardIdSet.has(v.targetId || '')
       );
 
       for (const ses of activeSessionsToRevoke) {

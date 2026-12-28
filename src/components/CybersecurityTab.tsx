@@ -52,6 +52,7 @@ import {
   toggleSecurityLockdown,
   verifySmtpConnectionApi
 } from '../utils/apiSync';
+import { OrphanedMediaCleanupPanel } from './admin/OrphanedMediaCleanupPanel';
 
 interface Props {
   currentAdminEmail: string;
@@ -1580,6 +1581,9 @@ export const CybersecurityTab: React.FC<Props> = ({
           </div>
         </div>
       </div>
+
+      {/* Database Maintenance: Orphaned Agent Media Storage Cleanup */}
+      <OrphanedMediaCleanupPanel />
 
       {/* Live Server Audit Log Stream */}
       <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-4">
