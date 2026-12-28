@@ -93,6 +93,9 @@ export const AdminAuthPortal: React.FC<Props> = ({
   const [totpChallengeToken, setTotpChallengeToken] = useState<string | null>(null);
   const [totpEmail, setTotpEmail] = useState('');
   const [totpCode, setTotpCode] = useState('');
+  const [useRecoveryDuringTotp, setUseRecoveryDuringTotp] = useState(false);
+  const [totpRecoveryCode, setTotpRecoveryCode] = useState('');
+  const [resetTotpOnRecovery, setResetTotpOnRecovery] = useState(false);
 
   // UI feedback & security countdowns
   const [submitting, setSubmitting] = useState(false);
@@ -304,13 +307,9 @@ export const AdminAuthPortal: React.FC<Props> = ({
         return;
       }
 
-      if (data.requiresTotp && data.totpChallengeToken) {
+      if (data.requiresTotp && !data.token) {
         setPassword('');
-        setTotpChallengeToken(data.totpChallengeToken);
-        setTotpEmail(data.user?.email || email.trim().toLowerCase());
-        setTotpCode('');
-        setSuccessMsg('Password verified. Enter the 6-digit code from your authenticator app.');
-        setView('totp');
+        setErrorMsg('Two-factor authentication is disabled on this portal, yet the server returned an unexpected verification challenge. Please refresh and sign in again.');
         return;
       }
 
@@ -350,6 +349,58 @@ export const AdminAuthPortal: React.FC<Props> = ({
       setView('login');
       return;
     }
+
+    if (useRecoveryDuringTotp) {
+      const cleanRecovery = totpRecoveryCode.trim().toUpperCase();
+      if (!cleanRecovery) {
+        setErrorMsg('Enter one of your single-use backup recovery codes.');
+        return;
+      }
+      setErrorMsg('');
+      setSuccessMsg('');
+      setSubmitting(true);
+      try {
+        const res = await fetch('/api/admin/auth/verify-recovery-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'DanmajeAdminClient' },
+          credentials: 'same-origin',
+          cache: 'no-store',
+          body: JSON.stringify({
+            totpChallengeToken,
+            recoveryCode: cleanRecovery,
+            resetTotp: resetTotpOnRecovery,
+          }),
+        });
+        const data = await safeParseJson(res);
+        if (!res.ok) {
+          if (data.retryAfterSeconds) {
+            setLockoutSeconds(data.retryAfterSeconds);
+          } else if (data.lockoutRemainingSeconds) {
+            setLockoutSeconds(data.lockoutRemainingSeconds);
+          }
+          setErrorMsg(data.error || 'Recovery code verification failed.');
+          setTotpRecoveryCode('');
+          return;
+        }
+        if (!data.token || !data.user) {
+          setErrorMsg('Unexpected verification response. Please sign in again.');
+          return;
+        }
+        setTotpChallengeToken(null);
+        setTotpRecoveryCode('');
+        setUseRecoveryDuringTotp(false);
+        setResetTotpOnRecovery(false);
+        setInMemoryAuthToken(data.token);
+        void applySupabaseBackendSession(data.supabaseSession);
+        onAuthenticatedRef.current(data.user, data.token, data.sessionInfo);
+      } catch {
+        setErrorMsg('Unable to reach authentication server. Please try again.');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     const cleanCode = totpCode.replace(/\D/g, '');
     if (cleanCode.length !== 6) {
       setErrorMsg('Enter a valid 6-digit verification code from your authenticator app.');
@@ -373,6 +424,13 @@ export const AdminAuthPortal: React.FC<Props> = ({
       if (!res.ok) {
         if (data.retryAfterSeconds) {
           setLockoutSeconds(data.retryAfterSeconds);
+        }
+        if (
+          data.code === 'DECRYPTION_FAILED' ||
+          data.code === 'MISSING_KEY' ||
+          data.code === 'INVALID_KEY'
+        ) {
+          setResetTotpOnRecovery(true);
         }
         setErrorMsg(data.error || 'Authenticator verification failed.');
         setTotpCode('');
@@ -1000,6 +1058,9 @@ export const AdminAuthPortal: React.FC<Props> = ({
                   onClick={() => {
                     setTotpChallengeToken(null);
                     setTotpCode('');
+                    setTotpRecoveryCode('');
+                    setUseRecoveryDuringTotp(false);
+                    setResetTotpOnRecovery(false);
                     setErrorMsg('');
                     setSuccessMsg('');
                     setView('login');
@@ -1014,49 +1075,111 @@ export const AdminAuthPortal: React.FC<Props> = ({
 
               <div className="space-y-1">
                 <h2 className="font-['Manrope'] text-xl sm:text-2xl font-bold text-[#103C2E]">
-                  Authenticator Verification
+                  {useRecoveryDuringTotp ? 'Single-Use Recovery Code' : 'Authenticator Verification'}
                 </h2>
                 <p className="text-xs text-stone-600 leading-relaxed">
-                  Enter the 6-digit one-time code from your authenticator app for <strong className="text-stone-900">{totpEmail}</strong>.
+                  {useRecoveryDuringTotp ? (
+                    <>
+                      Enter one of your unused backup recovery codes for <strong className="text-stone-900">{totpEmail}</strong>. Each code can only be used once.
+                    </>
+                  ) : (
+                    <>
+                      Enter the 6-digit one-time code from your authenticator app for <strong className="text-stone-900">{totpEmail}</strong>.
+                    </>
+                  )}
                 </p>
               </div>
 
-              <div className="space-y-1.5">
-                <label htmlFor="admin-totp-code" className="block text-xs font-semibold text-stone-700">
-                  6-Digit Verification Code
-                </label>
-                <input
-                  id="admin-totp-code"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  required
-                  autoFocus
-                  placeholder="000000"
-                  value={totpCode}
-                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  className="w-full min-h-[52px] px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-center text-2xl font-mono font-bold tracking-[0.4em] text-[#103C2E] tabular-nums focus:outline-none focus:bg-white focus-visible:ring-2 focus-visible:ring-[#103C2E]"
-                />
-              </div>
+              {!useRecoveryDuringTotp ? (
+                <div className="space-y-1.5">
+                  <label htmlFor="admin-totp-code" className="block text-xs font-semibold text-stone-700">
+                    6-Digit Verification Code
+                  </label>
+                  <input
+                    id="admin-totp-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    required
+                    autoFocus
+                    placeholder="000000"
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="w-full min-h-[52px] px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-center text-2xl font-mono font-bold tracking-[0.4em] text-[#103C2E] tabular-nums focus:outline-none focus:bg-white focus-visible:ring-2 focus-visible:ring-[#103C2E]"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="admin-totp-recovery-code" className="block text-xs font-semibold text-stone-700">
+                      Backup Recovery Code
+                    </label>
+                    <input
+                      id="admin-totp-recovery-code"
+                      type="text"
+                      autoComplete="off"
+                      required
+                      autoFocus
+                      placeholder="DMY-XXXX-XXXX"
+                      value={totpRecoveryCode}
+                      onChange={(e) => setTotpRecoveryCode(e.target.value.toUpperCase())}
+                      className="w-full min-h-[48px] px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-center text-base font-mono font-bold tracking-[0.15em] text-[#103C2E] uppercase focus:outline-none focus:bg-white focus-visible:ring-2 focus-visible:ring-[#103C2E]"
+                    />
+                  </div>
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={resetTotpOnRecovery}
+                      onChange={(e) => setResetTotpOnRecovery(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded border-amber-400 text-[#103C2E] focus:ring-[#103C2E]"
+                    />
+                    <span className="text-[11px] text-amber-950 leading-relaxed">
+                      Reset my unreadable authenticator enrollment after sign-in so I can re-enroll Google Authenticator and receive fresh recovery codes.
+                    </span>
+                  </label>
+                </div>
+              )}
 
               <button
                 type="submit"
-                disabled={submitting || totpCode.length !== 6 || lockoutSeconds > 0}
+                disabled={
+                  submitting ||
+                  lockoutSeconds > 0 ||
+                  (useRecoveryDuringTotp ? !totpRecoveryCode.trim() : totpCode.length !== 6)
+                }
                 className="w-full min-h-[48px] bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white font-semibold py-3 px-4 rounded-xl text-sm transition flex items-center justify-center gap-2 cursor-pointer"
               >
                 {submitting ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Verifying Code...</span>
+                    <span>{useRecoveryDuringTotp ? 'Verifying Recovery Code...' : 'Verifying Code...'}</span>
                   </>
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4 text-[#DFC07C]" />
-                    <span>Verify &amp; Enter Dashboard</span>
+                    <span>
+                      {useRecoveryDuringTotp ? 'Verify Recovery Code & Enter' : 'Verify & Enter Dashboard'}
+                    </span>
                   </>
                 )}
               </button>
+
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUseRecoveryDuringTotp(prev => !prev);
+                    setErrorMsg('');
+                    setSuccessMsg('');
+                  }}
+                  className="text-xs font-semibold text-[#103C2E] hover:underline cursor-pointer"
+                >
+                  {useRecoveryDuringTotp
+                    ? 'Use 6-digit Google Authenticator code instead'
+                    : 'Can’t access authenticator? Use a single-use recovery code'}
+                </button>
+              </div>
 
               <p className="text-[11px] text-stone-500 text-center">
                 This challenge expires automatically after 5 minutes. Each code can only be used once.

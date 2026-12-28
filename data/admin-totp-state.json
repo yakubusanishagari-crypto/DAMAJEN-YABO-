@@ -1,0 +1,12 @@
+{
+  "usr-1": {
+    "enabled": false,
+    "encryptedSecret": null,
+    "pendingEncryptedSecret": null,
+    "enabledAt": null,
+    "lastVerifiedStep": null,
+    "resetAt": "2026-12-28T15:01:02.314Z",
+    "keySource": null,
+    "updatedAt": "2026-12-28T15:01:02.314Z"
+  }
+}

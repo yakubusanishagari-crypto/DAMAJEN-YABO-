@@ -257,7 +257,7 @@ export function signMediaStreamToken(fileId: string, ttlSeconds = 900): string {
   const exp = Math.floor(Date.now() / 1000) + Math.max(60, Math.min(ttlSeconds, 3600));
   const payload = `${fileId}.${exp}`;
   const sig = crypto
-    .createHmac('sha256', activeSessionSecret)
+    .createHmac('sha256', getEffectiveSessionSecret())
     .update(`media:${payload}`)
     .digest('hex');
   return `${exp}.${sig}`;
@@ -272,27 +272,31 @@ export function verifyMediaStreamToken(token: string | undefined | null, fileId:
   if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000) || !/^[a-f0-9]{64}$/i.test(sig)) {
     return false;
   }
-  const expected = crypto
-    .createHmac('sha256', activeSessionSecret)
-    .update(`media:${fileId}.${exp}`)
-    .digest('hex');
+  const secretCandidates = Array.from(new Set([getEffectiveSessionSecret(), activeSessionSecret]));
   try {
     const a = Buffer.from(sig, 'hex');
-    const b = Buffer.from(expected, 'hex');
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
+    for (const secret of secretCandidates) {
+      const expected = crypto
+        .createHmac('sha256', secret)
+        .update(`media:${fileId}.${exp}`)
+        .digest('hex');
+      const b = Buffer.from(expected, 'hex');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+    }
+    return false;
   } catch {
     return false;
   }
 }
 
-function deriveAdminCredCipherKey(): Buffer {
-  return crypto.createHash('sha256').update(`${activeSessionSecret}:agent-cred-v1`).digest();
+function deriveAdminCredCipherKey(secret = getEffectiveSessionSecret()): Buffer {
+  return crypto.createHash('sha256').update(`${secret}:agent-cred-v1`).digest();
 }
 
 export function encryptAdminSecret(plaintext: string): string {
   if (!plaintext) return '';
   const iv = crypto.randomBytes(12);
-  const key = deriveAdminCredCipherKey();
+  const key = deriveAdminCredCipherKey(getEffectiveSessionSecret());
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
@@ -308,19 +312,358 @@ export function decryptAdminSecret(ciphertext: string | undefined | null): strin
     const tag = Buffer.from(parts[3], 'hex');
     const data = Buffer.from(parts[4], 'hex');
     if (iv.length !== 12 || tag.length !== 16 || data.length === 0) return '';
-    const key = deriveAdminCredCipherKey();
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+    const candidateKeys = [deriveAdminCredCipherKey(getEffectiveSessionSecret())];
+    const fallbackKey = deriveAdminCredCipherKey(activeSessionSecret);
+    if (!fallbackKey.equals(candidateKeys[0])) {
+      candidateKeys.push(fallbackKey);
+    }
+    for (const key of candidateKeys) {
+      try {
+        const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+        decipher.setAuthTag(tag);
+        return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+      } catch {
+        // Try next candidate key
+      }
+    }
+    return '';
   } catch {
     return '';
   }
 }
 
+// ==================== DEDICATED TOTP SECRET ENCRYPTION (NO RANDOM FALLBACK) ====================
+
+export type TotpKeyFormat = 'hex' | 'base64' | 'utf8-sha256';
+export type TotpKeySource =
+  | 'TOTP_ENCRYPTION_KEY'
+  | 'ENCRYPTION_KEY'
+  | 'SESSION_SECRET'
+  | 'JWT_SECRET'
+  | 'TOTP_ENCRYPTION_KEY_PREVIOUS'
+  | 'SUPABASE_SERVICE_ROLE_KEY';
+
+export interface TotpEncryptionDiagnostics {
+  configured: boolean;
+  source: TotpKeySource | null;
+  format: TotpKeyFormat | null;
+  hasDedicatedKey: boolean;
+  hasPreviousKey: boolean;
+  hasSessionSecret: boolean;
+  error: string | null;
+}
+
+export type TotpEncryptResult =
+  | { ok: true; ciphertext: string; keySource: TotpKeySource }
+  | { ok: false; reason: 'MISSING_KEY' | 'INVALID_KEY'; error: string };
+
+export type TotpDecryptResult =
+  | { ok: true; plaintext: string; keySource: TotpKeySource; version: 'v2' | 'v1'; needsReencrypt: boolean }
+  | {
+      ok: false;
+      reason: 'MISSING_KEY' | 'INVALID_KEY' | 'CORRUPT_CIPHERTEXT' | 'DECRYPTION_FAILED';
+      error: string;
+    };
+
+function stripWrappingQuotesAndSpace(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function parseTotpKeyMaterial(
+  rawInput: string
+): { ok: true; key: Buffer; format: TotpKeyFormat } | { ok: false; error: string } {
+  const cleaned = stripWrappingQuotesAndSpace(rawInput);
+  if (!cleaned) {
+    return { ok: false, error: 'Encryption key value is empty.' };
+  }
+
+  // 1. Exact 32-byte Hex key (64 hex characters)
+  if (/^[0-9a-fA-F]{64}$/.test(cleaned)) {
+    return { ok: true, key: Buffer.from(cleaned, 'hex'), format: 'hex' };
+  }
+
+  // 2. Exact 32-byte Base64 / Base64URL key (e.g. openssl rand -base64 32)
+  const compactB64 = cleaned.replace(/\s+/g, '');
+  if (/^[A-Za-z0-9+/=_-]{43,44}$/.test(compactB64)) {
+    const normalized = compactB64.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized.length % 4 === 0 ? normalized : normalized.padEnd(normalized.length + (4 - (normalized.length % 4)), '=');
+    const decoded = Buffer.from(padded, 'base64');
+    if (decoded.length === 32) {
+      return { ok: true, key: decoded, format: 'base64' };
+    }
+  }
+
+  // 3. Strong UTF-8 passphrase (>= 32 characters) derived cleanly via SHA-256
+  if (Buffer.byteLength(cleaned, 'utf8') >= 32) {
+    return {
+      ok: true,
+      key: crypto.createHash('sha256').update(`danmaje-totp-key-v2:${cleaned}`, 'utf8').digest(),
+      format: 'utf8-sha256',
+    };
+  }
+
+  return {
+    ok: false,
+    error:
+      'TOTP_ENCRYPTION_KEY is invalid or too short. Provide a 64-character hex string, a 32-byte base64 key, or a UTF-8 secret of at least 32 characters (e.g. `openssl rand -hex 32`).',
+  };
+}
+
+function resolvePrimaryTotpKey():
+  | { ok: true; key: Buffer; source: TotpKeySource; format: TotpKeyFormat }
+  | { ok: false; reason: 'MISSING_KEY' | 'INVALID_KEY'; error: string } {
+  const dedicatedRaw = stripWrappingQuotesAndSpace(process.env.TOTP_ENCRYPTION_KEY);
+  const genericEncRaw = stripWrappingQuotesAndSpace(process.env.ENCRYPTION_KEY);
+
+  if (dedicatedRaw) {
+    const parsed = parseTotpKeyMaterial(dedicatedRaw);
+    if (!parsed.ok) {
+      return { ok: false, reason: 'INVALID_KEY', error: parsed.error };
+    }
+    return { ok: true, key: parsed.key, source: 'TOTP_ENCRYPTION_KEY', format: parsed.format };
+  }
+
+  if (genericEncRaw) {
+    const parsed = parseTotpKeyMaterial(genericEncRaw);
+    if (!parsed.ok) {
+      return { ok: false, reason: 'INVALID_KEY', error: parsed.error };
+    }
+    return { ok: true, key: parsed.key, source: 'ENCRYPTION_KEY', format: parsed.format };
+  }
+
+  const sessionRaw = stripWrappingQuotesAndSpace(process.env.SESSION_SECRET);
+  if (sessionRaw) {
+    if (sessionRaw.length < 16) {
+      return {
+        ok: false,
+        reason: 'INVALID_KEY',
+        error: 'SESSION_SECRET is too short for stable TOTP encryption. Set a dedicated TOTP_ENCRYPTION_KEY (32+ bytes).',
+      };
+    }
+    return {
+      ok: true,
+      key: crypto.createHash('sha256').update(`danmaje-totp-session-v2:${sessionRaw}`, 'utf8').digest(),
+      source: 'SESSION_SECRET',
+      format: 'utf8-sha256',
+    };
+  }
+
+  const jwtRaw = stripWrappingQuotesAndSpace(process.env.JWT_SECRET);
+  if (jwtRaw) {
+    if (jwtRaw.length < 16) {
+      return {
+        ok: false,
+        reason: 'INVALID_KEY',
+        error: 'JWT_SECRET is too short for stable TOTP encryption. Set a dedicated TOTP_ENCRYPTION_KEY (32+ bytes).',
+      };
+    }
+    return {
+      ok: true,
+      key: crypto.createHash('sha256').update(`danmaje-totp-session-v2:${jwtRaw}`, 'utf8').digest(),
+      source: 'JWT_SECRET',
+      format: 'utf8-sha256',
+    };
+  }
+
+  return {
+    ok: false,
+    reason: 'MISSING_KEY',
+    error:
+      'TOTP encryption key is not configured. Set a persistent server-side TOTP_ENCRYPTION_KEY (or SESSION_SECRET) in your environment variables and redeploy. No random fallback key is generated.',
+  };
+}
+
+export function getTotpEncryptionDiagnostics(): TotpEncryptionDiagnostics {
+  const dedicatedRaw = stripWrappingQuotesAndSpace(process.env.TOTP_ENCRYPTION_KEY);
+  const genericEncRaw = stripWrappingQuotesAndSpace(process.env.ENCRYPTION_KEY);
+  const prevRaw = stripWrappingQuotesAndSpace(process.env.TOTP_ENCRYPTION_KEY_PREVIOUS);
+  const sessionRaw = stripWrappingQuotesAndSpace(process.env.SESSION_SECRET || process.env.JWT_SECRET);
+
+  const primary = resolvePrimaryTotpKey();
+  if (!primary.ok) {
+    return {
+      configured: false,
+      source: null,
+      format: null,
+      hasDedicatedKey: Boolean(dedicatedRaw || genericEncRaw),
+      hasPreviousKey: Boolean(prevRaw),
+      hasSessionSecret: Boolean(sessionRaw),
+      error: primary.error,
+    };
+  }
+
+  return {
+    configured: true,
+    source: primary.source,
+    format: primary.format,
+    hasDedicatedKey: Boolean(dedicatedRaw || genericEncRaw),
+    hasPreviousKey: Boolean(prevRaw),
+    hasSessionSecret: Boolean(sessionRaw),
+    error: null,
+  };
+}
+
+function buildTotpDecryptCandidates(
+  primary: ReturnType<typeof resolvePrimaryTotpKey>,
+  version: 'v2' | 'v1'
+): Array<{ key: Buffer; source: TotpKeySource; isPrimary: boolean }> {
+  const candidates: Array<{ key: Buffer; source: TotpKeySource; isPrimary: boolean }> = [];
+  const pushUnique = (key: Buffer, source: TotpKeySource, isPrimary: boolean) => {
+    if (!candidates.some((c) => c.key.equals(key))) {
+      candidates.push({ key, source, isPrimary });
+    }
+  };
+
+  if (primary.ok) {
+    if (version === 'v2') {
+      pushUnique(primary.key, primary.source, true);
+    } else {
+      pushUnique(primary.key, primary.source, false);
+    }
+  }
+
+  // Optional planned key rotation / restoration variable
+  const prevRaw = stripWrappingQuotesAndSpace(process.env.TOTP_ENCRYPTION_KEY_PREVIOUS);
+  if (prevRaw) {
+    const parsedPrev = parseTotpKeyMaterial(prevRaw);
+    if (parsedPrev.ok) {
+      pushUnique(parsedPrev.key, 'TOTP_ENCRYPTION_KEY_PREVIOUS', false);
+    }
+    pushUnique(deriveAdminCredCipherKey(prevRaw), 'TOTP_ENCRYPTION_KEY_PREVIOUS', false);
+  }
+
+  // Legacy v1 compatibility keys (read-only migration from earlier deployments)
+  const sessionRaw = stripWrappingQuotesAndSpace(process.env.SESSION_SECRET);
+  if (sessionRaw) {
+    pushUnique(
+      crypto.createHash('sha256').update(`danmaje-totp-session-v2:${sessionRaw}`, 'utf8').digest(),
+      'SESSION_SECRET',
+      primary.ok && primary.source === 'SESSION_SECRET' && version === 'v2'
+    );
+    pushUnique(deriveAdminCredCipherKey(sessionRaw), 'SESSION_SECRET', false);
+  }
+
+  const jwtRaw = stripWrappingQuotesAndSpace(process.env.JWT_SECRET);
+  if (jwtRaw) {
+    pushUnique(
+      crypto.createHash('sha256').update(`danmaje-totp-session-v2:${jwtRaw}`, 'utf8').digest(),
+      'JWT_SECRET',
+      primary.ok && primary.source === 'JWT_SECRET' && version === 'v2'
+    );
+    pushUnique(deriveAdminCredCipherKey(jwtRaw), 'JWT_SECRET', false);
+  }
+
+  // Legacy v1 Supabase-derived fallback (ONLY for decrypting older v1 records if a stable key exists)
+  const supaKey = stripWrappingQuotesAndSpace(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  if (supaKey && version === 'v1') {
+    const derivedSession = crypto
+      .createHash('sha256')
+      .update(`danmaje-admin-session:${supaKey}`)
+      .digest('hex');
+    pushUnique(deriveAdminCredCipherKey(derivedSession), 'SUPABASE_SERVICE_ROLE_KEY', false);
+  }
+
+  return candidates;
+}
+
+export function encryptTotpSecret(plaintext: string): TotpEncryptResult {
+  if (!plaintext) {
+    return { ok: false, reason: 'INVALID_KEY', error: 'Cannot encrypt an empty TOTP secret.' };
+  }
+  const primary = resolvePrimaryTotpKey();
+  if (!primary.ok) {
+    return primary;
+  }
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', primary.key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    ok: true,
+    ciphertext: `gcm:v2:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`,
+    keySource: primary.source,
+  };
+}
+
+export function decryptTotpSecret(ciphertext: string | undefined | null): TotpDecryptResult {
+  if (!ciphertext || typeof ciphertext !== 'string') {
+    return { ok: false, reason: 'CORRUPT_CIPHERTEXT', error: 'Stored authenticator secret is missing or malformed.' };
+  }
+  const isV2 = ciphertext.startsWith('gcm:v2:');
+  const isV1 = ciphertext.startsWith('gcm:v1:');
+  if (!isV2 && !isV1) {
+    return { ok: false, reason: 'CORRUPT_CIPHERTEXT', error: 'Stored authenticator secret format is unrecognized.' };
+  }
+
+  const parts = ciphertext.split(':');
+  if (parts.length !== 5) {
+    return { ok: false, reason: 'CORRUPT_CIPHERTEXT', error: 'Stored authenticator secret structure is incomplete.' };
+  }
+  const iv = Buffer.from(parts[2], 'hex');
+  const tag = Buffer.from(parts[3], 'hex');
+  const data = Buffer.from(parts[4], 'hex');
+  if (iv.length !== 12 || tag.length !== 16 || data.length === 0) {
+    return { ok: false, reason: 'CORRUPT_CIPHERTEXT', error: 'Stored authenticator secret payload is invalid.' };
+  }
+
+  const primary = resolvePrimaryTotpKey();
+  const version: 'v2' | 'v1' = isV2 ? 'v2' : 'v1';
+  const candidates = buildTotpDecryptCandidates(primary, version);
+
+  if (candidates.length === 0) {
+    return {
+      ok: false,
+      reason: primary.ok ? 'MISSING_KEY' : primary.reason,
+      error: primary.ok
+        ? 'No encryption key is available to decrypt the stored authenticator secret.'
+        : primary.error,
+    };
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', candidate.key, iv);
+      decipher.setAuthTag(tag);
+      const plaintext = Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+      if (plaintext) {
+        return {
+          ok: true,
+          plaintext,
+          keySource: candidate.source,
+          version,
+          needsReencrypt: !candidate.isPrimary || version !== 'v2',
+        };
+      }
+    } catch {
+      // Try next valid stable key candidate
+    }
+  }
+
+  // If primary key itself was explicitly configured with an invalid format, surface that clearly
+  if (!primary.ok && primary.reason === 'INVALID_KEY') {
+    return { ok: false, reason: 'INVALID_KEY', error: primary.error };
+  }
+
+  return {
+    ok: false,
+    reason: 'DECRYPTION_FAILED',
+    error:
+      'Authenticator key could not be decrypted with the current server encryption key. If this enrollment used an earlier key, set TOTP_ENCRYPTION_KEY_PREVIOUS to restore it; otherwise sign in with a single-use recovery code and re-enroll 2FA.',
+  };
+}
+
 export function signStatelessPayload(payload: object): string {
   const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
-    .createHmac('sha256', activeSessionSecret)
+    .createHmac('sha256', getEffectiveSessionSecret())
     .update(`s1:${payloadB64}`)
     .digest('hex');
   return `s1.${payloadB64}.${sig}`;
@@ -332,17 +675,22 @@ export function verifyStatelessPayload<T = Record<string, unknown>>(token: strin
   if (parts.length !== 3) return null;
   const [, payloadB64, sig] = parts;
   if (!payloadB64 || !sig || !/^[a-f0-9]{64}$/i.test(sig)) return null;
-  const expected = crypto
-    .createHmac('sha256', activeSessionSecret)
-    .update(`s1:${payloadB64}`)
-    .digest('hex');
+  const secretCandidates = Array.from(new Set([getEffectiveSessionSecret(), activeSessionSecret]));
   try {
     const a = Buffer.from(sig, 'hex');
-    const b = Buffer.from(expected, 'hex');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
-    if (!decoded || typeof decoded !== 'object') return null;
-    return decoded as T;
+    for (const secret of secretCandidates) {
+      const expected = crypto
+        .createHmac('sha256', secret)
+        .update(`s1:${payloadB64}`)
+        .digest('hex');
+      const b = Buffer.from(expected, 'hex');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+        if (!decoded || typeof decoded !== 'object') return null;
+        return decoded as T;
+      }
+    }
+    return null;
   } catch {
     return null;
   }
@@ -1452,15 +1800,92 @@ class AuthEngine {
     return { ok: true, status: 200 };
   }
 
-  public regenerateRecoveryCodes(session: AdminSession, ip: string): string[] | null {
-    const user = this.state.users.find(u => u.id === session.userId);
+  public verifyAndConsumeRecoveryCodeForUser(
+    userId: string,
+    recoveryCodeInput: string,
+    ip: string,
+    purposeLabel: string
+  ): { ok: boolean; status: number; error?: string; lockoutRemainingSeconds?: number; remainingCount?: number } {
+    const cleanCode = (recoveryCodeInput || '').trim().toUpperCase();
+    if (!cleanCode) {
+      return { ok: false, status: 400, error: 'A single-use recovery code is required.' };
+    }
+    const user = this.state.users.find(u => u.id === userId);
+    if (!user || user.status !== 'Active') {
+      return { ok: false, status: 401, error: 'Administrator account is unavailable.' };
+    }
+    const now = Date.now();
+    if (user.recoveryLockedUntil && user.recoveryLockedUntil > now) {
+      const remainingSeconds = Math.max(1, Math.ceil((user.recoveryLockedUntil - now) / 1000));
+      return {
+        ok: false,
+        status: 423,
+        error: `Recovery temporarily locked due to repeated invalid codes. Try again in ${Math.ceil(remainingSeconds / 60)} minute(s).`,
+        lockoutRemainingSeconds: remainingSeconds,
+      };
+    }
+
+    const matchedRecord = (user.recoveryCodeHashes || []).find(
+      rc => !rc.used && verifyPasswordHash(cleanCode, rc.salt, rc.hash)
+    );
+    if (!matchedRecord) {
+      user.recoveryFailedAttempts = (user.recoveryFailedAttempts || 0) + 1;
+      if (user.recoveryFailedAttempts >= MAX_FAILED_ATTEMPTS) {
+        user.recoveryLockedUntil = now + LOCKOUT_DURATION_MS;
+        this.saveState();
+        this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
+        this.logEvent(user.email, user.role, `Recovery Locked (${purposeLabel})`, 'BLOCKED', ip, 'Too many invalid recovery code attempts.');
+        return {
+          ok: false,
+          status: 423,
+          error: 'Too many invalid recovery code attempts. Recovery locked for 15 minutes.',
+          lockoutRemainingSeconds: Math.ceil(LOCKOUT_DURATION_MS / 1000),
+        };
+      }
+      this.saveState();
+      this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
+      this.logEvent(user.email, user.role, `Invalid Recovery Code (${purposeLabel})`, 'WARNING', ip, 'Incorrect or already-used recovery code.');
+      return { ok: false, status: 401, error: 'Invalid or already-used recovery code.' };
+    }
+
+    matchedRecord.used = true;
+    matchedRecord.usedAt = new Date().toISOString();
+    user.recoveryFailedAttempts = 0;
+    user.recoveryLockedUntil = null;
+    this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
+
+    const remainingCount = (user.recoveryCodeHashes || []).filter(c => !c.used).length;
+    this.logEvent(
+      user.email,
+      user.role,
+      `Recovery Code Consumed (${purposeLabel})`,
+      'SUCCESS',
+      ip,
+      `Single-use recovery code verified and invalidated (${remainingCount} remaining).`
+    );
+    return { ok: true, status: 200, remainingCount };
+  }
+
+  public verifyPasswordForUser(userId: string, password: string): boolean {
+    const user = this.state.users.find(u => u.id === userId);
+    if (!user || user.status !== 'Active' || !password) return false;
+    return verifyPasswordHash(password, user.salt, user.passwordHash);
+  }
+
+  public regenerateRecoveryCodesForUser(userId: string, ip: string, reason = '6 new single-use recovery codes issued.'): string[] | null {
+    const user = this.state.users.find(u => u.id === userId);
     if (!user) return null;
     const { plaintextCodes, hashedRecords } = generateRecoveryCodes(6);
     user.recoveryCodeHashes = hashedRecords;
     this.saveState();
     this.enqueueSupabaseSync(syncAdminUserToSupabase(user));
-    this.logEvent(user.email, user.role, 'Backup Recovery Codes Regenerated', 'SUCCESS', ip, '6 new single-use recovery codes issued.');
+    this.logEvent(user.email, user.role, 'Backup Recovery Codes Regenerated', 'SUCCESS', ip, reason);
     return plaintextCodes;
+  }
+
+  public regenerateRecoveryCodes(session: AdminSession, ip: string): string[] | null {
+    return this.regenerateRecoveryCodesForUser(session.userId, ip);
   }
 
   public listUsers(): PublicAdminUser[] {
@@ -1769,7 +2194,7 @@ class AuthEngine {
 
   private getSessionHandle(sessionId: string): string {
     return crypto
-      .createHmac('sha256', activeSessionSecret)
+      .createHmac('sha256', getEffectiveSessionSecret())
       .update(`handle:${sessionId}`)
       .digest('hex')
       .slice(0, 20);

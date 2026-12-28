@@ -44,6 +44,7 @@ import {
   fetchNotificationConfig,
   fetchSecurityOverview,
   fetchTotpStatus,
+  recoveryResetTotp,
   removeSecurityBlockedIp,
   revokeSecuritySession,
   saveNotificationConfig,
@@ -98,6 +99,8 @@ export const CybersecurityTab: React.FC<Props> = ({
   const [totpSetup, setTotpSetup] = useState<TotpSetupResponse | null>(null);
   const [totpCodeInput, setTotpCodeInput] = useState('');
   const [totpDisableCode, setTotpDisableCode] = useState('');
+  const [totpRecoveryPassword, setTotpRecoveryPassword] = useState('');
+  const [showTotpRecoveryReset, setShowTotpRecoveryReset] = useState(false);
   const [totpBusy, setTotpBusy] = useState(false);
   const [copiedTotpKey, setCopiedTotpKey] = useState(false);
   const [totpFeedback, setTotpFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -176,12 +179,22 @@ export const CybersecurityTab: React.FC<Props> = ({
       const res = await confirmTotpSetup(totpCodeInput.replace(/\D/g, ''));
       setTotpSetup(null);
       setTotpCodeInput('');
+      setShowTotpRecoveryReset(false);
+      if (Array.isArray(res.recoveryCodes) && res.recoveryCodes.length > 0) {
+        setRecoveryCodes(res.recoveryCodes);
+      }
       setTotpStatus(prev =>
         prev
           ? { ...prev, enabled: true, pendingSetup: false, enabledAt: res.enabledAt || new Date().toISOString() }
           : { enabled: true, pendingSetup: false, enabledAt: res.enabledAt || new Date().toISOString(), role: 'Chief Administrator', email: currentAdminEmail }
       );
-      setTotpFeedback({ type: 'ok', text: 'Two-factor authentication is now enabled for future sign-ins.' });
+      setTotpFeedback({
+        type: 'ok',
+        text:
+          Array.isArray(res.recoveryCodes) && res.recoveryCodes.length > 0
+            ? 'Two-factor authentication is active! Fresh single-use recovery codes were generated above—save them safely.'
+            : 'Two-factor authentication is now enabled for future sign-ins.'
+      });
       await loadOverview(false);
     } catch (err: any) {
       setTotpFeedback({ type: 'err', text: err?.message || 'Invalid authenticator code.' });
@@ -202,6 +215,30 @@ export const CybersecurityTab: React.FC<Props> = ({
       await loadOverview(false);
     } catch (err: any) {
       setTotpFeedback({ type: 'err', text: err?.message || 'Failed to disable two-factor authentication.' });
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleRecoveryResetTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!totpRecoveryPassword.trim()) {
+      setTotpFeedback({ type: 'err', text: 'Enter your current administrator password to authorize this reset.' });
+      return;
+    }
+    setTotpBusy(true);
+    setTotpFeedback(null);
+    try {
+      await recoveryResetTotp({ currentPassword: totpRecoveryPassword });
+      setTotpRecoveryPassword('');
+      setShowTotpRecoveryReset(false);
+      setTotpFeedback({
+        type: 'ok',
+        text: 'Old authenticator enrollment cleared. Click "Set Up Authenticator App" to enroll Google Authenticator with your stable server key.'
+      });
+      await loadOverview(false);
+    } catch (err: any) {
+      setTotpFeedback({ type: 'err', text: err?.message || 'Authorized reset failed.' });
     } finally {
       setTotpBusy(false);
     }
@@ -1007,7 +1044,9 @@ export const CybersecurityTab: React.FC<Props> = ({
                 </h4>
               </div>
               <p className="text-xs text-stone-500">
-                Requires a rotating 6-digit authenticator app code after password sign-in for Chief Administrator access.
+                {totpStatus?.enforcementDisabled
+                  ? 'Google Authenticator two-factor authentication is currently disabled for administrator sign-in.'
+                  : 'Requires a rotating 6-digit authenticator app code after password sign-in for Chief Administrator access.'}
               </p>
             </div>
             <span
@@ -1035,6 +1074,56 @@ export const CybersecurityTab: React.FC<Props> = ({
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               )}
               <span>{totpFeedback.text}</span>
+            </div>
+          )}
+
+          {totpStatus?.enforcementDisabled ? (
+            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-700 space-y-1.5">
+              <div className="font-bold text-[#103C2E]">Google Authenticator (TOTP) is disabled</div>
+              <p className="text-[11px] leading-relaxed text-stone-600">
+                Administrators sign in using their normal email and password. All admin accounts, passwords, roles, permissions, backup recovery codes, and other security protections remain active.
+              </p>
+            </div>
+          ) : (
+          <>
+          {totpStatus?.diagnostics && (
+            <div
+              className={`p-3 rounded-xl border text-[11px] space-y-1 ${
+                !totpStatus.diagnostics.encryption.configured || totpStatus.diagnostics.secretReadable === false
+                  ? 'bg-amber-50 border-amber-300 text-amber-950'
+                  : 'bg-stone-50 border-stone-200 text-stone-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 font-bold">
+                <span>Server Encryption Key Status</span>
+                <span className="font-mono uppercase text-[10px]">
+                  {totpStatus.diagnostics.encryption.configured
+                    ? totpStatus.diagnostics.encryption.source
+                    : 'NOT CONFIGURED'}
+                </span>
+              </div>
+              {totpStatus.diagnostics.encryption.configured ? (
+                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono text-stone-600">
+                  <span>format: {totpStatus.diagnostics.encryption.format}</span>
+                  {totpStatus.diagnostics.ciphertextVersion && (
+                    <span>record: {totpStatus.diagnostics.ciphertextVersion}</span>
+                  )}
+                  {totpStatus.diagnostics.secretReadable !== null && (
+                    <span className={totpStatus.diagnostics.secretReadable ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold'}>
+                      secret: {totpStatus.diagnostics.secretReadable ? 'readable' : 'undecryptable'}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[11px] leading-relaxed">
+                  {totpStatus.diagnostics.encryption.error}
+                </p>
+              )}
+              {totpStatus.diagnostics.secretReadable === false && totpStatus.diagnostics.decryptionError && (
+                <p className="text-[11px] leading-relaxed text-rose-900 pt-1">
+                  {totpStatus.diagnostics.decryptionError}
+                </p>
+              )}
             </div>
           )}
 
@@ -1136,39 +1225,79 @@ export const CybersecurityTab: React.FC<Props> = ({
           )}
 
           {totpStatus?.enabled && !totpSetup && (
-            <form onSubmit={handleDisableTotp} className="space-y-3">
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 space-y-0.5">
-                <div className="font-bold">Authenticator protection is active</div>
-                <div className="text-[11px] text-emerald-800">
-                  Enabled {totpStatus.enabledAt ? totpStatus.enabledAt.slice(0, 10) : 'recently'} for {totpStatus.email}.
+            <div className="space-y-3">
+              <form onSubmit={handleDisableTotp} className="space-y-3">
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 space-y-0.5">
+                  <div className="font-bold">Authenticator protection is active</div>
+                  <div className="text-[11px] text-emerald-800">
+                    Enabled {totpStatus.enabledAt ? totpStatus.enabledAt.slice(0, 10) : 'recently'} for {totpStatus.email}.
+                  </div>
                 </div>
-              </div>
 
-              <div>
-                <label htmlFor="totp-disable-code" className="text-[11px] font-bold text-stone-600 block mb-1">
-                  Current 6-Digit Code (required to disable)
-                </label>
-                <input
-                  id="totp-disable-code"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  placeholder="000000"
-                  value={totpDisableCode}
-                  onChange={e => setTotpDisableCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs text-center tracking-[0.3em] font-bold tabular-nums"
-                />
-              </div>
+                <div>
+                  <label htmlFor="totp-disable-code" className="text-[11px] font-bold text-stone-600 block mb-1">
+                    Current 6-Digit Code (required to disable)
+                  </label>
+                  <input
+                    id="totp-disable-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    placeholder="000000"
+                    value={totpDisableCode}
+                    onChange={e => setTotpDisableCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl font-mono text-xs text-center tracking-[0.3em] font-bold tabular-nums"
+                  />
+                </div>
 
-              <button
-                type="submit"
-                disabled={totpBusy || totpDisableCode.length !== 6}
-                className="w-full bg-rose-50 hover:bg-rose-600 text-rose-800 hover:text-white border border-rose-200 disabled:opacity-50 py-2 rounded-xl font-bold text-xs cursor-pointer transition"
-              >
-                {totpBusy ? 'Disabling...' : 'Disable Two-Factor Authentication'}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={totpBusy || totpDisableCode.length !== 6}
+                  className="w-full bg-rose-50 hover:bg-rose-100 border border-rose-200 disabled:opacity-60 text-rose-800 py-2 rounded-xl font-bold text-xs cursor-pointer transition"
+                >
+                  {totpBusy ? 'Verifying...' : 'Disable Two-Factor Authentication'}
+                </button>
+              </form>
+
+              <div className="border-t border-stone-100 pt-2.5 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowTotpRecoveryReset(prev => !prev)}
+                  className="text-[11px] font-semibold text-amber-800 hover:underline cursor-pointer"
+                >
+                  {showTotpRecoveryReset || totpStatus.diagnostics?.recoveryRecommended
+                    ? 'Hide authorized recovery reset'
+                    : 'Key unreadable? Reset & re-enroll with password'}
+                </button>
+
+                {(showTotpRecoveryReset || totpStatus.diagnostics?.recoveryRecommended) && (
+                  <form onSubmit={handleRecoveryResetTotp} className="p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-2.5">
+                    <p className="text-[11px] text-amber-950 leading-relaxed">
+                      Confirm your current administrator password to clear the unreadable enrollment so you can re-enroll Google Authenticator and receive fresh single-use recovery codes.
+                    </p>
+                    <input
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      placeholder="Current administrator password"
+                      value={totpRecoveryPassword}
+                      onChange={e => setTotpRecoveryPassword(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={totpBusy || !totpRecoveryPassword}
+                      className="w-full bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white py-2 rounded-lg font-bold text-xs cursor-pointer transition"
+                    >
+                      {totpBusy ? 'Authorizing Reset...' : 'Authorize Reset & Re-Enroll 2FA'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          )}
+          </>
           )}
         </div>
 

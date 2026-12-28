@@ -28,11 +28,14 @@ import {
   type AdminRole
 } from './auth.ts';
 import {
+  TOTP_2FA_DISABLED_GLOBALLY,
   beginTotpSetupForUser,
   confirmTotpSetupForUser,
+  disableAllActiveTotpRecords,
   disableTotpForUser,
   getTotpStatusForUser,
   refreshTotpStateFromSupabase,
+  resetTotpEnrollmentForAuthorizedAdmin,
   verifyActiveTotpForUser,
 } from './totp.ts';
 import {
@@ -288,6 +291,27 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     await ensureAuthFreshFromSupabase();
   });
 
+  async function syncDisabledTotpState(actorEmail = 'system-startup', actorRole = 'System', ip = 'server') {
+    if (!TOTP_2FA_DISABLED_GLOBALLY) return { disabledCount: 0, disabledUserIds: [] as string[] };
+    const disabled = await disableAllActiveTotpRecords().catch(() => ({
+      disabledCount: 0,
+      disabledUserIds: [] as string[],
+      updatedAt: new Date().toISOString(),
+    }));
+    if (disabled.disabledCount > 0) {
+      authEngine.logEvent(
+        actorEmail,
+        actorRole,
+        'TOTP 2FA Disabled Globally',
+        'WARNING',
+        ip,
+        `Disabled ${disabled.disabledCount} active/pending Google Authenticator record(s) in storage; standard email/password login remains enforced.`
+      );
+      await authEngine.flushSupabaseSyncs().catch(() => undefined);
+    }
+    return disabled;
+  }
+
   async function ensureSupabaseHydrated() {
     if (supabaseHydrated || !isSupabaseDbReady()) return;
     if (
@@ -370,6 +394,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           persistAppStore();
 
           await initializeAndRepairMediaVault();
+          await syncDisabledTotpState('system-hydration', 'System', 'server');
           if (allFailedDetails.length > 0) {
             supabaseHydrated = false;
             const has403 = allFailedDetails.some((d) => /\bHTTP 403\b/.test(d));
@@ -1005,8 +1030,10 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         });
       }
 
-      // Enforce TOTP second factor for Chief Administrators who have enabled 2FA
-      if (existingUser.role === 'Chief Administrator' && !forceMustChange) {
+      // Ensure any stale active/pending TOTP record in storage is cleared when TOTP 2FA is globally disabled
+      if (TOTP_2FA_DISABLED_GLOBALLY) {
+        await syncDisabledTotpState(existingUser.email, existingUser.role, ip);
+      } else if (existingUser.role === 'Chief Administrator' && !forceMustChange) {
         await refreshTotpStateFromSupabase();
         const totpStatus = getTotpStatusForUser(existingUser.id);
         if (totpStatus.enabled) {
@@ -1111,6 +1138,12 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
   // 4B. Verify Chief Administrator TOTP second factor during login
   app.post('/api/admin/auth/verify-totp', async (req, res) => {
+    if (TOTP_2FA_DISABLED_GLOBALLY) {
+      return res.status(410).json({
+        error: 'Google Authenticator (TOTP) two-factor authentication is disabled. Please sign in with your normal email and password.',
+        code: 'TOTP_DISABLED',
+      });
+    }
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'totp-verify', 10, 5 * 60 * 1000);
     if (!rate.allowed) {
@@ -1146,9 +1179,23 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
 
     const verified = await verifyActiveTotpForUser(user.id, String(code));
     if (!verified.ok) {
-      authEngine.logEvent(user.email, user.role, 'TOTP Verification Failed', 'WARNING', ip, verified.error || 'Invalid code.');
+      authEngine.logEvent(
+        user.email,
+        user.role,
+        verified.code === 'DECRYPTION_FAILED' || verified.code === 'MISSING_KEY' || verified.code === 'INVALID_KEY'
+          ? 'TOTP Decryption Diagnostic'
+          : 'TOTP Verification Failed',
+        'WARNING',
+        ip,
+        verified.error || 'Invalid code.'
+      );
       await authEngine.flushSupabaseSyncs().catch(() => undefined);
-      return res.status(401).json({ error: verified.error || 'Invalid 6-digit authenticator code.' });
+      const isKeyError =
+        verified.code === 'MISSING_KEY' || verified.code === 'INVALID_KEY';
+      return res.status(isKeyError ? 503 : 401).json({
+        error: verified.error || 'Invalid 6-digit authenticator code.',
+        code: verified.code || 'INVALID_TOTP_CODE',
+      });
     }
 
     const authSource: 'local-scrypt' | 'supabase-auth' =
@@ -1183,12 +1230,150 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     });
   });
 
+  // 4B-2. Verify single-use backup recovery code during password-verified 2FA login challenge
+  app.post('/api/admin/auth/verify-recovery-code', async (req, res) => {
+    if (TOTP_2FA_DISABLED_GLOBALLY) {
+      return res.status(410).json({
+        error: 'Google Authenticator (TOTP) two-factor authentication is disabled. Please sign in with your normal email and password.',
+        code: 'TOTP_DISABLED',
+      });
+    }
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'totp-recovery', 8, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Too many recovery attempts. Wait ${rate.retryAfterSeconds} seconds and retry.`,
+        retryAfterSeconds: rate.retryAfterSeconds,
+      });
+    }
+
+    const { totpChallengeToken, recoveryCode, resetTotp } = (req.body || {}) as {
+      totpChallengeToken?: string;
+      recoveryCode?: string;
+      resetTotp?: boolean;
+    };
+    if (!totpChallengeToken || !recoveryCode) {
+      return res.status(400).json({ error: 'Challenge token and single-use recovery code are required.' });
+    }
+
+    const claims = verifyStatelessPayload<{
+      purpose?: string;
+      uid?: string;
+      email?: string;
+      rememberMe?: boolean;
+      authSource?: string;
+      exp?: number;
+    }>(totpChallengeToken);
+
+    if (!claims || claims.purpose !== 'totp_challenge' || !claims.uid || !claims.email || !claims.exp || claims.exp <= Date.now()) {
+      return res.status(401).json({ error: 'Your sign-in verification challenge expired. Please sign in again.' });
+    }
+
+    await ensureAuthFreshFromSupabase().catch(() => undefined);
+    const user = authEngine.findUserByEmail(claims.email);
+    if (!user || user.id !== claims.uid || user.status !== 'Active') {
+      return res.status(401).json({ error: 'Administrator account is unavailable for verification.' });
+    }
+
+    const verified = authEngine.verifyAndConsumeRecoveryCodeForUser(
+      user.id,
+      String(recoveryCode),
+      ip,
+      '2FA Login Challenge'
+    );
+    if (!verified.ok) {
+      await authEngine.flushSupabaseSyncs().catch(() => undefined);
+      await storageBackend.flushPendingWrites().catch(() => undefined);
+      return res.status(verified.status).json({
+        error: verified.error || 'Invalid or already-used recovery code.',
+        lockoutRemainingSeconds: verified.lockoutRemainingSeconds,
+      });
+    }
+
+    let totpResetCompleted = false;
+    if (resetTotp === true) {
+      try {
+        await resetTotpEnrollmentForAuthorizedAdmin(user.id);
+        totpResetCompleted = true;
+        authEngine.logEvent(
+          user.email,
+          user.role,
+          'TOTP Reset via Recovery Code',
+          'WARNING',
+          ip,
+          'Old authenticator enrollment invalidated after password and single-use recovery code verification. Re-enrollment required.'
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to persist TOTP reset.';
+        return res.status(500).json({ error: msg });
+      }
+    }
+
+    const authSource: 'local-scrypt' | 'supabase-auth' =
+      claims.authSource === 'supabase-auth' ? 'supabase-auth' : 'local-scrypt';
+
+    const result = authEngine.issueSessionForVerifiedLogin(
+      user,
+      Boolean(claims.rememberMe),
+      ip,
+      false,
+      authSource
+    );
+
+    if (Boolean(claims.rememberMe)) {
+      setSessionCookie(res, req, result.token);
+    } else {
+      clearSessionCookie(res, req);
+    }
+
+    await authEngine.flushSupabaseSyncs().catch(() => undefined);
+    await storageBackend.flushPendingWrites().catch(() => undefined);
+
+    void dispatchEmailNotification({
+      event: 'SECURITY_ALERT',
+      subject: totpResetCompleted
+        ? '[Security Alert] Chief Admin 2FA Reset via Recovery Code'
+        : '[Security Alert] Chief Admin Signed In with Recovery Code',
+      heading: totpResetCompleted ? 'Two-Factor Enrollment Reset' : 'Backup Recovery Code Used',
+      intro: totpResetCompleted
+        ? 'A single-use recovery code was verified after password login and used to reset the Chief Administrator authenticator enrollment.'
+        : 'A single-use backup recovery code was used to complete Chief Administrator login.',
+      summary: `${user.email} (${verified.remainingCount ?? 0} recovery code(s) remaining)`,
+      severity: 'warning',
+      recipientEmails: [user.email],
+      details: [
+        { label: 'Account', value: user.email },
+        { label: 'Remaining Recovery Codes', value: String(verified.remainingCount ?? 0) },
+        { label: 'Authenticator Reset', value: totpResetCompleted ? 'Yes (re-enrollment required)' : 'No' },
+        { label: 'IP Address', value: ip },
+      ],
+    }).catch(() => undefined);
+
+    return res.json({
+      token: result.token,
+      user: result.user,
+      requiresPasswordChange: false,
+      recoveryCodesRemaining: verified.remainingCount ?? 0,
+      totpResetCompleted,
+      sessionInfo: {
+        rememberMe: result.session.rememberMe,
+        expiresAt: result.session.expiresAt,
+        idleTimeoutMs: result.session.idleTimeoutMs,
+      },
+    });
+  });
+
   // 4C. Chief Administrator TOTP management routes
   app.get(
     '/api/admin/security/totp',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
-      await refreshTotpStateFromSupabase();
+      res.setHeader('Cache-Control', 'no-store');
+      if (TOTP_2FA_DISABLED_GLOBALLY) {
+        await syncDisabledTotpState(req.adminUser!.email, req.adminUser!.role, authEngine.getClientIp(req));
+      } else {
+        await refreshTotpStateFromSupabase();
+      }
       const status = getTotpStatusForUser(req.adminUser!.id);
       return res.json({
         ...status,
@@ -1202,17 +1387,41 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/admin/security/totp/setup',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
-      const setup = await beginTotpSetupForUser(req.adminUser!.id, req.adminUser!.email);
-      authEngine.logEvent(
-        req.adminUser!.email,
-        req.adminUser!.role,
-        'TOTP Setup Initiated',
-        'SUCCESS',
-        authEngine.getClientIp(req),
-        'Generated pending authenticator enrollment key.'
-      );
-      await authEngine.flushSupabaseSyncs().catch(() => undefined);
-      return res.json(setup);
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const setup = await beginTotpSetupForUser(req.adminUser!.id, req.adminUser!.email);
+        if (!setup.ok) {
+          authEngine.logEvent(
+            req.adminUser!.email,
+            req.adminUser!.role,
+            'TOTP Setup Blocked',
+            'WARNING',
+            authEngine.getClientIp(req),
+            setup.error
+          );
+          await authEngine.flushSupabaseSyncs().catch(() => undefined);
+          return res.status(setup.status).json({ error: setup.error, code: setup.code });
+        }
+        authEngine.logEvent(
+          req.adminUser!.email,
+          req.adminUser!.role,
+          'TOTP Setup Initiated',
+          'SUCCESS',
+          authEngine.getClientIp(req),
+          `Generated pending authenticator enrollment key using stable server key source (${setup.keySource}).`
+        );
+        await authEngine.flushSupabaseSyncs().catch(() => undefined);
+        return res.json({
+          manualKey: setup.manualKey,
+          otpauthUri: setup.otpauthUri,
+          issuer: setup.issuer,
+          periodSeconds: setup.periodSeconds,
+          keySource: setup.keySource,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to start authenticator setup.';
+        return res.status(500).json({ error: msg });
+      }
     }
   );
 
@@ -1220,21 +1429,159 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/admin/security/totp/confirm',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
-      const code = String(req.body?.code || '').trim();
-      const confirmed = await confirmTotpSetupForUser(req.adminUser!.id, code);
-      if (!confirmed.ok) {
-        return res.status(400).json({ error: confirmed.error || 'Unable to confirm authenticator code.' });
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const code = String(req.body?.code || '').trim();
+        const confirmed = await confirmTotpSetupForUser(req.adminUser!.id, code);
+        if (!confirmed.ok) {
+          const status =
+            confirmed.code === 'TOTP_DISABLED'
+              ? 403
+              : confirmed.code === 'MISSING_KEY' || confirmed.code === 'INVALID_KEY'
+                ? 503
+                : 400;
+          return res.status(status).json({
+            error: confirmed.error || 'Unable to confirm authenticator code.',
+            code: confirmed.code,
+          });
+        }
+        const ip = authEngine.getClientIp(req);
+        const existingRemaining = authEngine.toPublicUser(req.adminUser!).recoveryCodesRemaining;
+        let freshRecoveryCodes: string[] | undefined;
+        if (confirmed.wasReenrollment || existingRemaining === 0) {
+          freshRecoveryCodes =
+            authEngine.regenerateRecoveryCodesForUser(
+              req.adminUser!.id,
+              ip,
+              'Fresh single-use recovery codes generated after TOTP enrollment/re-enrollment.'
+            ) || undefined;
+        }
+        authEngine.logEvent(
+          req.adminUser!.email,
+          req.adminUser!.role,
+          confirmed.wasReenrollment ? 'TOTP 2FA Re-Enrolled' : 'TOTP 2FA Enabled',
+          'SUCCESS',
+          ip,
+          'Two-factor authentication activated for Chief Administrator account.'
+        );
+        await authEngine.flushSupabaseSyncs().catch(() => undefined);
+        await storageBackend.flushPendingWrites().catch(() => undefined);
+        return res.json({
+          enabled: true,
+          enabledAt: confirmed.enabledAt,
+          ...(freshRecoveryCodes ? { recoveryCodes: freshRecoveryCodes } : {}),
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to persist authenticator activation.';
+        return res.status(500).json({ error: msg });
       }
-      authEngine.logEvent(
-        req.adminUser!.email,
-        req.adminUser!.role,
-        'TOTP 2FA Enabled',
-        'SUCCESS',
-        authEngine.getClientIp(req),
-        'Two-factor authentication activated for Chief Administrator account.'
-      );
-      await authEngine.flushSupabaseSyncs().catch(() => undefined);
-      return res.json({ enabled: true, enabledAt: confirmed.enabledAt });
+    }
+  );
+
+  // Authorized TOTP recovery reset (for undecryptable/lost authenticator secrets — NEVER disables password auth)
+  app.post(
+    '/api/admin/security/totp/recovery-reset',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const ip = authEngine.getClientIp(req);
+      if (TOTP_2FA_DISABLED_GLOBALLY) {
+        await syncDisabledTotpState(req.adminUser!.email, req.adminUser!.role, ip);
+        return res.json({
+          ok: true,
+          enabled: false,
+          enforcementDisabled: true,
+          resetAt: new Date().toISOString(),
+          message: 'Google Authenticator (TOTP) two-factor authentication is already disabled on this portal.',
+        });
+      }
+      const { currentPassword, recoveryCode } = (req.body || {}) as {
+        currentPassword?: string;
+        recoveryCode?: string;
+      };
+
+      if (!currentPassword && !recoveryCode) {
+        return res.status(400).json({
+          error: 'Verify your identity with your current password or a single-use recovery code to reset authenticator enrollment.',
+        });
+      }
+
+      let verifiedVia: 'password' | 'recovery-code' | null = null;
+      if (recoveryCode && typeof recoveryCode === 'string' && recoveryCode.trim()) {
+        const recCheck = authEngine.verifyAndConsumeRecoveryCodeForUser(
+          req.adminUser!.id,
+          recoveryCode,
+          ip,
+          'Authorized TOTP Recovery Reset'
+        );
+        if (!recCheck.ok) {
+          await authEngine.flushSupabaseSyncs().catch(() => undefined);
+          return res.status(recCheck.status).json({
+            error: recCheck.error || 'Invalid or already-used recovery code.',
+            lockoutRemainingSeconds: recCheck.lockoutRemainingSeconds,
+          });
+        }
+        verifiedVia = 'recovery-code';
+      } else if (currentPassword && typeof currentPassword === 'string') {
+        const localOk = authEngine.verifyPasswordForUser(req.adminUser!.id, currentPassword);
+        if (localOk) {
+          verifiedVia = 'password';
+        } else if (isSupabaseConfigured()) {
+          const authRes = await supabaseAuthSignInPasswordDetailed(req.adminUser!.email, currentPassword, 10000);
+          if (authRes.ok && String(authRes.user?.email || '').trim().toLowerCase() === req.adminUser!.email.trim().toLowerCase()) {
+            verifiedVia = 'password';
+          }
+        }
+        if (!verifiedVia) {
+          authEngine.logEvent(
+            req.adminUser!.email,
+            req.adminUser!.role,
+            'Failed TOTP Recovery Reset',
+            'WARNING',
+            ip,
+            'Current password verification failed during authorized TOTP reset.'
+          );
+          await authEngine.flushSupabaseSyncs().catch(() => undefined);
+          return res.status(401).json({ error: 'Current password is incorrect.' });
+        }
+      }
+
+      try {
+        const resetResult = await resetTotpEnrollmentForAuthorizedAdmin(req.adminUser!.id);
+        authEngine.logEvent(
+          req.adminUser!.email,
+          req.adminUser!.role,
+          'TOTP Enrollment Reset (Authorized Recovery)',
+          'WARNING',
+          ip,
+          `Old TOTP enrollment invalidated after ${verifiedVia} verification. Ready for fresh enrollment.`
+        );
+        await authEngine.flushSupabaseSyncs().catch(() => undefined);
+        await storageBackend.flushPendingWrites().catch(() => undefined);
+        void dispatchEmailNotification({
+          event: 'SECURITY_ALERT',
+          subject: '[Security Alert] Chief Admin TOTP Enrollment Reset',
+          heading: 'Authenticator Enrollment Reset',
+          intro: 'A Chief Administrator authorized a TOTP enrollment reset so a new authenticator key can be enrolled.',
+          summary: `Reset by ${req.adminUser!.email} via ${verifiedVia}`,
+          severity: 'warning',
+          recipientEmails: [req.adminUser!.email],
+          details: [
+            { label: 'Account', value: req.adminUser!.email },
+            { label: 'Verified Via', value: verifiedVia || 'authorized' },
+            { label: 'IP Address', value: ip },
+          ],
+        }).catch(() => undefined);
+        return res.json({
+          ok: true,
+          enabled: false,
+          resetAt: resetResult.resetAt,
+          message: 'Old authenticator enrollment cleared. Configure your stable TOTP_ENCRYPTION_KEY and enroll Google Authenticator again.',
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to reset authenticator enrollment.';
+        return res.status(500).json({ error: msg });
+      }
     }
   );
 
@@ -1242,6 +1589,10 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     '/api/admin/security/totp/disable',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
+      if (TOTP_2FA_DISABLED_GLOBALLY) {
+        await syncDisabledTotpState(req.adminUser!.email, req.adminUser!.role, authEngine.getClientIp(req));
+        return res.json({ enabled: false, enforcementDisabled: true });
+      }
       const code = String(req.body?.code || '').trim();
       if (!code) {
         return res.status(400).json({ error: 'Enter your current 6-digit authenticator code to disable 2FA.' });

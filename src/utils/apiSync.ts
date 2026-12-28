@@ -1688,12 +1688,32 @@ export async function loadApplicationDraft(draftKey: string): Promise<Applicatio
 
 // ==================== TOTP 2FA, BACKUP INTEGRITY & NOTIFICATIONS ====================
 
+export interface TotpEncryptionDiagnostics {
+  configured: boolean;
+  source: string | null;
+  format: string | null;
+  hasDedicatedKey: boolean;
+  hasPreviousKey: boolean;
+  hasSessionSecret: boolean;
+  error: string | null;
+}
+
 export interface TotpStatusResponse {
   enabled: boolean;
   pendingSetup: boolean;
+  enforcementDisabled?: boolean;
   enabledAt: string | null;
+  resetAt?: string | null;
   role: string;
   email: string;
+  diagnostics?: {
+    encryption: TotpEncryptionDiagnostics;
+    ciphertextVersion: 'v2' | 'v1' | 'unknown' | null;
+    secretReadable: boolean | null;
+    needsReencrypt: boolean;
+    decryptionError: string | null;
+    recoveryRecommended: boolean;
+  };
 }
 
 export interface TotpSetupResponse {
@@ -1701,6 +1721,7 @@ export interface TotpSetupResponse {
   otpauthUri: string;
   issuer: string;
   periodSeconds: number;
+  keySource?: string;
 }
 
 export async function fetchTotpStatus(): Promise<TotpStatusResponse> {
@@ -1713,12 +1734,17 @@ export async function startTotpSetup(): Promise<TotpSetupResponse> {
   return parseJsonOrThrow<TotpSetupResponse>(res, 'Failed to start two-factor authentication setup');
 }
 
-export async function confirmTotpSetup(code: string): Promise<{ enabled: boolean; enabledAt?: string }> {
+export async function confirmTotpSetup(
+  code: string
+): Promise<{ enabled: boolean; enabledAt?: string; recoveryCodes?: string[] }> {
   const res = await adminFetch('/api/admin/security/totp/confirm', {
     method: 'POST',
     body: JSON.stringify({ code })
   });
-  return parseJsonOrThrow<{ enabled: boolean; enabledAt?: string }>(res, 'Failed to confirm authenticator code');
+  return parseJsonOrThrow<{ enabled: boolean; enabledAt?: string; recoveryCodes?: string[] }>(
+    res,
+    'Failed to confirm authenticator code'
+  );
 }
 
 export async function disableTotp(code: string): Promise<{ enabled: boolean }> {
@@ -1727,6 +1753,20 @@ export async function disableTotp(code: string): Promise<{ enabled: boolean }> {
     body: JSON.stringify({ code })
   });
   return parseJsonOrThrow<{ enabled: boolean }>(res, 'Failed to disable two-factor authentication');
+}
+
+export async function recoveryResetTotp(params: {
+  currentPassword?: string;
+  recoveryCode?: string;
+}): Promise<{ ok: boolean; enabled: boolean; resetAt?: string; message?: string }> {
+  const res = await adminFetch('/api/admin/security/totp/recovery-reset', {
+    method: 'POST',
+    body: JSON.stringify(params)
+  });
+  return parseJsonOrThrow<{ ok: boolean; enabled: boolean; resetAt?: string; message?: string }>(
+    res,
+    'Failed to reset authenticator enrollment'
+  );
 }
 
 export async function fetchBackupIntegrityReport(): Promise<{ report: BackupIntegrityReport | null; intervalHours: number }> {

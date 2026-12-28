@@ -1,5 +1,11 @@
 import crypto from 'crypto';
-import { decryptAdminSecret, encryptAdminSecret } from './auth.ts';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  getTotpEncryptionDiagnostics,
+  type TotpEncryptionDiagnostics,
+  type TotpKeySource,
+} from './auth.ts';
 import { isSupabaseDbReady, syncPortalSettingToSupabase } from './supabaseDb.ts';
 import { storageBackend } from './storageBackend.ts';
 import fs from 'fs';
@@ -10,12 +16,21 @@ const TOTP_STEP_SECONDS = 30;
 const TOTP_DIGITS = 6;
 const TOTP_PORTAL_SETTING_KEY = 'admin_totp_state';
 
+/**
+ * Portal-wide flag to safely disable Google Authenticator (TOTP) 2FA enforcement
+ * while preserving all admin accounts, passwords, roles, permissions, recovery codes,
+ * and other security controls.
+ */
+export const TOTP_2FA_DISABLED_GLOBALLY = true;
+
 export interface StoredAdminTotpRecord {
   enabled: boolean;
   encryptedSecret?: string | null;
   pendingEncryptedSecret?: string | null;
   enabledAt?: string | null;
   lastVerifiedStep?: number | null;
+  resetAt?: string | null;
+  keySource?: TotpKeySource | null;
   updatedAt: string;
 }
 
@@ -52,16 +67,20 @@ export function hydrateTotpStateFromPayload(payload: unknown): void {
 }
 
 async function persistTotpState(state: TotpStateMap): Promise<void> {
-  inMemoryTotpState = state;
   const serialized = JSON.stringify(state, null, 2);
+  let localSaved = false;
   try {
     storageBackend.writeLocalAtomic(getTotpLocalPath(), serialized, 0o600);
+    localSaved = true;
   } catch {
     // Read-only serverless runtime fallback
   }
   if (isSupabaseDbReady()) {
-    await syncPortalSettingToSupabase(TOTP_PORTAL_SETTING_KEY, state).catch(() => undefined);
+    await syncPortalSettingToSupabase(TOTP_PORTAL_SETTING_KEY, state);
+  } else if (!localSaved && process.env.VERCEL) {
+    throw new Error('Unable to persist TOTP enrollment state: Supabase database is not configured.');
   }
+  inMemoryTotpState = state;
 }
 
 export async function refreshTotpStateFromSupabase(): Promise<TotpStateMap> {
@@ -179,108 +198,247 @@ export function verifyTotpCode(
   return { ok: false };
 }
 
-export function getTotpStatusForUser(userId: string): {
+function detectCiphertextVersion(ciphertext: string | null | undefined): 'v2' | 'v1' | 'unknown' | null {
+  if (!ciphertext || typeof ciphertext !== 'string') return null;
+  if (ciphertext.startsWith('gcm:v2:')) return 'v2';
+  if (ciphertext.startsWith('gcm:v1:')) return 'v1';
+  return 'unknown';
+}
+
+export interface TotpStatusWithDiagnostics {
   enabled: boolean;
   pendingSetup: boolean;
+  enforcementDisabled: boolean;
   enabledAt: string | null;
-} {
+  resetAt: string | null;
+  diagnostics: {
+    encryption: TotpEncryptionDiagnostics;
+    ciphertextVersion: 'v2' | 'v1' | 'unknown' | null;
+    secretReadable: boolean | null;
+    needsReencrypt: boolean;
+    decryptionError: string | null;
+    recoveryRecommended: boolean;
+  };
+}
+
+export function getTotpStatusForUser(userId: string): TotpStatusWithDiagnostics {
   const rec = loadTotpState()[userId];
+  const encryption = getTotpEncryptionDiagnostics();
+
+  if (TOTP_2FA_DISABLED_GLOBALLY) {
+    return {
+      enabled: false,
+      pendingSetup: false,
+      enforcementDisabled: true,
+      enabledAt: null,
+      resetAt: rec?.resetAt || null,
+      diagnostics: {
+        encryption,
+        ciphertextVersion: null,
+        secretReadable: null,
+        needsReencrypt: false,
+        decryptionError: null,
+        recoveryRecommended: false,
+      },
+    };
+  }
+
+  const enabled = Boolean(rec?.enabled && rec?.encryptedSecret);
+  const ciphertextVersion = detectCiphertextVersion(rec?.encryptedSecret);
+
+  let secretReadable: boolean | null = null;
+  let needsReencrypt = false;
+  let decryptionError: string | null = null;
+
+  if (enabled && rec?.encryptedSecret) {
+    const dec = decryptTotpSecret(rec.encryptedSecret);
+    if (dec.ok) {
+      secretReadable = true;
+      needsReencrypt = dec.needsReencrypt;
+    } else {
+      secretReadable = false;
+      decryptionError = dec.error;
+    }
+  }
+
   return {
-    enabled: Boolean(rec?.enabled && rec?.encryptedSecret),
+    enabled,
     pendingSetup: Boolean(rec?.pendingEncryptedSecret),
+    enforcementDisabled: false,
     enabledAt: rec?.enabledAt || null,
+    resetAt: rec?.resetAt || null,
+    diagnostics: {
+      encryption,
+      ciphertextVersion,
+      secretReadable,
+      needsReencrypt,
+      decryptionError,
+      recoveryRecommended: enabled && secretReadable === false,
+    },
   };
 }
 
 export async function beginTotpSetupForUser(
   userId: string,
   email: string
-): Promise<{ manualKey: string; otpauthUri: string; issuer: string; periodSeconds: number }> {
+): Promise<
+  | { ok: true; manualKey: string; otpauthUri: string; issuer: string; periodSeconds: number; keySource: TotpKeySource }
+  | { ok: false; status: number; code: string; error: string }
+> {
+  if (TOTP_2FA_DISABLED_GLOBALLY) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'TOTP_DISABLED',
+      error: 'Google Authenticator (TOTP) two-factor authentication is currently disabled on this portal.',
+    };
+  }
   const state = { ...(await refreshTotpStateFromSupabase()) };
   const secret = generateTotpSecret();
-  const encrypted = encryptAdminSecret(secret);
+  const encrypted = encryptTotpSecret(secret);
+  if (!encrypted.ok) {
+    return {
+      ok: false,
+      status: 503,
+      code: encrypted.reason,
+      error: encrypted.error,
+    };
+  }
   const existing = state[userId];
   state[userId] = {
     enabled: Boolean(existing?.enabled && existing?.encryptedSecret),
     encryptedSecret: existing?.encryptedSecret || null,
-    pendingEncryptedSecret: encrypted,
+    pendingEncryptedSecret: encrypted.ciphertext,
     enabledAt: existing?.enabledAt || null,
     lastVerifiedStep: existing?.lastVerifiedStep ?? null,
+    resetAt: existing?.resetAt || null,
+    keySource: existing?.keySource || null,
     updatedAt: new Date().toISOString(),
   };
   await persistTotpState(state);
   const issuer = 'Danmaje Yabo Portal';
   return {
+    ok: true,
     manualKey: secret,
     otpauthUri: buildOtpAuthUri(secret, email, issuer),
     issuer,
     periodSeconds: TOTP_STEP_SECONDS,
+    keySource: encrypted.keySource,
   };
 }
 
 export async function confirmTotpSetupForUser(
   userId: string,
   code: string
-): Promise<{ ok: boolean; error?: string; enabledAt?: string }> {
+): Promise<{ ok: boolean; code?: string; error?: string; enabledAt?: string; wasReenrollment?: boolean }> {
+  if (TOTP_2FA_DISABLED_GLOBALLY) {
+    return {
+      ok: false,
+      code: 'TOTP_DISABLED',
+      error: 'Google Authenticator (TOTP) two-factor authentication is currently disabled on this portal.',
+    };
+  }
   const state = { ...(await refreshTotpStateFromSupabase()) };
   const existing = state[userId];
   if (!existing?.pendingEncryptedSecret) {
-    return { ok: false, error: 'No pending authenticator setup found. Start setup again.' };
+    return { ok: false, code: 'NO_PENDING_SETUP', error: 'No pending authenticator setup found. Start setup again.' };
   }
-  const secret = decryptAdminSecret(existing.pendingEncryptedSecret);
-  if (!secret) {
-    return { ok: false, error: 'Unable to read pending authenticator key. Restart setup.' };
+  const decrypted = decryptTotpSecret(existing.pendingEncryptedSecret);
+  if (!decrypted.ok) {
+    return { ok: false, code: decrypted.reason, error: decrypted.error };
   }
-  const check = verifyTotpCode(secret, code, { window: 1 });
+  const check = verifyTotpCode(decrypted.plaintext, code, { window: 1 });
   if (!check.ok || check.matchedStep == null) {
-    return { ok: false, error: 'Invalid 6-digit authenticator code. Check your device clock and try again.' };
+    return {
+      ok: false,
+      code: 'INVALID_TOTP_CODE',
+      error: 'Invalid 6-digit authenticator code. Check your device clock and try again.',
+    };
   }
+
+  // Always persist confirmed enrollment encrypted with the current primary v2 key
+  const primaryEncrypted = encryptTotpSecret(decrypted.plaintext);
+  if (!primaryEncrypted.ok) {
+    return {
+      ok: false,
+      code: primaryEncrypted.reason,
+      error: primaryEncrypted.error,
+    };
+  }
+
   const enabledAt = new Date().toISOString();
+  const wasReenrollment = Boolean(existing.resetAt || existing.enabled);
   state[userId] = {
     enabled: true,
-    encryptedSecret: existing.pendingEncryptedSecret,
+    encryptedSecret: primaryEncrypted.ciphertext,
     pendingEncryptedSecret: null,
     enabledAt,
     lastVerifiedStep: check.matchedStep,
+    resetAt: null,
+    keySource: primaryEncrypted.keySource,
     updatedAt: enabledAt,
   };
   await persistTotpState(state);
-  return { ok: true, enabledAt };
+  return { ok: true, enabledAt, wasReenrollment };
 }
 
 export async function verifyActiveTotpForUser(
   userId: string,
   code: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; code?: string; error?: string; reencrypted?: boolean }> {
+  if (TOTP_2FA_DISABLED_GLOBALLY) {
+    return { ok: true };
+  }
   const state = { ...(await refreshTotpStateFromSupabase()) };
   const existing = state[userId];
   if (!existing?.enabled || !existing?.encryptedSecret) {
     return { ok: true };
   }
-  const secret = decryptAdminSecret(existing.encryptedSecret);
-  if (!secret) {
-    return { ok: false, error: 'Authenticator key could not be decrypted. Use a recovery code or contact system admin.' };
+  const decrypted = decryptTotpSecret(existing.encryptedSecret);
+  if (!decrypted.ok) {
+    // IMPORTANT: Never delete the existing encrypted secret automatically on failure.
+    return { ok: false, code: decrypted.reason, error: decrypted.error };
   }
-  const check = verifyTotpCode(secret, code, {
+  const check = verifyTotpCode(decrypted.plaintext, code, {
     window: 1,
     lastVerifiedStep: existing.lastVerifiedStep,
   });
   if (!check.ok || check.matchedStep == null) {
-    return { ok: false, error: 'Invalid or already-used 6-digit authenticator code.' };
+    return {
+      ok: false,
+      code: 'INVALID_TOTP_CODE',
+      error: 'Invalid or already-used 6-digit authenticator code.',
+    };
   }
+
+  let nextEncrypted = existing.encryptedSecret;
+  let nextKeySource = existing.keySource ?? null;
+  let reencrypted = false;
+
+  if (decrypted.needsReencrypt) {
+    const upgraded = encryptTotpSecret(decrypted.plaintext);
+    if (upgraded.ok) {
+      nextEncrypted = upgraded.ciphertext;
+      nextKeySource = upgraded.keySource;
+      reencrypted = true;
+    }
+  }
+
   state[userId] = {
     ...existing,
+    encryptedSecret: nextEncrypted,
+    keySource: nextKeySource,
     lastVerifiedStep: check.matchedStep,
     updatedAt: new Date().toISOString(),
   };
   await persistTotpState(state);
-  return { ok: true };
+  return { ok: true, reencrypted };
 }
 
 export async function disableTotpForUser(
   userId: string,
   verificationCode?: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; code?: string; error?: string }> {
   const state = { ...(await refreshTotpStateFromSupabase()) };
   const existing = state[userId];
   if (!existing?.enabled) {
@@ -295,4 +453,72 @@ export async function disableTotpForUser(
   delete state[userId];
   await persistTotpState(state);
   return { ok: true };
+}
+
+/**
+ * Invalidates an administrator's old TOTP enrollment ONLY after the caller
+ * has been strongly authenticated and authorized (password + session OR
+ * password + single-use recovery code). Preserves a resetAt timestamp so
+ * re-enrollment issues fresh hashed recovery codes.
+ */
+export async function resetTotpEnrollmentForAuthorizedAdmin(
+  userId: string
+): Promise<{ ok: true; resetAt: string; hadPreviousEnrollment: boolean }> {
+  const state = { ...(await refreshTotpStateFromSupabase()) };
+  const existing = state[userId];
+  const hadPreviousEnrollment = Boolean(existing?.enabled || existing?.encryptedSecret || existing?.pendingEncryptedSecret);
+  const resetAt = new Date().toISOString();
+  state[userId] = {
+    enabled: false,
+    encryptedSecret: null,
+    pendingEncryptedSecret: null,
+    enabledAt: null,
+    lastVerifiedStep: null,
+    resetAt,
+    keySource: null,
+    updatedAt: resetAt,
+  };
+  await persistTotpState(state);
+  return { ok: true, resetAt, hadPreviousEnrollment };
+}
+
+/**
+ * Safely disables all active or pending Google Authenticator (TOTP) enrollments
+ * in both local storage and Supabase portal_settings without generating or touching
+ * any encryption keys or modifying admin accounts/passwords/roles/permissions.
+ */
+export async function disableAllActiveTotpRecords(): Promise<{
+  disabledCount: number;
+  disabledUserIds: string[];
+  updatedAt: string;
+}> {
+  const state = { ...(await refreshTotpStateFromSupabase()) };
+  const updatedAt = new Date().toISOString();
+  const disabledUserIds: string[] = [];
+
+  for (const [uid, rec] of Object.entries(state)) {
+    if (rec && (rec.enabled || rec.encryptedSecret || rec.pendingEncryptedSecret)) {
+      disabledUserIds.push(uid);
+      state[uid] = {
+        enabled: false,
+        encryptedSecret: null,
+        pendingEncryptedSecret: null,
+        enabledAt: null,
+        lastVerifiedStep: null,
+        resetAt: updatedAt,
+        keySource: null,
+        updatedAt,
+      };
+    }
+  }
+
+  if (disabledUserIds.length > 0) {
+    await persistTotpState(state);
+  }
+
+  return {
+    disabledCount: disabledUserIds.length,
+    disabledUserIds,
+    updatedAt,
+  };
 }
