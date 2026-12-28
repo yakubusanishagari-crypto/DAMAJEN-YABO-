@@ -419,6 +419,74 @@ export async function deleteFileFromSupabaseStorage(bucketName: string, storageP
   return true;
 }
 
+export function parseSupabaseStorageUrl(
+  rawUrl?: string | null
+): { bucket: string; storagePath: string } | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  const match = trimmed.match(
+    /\/storage\/v1\/object\/(?:public|authenticated|sign)\/([^/]+)\/([^?#]+)/i
+  );
+  if (!match) return null;
+  const bucket = decodeURIComponent(match[1]).trim();
+  const storagePath = decodeURIComponent(match[2]).replace(/^\/+/, '').trim();
+  if (!bucket || !storagePath || storagePath.includes('..')) return null;
+  return { bucket, storagePath };
+}
+
+export async function listSupabaseStoragePrefix(
+  bucketName: string,
+  prefix: string
+): Promise<string[]> {
+  if (!isSupabaseAdminConfigured()) return [];
+  const bucket = String(bucketName || 'media-vault').trim();
+  const cleanPrefix = String(prefix || '')
+    .replace(/^\/+|\/+$/g, '')
+    .trim();
+  if (!bucket || !cleanPrefix || cleanPrefix.includes('..')) return [];
+
+  const collected: string[] = [];
+  let offset = 0;
+  const limit = 100;
+
+  try {
+    while (offset < 2000) {
+      const res = await supabaseRestRequest(`/storage/v1/object/list/${encodeURIComponent(bucket)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prefix: cleanPrefix,
+          limit,
+          offset,
+          sortBy: { column: 'name', order: 'asc' },
+        }),
+        useServiceRole: true,
+      });
+      if (!res.ok) break;
+      const items = (await res.json().catch(() => [])) as Array<{ name?: string; id?: string | null }>;
+      if (!Array.isArray(items) || items.length === 0) break;
+
+      for (const item of items) {
+        const name = String(item?.name || '').trim();
+        if (!name || name === '.emptyFolderPlaceholder') continue;
+        // Supabase returns id === null for nested virtual folders
+        if (item?.id === null && !name.includes('.')) {
+          const nested = await listSupabaseStoragePrefix(bucket, `${cleanPrefix}/${name}`);
+          collected.push(...nested);
+        } else {
+          collected.push(`${cleanPrefix}/${name}`);
+        }
+      }
+
+      if (items.length < limit) break;
+      offset += items.length;
+    }
+  } catch {
+    return collected;
+  }
+  return Array.from(new Set(collected));
+}
+
 export async function listSupabaseVaultAssets(): Promise<Array<Record<string, unknown>>> {
   if (!isSupabaseAdminConfigured()) return [];
   return supabaseSelectAll<Record<string, unknown>>('media_vault_assets', 'order=created_at.desc');

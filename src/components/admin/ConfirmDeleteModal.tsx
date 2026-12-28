@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Loader2, ShieldAlert, X } from 'lucide-react';
 
 interface ConfirmDeleteModalProps {
@@ -7,7 +7,11 @@ interface ConfirmDeleteModalProps {
   itemName?: string;
   description: string;
   cascadeItems?: string[];
+  cascadeLoading?: boolean;
   confirmLabel?: string;
+  loadingLabel?: string;
+  requireConfirmText?: string;
+  confirmInputLabel?: string;
   tone?: 'danger' | 'warning';
   loading?: boolean;
   error?: string | null;
@@ -21,13 +25,24 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   itemName,
   description,
   cascadeItems,
+  cascadeLoading = false,
   confirmLabel = 'Confirm Delete',
+  loadingLabel = 'Processing...',
+  requireConfirmText,
+  confirmInputLabel,
   tone = 'danger',
   loading = false,
   error,
   onCancel,
   onConfirm,
 }) => {
+  const [typedText, setTypedText] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) {
+      setTypedText('');
+    }
+  }, [isOpen]);
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -42,6 +57,9 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   if (!isOpen) return null;
 
   const isWarning = tone === 'warning';
+  const expectedText = (requireConfirmText || '').trim();
+  const isConfirmPhraseSatisfied =
+    !expectedText || typedText.trim().toUpperCase() === expectedText.toUpperCase();
 
   return (
     <div
@@ -97,7 +115,7 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
 
         <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">{description}</p>
 
-        {cascadeItems && cascadeItems.length > 0 && (
+        {(cascadeLoading || (cascadeItems && cascadeItems.length > 0)) && (
           <div
             className={`rounded-2xl p-3.5 border text-xs space-y-1.5 ${
               isWarning
@@ -108,11 +126,40 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
             <span className="font-extrabold uppercase tracking-wider text-[10px] block">
               Affected Records &amp; Scope
             </span>
-            <ul className="space-y-1 list-disc list-inside text-[11px] leading-relaxed">
-              {cascadeItems.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
+            {cascadeLoading && (
+              <div className="flex items-center gap-2 text-[11px] font-semibold opacity-80 py-0.5">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>Counting all records owned by this account...</span>
+              </div>
+            )}
+            {cascadeItems && cascadeItems.length > 0 && (
+              <ul className="space-y-1 list-disc list-inside text-[11px] leading-relaxed">
+                {cascadeItems.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {expectedText && (
+          <div className="space-y-1.5">
+            <label
+              htmlFor="confirm-delete-phrase-input"
+              className="block text-[11px] font-bold text-stone-700"
+            >
+              {confirmInputLabel || `Type ${expectedText} to permanently confirm deletion`}
+            </label>
+            <input
+              id="confirm-delete-phrase-input"
+              type="text"
+              value={typedText}
+              disabled={loading}
+              onChange={(e) => setTypedText(e.target.value)}
+              placeholder={expectedText}
+              autoComplete="off"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 text-xs sm:text-sm font-mono uppercase tracking-wider text-stone-900 bg-white disabled:opacity-60"
+            />
           </div>
         )}
 
@@ -134,16 +181,16 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
           </button>
           <button
             type="button"
-            disabled={loading}
+            disabled={loading || !isConfirmPhraseSatisfied}
             onClick={() => void onConfirm()}
-            className={`w-full sm:w-auto min-h-[40px] px-5 py-2 rounded-xl text-white font-bold text-xs uppercase shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 transition ${
+            className={`w-full sm:w-auto min-h-[40px] px-5 py-2 rounded-xl text-white font-bold text-xs uppercase shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 transition ${
               isWarning
                 ? 'bg-amber-700 hover:bg-amber-800'
                 : 'bg-rose-700 hover:bg-rose-800'
             }`}
           >
             {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{loading ? 'Processing...' : confirmLabel}</span>
+            <span>{loading ? loadingLabel : confirmLabel}</span>
           </button>
         </div>
       </div>

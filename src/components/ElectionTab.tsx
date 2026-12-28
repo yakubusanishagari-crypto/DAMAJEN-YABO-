@@ -14,7 +14,9 @@ import {
 } from '../../shared/constituency.ts';
 import {
   AdminElectionOverviewPayload,
+  AgentDeletePreviewResponse,
   deleteAdminAgentApi,
+  fetchAdminAgentDeletePreviewApi,
   fetchAdminElectionOverviewApi,
   respondAdminIncidentApi,
   reviewAdminAgentApplicationApi,
@@ -67,6 +69,8 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
   const [busyAgentKey, setBusyAgentKey] = useState<string | null>(null);
   const [deleteConfirmAgent, setDeleteConfirmAgent] = useState<PollingUnitAgentLink | null>(null);
   const [deleteAgentError, setDeleteAgentError] = useState<string | null>(null);
+  const [deletePreview, setDeletePreview] = useState<AgentDeletePreviewResponse | null>(null);
+  const [deletePreviewLoading, setDeletePreviewLoading] = useState(false);
 
   const [showCollationDocket, setShowCollationDocket] = useState(false);
   const [subView, setSubView] = useState<'transmission' | 'id_cards' | 'inquiries' | 'analytics' | 'evidence_review'>('transmission');
@@ -576,10 +580,22 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
     }
   };
 
-  const handleDeleteAgent = (agent: PollingUnitAgentLink) => {
+  const handleDeleteAgent = async (agent: PollingUnitAgentLink) => {
     if (busyAgentKey) return;
     setDeleteAgentError(null);
+    setDeletePreview(null);
     setDeleteConfirmAgent(agent);
+    setDeletePreviewLoading(true);
+    try {
+      const preview = await fetchAdminAgentDeletePreviewApi(agent.id);
+      setDeletePreview((curr) => (curr && curr.agentId !== preview.agentId ? curr : preview));
+    } catch (err: any) {
+      setDeleteAgentError(
+        err?.message || 'Unable to load live record counts for this agent. You can retry or cancel.'
+      );
+    } finally {
+      setDeletePreviewLoading(false);
+    }
   };
 
   const confirmDeleteAgent = async () => {
@@ -600,6 +616,14 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
             (!tokenVal || r.linkId !== tokenVal)
         )
       );
+      setIncidents(prev =>
+        prev.filter(
+          inc =>
+            inc.agentId !== agent.id &&
+            inc.linkId !== agent.id &&
+            (!tokenVal || inc.linkId !== tokenVal)
+        )
+      );
       if (reviewTargetAgent?.id === agent.id) setReviewTargetAgent(null);
       if (editTargetAgent?.id === agent.id) setEditTargetAgent(null);
       if (
@@ -610,19 +634,46 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
       ) {
         setReplyingReport(null);
       }
+      if (
+        replyingIncident &&
+        (replyingIncident.agentId === agent.id ||
+          replyingIncident.linkId === agent.id ||
+          (tokenVal && replyingIncident.linkId === tokenVal))
+      ) {
+        setReplyingIncident(null);
+      }
       setDeleteConfirmAgent(null);
+      setDeletePreview(null);
       const c = result.deletedCounts;
-      const summary = c
-        ? ` Removed ${c.electionReports} report(s), ${c.ec8aDocuments} EC8A file(s), ${c.incidents} incident(s), ${c.idCards} ID card(s), and ${c.assignments} assignment(s).`
-        : '';
+      const summaryParts: string[] = [];
+      if (c) {
+        summaryParts.push(`${c.electionReports} report(s)`);
+        if (c.candidateVoteScores > 0) summaryParts.push(`${c.candidateVoteScores} vote score(s)`);
+        summaryParts.push(`${c.ec8aDocuments} EC8A file(s)`);
+        summaryParts.push(`${c.incidents} incident(s)`);
+        summaryParts.push(`${c.idCards} ID card(s)`);
+        summaryParts.push(`${c.assignments} assignment(s)`);
+        if (c.notifications > 0) summaryParts.push(`${c.notifications} notification(s)`);
+        if ((c.verificationRecords || 0) > 0) {
+          summaryParts.push(`${c.verificationRecords} verification record(s)`);
+        }
+        if (c.mediaAssets > 0 || (c.storageFiles || 0) > 0) {
+          summaryParts.push(`${Math.max(c.mediaAssets, c.storageFiles || 0)} uploaded file(s)`);
+        }
+      }
+      const summary = summaryParts.length > 0 ? ` Permanently removed: ${summaryParts.join(', ')}.` : '';
+      const warningNote =
+        result.storageWarnings && result.storageWarnings.length > 0
+          ? ` Storage cleanup note: ${result.storageWarnings.length} file warning(s) recorded.`
+          : '';
       setActionBanner({
         type: 'success',
-        text: `Removed agent ${agent.fullName || agent.agentName} and linked operational records.${summary}`,
+        text: `Permanently deleted agent ${agent.fullName || agent.agentName} and all linked records.${summary}${warningNote}`,
       });
       await syncFromServer(false);
     } catch (err: any) {
       setDeleteAgentError(
-        err?.message || 'Unable to delete agent record (Chief Administrator privilege required).'
+        err?.message || 'Unable to permanently delete agent record (Chief Administrator privilege required).'
       );
     } finally {
       setBusyAgentKey(null);
@@ -2128,26 +2179,42 @@ export const ElectionTab: React.FC<Props> = ({ agents, setAgents, electionReport
 
       <ConfirmDeleteModal
         isOpen={Boolean(deleteConfirmAgent)}
-        title="Delete Polling Unit Agent"
+        title="Permanently Delete Agent Account"
         itemName={
           deleteConfirmAgent
             ? `${deleteConfirmAgent.fullName || deleteConfirmAgent.agentName} (${deleteConfirmAgent.pollingUnitCode || deleteConfirmAgent.pollingUnitName || 'Unassigned'})`
             : undefined
         }
-        description="This permanently deletes the agent and all operational election records owned by this agent in Supabase. Other agents and historical verification logs remain untouched."
-        cascadeItems={[
-          'Polling unit assignment & login credentials',
-          'Issued agent ID cards & QR verification snapshots',
-          'Election reports, candidate vote tallies & EC8A documents submitted by this agent',
-          'Field incident logs, agent notifications & exclusive media files',
-          'Preserves other agents, audit logs & shared verification records',
-        ]}
-        confirmLabel="Delete Agent & Linked Records"
+        description="This action CANNOT be undone. Deleting this agent permanently erases their account, login access, every election report they submitted across all statuses, ID cards, verification records, notifications, and exclusive uploaded files. Other agents, shared media, and historical audit logs remain untouched."
+        cascadeLoading={deletePreviewLoading}
+        cascadeItems={
+          deletePreview && deleteConfirmAgent && deletePreview.agentId === deleteConfirmAgent.id
+            ? [
+                `${deletePreview.counts.electionReports} election report(s) — ${deletePreview.counts.reportStatusBreakdown.pending} pending, ${deletePreview.counts.reportStatusBreakdown.approved} approved, ${deletePreview.counts.reportStatusBreakdown.rejected} rejected, ${deletePreview.counts.reportStatusBreakdown.draft} draft`,
+                `${deletePreview.counts.candidateVoteScores} candidate vote score row(s) & ${deletePreview.counts.ec8aDocuments} EC8A document record(s)`,
+                `${deletePreview.counts.assignments} polling unit assignment(s), ${deletePreview.counts.idCards} ID card(s) & ${deletePreview.counts.verificationRecords} verification record(s)`,
+                `${deletePreview.counts.incidents} field incident report(s), ${deletePreview.counts.notifications} agent notification(s) & ${deletePreview.counts.mediaAssets} linked media file(s)`,
+                'Exclusive storage files owned by this agent will be permanently removed; shared portal media & other agents are protected',
+              ]
+            : [
+                'Polling unit assignment & login credentials',
+                'All election reports (pending, approved, rejected & draft), vote tallies & EC8A documents',
+                'Issued agent ID cards, QR verification snapshots & verification records',
+                'Field incident logs, agent notifications & exclusive uploaded media files',
+                'Preserves other agents, shared portal media & append-only audit logs',
+              ]
+        }
+        requireConfirmText="DELETE"
+        confirmInputLabel="Type DELETE to permanently erase this agent and all their records"
+        confirmLabel="Permanently Delete Agent"
+        loadingLabel="Deleting & Verifying..."
         loading={Boolean(deleteConfirmAgent && busyAgentKey === `${deleteConfirmAgent.id}:DELETE`)}
         error={deleteAgentError}
         onCancel={() => {
           if (!busyAgentKey) {
             setDeleteConfirmAgent(null);
+            setDeletePreview(null);
+            setDeletePreviewLoading(false);
             setDeleteAgentError(null);
           }
         }}

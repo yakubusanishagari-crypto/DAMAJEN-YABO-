@@ -38,6 +38,7 @@ import {
 } from './supabaseClient.ts';
 import {
   deleteAgentCascadeFromSupabase,
+  discoverAgentRecordsInSupabase,
   isSessionRevokedInSupabase,
   isSupabaseDbReady,
   loadElectionStateFromSupabase,
@@ -55,7 +56,14 @@ import {
   syncPrimaryElectionReportToSupabase,
   syncVerificationRecordToSupabase,
   updateAgentSubmissionStatusInSupabase,
+  verifyAgentDeletionInSupabase,
 } from './supabaseDb.ts';
+import {
+  deleteFileFromSupabaseStorage,
+  deleteSupabaseVaultAssetRow,
+  listSupabaseStoragePrefix,
+  parseSupabaseStorageUrl,
+} from './supabaseStorage.ts';
 import {
   cleanupExclusiveUploadIds,
   extractUploadIdFromUrl,
@@ -3683,6 +3691,117 @@ export function mountElectionRoutes(
     }
   );
 
+  app.get(
+    '/api/admin/agents/:id/delete-preview',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        await ensureElectionFreshFromSupabase();
+      } catch (err: any) {
+        return res.status(503).json({
+          error: err?.message || 'Unable to verify agent records against database.',
+          code: 'DATABASE_UNAVAILABLE',
+        });
+      }
+
+      const target = electionStore.state.agents.find((a) => a.id === req.params.id);
+      if (!target) {
+        return res.status(404).json({ error: 'Agent not found.' });
+      }
+
+      const targetTokens = Array.from(
+        new Set(
+          [target.token, target.uniqueToken]
+            .map((t) => String(t || '').trim())
+            .filter(Boolean)
+        )
+      );
+      const tokenSet = new Set(targetTokens);
+
+      const memReports = electionStore.state.electionReports.filter((r) => {
+        const repAgentId = (r as unknown as { agentId?: string }).agentId;
+        if (repAgentId) return repAgentId === target.id;
+        return Boolean(r.linkId && tokenSet.has(String(r.linkId).trim()));
+      });
+      const memReportIds = new Set(memReports.map((r) => r.id));
+
+      const memEc8a = electionStore.state.ec8aDocuments.filter((d) =>
+        d.agentId ? d.agentId === target.id : Boolean(d.reportId && memReportIds.has(d.reportId))
+      );
+      const memIncidents = electionStore.state.electionIncidents.filter((inc) =>
+        inc.agentId ? inc.agentId === target.id : Boolean(inc.linkId && tokenSet.has(String(inc.linkId).trim()))
+      );
+      const memCards = electionStore.state.agentIdCards.filter((c) => c.agentId === target.id);
+      const memAssignments = electionStore.state.agentAssignments.filter((asg) => asg.agentId === target.id);
+      const memScores = electionStore.state.candidateVoteScores.filter((s) => memReportIds.has(s.reportId));
+      const memNotifications = electionStore.state.notifications.filter(
+        (n) =>
+          n.recipientRole === 'AGENT' &&
+          (n.recipientId === target.id || tokenSet.has(String(n.recipientId || '').trim()))
+      );
+      const memVerifications = electionStore.state.verificationRecords.filter((v) => v.agentId === target.id);
+
+      const discovered = await discoverAgentRecordsInSupabase({
+        agentId: target.id,
+        tokens: targetTokens,
+        knownCardTokens: memCards.map((c) => c.qrVerificationToken).filter(Boolean),
+      });
+
+      const allReportIds = new Set([...memReportIds, ...discovered.reportIds]);
+      const allEc8aIds = new Set([...memEc8a.map((d) => d.id), ...discovered.ec8aIds]);
+      const allIncidentIds = new Set([...memIncidents.map((i) => i.id), ...discovered.incidentIds]);
+      const allCardIds = new Set([...memCards.map((c) => c.id), ...discovered.cardIds]);
+      const allNotificationIds = new Set([...memNotifications.map((n) => n.id), ...discovered.notificationIds]);
+      const allVerificationIds = new Set([...memVerifications.map((v) => v.id), ...discovered.verificationRecordIds]);
+
+      const mediaIdSet = new Set<string>([
+        ...findAgentOwnedUploadIds(target.id),
+        ...discovered.ownedMediaAssets.map((m) => m.id),
+      ]);
+      for (const rawUrl of [
+        target.passportPhotoUrl,
+        discovered.agentPassportPhotoUrl,
+        ...memCards.map((c) => c.passportPhotoUrl),
+        ...discovered.cardPhotoUrls,
+        ...memReports.map((r) => r.ec8aPhotoUrl),
+        ...discovered.reportUrls,
+        ...memEc8a.map((d) => d.fileUrl),
+        ...discovered.ec8aUrls,
+      ]) {
+        const extracted = extractUploadIdFromUrl(rawUrl);
+        if (extracted) mediaIdSet.add(extracted);
+      }
+
+      const reportStatusBreakdown = { ...discovered.reportStatusCounts };
+      for (const r of memReports) {
+        if (discovered.reportIds.includes(r.id)) continue;
+        const st = String((r as unknown as { status?: string; verificationStatus?: string }).verificationStatus || (r as unknown as { status?: string }).status || '').trim().toUpperCase();
+        if (st === 'VERIFIED' || st === 'APPROVED') reportStatusBreakdown.approved += 1;
+        else if (st === 'REJECTED') reportStatusBreakdown.rejected += 1;
+        else if (st === 'DRAFT') reportStatusBreakdown.draft += 1;
+        else reportStatusBreakdown.pending += 1;
+      }
+
+      return res.json({
+        agentId: target.id,
+        fullName: target.fullName || target.agentName,
+        pollingUnitCode: target.pollingUnitCode || target.pollingUnitName || 'Unassigned',
+        counts: {
+          assignments: Math.max(memAssignments.length, discovered.assignmentCount),
+          idCards: allCardIds.size,
+          electionReports: allReportIds.size,
+          reportStatusBreakdown,
+          candidateVoteScores: Math.max(memScores.length, discovered.voteScoreCount),
+          ec8aDocuments: allEc8aIds.size,
+          incidents: allIncidentIds.size,
+          notifications: allNotificationIds.size,
+          verificationRecords: allVerificationIds.size,
+          mediaAssets: mediaIdSet.size,
+        },
+      });
+    }
+  );
+
   app.delete(
     '/api/admin/agents/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
@@ -3707,6 +3826,14 @@ export function mountElectionRoutes(
           .filter(Boolean)
       );
 
+      // Authoritatively discover ALL records owned by this agent directly in Supabase (even on cold starts)
+      const memCards = electionStore.state.agentIdCards.filter((c) => c.agentId === target.id);
+      const discovered = await discoverAgentRecordsInSupabase({
+        agentId: target.id,
+        tokens: Array.from(targetTokens),
+        knownCardTokens: memCards.map((c) => c.qrVerificationToken).filter(Boolean),
+      });
+
       // Strictly scope all child operational records to THIS target agent ONLY.
       const reportsToDelete = electionStore.state.electionReports.filter((r) => {
         const repAgentId = (r as unknown as { agentId?: string }).agentId;
@@ -3715,7 +3842,7 @@ export function mountElectionRoutes(
         }
         return Boolean(r.linkId && targetTokens.has(String(r.linkId).trim()));
       });
-      const reportIdSet = new Set(reportsToDelete.map((r) => r.id));
+      const reportIdSet = new Set([...reportsToDelete.map((r) => r.id), ...discovered.reportIds]);
 
       const ec8aToDelete = electionStore.state.ec8aDocuments.filter((d) => {
         if (d.agentId) {
@@ -3723,7 +3850,7 @@ export function mountElectionRoutes(
         }
         return Boolean(d.reportId && reportIdSet.has(d.reportId));
       });
-      const ec8aIdSet = new Set(ec8aToDelete.map((d) => d.id));
+      const ec8aIdSet = new Set([...ec8aToDelete.map((d) => d.id), ...discovered.ec8aIds]);
 
       const incidentsToDelete = electionStore.state.electionIncidents.filter((inc) => {
         if (inc.agentId) {
@@ -3731,14 +3858,14 @@ export function mountElectionRoutes(
         }
         return Boolean(inc.linkId && targetTokens.has(String(inc.linkId).trim()));
       });
-      const incidentIdSet = new Set(incidentsToDelete.map((i) => i.id));
+      const incidentIdSet = new Set([...incidentsToDelete.map((i) => i.id), ...discovered.incidentIds]);
 
-      const cardsToDelete = electionStore.state.agentIdCards.filter((c) => c.agentId === target.id);
-      const cardIdSet = new Set(cardsToDelete.map((c) => c.id));
+      const cardIdSet = new Set([...memCards.map((c) => c.id), ...discovered.cardIds]);
       const cardTokens = Array.from(
         new Set(
           [
-            ...cardsToDelete.map((c) => c.qrVerificationToken),
+            ...memCards.map((c) => c.qrVerificationToken),
+            ...discovered.cardTokens,
             ...Array.from(targetTokens),
           ]
             .map((t) => String(t || '').trim())
@@ -3750,51 +3877,107 @@ export function mountElectionRoutes(
         (asg) => asg.agentId === target.id
       );
 
-      const voteScoresToDeleteCount = electionStore.state.candidateVoteScores.filter((s) =>
-        reportIdSet.has(s.reportId)
-      ).length;
+      const voteScoresToDeleteCount = Math.max(
+        electionStore.state.candidateVoteScores.filter((s) => reportIdSet.has(s.reportId)).length,
+        discovered.voteScoreCount
+      );
 
       const notificationsToDelete = electionStore.state.notifications.filter(
         (n) =>
           n.recipientRole === 'AGENT' &&
           (n.recipientId === target.id || targetTokens.has(String(n.recipientId || '').trim()))
       );
-      const notificationIdSet = new Set(notificationsToDelete.map((n) => n.id));
+      const notificationIdSet = new Set([
+        ...notificationsToDelete.map((n) => n.id),
+        ...discovered.notificationIds,
+      ]);
+
+      const verificationsToDelete = electionStore.state.verificationRecords.filter(
+        (v) => v.agentId === target.id
+      );
+      const verificationIdSet = new Set([
+        ...verificationsToDelete.map((v) => v.id),
+        ...discovered.verificationRecordIds,
+      ]);
 
       const activeSessionsToRevoke = electionStore.state.agentSessions.filter(
         (s) => s.agentId === target.id
       );
 
-      // Collect upload IDs owned by or attached exclusively to this agent's records.
-      const candidateMediaIds = new Set<string>(findAgentOwnedUploadIds(target.id));
+      // Collect ALL upload IDs & direct Supabase Storage object refs owned exclusively by this agent.
+      const candidateMediaIds = new Set<string>([
+        ...findAgentOwnedUploadIds(target.id),
+        ...discovered.ownedMediaAssets.map((m) => m.id),
+      ]);
+      const candidateStorageObjects = new Map<string, { bucket: string; storagePath: string }>();
+
       const addUploadFromUrl = (set: Set<string>, rawUrl?: string | null) => {
         const extracted = extractUploadIdFromUrl(rawUrl);
         if (extracted) set.add(extracted);
       };
-      addUploadFromUrl(candidateMediaIds, target.passportPhotoUrl);
-      for (const card of cardsToDelete) addUploadFromUrl(candidateMediaIds, card.passportPhotoUrl);
-      for (const rep of reportsToDelete) addUploadFromUrl(candidateMediaIds, rep.ec8aPhotoUrl);
-      for (const doc of ec8aToDelete) addUploadFromUrl(candidateMediaIds, doc.fileUrl);
+      const addStorageRef = (
+        map: Map<string, { bucket: string; storagePath: string }>,
+        bucket?: string | null,
+        storagePath?: string | null
+      ) => {
+        const b = String(bucket || '').trim();
+        const p = String(storagePath || '').replace(/^\/+/, '').trim();
+        if (!b || !p || p.includes('..')) return;
+        map.set(`${b}:${p}`, { bucket: b, storagePath: p });
+      };
+      const addStorageFromUrl = (
+        map: Map<string, { bucket: string; storagePath: string }>,
+        rawUrl?: string | null
+      ) => {
+        const parsed = parseSupabaseStorageUrl(rawUrl);
+        if (parsed) addStorageRef(map, parsed.bucket, parsed.storagePath);
+      };
 
-      // Protect any upload ID still referenced by portal pages or ANY OTHER agent/report/EC8A.
+      for (const m of discovered.ownedMediaAssets) {
+        addStorageRef(candidateStorageObjects, m.storageBucket, m.storagePath);
+        addStorageFromUrl(candidateStorageObjects, m.cloudUrl);
+      }
+      for (const rawUrl of [
+        target.passportPhotoUrl,
+        discovered.agentPassportPhotoUrl,
+        ...memCards.map((c) => c.passportPhotoUrl),
+        ...discovered.cardPhotoUrls,
+        ...reportsToDelete.map((r) => r.ec8aPhotoUrl),
+        ...discovered.reportUrls,
+        ...ec8aToDelete.map((d) => d.fileUrl),
+        ...discovered.ec8aUrls,
+      ]) {
+        addUploadFromUrl(candidateMediaIds, rawUrl);
+        addStorageFromUrl(candidateStorageObjects, rawUrl);
+      }
+
+      // Protect any upload ID OR direct Storage object still referenced by portal pages or ANY OTHER agent/report/EC8A.
       const stillReferencedIds = options?.collectExternalReferencedUploadIds
         ? options.collectExternalReferencedUploadIds()
         : new Set<string>();
+      const stillReferencedStorageKeys = new Set<string>();
+      const protectUrl = (rawUrl?: string | null) => {
+        addUploadFromUrl(stillReferencedIds, rawUrl);
+        const parsed = parseSupabaseStorageUrl(rawUrl);
+        if (parsed) {
+          stillReferencedStorageKeys.add(`${parsed.bucket}:${parsed.storagePath}`);
+        }
+      };
       for (const ag of electionStore.state.agents) {
         if (ag.id === target.id) continue;
-        addUploadFromUrl(stillReferencedIds, ag.passportPhotoUrl);
+        protectUrl(ag.passportPhotoUrl);
       }
       for (const card of electionStore.state.agentIdCards) {
         if (cardIdSet.has(card.id)) continue;
-        addUploadFromUrl(stillReferencedIds, card.passportPhotoUrl);
+        protectUrl(card.passportPhotoUrl);
       }
       for (const rep of electionStore.state.electionReports) {
         if (reportIdSet.has(rep.id)) continue;
-        addUploadFromUrl(stillReferencedIds, rep.ec8aPhotoUrl);
+        protectUrl(rep.ec8aPhotoUrl);
       }
       for (const doc of electionStore.state.ec8aDocuments) {
         if (ec8aIdSet.has(doc.id)) continue;
-        addUploadFromUrl(stillReferencedIds, doc.fileUrl);
+        protectUrl(doc.fileUrl);
       }
 
       const targetAuthEmail = (target.authLoginEmail || target.email || '').trim().toLowerCase();
@@ -3815,11 +3998,13 @@ export function mountElectionRoutes(
           agentId: target.id,
           ownerUid: target.ownerUid,
           deleteAuthUser,
+          tokens: Array.from(targetTokens),
           cardTokens,
           reportIds: Array.from(reportIdSet),
           ec8aIds: Array.from(ec8aIdSet),
           incidentIds: Array.from(incidentIdSet),
           notificationIds: Array.from(notificationIdSet),
+          verificationRecordIds: Array.from(verificationIdSet),
         });
       } catch (err: any) {
         const statusCode =
@@ -3832,18 +4017,59 @@ export function mountElectionRoutes(
         });
       }
 
-      // Clean up exclusively owned media assets & Supabase Storage files without failing if already missing.
+      // Clean up ALL exclusively owned media assets & Supabase Storage objects (including agent prefix folder).
       let deletedMediaIds: string[] = [];
+      let deletedStorageObjectsCount = 0;
+      const storageWarnings: string[] = [];
       try {
         deletedMediaIds = await cleanupExclusiveUploadIds(candidateMediaIds, stillReferencedIds, {
           force: true,
         });
       } catch (mediaErr: any) {
-        console.warn(
-          'Exclusive agent media cleanup warning after agent delete:',
-          mediaErr instanceof Error ? mediaErr.message : mediaErr
-        );
+        storageWarnings.push(mediaErr instanceof Error ? mediaErr.message : String(mediaErr));
       }
+
+      if (isSupabaseAdminConfigured()) {
+        // Also sweep canonical agent-scoped folder inside private media-vault bucket: agents/<safeAgentId>/
+        const safeAgentFolder = target.id.replace(/[^a-zA-Z0-9_-]/g, '_');
+        if (safeAgentFolder) {
+          const prefixedPaths = await listSupabaseStoragePrefix('media-vault', `agents/${safeAgentFolder}`);
+          for (const p of prefixedPaths) {
+            addStorageRef(candidateStorageObjects, 'media-vault', p);
+          }
+        }
+
+        // Remove every exclusive direct Supabase Storage object discovered
+        for (const [key, ref] of candidateStorageObjects.entries()) {
+          if (stillReferencedStorageKeys.has(key)) continue;
+          try {
+            await deleteFileFromSupabaseStorage(ref.bucket, ref.storagePath);
+            deletedStorageObjectsCount += 1;
+          } catch (stErr: any) {
+            storageWarnings.push(`${ref.bucket}/${ref.storagePath}: ${stErr instanceof Error ? stErr.message : String(stErr)}`);
+          }
+        }
+
+        // Ensure no exclusive media_vault_assets row owned by this agent remains
+        for (const asset of discovered.ownedMediaAssets) {
+          if (stillReferencedIds.has(asset.id)) continue;
+          try {
+            await deleteSupabaseVaultAssetRow(asset.id);
+          } catch (rowErr: any) {
+            storageWarnings.push(`media_vault_assets:${asset.id}: ${rowErr instanceof Error ? rowErr.message : String(rowErr)}`);
+          }
+        }
+      }
+
+      // Post-delete verification directly against Supabase PostgreSQL (fail loudly if anything remains!)
+      const exclusiveOwnedMediaIds = Array.from(candidateMediaIds).filter((id) => !stillReferencedIds.has(id));
+      const verification = await verifyAgentDeletionInSupabase({
+        agentId: target.id,
+        tokens: Array.from(targetTokens),
+        cardTokens,
+        reportIds: Array.from(reportIdSet),
+        deletedMediaIds: exclusiveOwnedMediaIds,
+      });
 
       // Now mutate in-memory state and revoke active agent sessions.
       electionStore.state.agents = electionStore.state.agents.filter((a) => a.id !== target.id);
@@ -3868,6 +4094,9 @@ export function mountElectionRoutes(
       electionStore.state.notifications = electionStore.state.notifications.filter(
         (n) => !notificationIdSet.has(n.id)
       );
+      electionStore.state.verificationRecords = electionStore.state.verificationRecords.filter(
+        (v) => !verificationIdSet.has(v.id) && v.agentId !== target.id
+      );
 
       for (const ses of activeSessionsToRevoke) {
         electionStore.revokeAgentSession(ses.id, ses.expiresAt);
@@ -3880,27 +4109,44 @@ export function mountElectionRoutes(
         action: 'Deleted Agent & Cascaded Operational Records',
         entityType: 'agent',
         entityId: target.id,
-        status: 'WARNING',
+        status: verification.verified ? 'WARNING' : 'BLOCKED',
         ip: authEngine.getClientIp(req),
-        details: `Deleted agent ${target.fullName || target.agentName} (${target.id}) with cascade: reports=${reportIdSet.size}, ec8a=${ec8aIdSet.size}, incidents=${incidentIdSet.size}, idCards=${cardIdSet.size}, assignments=${assignmentsToDelete.length}, media=${deletedMediaIds.length}.`,
+        details: `Deleted agent ${target.fullName || target.agentName} (${target.id}) with cascade: reports=${reportIdSet.size}, voteScores=${voteScoresToDeleteCount}, ec8a=${ec8aIdSet.size}, incidents=${incidentIdSet.size}, idCards=${cardIdSet.size}, assignments=${assignmentsToDelete.length}, notifications=${notificationIdSet.size}, verificationRecords=${verificationIdSet.size}, mediaAssets=${deletedMediaIds.length}, storageObjects=${deletedStorageObjectsCount}, verified=${verification.verified}.`,
       });
 
       await electionStore.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
 
+      if (!verification.verified) {
+        return res.status(500).json({
+          success: false,
+          verified: false,
+          code: 'DELETION_VERIFICATION_FAILED',
+          error: 'Agent deletion completed with remaining database rows. Review remainingCounts and apply migration 0014.',
+          deletedAgentId: target.id,
+          remainingCounts: verification.remaining,
+          storageWarnings,
+        });
+      }
+
       return res.json({
         success: true,
+        verified: true,
         deletedAgentId: target.id,
         deletedCounts: {
-          assignments: assignmentsToDelete.length,
+          assignments: Math.max(assignmentsToDelete.length, discovered.assignmentCount),
           idCards: cardIdSet.size,
           electionReports: reportIdSet.size,
           candidateVoteScores: voteScoresToDeleteCount,
           ec8aDocuments: ec8aIdSet.size,
           incidents: incidentIdSet.size,
           notifications: notificationIdSet.size,
+          verificationRecords: verificationIdSet.size,
           mediaAssets: deletedMediaIds.length,
+          storageFiles: deletedStorageObjectsCount,
         },
+        remainingCounts: verification.remaining,
+        ...(storageWarnings.length > 0 ? { storageWarnings } : {}),
       });
     }
   );

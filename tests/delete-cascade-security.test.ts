@@ -195,6 +195,36 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
       const pathname = parsed.pathname;
       const method = (init?.method || 'GET').toUpperCase();
 
+      // Supabase Storage object list route (for recursive prefix sweeps)
+      if (pathname.startsWith('/storage/v1/object/list/')) {
+        const bucket = pathname.replace('/storage/v1/object/list/', '');
+        const body = init?.body ? (JSON.parse(String(init.body)) as { prefix?: string }) : {};
+        const rawPrefix = String(body.prefix || '').replace(/^\/+/, '');
+        const normalizedPrefix = rawPrefix && !rawPrefix.endsWith('/') ? `${rawPrefix}/` : rawPrefix;
+        const fullPrefix = `${bucket}/${normalizedPrefix}`;
+        const entries: Array<{ name: string; id: string | null }> = [];
+        const seenDirs = new Set<string>();
+        for (const objKey of mockStorageObjects) {
+          if (!objKey.startsWith(fullPrefix)) continue;
+          const rest = objKey.slice(fullPrefix.length);
+          if (!rest) continue;
+          const slashIdx = rest.indexOf('/');
+          if (slashIdx === -1) {
+            entries.push({ name: rest, id: `obj-${rest}` });
+          } else {
+            const dir = rest.slice(0, slashIdx);
+            if (!seenDirs.has(dir)) {
+              seenDirs.add(dir);
+              entries.push({ name: dir, id: null });
+            }
+          }
+        }
+        return new Response(JSON.stringify(entries), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
       // Supabase Storage object routes
       if (pathname.startsWith('/storage/v1/object/')) {
         if (method === 'POST' || method === 'PUT') {
@@ -210,6 +240,18 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
             const parsedBody = JSON.parse(String(init.body)) as { prefixes?: string[] };
             for (const p of parsedBody.prefixes || []) {
               mockStorageObjects.delete(`portal-media/${p}`);
+            }
+            return new Response(JSON.stringify([]), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          const bucketPrefixMatch = pathname.match(/^\/storage\/v1\/object\/([^/]+)$/);
+          if (bucketPrefixMatch && init?.body) {
+            const bucketName = bucketPrefixMatch[1];
+            const parsedBody = JSON.parse(String(init.body)) as { prefixes?: string[] };
+            for (const p of parsedBody.prefixes || []) {
+              mockStorageObjects.delete(`${bucketName}/${p}`);
             }
             return new Response(JSON.stringify([]), {
               status: 200,
@@ -920,6 +962,72 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
     });
     assert.strictEqual(incBRes.status, 201);
 
+    // Seed multi-status reports for Agent A: pending (repAId already created), approved, rejected, draft, plus legacy link_id-only report
+    const repRows = mockTables.get('election_reports') || [];
+    const agentARec = (mockTables.get('polling_unit_agents') || []).find((a) => a.id === regA.agent.id) || {};
+    const agentATokenStr = String(agentARec.token || agentARec.unique_token || regA.agent.id);
+    const extraAgentAReports = [
+      { id: 'rep-a-approved', agent_id: regA.agent.id, link_id: agentATokenStr, status: 'APPROVED', verification_status: 'VERIFIED', total_valid_votes: 120 },
+      { id: 'rep-a-rejected', agent_id: regA.agent.id, link_id: agentATokenStr, status: 'REJECTED', verification_status: 'REJECTED', total_valid_votes: 80 },
+      { id: 'rep-a-draft', agent_id: regA.agent.id, link_id: agentATokenStr, status: 'DRAFT', verification_status: 'DRAFT', total_valid_votes: 50 },
+      { id: 'rep-a-legacy-link', agent_id: null, link_id: agentATokenStr, status: 'SUBMITTED', verification_status: 'PENDING', total_valid_votes: 45 },
+    ];
+    for (const r of extraAgentAReports) repRows.push(r);
+    mockTables.set('election_reports', repRows);
+
+    // Seed vote scores, verification_records, agent notification, and an orphan file under media-vault/agents/<safeId>/
+    const scoreRows = mockTables.get('candidate_vote_scores') || [];
+    scoreRows.push({ id: 'cvs-a-1', report_id: 'rep-a-approved', candidate_id: 'cand-1', votes: 120 });
+    scoreRows.push({ id: 'cvs-b-keep', report_id: repBId, candidate_id: 'cand-1', votes: 300 });
+    mockTables.set('candidate_vote_scores', scoreRows);
+
+    const verRows = mockTables.get('verification_records') || [];
+    verRows.push({ id: 'ver-a-1', agent_id: regA.agent.id, status: 'VERIFIED' });
+    verRows.push({ id: 'ver-b-keep', agent_id: regB.agent.id, status: 'VERIFIED' });
+    mockTables.set('verification_records', verRows);
+
+    const notifRows = mockTables.get('notifications') || [];
+    notifRows.push({ id: 'notif-a-1', recipient_role: 'AGENT', recipient_id: regA.agent.id, title: 'Agent A Alert' });
+    notifRows.push({ id: 'notif-admin-keep', recipient_role: 'ADMIN', recipient_id: regA.agent.id, title: 'Admin Alert Must Remain' });
+    notifRows.push({ id: 'notif-b-keep', recipient_role: 'AGENT', recipient_id: regB.agent.id, title: 'Agent B Alert' });
+    mockTables.set('notifications', notifRows);
+
+    const safeAgentAId = regA.agent.id.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const orphanStorageKey = `media-vault/agents/${safeAgentAId}/orphan-evidence.png`;
+    mockStorageObjects.add(orphanStorageKey);
+
+    // Delete preview must reject non-Chief-Admin / agent tokens
+    const deniedPreviewRes = await fetch(`${baseUrl}/api/admin/agents/${regA.agent.id}/delete-preview`, {
+      headers: { Authorization: `Bearer ${regA.agentToken}` },
+    });
+    assert.ok(deniedPreviewRes.status === 401 || deniedPreviewRes.status === 403);
+
+    // Delete preview returns accurate live counts including status breakdown
+    const previewRes = await fetch(`${baseUrl}/api/admin/agents/${regA.agent.id}/delete-preview`, {
+      headers: { Authorization: `Bearer ${chiefToken}` },
+    });
+    assert.strictEqual(previewRes.status, 200);
+    const previewBody = (await previewRes.json()) as {
+      agentId: string;
+      counts: {
+        electionReports: number;
+        reportStatusBreakdown: { pending: number; approved: number; rejected: number; draft: number };
+        candidateVoteScores: number;
+        ec8aDocuments: number;
+        incidents: number;
+        notifications: number;
+        verificationRecords: number;
+      };
+    };
+    assert.strictEqual(previewBody.agentId, regA.agent.id);
+    assert.ok(previewBody.counts.electionReports >= 5, 'Preview must count all report statuses plus legacy link_id report');
+    assert.ok(previewBody.counts.reportStatusBreakdown.approved >= 1);
+    assert.ok(previewBody.counts.reportStatusBreakdown.rejected >= 1);
+    assert.ok(previewBody.counts.reportStatusBreakdown.draft >= 1);
+    assert.ok(previewBody.counts.reportStatusBreakdown.pending >= 2);
+    assert.ok(previewBody.counts.verificationRecords >= 1);
+    assert.ok(previewBody.counts.notifications >= 1);
+
     // First verify fail-closed: if candidate_vote_scores DELETE throws 403, Agent A & all child records MUST NOT be mutated!
     deniedDeleteTables.add('candidate_vote_scores');
     const failedCascadeRes = await fetch(`${baseUrl}/api/admin/agents/${regA.agent.id}`, {
@@ -939,6 +1047,7 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
     assert.strictEqual(delARes.status, 200);
     const delABody = (await delARes.json()) as {
       success: boolean;
+      verified: boolean;
       deletedAgentId: string;
       deletedCounts: {
         assignments: number;
@@ -948,26 +1057,62 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
         ec8aDocuments: number;
         incidents: number;
         notifications: number;
+        verificationRecords: number;
         mediaAssets: number;
+        storageFiles: number;
       };
+      remainingCounts: Record<string, number>;
     };
     assert.strictEqual(delABody.success, true);
+    assert.strictEqual(delABody.verified, true);
     assert.strictEqual(delABody.deletedAgentId, regA.agent.id);
     assert.ok(delABody.deletedCounts.assignments >= 1);
     assert.ok(delABody.deletedCounts.idCards >= 1);
-    assert.ok(delABody.deletedCounts.electionReports >= 1);
+    assert.ok(delABody.deletedCounts.electionReports >= 5);
+    assert.ok(delABody.deletedCounts.candidateVoteScores >= 1);
     assert.ok(delABody.deletedCounts.ec8aDocuments >= 1);
     assert.ok(delABody.deletedCounts.incidents >= 1);
+    assert.ok(delABody.deletedCounts.notifications >= 1);
+    assert.ok(delABody.deletedCounts.verificationRecords >= 1);
     assert.ok(delABody.deletedCounts.mediaAssets >= 2, 'Agent A passport and EC8A files must be deleted');
+    assert.ok(delABody.deletedCounts.storageFiles >= 1, 'Orphan file under media-vault/agents/<id>/ must be swept');
+    for (const [key, count] of Object.entries(delABody.remainingCounts || {})) {
+      assert.strictEqual(count, 0, `Expected 0 remaining rows for ${key}, got ${count}`);
+    }
 
-    // Verify Agent A records are completely purged from Supabase mock tables AND overview API
+    // Verify Agent A records are completely purged from Supabase mock tables AND storage
     assert.strictEqual(
       (mockTables.get('polling_unit_agents') || []).some((a) => a.id === regA.agent.id),
       false
     );
     assert.strictEqual(
-      (mockTables.get('election_reports') || []).some((r) => r.id === repAId),
+      (mockTables.get('election_reports') || []).some(
+        (r) =>
+          r.id === repAId ||
+          r.id === 'rep-a-approved' ||
+          r.id === 'rep-a-rejected' ||
+          r.id === 'rep-a-draft' ||
+          r.id === 'rep-a-legacy-link'
+      ),
+      false,
+      'Every Agent A report across all statuses and legacy link_id must be permanently deleted'
+    );
+    assert.strictEqual(
+      (mockTables.get('candidate_vote_scores') || []).some((s) => s.id === 'cvs-a-1'),
       false
+    );
+    assert.strictEqual(
+      (mockTables.get('verification_records') || []).some((v) => v.id === 'ver-a-1'),
+      false
+    );
+    assert.strictEqual(
+      (mockTables.get('notifications') || []).some((n) => n.id === 'notif-a-1'),
+      false
+    );
+    assert.strictEqual(
+      (mockTables.get('notifications') || []).some((n) => n.id === 'notif-admin-keep'),
+      true,
+      'Non-AGENT notifications must NOT be deleted when deleting an agent'
     );
     assert.strictEqual(
       (mockTables.get('agent_id_cards') || []).some((c) => c.agent_id === regA.agent.id),
@@ -991,6 +1136,11 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
       false,
       'Exclusive agent EC8A upload should be deleted'
     );
+    assert.strictEqual(
+      mockStorageObjects.has(orphanStorageKey),
+      false,
+      'Direct storage object under media-vault/agents/<id>/ must be permanently deleted'
+    );
 
     // Agent A active session MUST be immediately invalidated (401)
     const sessionCheckA = await fetch(`${baseUrl}/api/agents/session`, {
@@ -998,7 +1148,7 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
     });
     assert.strictEqual(sessionCheckA.status, 401);
 
-    // Agent B records & shared media & audit logs MUST be 100% preserved!
+    // Agent B records, shared media, reference tables & audit logs MUST be 100% preserved!
     assert.strictEqual(
       (mockTables.get('polling_unit_agents') || []).some((a) => a.id === regB.agent.id),
       true,
@@ -1008,6 +1158,18 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
       (mockTables.get('election_reports') || []).some((r) => r.id === repBId),
       true,
       'Other agent B election report must remain intact'
+    );
+    assert.strictEqual(
+      (mockTables.get('candidate_vote_scores') || []).some((s) => s.id === 'cvs-b-keep'),
+      true
+    );
+    assert.strictEqual(
+      (mockTables.get('verification_records') || []).some((v) => v.id === 'ver-b-keep'),
+      true
+    );
+    assert.strictEqual(
+      (mockTables.get('notifications') || []).some((n) => n.id === 'notif-b-keep'),
+      true
     );
     assert.strictEqual(
       (mockTables.get('agent_id_cards') || []).some((c) => c.agent_id === regB.agent.id),
@@ -1022,6 +1184,9 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
       true,
       'Shared media referenced by Agent B must NOT be deleted'
     );
+    assert.ok((mockTables.get('lgas') || []).length >= 2);
+    assert.ok((mockTables.get('wards') || []).length >= 2);
+    assert.ok((mockTables.get('polling_units') || []).length >= 2);
     assert.ok(
       (mockTables.get('election_audit_logs') || []).length > 0,
       'Append-only election_audit_logs must remain intact'
@@ -1069,5 +1234,29 @@ describe('Delete Cascade, Fail-Closed Error Semantics & Authorization Security S
     assert.match(sql, /REVOKE DELETE[\s\S]*FROM anon, authenticated/i);
     assert.match(sql, /GRANT SELECT, INSERT, UPDATE, DELETE[\s\S]*TO service_role/i);
     assert.match(sql, /GRANT SELECT, INSERT ON TABLE public\.election_audit_logs TO service_role/i);
+  });
+
+  test('Migration 0014 upgrades agent FKs to ON DELETE CASCADE, grants DELETE on verification_records to service_role only, and defines atomic delete RPC', () => {
+    const sqlPath = path.join(process.cwd(), 'supabase', 'migrations', '0014_agent_complete_cascade_delete.sql');
+    assert.strictEqual(fs.existsSync(sqlPath), true);
+    const sql = fs.readFileSync(sqlPath, 'utf-8');
+    for (const fkTable of [
+      'election_reports',
+      'ec8a_documents',
+      'election_incidents',
+      'verification_records',
+      'media_vault_assets',
+      'agent_assignments',
+      'agent_id_cards',
+      'candidate_vote_scores',
+    ]) {
+      assert.ok(sql.includes(fkTable), `Migration 0014 must reference ${fkTable}`);
+    }
+    assert.match(sql, /ON DELETE CASCADE/i);
+    assert.match(sql, /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.verification_records\s+TO service_role/i);
+    assert.match(sql, /REVOKE DELETE ON ALL TABLES IN SCHEMA public FROM anon, authenticated/i);
+    assert.match(sql, /GRANT SELECT, INSERT ON TABLE public\.election_audit_logs\s+TO service_role/i);
+    assert.match(sql, /GRANT SELECT, INSERT ON TABLE public\.auth_audit_logs\s+TO service_role/i);
+    assert.match(sql, /CREATE OR REPLACE FUNCTION public\.delete_agent_cascade_atomic/i);
   });
 });

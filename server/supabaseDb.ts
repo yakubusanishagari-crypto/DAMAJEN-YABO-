@@ -1608,62 +1608,470 @@ export async function deleteAgentFromSupabase(id: string): Promise<void> {
   await supabaseDeleteEq('polling_unit_agents', 'id', id);
 }
 
+export interface AgentMediaAssetRef {
+  id: string;
+  storageBucket: string;
+  storagePath: string;
+  cloudUrl: string;
+}
+
+export interface AgentCascadeDiscoveryResult {
+  reportIds: string[];
+  reportUrls: string[];
+  reportStatusCounts: {
+    pending: number;
+    approved: number;
+    rejected: number;
+    draft: number;
+    other: number;
+  };
+  ec8aIds: string[];
+  ec8aUrls: string[];
+  incidentIds: string[];
+  cardIds: string[];
+  cardTokens: string[];
+  cardPhotoUrls: string[];
+  assignmentCount: number;
+  notificationIds: string[];
+  verificationRecordIds: string[];
+  voteScoreCount: number;
+  ownedMediaAssets: AgentMediaAssetRef[];
+  agentPassportPhotoUrl: string | null;
+}
+
+function buildPostgrestInClause(values: string[]): string {
+  return values
+    .map((v) => `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`)
+    .join(',');
+}
+
+async function supabaseSelectSafe<T>(
+  table: string,
+  query: string
+): Promise<T[]> {
+  try {
+    return await supabaseSelectAll<T>(table, query);
+  } catch {
+    return [];
+  }
+}
+
+export async function discoverAgentRecordsInSupabase(params: {
+  agentId: string;
+  tokens?: string[];
+  knownCardTokens?: string[];
+}): Promise<AgentCascadeDiscoveryResult> {
+  const empty: AgentCascadeDiscoveryResult = {
+    reportIds: [],
+    reportUrls: [],
+    reportStatusCounts: { pending: 0, approved: 0, rejected: 0, draft: 0, other: 0 },
+    ec8aIds: [],
+    ec8aUrls: [],
+    incidentIds: [],
+    cardIds: [],
+    cardTokens: [],
+    cardPhotoUrls: [],
+    assignmentCount: 0,
+    notificationIds: [],
+    verificationRecordIds: [],
+    voteScoreCount: 0,
+    ownedMediaAssets: [],
+    agentPassportPhotoUrl: null,
+  };
+  if (!isSupabaseDbReady() || !params.agentId) return empty;
+
+  const agentId = String(params.agentId).trim();
+  const tokenSet = new Set<string>(
+    (params.tokens || []).map((t) => String(t || '').trim()).filter(Boolean)
+  );
+  const cardTokenSet = new Set<string>(
+    (params.knownCardTokens || []).map((t) => String(t || '').trim()).filter(Boolean)
+  );
+
+  // 1. Fetch parent agent row directly from DB to capture tokens/photo even on cold starts
+  const agentRows = await supabaseSelectSafe<Record<string, unknown>>(
+    'polling_unit_agents',
+    `select=id,token,unique_token,passport_photo_url&id=eq.${encodeURIComponent(agentId)}`
+  );
+  let agentPassportPhotoUrl: string | null = null;
+  for (const row of agentRows) {
+    if (typeof row.token === 'string' && row.token.trim()) tokenSet.add(row.token.trim());
+    if (typeof row.unique_token === 'string' && row.unique_token.trim()) tokenSet.add(row.unique_token.trim());
+    if (typeof row.passport_photo_url === 'string' && row.passport_photo_url.trim()) {
+      agentPassportPhotoUrl = row.passport_photo_url.trim();
+    }
+  }
+  const tokens = Array.from(tokenSet);
+
+  // 2. Discover ALL election reports (by agent_id AND by link_id token) across ALL statuses
+  const reportMap = new Map<string, Record<string, unknown>>();
+  const reportsByAgent = await supabaseSelectSafe<Record<string, unknown>>(
+    'election_reports',
+    `select=id,agent_id,link_id,verification_status,ec8a_photo_url&agent_id=eq.${encodeURIComponent(agentId)}`
+  );
+  for (const r of reportsByAgent) {
+    if (r.id) reportMap.set(String(r.id), r);
+  }
+  if (tokens.length > 0) {
+    const reportsByLink = await supabaseSelectSafe<Record<string, unknown>>(
+      'election_reports',
+      `select=id,agent_id,link_id,verification_status,ec8a_photo_url&link_id=in.(${encodeURIComponent(buildPostgrestInClause(tokens))})`
+    );
+    for (const r of reportsByLink) {
+      if (r.id) reportMap.set(String(r.id), r);
+    }
+  }
+  const reportIds = Array.from(reportMap.keys());
+  const reportUrls: string[] = [];
+  const reportStatusCounts = { pending: 0, approved: 0, rejected: 0, draft: 0, other: 0 };
+  for (const r of reportMap.values()) {
+    const url = typeof r.ec8a_photo_url === 'string' ? r.ec8a_photo_url.trim() : '';
+    if (url) reportUrls.push(url);
+    const st = String(r.verification_status || '').trim().toUpperCase();
+    if (st === 'VERIFIED' || st === 'APPROVED') reportStatusCounts.approved += 1;
+    else if (st === 'REJECTED') reportStatusCounts.rejected += 1;
+    else if (st === 'DRAFT') reportStatusCounts.draft += 1;
+    else if (st === 'PENDING' || st === 'SUBMITTED' || st === 'PENDING_REVIEW' || st === 'AWAITING_REVIEW') {
+      reportStatusCounts.pending += 1;
+    } else {
+      reportStatusCounts.other += 1;
+    }
+  }
+
+  // 3. Discover EC8A documents (by agent_id AND by report_id)
+  const ec8aMap = new Map<string, Record<string, unknown>>();
+  const ec8aByAgent = await supabaseSelectSafe<Record<string, unknown>>(
+    'ec8a_documents',
+    `select=id,agent_id,report_id,file_url&agent_id=eq.${encodeURIComponent(agentId)}`
+  );
+  for (const d of ec8aByAgent) {
+    if (d.id) ec8aMap.set(String(d.id), d);
+  }
+  if (reportIds.length > 0) {
+    const ec8aByReport = await supabaseSelectSafe<Record<string, unknown>>(
+      'ec8a_documents',
+      `select=id,agent_id,report_id,file_url&report_id=in.(${encodeURIComponent(buildPostgrestInClause(reportIds))})`
+    );
+    for (const d of ec8aByReport) {
+      if (d.id) ec8aMap.set(String(d.id), d);
+    }
+  }
+  const ec8aIds = Array.from(ec8aMap.keys());
+  const ec8aUrls = Array.from(ec8aMap.values())
+    .map((d) => (typeof d.file_url === 'string' ? d.file_url.trim() : ''))
+    .filter(Boolean);
+
+  // 4. Discover candidate vote scores under agent's reports
+  let voteScoreCount = 0;
+  if (reportIds.length > 0) {
+    const scores = await supabaseSelectSafe<{ id: string }>(
+      'candidate_vote_scores',
+      `select=id&report_id=in.(${encodeURIComponent(buildPostgrestInClause(reportIds))})`
+    );
+    voteScoreCount = scores.length;
+  }
+
+  // 5. Discover field incidents (by agent_id AND by link_id token)
+  const incidentIdSet = new Set<string>();
+  const incByAgent = await supabaseSelectSafe<{ id: string }>(
+    'election_incidents',
+    `select=id&agent_id=eq.${encodeURIComponent(agentId)}`
+  );
+  for (const i of incByAgent) if (i.id) incidentIdSet.add(String(i.id));
+  if (tokens.length > 0) {
+    const incByToken = await supabaseSelectSafe<{ id: string }>(
+      'election_incidents',
+      `select=id&link_id=in.(${encodeURIComponent(buildPostgrestInClause(tokens))})`
+    );
+    for (const i of incByToken) if (i.id) incidentIdSet.add(String(i.id));
+  }
+
+  // 6. Discover agent ID cards & QR verification tokens
+  const cardRows = await supabaseSelectSafe<Record<string, unknown>>(
+    'agent_id_cards',
+    `select=id,qr_verification_token,passport_photo_url&agent_id=eq.${encodeURIComponent(agentId)}`
+  );
+  const cardIds: string[] = [];
+  const cardPhotoUrls: string[] = [];
+  for (const c of cardRows) {
+    if (c.id) cardIds.push(String(c.id));
+    if (typeof c.qr_verification_token === 'string' && c.qr_verification_token.trim()) {
+      cardTokenSet.add(c.qr_verification_token.trim());
+    }
+    if (typeof c.passport_photo_url === 'string' && c.passport_photo_url.trim()) {
+      cardPhotoUrls.push(c.passport_photo_url.trim());
+    }
+  }
+  for (const t of tokens) cardTokenSet.add(t);
+
+  // 7. Discover PU assignments
+  const assignmentRows = await supabaseSelectSafe<{ id: string }>(
+    'agent_assignments',
+    `select=id&agent_id=eq.${encodeURIComponent(agentId)}`
+  );
+
+  // 8. Discover agent-targeted notifications
+  const notifTargets = Array.from(new Set([agentId, ...tokens]));
+  const notifRows = await supabaseSelectSafe<{ id: string }>(
+    'notifications',
+    `select=id&recipient_role=eq.AGENT&recipient_id=in.(${encodeURIComponent(buildPostgrestInClause(notifTargets))})`
+  );
+
+  // 9. Discover verification_records linked to this agent
+  const verificationRows = await supabaseSelectSafe<{ id: string }>(
+    'verification_records',
+    `select=id&agent_id=eq.${encodeURIComponent(agentId)}`
+  );
+
+  // 10. Discover media_vault_assets owned by this agent
+  const mediaRows = await supabaseSelectSafe<Record<string, unknown>>(
+    'media_vault_assets',
+    `select=id,storage_bucket,storage_path,cloud_url&owner_agent_id=eq.${encodeURIComponent(agentId)}`
+  );
+  const ownedMediaAssets: AgentMediaAssetRef[] = mediaRows
+    .filter((m) => m.id)
+    .map((m) => ({
+      id: String(m.id),
+      storageBucket: typeof m.storage_bucket === 'string' && m.storage_bucket.trim() ? m.storage_bucket.trim() : 'media-vault',
+      storagePath: typeof m.storage_path === 'string' ? m.storage_path.trim() : '',
+      cloudUrl: typeof m.cloud_url === 'string' ? m.cloud_url.trim() : '',
+    }));
+
+  return {
+    reportIds,
+    reportUrls,
+    reportStatusCounts,
+    ec8aIds,
+    ec8aUrls,
+    incidentIds: Array.from(incidentIdSet),
+    cardIds,
+    cardTokens: Array.from(cardTokenSet),
+    cardPhotoUrls,
+    assignmentCount: assignmentRows.length,
+    notificationIds: notifRows.map((n) => String(n.id)).filter(Boolean),
+    verificationRecordIds: verificationRows.map((v) => String(v.id)).filter(Boolean),
+    voteScoreCount,
+    ownedMediaAssets,
+    agentPassportPhotoUrl,
+  };
+}
+
 export async function deleteAgentCascadeFromSupabase(params: {
   agentId: string;
   ownerUid?: string | null;
   deleteAuthUser?: boolean;
+  tokens?: string[];
   cardTokens: string[];
   reportIds: string[];
   ec8aIds: string[];
   incidentIds: string[];
   notificationIds: string[];
+  verificationRecordIds?: string[];
 }): Promise<void> {
   if (!isSupabaseDbReady()) return;
-  const { agentId, ownerUid, deleteAuthUser, cardTokens, reportIds, ec8aIds, incidentIds, notificationIds } = params;
+  const {
+    agentId,
+    ownerUid,
+    deleteAuthUser,
+    tokens = [],
+    cardTokens,
+    reportIds,
+    ec8aIds,
+    incidentIds,
+    notificationIds,
+    verificationRecordIds = [],
+  } = params;
+
+  const cleanTokens = Array.from(new Set(tokens.map((t) => String(t || '').trim()).filter(Boolean)));
+  const cleanCardTokens = Array.from(
+    new Set([...cardTokens, ...cleanTokens].map((t) => String(t || '').trim()).filter(Boolean))
+  );
 
   // 1. Leaf vote tallies and EC8A document evidence
   if (reportIds.length > 0) {
     await supabaseDeleteIn('candidate_vote_scores', 'report_id', reportIds);
+    await supabaseDeleteIn('ec8a_documents', 'report_id', reportIds);
   }
   if (ec8aIds.length > 0) {
     await supabaseDeleteIn('ec8a_documents', 'id', ec8aIds);
   }
   await supabaseDeleteEq('ec8a_documents', 'agent_id', agentId);
 
-  // 2. Agent-submitted incidents
+  // 2. Agent-submitted incidents (by explicit ID, agent_id FK, and legacy link_id token)
   if (incidentIds.length > 0) {
     await supabaseDeleteIn('election_incidents', 'id', incidentIds);
   }
   await supabaseDeleteEq('election_incidents', 'agent_id', agentId);
+  if (cleanTokens.length > 0) {
+    await supabaseDeleteIn('election_incidents', 'link_id', cleanTokens);
+  }
 
-  // 3. Agent ID card verification snapshot & ID cards
-  if (cardTokens.length > 0) {
-    await supabaseDeleteIn('agent_card_verifications', 'token', cardTokens);
+  // 3. Agent ID card verification snapshots & ID cards
+  if (cleanCardTokens.length > 0) {
+    await supabaseDeleteIn('agent_card_verifications', 'token', cleanCardTokens);
   }
   await supabaseDeleteEq('agent_id_cards', 'agent_id', agentId);
 
-  // 4. Agent PU assignments
+  // 4. Agent PU assignments (never touches shared polling_units / wards / lgas)
   await supabaseDeleteEq('agent_assignments', 'agent_id', agentId);
 
-  // 5. Agent election reports (explicit IDs + agent_id foreign key)
+  // 5. Agent election reports (ALL statuses: pending, awaiting review, approved, rejected, draft)
   if (reportIds.length > 0) {
     await supabaseDeleteIn('election_reports', 'id', reportIds);
   }
   await supabaseDeleteEq('election_reports', 'agent_id', agentId);
+  if (cleanTokens.length > 0) {
+    await supabaseDeleteIn('election_reports', 'link_id', cleanTokens);
+  }
 
-  // 6. Agent-targeted notifications
+  // 6. Agent-targeted notifications (strictly scoped to recipient_role='AGENT')
   if (notificationIds.length > 0) {
     await supabaseDeleteIn('notifications', 'id', notificationIds);
   }
-  await supabaseDeleteEq('notifications', 'recipient_id', agentId);
+  const notifTargets = Array.from(new Set([agentId, ...cleanTokens]));
+  if (notifTargets.length > 0) {
+    const res = await supabaseRestRequest(
+      `/rest/v1/notifications?recipient_role=eq.AGENT&recipient_id=in.(${encodeURIComponent(
+        buildPostgrestInClause(notifTargets)
+      )})`,
+      {
+        method: 'DELETE',
+        useServiceRole: true,
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new SupabaseOperationError({
+        table: 'notifications',
+        operation: 'DELETE',
+        status: res.status,
+        code: null,
+        pgMessage: errText || `Failed to delete agent notifications (HTTP ${res.status}).`,
+        rawBody: errText,
+      });
+    }
+  }
 
-  // 7. Parent agent row (verification_records safely ON DELETE SET NULL; audit logs preserved)
+  // 7. Verification records belonging strictly to this agent
+  if (verificationRecordIds.length > 0) {
+    await supabaseDeleteIn('verification_records', 'id', verificationRecordIds);
+  }
+  await supabaseDeleteEq('verification_records', 'agent_id', agentId);
+
+  // 8. Parent agent row (audit logs remain strictly append-only for compliance)
   await supabaseDeleteEq('polling_unit_agents', 'id', agentId);
 
-  // 8. Optional linked Supabase Auth user when not shared by an admin or remaining agent
+  // 9. Optional linked Supabase Auth user when not shared by an admin or remaining agent
   if (deleteAuthUser && ownerUid) {
     await supabaseAdminDeleteAuthUser(ownerUid);
   }
+}
+
+export async function verifyAgentDeletionInSupabase(params: {
+  agentId: string;
+  tokens?: string[];
+  cardTokens?: string[];
+  reportIds?: string[];
+  deletedMediaIds?: string[];
+}): Promise<{ verified: boolean; remaining: Record<string, number> }> {
+  if (!isSupabaseDbReady()) {
+    return { verified: true, remaining: {} };
+  }
+  const { agentId, tokens = [], cardTokens = [], reportIds = [], deletedMediaIds = [] } = params;
+  const cleanTokens = Array.from(new Set(tokens.map((t) => String(t || '').trim()).filter(Boolean)));
+  const cleanCardTokens = Array.from(
+    new Set([...cardTokens, ...cleanTokens].map((t) => String(t || '').trim()).filter(Boolean))
+  );
+  const notifTargets = Array.from(new Set([agentId, ...cleanTokens]));
+
+  const [
+    remAgents,
+    remAssignments,
+    remCards,
+    remCardVerif,
+    remReportsByAgent,
+    remReportsByToken,
+    remEc8aByAgent,
+    remEc8aByReport,
+    remScores,
+    remIncByAgent,
+    remIncByToken,
+    remNotifs,
+    remVerif,
+    remMediaByOwner,
+    remMediaById,
+  ] = await Promise.all([
+    supabaseSelectSafe<{ id: string }>('polling_unit_agents', `select=id&id=eq.${encodeURIComponent(agentId)}`),
+    supabaseSelectSafe<{ id: string }>('agent_assignments', `select=id&agent_id=eq.${encodeURIComponent(agentId)}`),
+    supabaseSelectSafe<{ id: string }>('agent_id_cards', `select=id&agent_id=eq.${encodeURIComponent(agentId)}`),
+    cleanCardTokens.length > 0
+      ? supabaseSelectSafe<{ token: string }>(
+          'agent_card_verifications',
+          `select=token&token=in.(${encodeURIComponent(buildPostgrestInClause(cleanCardTokens))})`
+        )
+      : Promise.resolve([]),
+    supabaseSelectSafe<{ id: string }>('election_reports', `select=id&agent_id=eq.${encodeURIComponent(agentId)}`),
+    cleanTokens.length > 0
+      ? supabaseSelectSafe<{ id: string }>(
+          'election_reports',
+          `select=id&link_id=in.(${encodeURIComponent(buildPostgrestInClause(cleanTokens))})`
+        )
+      : Promise.resolve([]),
+    supabaseSelectSafe<{ id: string }>('ec8a_documents', `select=id&agent_id=eq.${encodeURIComponent(agentId)}`),
+    reportIds.length > 0
+      ? supabaseSelectSafe<{ id: string }>(
+          'ec8a_documents',
+          `select=id&report_id=in.(${encodeURIComponent(buildPostgrestInClause(reportIds))})`
+        )
+      : Promise.resolve([]),
+    reportIds.length > 0
+      ? supabaseSelectSafe<{ id: string }>(
+          'candidate_vote_scores',
+          `select=id&report_id=in.(${encodeURIComponent(buildPostgrestInClause(reportIds))})`
+        )
+      : Promise.resolve([]),
+    supabaseSelectSafe<{ id: string }>('election_incidents', `select=id&agent_id=eq.${encodeURIComponent(agentId)}`),
+    cleanTokens.length > 0
+      ? supabaseSelectSafe<{ id: string }>(
+          'election_incidents',
+          `select=id&link_id=in.(${encodeURIComponent(buildPostgrestInClause(cleanTokens))})`
+        )
+      : Promise.resolve([]),
+    supabaseSelectSafe<{ id: string }>(
+      'notifications',
+      `select=id&recipient_role=eq.AGENT&recipient_id=in.(${encodeURIComponent(buildPostgrestInClause(notifTargets))})`
+    ),
+    supabaseSelectSafe<{ id: string }>('verification_records', `select=id&agent_id=eq.${encodeURIComponent(agentId)}`),
+    supabaseSelectSafe<{ id: string }>('media_vault_assets', `select=id&owner_agent_id=eq.${encodeURIComponent(agentId)}`),
+    deletedMediaIds.length > 0
+      ? supabaseSelectSafe<{ id: string }>(
+          'media_vault_assets',
+          `select=id&id=in.(${encodeURIComponent(buildPostgrestInClause(deletedMediaIds))})`
+        )
+      : Promise.resolve([]),
+  ]);
+
+  const remReportIds = new Set([...remReportsByAgent, ...remReportsByToken].map((r) => String(r.id)));
+  const remEc8aIds = new Set([...remEc8aByAgent, ...remEc8aByReport].map((d) => String(d.id)));
+  const remIncIds = new Set([...remIncByAgent, ...remIncByToken].map((i) => String(i.id)));
+  const remMediaIds = new Set([...remMediaByOwner, ...remMediaById].map((m) => String(m.id)));
+
+  const remaining: Record<string, number> = {
+    agents: remAgents.length,
+    assignments: remAssignments.length,
+    idCards: remCards.length,
+    cardVerifications: remCardVerif.length,
+    electionReports: remReportIds.size,
+    candidateVoteScores: remScores.length,
+    ec8aDocuments: remEc8aIds.size,
+    incidents: remIncIds.size,
+    notifications: remNotifs.length,
+    verificationRecords: remVerif.length,
+    mediaAssets: remMediaIds.size,
+  };
+
+  const totalRemaining = Object.values(remaining).reduce((sum, n) => sum + n, 0);
+  return { verified: totalRemaining === 0, remaining };
 }
 
 export async function syncAgentIdCardToSupabase(card: AgentIdCardRecord): Promise<void> {

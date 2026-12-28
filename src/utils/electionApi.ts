@@ -681,8 +681,41 @@ export async function updateAdminAgentApi(
   return parseJsonOrThrow<PollingUnitAgentLink>(res);
 }
 
+export interface AgentDeletePreviewResponse {
+  agentId: string;
+  fullName: string;
+  pollingUnitCode: string;
+  counts: {
+    assignments: number;
+    idCards: number;
+    electionReports: number;
+    reportStatusBreakdown: {
+      pending: number;
+      approved: number;
+      rejected: number;
+      draft: number;
+    };
+    candidateVoteScores: number;
+    ec8aDocuments: number;
+    incidents: number;
+    notifications: number;
+    verificationRecords: number;
+    mediaAssets: number;
+  };
+}
+
+export async function fetchAdminAgentDeletePreviewApi(
+  agentId: string
+): Promise<AgentDeletePreviewResponse> {
+  const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}/delete-preview`, {
+    method: 'GET',
+  });
+  return parseJsonOrThrow<AgentDeletePreviewResponse>(res);
+}
+
 export interface DeleteAdminAgentResponse {
   success: boolean;
+  verified?: boolean;
   deletedAgentId?: string;
   deletedCounts?: {
     assignments: number;
@@ -692,8 +725,12 @@ export interface DeleteAdminAgentResponse {
     ec8aDocuments: number;
     incidents: number;
     notifications: number;
+    verificationRecords?: number;
     mediaAssets: number;
+    storageFiles?: number;
   };
+  remainingCounts?: Record<string, number>;
+  storageWarnings?: string[];
 }
 
 export async function deleteAdminAgentApi(agentId: string): Promise<DeleteAdminAgentResponse> {
