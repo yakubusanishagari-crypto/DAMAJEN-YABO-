@@ -18,6 +18,7 @@ import {
   MonitorSmartphone,
   RefreshCw,
   Send,
+  Server,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -36,6 +37,7 @@ import {
   SecurityOverviewPayload,
   TotpSetupResponse,
   TotpStatusResponse,
+  VerifySmtpResult,
   addSecurityBlockedIp,
   confirmTotpSetup,
   disableTotp,
@@ -47,7 +49,8 @@ import {
   saveNotificationConfig,
   sendTestNotification,
   startTotpSetup,
-  toggleSecurityLockdown
+  toggleSecurityLockdown,
+  verifySmtpConnectionApi
 } from '../utils/apiSync';
 
 interface Props {
@@ -113,6 +116,8 @@ export const CybersecurityTab: React.FC<Props> = ({
   const [notifTestEmail, setNotifTestEmail] = useState('');
   const [notifSaving, setNotifSaving] = useState(false);
   const [notifTesting, setNotifTesting] = useState(false);
+  const [notifVerifying, setNotifVerifying] = useState(false);
+  const [smtpVerifyResult, setSmtpVerifyResult] = useState<VerifySmtpResult | null>(null);
   const [notifFeedback, setNotifFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const loadOverview = useCallback(async (isManual = false) => {
@@ -217,6 +222,29 @@ export const CybersecurityTab: React.FC<Props> = ({
       setNotifFeedback({ type: 'err', text: err?.message || 'Unable to save email notification settings.' });
     } finally {
       setNotifSaving(false);
+    }
+  };
+
+  const handleVerifySmtp = async () => {
+    setNotifVerifying(true);
+    setSmtpVerifyResult(null);
+    setNotifFeedback(null);
+    try {
+      const res = await verifySmtpConnectionApi();
+      setSmtpVerifyResult(res);
+      if (res.ok) {
+        setNotifFeedback({ type: 'ok', text: res.message });
+      } else {
+        setNotifFeedback({ type: 'err', text: res.message });
+      }
+      const refreshed = await fetchNotificationConfig().catch(() => null);
+      if (refreshed) {
+        setNotifConfig(refreshed);
+      }
+    } catch (err: any) {
+      setNotifFeedback({ type: 'err', text: err?.message || 'Failed to verify SMTP server connection.' });
+    } finally {
+      setNotifVerifying(false);
     }
   };
 
@@ -1150,10 +1178,94 @@ export const CybersecurityTab: React.FC<Props> = ({
               }`}
             >
               {notifConfig?.emailConfigured
-                ? `Provider: ${notifConfig.emailProvider.toUpperCase()}`
+                ? `Provider: ${notifConfig.emailProvider.toUpperCase()} (Active)`
                 : 'Provider Not Configured'}
             </span>
           </div>
+
+          {/* Safe Production Diagnostics Card */}
+          {notifConfig?.diagnostics && (
+            <div className="p-4 rounded-xl border border-stone-200 bg-stone-50/80 text-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-2.5">
+                <div className="flex items-center gap-2 font-bold text-[#103C2E]">
+                  <Server className="w-4 h-4 text-[#103C2E]" />
+                  <span>Production Mail Server Diagnostics</span>
+                </div>
+                <div className="flex items-center gap-2 text-[11px] font-mono">
+                  <span className="text-stone-500">Environment:</span>
+                  <span className="px-2 py-0.5 rounded bg-white border border-stone-200 font-bold text-stone-800">
+                    {notifConfig.diagnostics.runtimeEnvironment.isVercel
+                      ? `Vercel (${notifConfig.diagnostics.runtimeEnvironment.vercelEnv})`
+                      : 'Server Runtime'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-[11px]">
+                <div className="p-2.5 rounded-lg bg-white border border-stone-200 space-y-1">
+                  <div className="text-stone-500 font-semibold uppercase text-[10px]">Mail Host (SMTP_HOST)</div>
+                  <div className="font-mono font-bold text-stone-900 flex items-center gap-1.5">
+                    {notifConfig.diagnostics.smtp.hostValid ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                    )}
+                    <span className="truncate">{notifConfig.diagnostics.smtp.hostResolved || 'Not Configured'}</span>
+                  </div>
+                  {notifConfig.diagnostics.smtp.hostRawSample && (
+                    <div className="text-[10px] text-stone-500 truncate" title={notifConfig.diagnostics.smtp.hostRawSample}>
+                      Normalized from: {notifConfig.diagnostics.smtp.hostRawSample}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-white border border-stone-200 space-y-1">
+                  <div className="text-stone-500 font-semibold uppercase text-[10px]">Port &amp; Security</div>
+                  <div className="font-mono font-bold text-stone-900 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Port {notifConfig.diagnostics.smtp.port} &bull; {notifConfig.diagnostics.smtp.tlsNegotiation}</span>
+                  </div>
+                  <div className="text-[10px] text-stone-500">
+                    {notifConfig.diagnostics.smtp.port === 587 ? 'STARTTLS enforced on port 587' : 'Standard TLS'}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-white border border-stone-200 space-y-1">
+                  <div className="text-stone-500 font-semibold uppercase text-[10px]">SMTP User &amp; Password</div>
+                  <div className="font-mono font-bold text-stone-900 flex items-center gap-1.5">
+                    {notifConfig.diagnostics.smtp.userConfigured && notifConfig.diagnostics.smtp.passConfigured ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    )}
+                    <span>
+                      {notifConfig.diagnostics.smtp.userConfigured
+                        ? `@${notifConfig.diagnostics.smtp.userDomain}`
+                        : 'User Missing'}
+                      {' / '}
+                      {notifConfig.diagnostics.smtp.passConfigured
+                        ? `${notifConfig.diagnostics.smtp.passLength} chars`
+                        : 'Pass Missing'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-stone-500">
+                    {notifConfig.diagnostics.smtp.isAppPasswordFormat
+                      ? 'Format matches Google 16-char App Password'
+                      : notifConfig.diagnostics.smtp.passConfigured
+                      ? 'Credentials detected'
+                      : 'No password detected'}
+                  </div>
+                </div>
+              </div>
+
+              {notifConfig.diagnostics.smtp.fromFormatted && (
+                <div className="text-[11px] text-stone-600 flex items-center gap-1.5 pt-1 border-t border-stone-200/60">
+                  <span className="font-semibold text-stone-500">Sender Header (FROM):</span>
+                  <span className="font-mono font-bold text-stone-800">{notifConfig.diagnostics.smtp.fromFormatted}</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {notifConfig && !notifConfig.emailConfigured && notifConfig.missingEnvVars.length > 0 && (
             <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-1">
@@ -1163,6 +1275,35 @@ export const CybersecurityTab: React.FC<Props> = ({
                 <span className="font-mono font-semibold">{notifConfig.missingEnvVars.join(', ')}</span>.
                 No email credentials are ever stored in or exposed to the browser.
               </p>
+            </div>
+          )}
+
+          {smtpVerifyResult && (
+            <div
+              className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                smtpVerifyResult.ok
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                  : 'bg-rose-50 border-rose-300 text-rose-950'
+              }`}
+            >
+              <div className="flex items-center gap-2 font-bold">
+                {smtpVerifyResult.ok ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                )}
+                <span>
+                  {smtpVerifyResult.ok
+                    ? `Live SMTP Verification Successful (${smtpVerifyResult.host}:${smtpVerifyResult.port})`
+                    : `SMTP Verification Failed (${smtpVerifyResult.host}:${smtpVerifyResult.port})`}
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed font-mono">{smtpVerifyResult.message}</p>
+              {smtpVerifyResult.code && (
+                <div className="text-[10px] text-stone-600 font-mono">
+                  Response Code: {smtpVerifyResult.code}
+                </div>
+              )}
             </div>
           )}
 
@@ -1240,6 +1381,16 @@ export const CybersecurityTab: React.FC<Props> = ({
               >
                 {notifSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{notifSaving ? 'Saving...' : 'Save Email Settings'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={notifVerifying}
+                onClick={() => void handleVerifySmtp()}
+                className="bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white px-3.5 py-2.5 rounded-xl font-bold text-xs cursor-pointer transition inline-flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap"
+              >
+                {notifVerifying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5 text-white" />}
+                <span>{notifVerifying ? 'Verifying STARTTLS...' : 'Verify SMTP (Port 587)'}</span>
               </button>
 
               <div className="flex flex-1 flex-col xs:flex-row gap-2 min-w-0">

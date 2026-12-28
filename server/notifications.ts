@@ -178,36 +178,317 @@ export function parseEmailList(raw: unknown): { valid: string[]; invalid: string
 }
 
 const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
 
-function isValidSmtpHost(host: string): boolean {
-  const cleaned = host.trim();
-  if (!cleaned || cleaned.includes('@') || /\s/.test(cleaned) || cleaned.includes('/') || cleaned.includes(':')) {
-    return false;
+/**
+ * Strips zero-width characters, unprintable Unicode artifacts,
+ * normalizes non-breaking spaces, and removes surrounding quotes or brackets.
+ */
+export function cleanEnvString(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  let str = String(raw);
+  // Remove zero-width spaces, BOM, control characters
+  str = str.replace(/[\u200B-\u200D\uFEFF\u0000-\u0008\u000E-\u001F]/g, '');
+  // Normalize non-breaking spaces and alternate unicode spaces to standard space
+  str = str.replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  // Trim standard whitespace
+  str = str.trim();
+  // Strip surrounding quotes: single, double, backticks, typographic quotes
+  if (
+    (str.startsWith('"') && str.endsWith('"')) ||
+    (str.startsWith("'") && str.endsWith("'")) ||
+    (str.startsWith('`') && str.endsWith('`')) ||
+    (str.startsWith('“') && str.endsWith('”')) ||
+    (str.startsWith('‘') && str.endsWith('’'))
+  ) {
+    str = str.slice(1, -1).trim();
   }
-  return HOSTNAME_RE.test(cleaned);
+  // Strip surrounding angle or square brackets
+  if ((str.startsWith('<') && str.endsWith('>')) || (str.startsWith('[') && str.endsWith(']'))) {
+    str = str.slice(1, -1).trim();
+  }
+  return str;
+}
+
+export function getEnvFirst(...keys: string[]): string {
+  for (const k of keys) {
+    const val = process.env[k];
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return String(val);
+    }
+  }
+  return '';
+}
+
+export interface NormalizedSmtpHostResult {
+  raw: string;
+  cleaned: string;
+  host: string;
+  extractedPort?: number;
+  isValid: boolean;
+  wasInferredFromUser?: boolean;
+}
+
+export function normalizeSmtpHost(rawHost: unknown, userHint?: unknown): NormalizedSmtpHostResult {
+  const cleaned = cleanEnvString(rawHost);
+  const user = cleanEnvString(userHint).toLowerCase();
+  let candidate = cleaned;
+  let extractedPort: number | undefined;
+
+  // 1. If host is empty but user is a Gmail address, intelligently infer smtp.gmail.com
+  if (!candidate && (user.endsWith('@gmail.com') || user.endsWith('@googlemail.com'))) {
+    return {
+      raw: '',
+      cleaned: '',
+      host: 'smtp.gmail.com',
+      isValid: true,
+      wasInferredFromUser: true,
+    };
+  }
+
+  // 2. Strip protocol schemes e.g. smtp://, smtps://, submission://, http://, https://
+  if (/^[a-z0-9+.-]+:\/\//i.test(candidate)) {
+    candidate = candidate.replace(/^[a-z0-9+.-]+:\/\//i, '');
+  }
+
+  // 3. Strip trailing paths, query strings, fragments e.g. smtp.gmail.com/ or ?foo=bar
+  candidate = candidate.split(/[/?#]/)[0].trim();
+
+  // 4. Handle email address in SMTP_HOST:
+  // If candidate contains '@', someone supplied an email address instead of a mail server hostname
+  if (candidate.includes('@')) {
+    const parts = candidate.split('@');
+    const domainPart = (parts[parts.length - 1] || '').trim().toLowerCase();
+    if (domainPart === 'gmail.com' || domainPart === 'googlemail.com') {
+      candidate = 'smtp.gmail.com';
+    } else if (
+      domainPart === 'outlook.com' ||
+      domainPart === 'hotmail.com' ||
+      domainPart === 'live.com' ||
+      domainPart === 'office365.com'
+    ) {
+      candidate = 'smtp-mail.outlook.com';
+    } else if (domainPart === 'yahoo.com' || domainPart === 'ymail.com') {
+      candidate = 'smtp.mail.yahoo.com';
+    } else {
+      // Unrecognized email address: must reject as an email address, not a mail server host
+      return {
+        raw: String(rawHost ?? ''),
+        cleaned,
+        host: candidate,
+        isValid: false,
+      };
+    }
+  }
+
+  // 5. Extract trailing port suffix if present e.g. smtp.gmail.com:587 or [smtp.gmail.com]:587
+  const portMatch = candidate.match(/:(\d+)$/);
+  if (portMatch) {
+    const p = parseInt(portMatch[1], 10);
+    if (p > 0 && p <= 65535) {
+      extractedPort = p;
+    }
+    candidate = candidate.slice(0, portMatch.index).trim();
+  }
+
+  // Strip brackets if IPv6 or bracketed host e.g. [smtp.gmail.com]
+  candidate = candidate.replace(/^\[|\]$/g, '').trim();
+
+  // 6. Handle common domain mappings if an email domain was entered
+  const lower = candidate.toLowerCase();
+  if (lower === 'gmail.com' || lower === 'googlemail.com' || lower === 'google.com') {
+    candidate = 'smtp.gmail.com';
+  } else if (lower === 'outlook.com' || lower === 'hotmail.com' || lower === 'live.com' || lower === 'office365.com') {
+    candidate = 'smtp-mail.outlook.com';
+  } else if (lower === 'yahoo.com' || lower === 'ymail.com') {
+    candidate = 'smtp.mail.yahoo.com';
+  }
+
+  // 7. Validate hostname
+  const isValid = Boolean(
+    candidate &&
+      (HOSTNAME_RE.test(candidate) ||
+        IPV4_RE.test(candidate) ||
+        candidate === 'localhost')
+  );
+
+  return {
+    raw: String(rawHost ?? ''),
+    cleaned,
+    host: candidate,
+    extractedPort,
+    isValid,
+  };
+}
+
+export function normalizeSmtpPass(rawPass: unknown): { pass: string; length: number; isAppPasswordFormat: boolean } {
+  let pass = cleanEnvString(rawPass);
+  // Google App Passwords are 16 alphanumeric characters often presented in groups of 4 e.g. "abcd efgh ijkl mnop"
+  const isGrouped16 = /^[a-zA-Z0-9]{4}[\s-]+[a-zA-Z0-9]{4}[\s-]+[a-zA-Z0-9]{4}[\s-]+[a-zA-Z0-9]{4}$/.test(pass);
+  if (isGrouped16) {
+    pass = pass.replace(/[\s-]+/g, '');
+  }
+  return {
+    pass,
+    length: pass.length,
+    isAppPasswordFormat: pass.length === 16,
+  };
+}
+
+export interface SafeSmtpDiagnostics {
+  hostConfigured: boolean;
+  hostRawSample: string;
+  hostResolved: string;
+  hostValid: boolean;
+  port: number;
+  secure: boolean;
+  requireTls: boolean;
+  tlsNegotiation: string;
+  userConfigured: boolean;
+  userDomain: string;
+  passConfigured: boolean;
+  passLength: number;
+  isAppPasswordFormat: boolean;
+  fromConfigured: boolean;
+  fromFormatted: string;
+}
+
+export interface ResolvedSmtpConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  requireTls: boolean;
+  user: string;
+  pass: string;
+  from: string;
+  isConfigured: boolean;
+  hostValid: boolean;
+  tlsMode: 'STARTTLS (port 587)' | 'SMTPS (port 465)' | 'Plain (unencrypted)';
+  missing: string[];
+  diagnostics: SafeSmtpDiagnostics;
+}
+
+export function resolveSmtpConfig(): ResolvedSmtpConfig {
+  const rawHost = getEnvFirst('SMTP_HOST', 'SMTP_SERVER', 'MAIL_HOST', 'EMAIL_HOST', 'VITE_SMTP_HOST', 'GMAIL_SMTP_HOST');
+  const rawUser = getEnvFirst('SMTP_USER', 'SMTP_USERNAME', 'EMAIL_USER', 'MAIL_USER', 'VITE_SMTP_USER');
+  const rawPass = getEnvFirst('SMTP_PASS', 'SMTP_PASSWORD', 'EMAIL_PASS', 'EMAIL_PASSWORD', 'MAIL_PASS', 'GMAIL_APP_PASSWORD');
+  const rawPort = getEnvFirst('SMTP_PORT', 'MAIL_PORT', 'EMAIL_PORT');
+  const rawSecure = getEnvFirst('SMTP_SECURE', 'MAIL_SECURE');
+  const rawFrom = getEnvFirst('EMAIL_FROM', 'MAIL_FROM', 'SMTP_FROM', 'VITE_EMAIL_FROM');
+
+  const hostRes = normalizeSmtpHost(rawHost, rawUser);
+
+  let port = 587;
+  if (rawPort) {
+    const p = parseInt(cleanEnvString(rawPort), 10);
+    if (p > 0 && p <= 65535) port = p;
+  } else if (hostRes.extractedPort) {
+    port = hostRes.extractedPort;
+  }
+
+  const secureRaw = cleanEnvString(rawSecure).toLowerCase();
+  const secure = secureRaw === 'true' || secureRaw === '1' || port === 465;
+  const requireTls = !secure && port === 587;
+
+  const tlsMode: 'STARTTLS (port 587)' | 'SMTPS (port 465)' | 'Plain (unencrypted)' =
+    secure ? 'SMTPS (port 465)' : requireTls ? 'STARTTLS (port 587)' : 'Plain (unencrypted)';
+
+  const user = cleanEnvString(rawUser);
+  const passRes = normalizeSmtpPass(rawPass);
+
+  let from = cleanEnvString(rawFrom);
+  if (!from && user && validateEmailAddress(user).ok) {
+    from = `Danmaje Yabo Portal <${user}>`;
+  }
+
+  const missing: string[] = [];
+  if (!hostRes.cleaned && !hostRes.wasInferredFromUser) {
+    missing.push('SMTP_HOST');
+  } else if (!hostRes.isValid) {
+    missing.push('SMTP_HOST (must be a mail server hostname like smtp.gmail.com, not an email address)');
+  }
+  if (!user) {
+    missing.push('SMTP_USER');
+  }
+  if (!passRes.pass) {
+    missing.push('SMTP_PASS');
+  }
+  if (!from) {
+    missing.push('EMAIL_FROM');
+  }
+
+  let userDomain = '';
+  if (user) {
+    if (user.includes('@')) {
+      userDomain = user.split('@').pop() || '';
+    } else {
+      userDomain = 'configured (no @)';
+    }
+  }
+
+  let maskedFrom = '';
+  if (from) {
+    const match = from.match(/^(.*?)(<[^>]+>)?$/);
+    const prefix = match?.[1]?.trim() || '';
+    const emailMatch = (match?.[2] || from).replace(/[<>]/g, '').trim();
+    if (emailMatch.includes('@')) {
+      const parts = emailMatch.split('@');
+      maskedFrom = prefix ? `${prefix} <***@${parts[parts.length - 1]}>` : `***@${parts[parts.length - 1]}`;
+    } else {
+      maskedFrom = 'configured';
+    }
+  }
+
+  const isConfigured = missing.length === 0;
+
+  return {
+    host: hostRes.host,
+    port,
+    secure,
+    requireTls,
+    user,
+    pass: passRes.pass,
+    from,
+    isConfigured,
+    hostValid: hostRes.isValid,
+    tlsMode,
+    missing,
+    diagnostics: {
+      hostConfigured: Boolean(hostRes.cleaned || hostRes.wasInferredFromUser),
+      hostRawSample: hostRes.cleaned ? hostRes.cleaned.slice(0, 48) : hostRes.wasInferredFromUser ? '(inferred from user domain)' : '',
+      hostResolved: hostRes.host,
+      hostValid: hostRes.isValid,
+      port,
+      secure,
+      requireTls,
+      tlsNegotiation: tlsMode,
+      userConfigured: Boolean(user),
+      userDomain,
+      passConfigured: Boolean(passRes.pass),
+      passLength: passRes.length,
+      isAppPasswordFormat: passRes.isAppPasswordFormat,
+      fromConfigured: Boolean(from),
+      fromFormatted: maskedFrom,
+    },
+  };
 }
 
 function getEffectiveEmailFrom(): string {
-  const explicitFrom = (process.env.EMAIL_FROM || '').trim();
+  const cfg = resolveSmtpConfig();
+  if (cfg.from) return cfg.from;
+  const explicitFrom = cleanEnvString(getEnvFirst('EMAIL_FROM', 'MAIL_FROM', 'SMTP_FROM', 'VITE_EMAIL_FROM'));
   if (explicitFrom) return explicitFrom;
-  const smtpUser = (process.env.SMTP_USER || '').trim();
-  if (smtpUser && validateEmailAddress(smtpUser).ok) {
-    return `Danmaje Yabo Portal <${smtpUser}>`;
-  }
   return '';
 }
 
 export function getEffectiveEmailProvider(): 'smtp' | 'resend' | 'test-transport' | null {
   if (testTransportOverride) return 'test-transport';
-  const smtpHost = (process.env.SMTP_HOST || '').trim();
-  const smtpUser = (process.env.SMTP_USER || '').trim();
-  const smtpPass = (process.env.SMTP_PASS || '').trim();
-  const effectiveFrom = getEffectiveEmailFrom();
-  if (smtpHost && isValidSmtpHost(smtpHost) && smtpUser && smtpPass && effectiveFrom) {
+  const smtp = resolveSmtpConfig();
+  if (smtp.isConfigured) {
     return 'smtp';
   }
-  const resendKey = (process.env.RESEND_API_KEY || '').trim();
-  const explicitFrom = (process.env.EMAIL_FROM || '').trim();
+  const resendKey = cleanEnvString(getEnvFirst('RESEND_API_KEY', 'RESEND_KEY'));
+  const explicitFrom = cleanEnvString(getEnvFirst('EMAIL_FROM', 'MAIL_FROM', 'SMTP_FROM', 'VITE_EMAIL_FROM'));
   if (resendKey && explicitFrom) {
     return 'resend';
   }
@@ -216,35 +497,19 @@ export function getEffectiveEmailProvider(): 'smtp' | 'resend' | 'test-transport
 
 export function getMissingEmailConfigVars(): string[] {
   if (getEffectiveEmailProvider()) return [];
-  const missing: string[] = [];
-  const smtpHost = (process.env.SMTP_HOST || '').trim();
-  const smtpUser = (process.env.SMTP_USER || '').trim();
-  const smtpPass = (process.env.SMTP_PASS || '').trim();
-  const resendKey = (process.env.RESEND_API_KEY || '').trim();
-  const explicitFrom = (process.env.EMAIL_FROM || '').trim();
+  const smtp = resolveSmtpConfig();
+  const resendKey = cleanEnvString(getEnvFirst('RESEND_API_KEY', 'RESEND_KEY'));
+  const explicitFrom = cleanEnvString(getEnvFirst('EMAIL_FROM', 'MAIL_FROM', 'SMTP_FROM', 'VITE_EMAIL_FROM'));
 
-  if (smtpHost) {
-    if (!isValidSmtpHost(smtpHost)) {
-      missing.push('SMTP_HOST (must be a mail server hostname like smtp.gmail.com, not an email address)');
-    }
-    if (!smtpUser) {
-      missing.push('SMTP_USER');
-    }
-    if (!smtpPass) {
-      missing.push('SMTP_PASS');
-    }
-    if (!explicitFrom && !(smtpUser && validateEmailAddress(smtpUser).ok)) {
-      missing.push('EMAIL_FROM');
-    }
-  } else if (resendKey) {
-    if (!explicitFrom) {
-      missing.push('EMAIL_FROM');
-    }
-  } else {
-    missing.push('SMTP_HOST (or RESEND_API_KEY)');
-    if (!explicitFrom) {
-      missing.push('EMAIL_FROM');
-    }
+  if (smtp.diagnostics.hostConfigured || smtp.user || smtp.pass) {
+    return smtp.missing;
+  }
+  if (resendKey) {
+    return explicitFrom ? [] : ['EMAIL_FROM'];
+  }
+  const missing: string[] = ['SMTP_HOST (or RESEND_API_KEY)'];
+  if (!explicitFrom) {
+    missing.push('EMAIL_FROM');
   }
   return missing;
 }
@@ -328,16 +593,59 @@ async function appendDeliveryLog(entry: EmailDeliveryLogEntry): Promise<void> {
   }
 }
 
+export interface SafeEmailDiagnostics {
+  runtimeEnvironment: {
+    isVercel: boolean;
+    vercelEnv: string;
+    nodeEnv: string;
+    serverTimestamp: string;
+  };
+  detectedProvider: 'smtp' | 'resend' | 'test-transport' | 'none';
+  smtp: ResolvedSmtpConfig['diagnostics'];
+  resend: {
+    apiKeyConfigured: boolean;
+    apiKeyPrefix: string;
+  };
+  missingRequiredVars: string[];
+}
+
+export function getSafeEmailDiagnostics(): SafeEmailDiagnostics {
+  const smtp = resolveSmtpConfig();
+  const provider = getEffectiveEmailProvider();
+  const missing = getMissingEmailConfigVars();
+  const resendKey = cleanEnvString(getEnvFirst('RESEND_API_KEY', 'RESEND_KEY'));
+
+  const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  const vercelEnv = process.env.VERCEL_ENV || (isVercel ? 'detected' : 'none');
+  const nodeEnv = process.env.NODE_ENV || 'development';
+
+  return {
+    runtimeEnvironment: {
+      isVercel,
+      vercelEnv,
+      nodeEnv,
+      serverTimestamp: new Date().toISOString(),
+    },
+    detectedProvider: provider || 'none',
+    smtp: smtp.diagnostics,
+    resend: {
+      apiKeyConfigured: Boolean(resendKey),
+      apiKeyPrefix: resendKey ? `${resendKey.slice(0, 3)}***` : '',
+    },
+    missingRequiredVars: missing,
+  };
+}
+
 export function getPublicEmailNotificationConfig() {
   const stored = loadSettingsLocal();
   const provider = getEffectiveEmailProvider();
   const missingEnvVars = getMissingEmailConfigVars();
   const envAdmins = getEnvAdminEmails();
-  const configuredFrom = (process.env.EMAIL_FROM || '').trim();
+  const diagnostics = getSafeEmailDiagnostics();
   return {
     emailConfigured: Boolean(provider),
     emailProvider: provider || 'none',
-    emailFromConfigured: Boolean(configuredFrom),
+    emailFromConfigured: diagnostics.smtp.fromConfigured,
     missingEnvVars,
     recipientEmails: stored.recipientEmails,
     envRecipientEmails: envAdmins,
@@ -345,6 +653,7 @@ export function getPublicEmailNotificationConfig() {
     updatedAt: stored.updatedAt,
     updatedBy: stored.updatedBy || null,
     recentDeliveries: loadDeliveryLogLocal().slice(0, 30),
+    diagnostics,
   };
 }
 
@@ -579,29 +888,159 @@ export function buildBrandedEmailTemplate(params: {
 }
 
 function getOrCreateSmtpTransporter(): Transporter {
-  const host = (process.env.SMTP_HOST || '').trim();
-  const port = Number(process.env.SMTP_PORT || 587) || 587;
-  const secure =
-    String(process.env.SMTP_SECURE || '').toLowerCase() === 'true' || port === 465;
-  const user = (process.env.SMTP_USER || '').trim();
-  const pass = (process.env.SMTP_PASS || '').trim();
-  const signature = `${host}|${port}|${secure}|${user}`;
+  const cfg = resolveSmtpConfig();
+  const signature = `${cfg.host}|${cfg.port}|${cfg.secure}|${cfg.requireTls}|${cfg.user}|${cfg.pass.length}`;
 
   if (cachedSmtpTransporter && cachedSmtpSignature === signature) {
     return cachedSmtpTransporter;
   }
 
   cachedSmtpTransporter = nodemailer.createTransport({
-    host,
-    port,
-    secure,
-    auth: user || pass ? { user, pass } : undefined,
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    requireTLS: cfg.requireTls,
+    auth: cfg.user || cfg.pass ? { user: cfg.user, pass: cfg.pass } : undefined,
+    tls: {
+      minVersion: 'TLSv1.2',
+      rejectUnauthorized: true,
+    },
     connectionTimeout: OUTBOUND_TIMEOUT_MS,
     greetingTimeout: OUTBOUND_TIMEOUT_MS,
     socketTimeout: OUTBOUND_TIMEOUT_MS,
   });
   cachedSmtpSignature = signature;
   return cachedSmtpTransporter;
+}
+
+export async function verifySmtpConnection(): Promise<{
+  ok: boolean;
+  provider: 'smtp' | 'resend' | 'test-transport' | 'none';
+  host: string;
+  port: number;
+  secure: boolean;
+  tlsMode: string;
+  message: string;
+  code?: string;
+  diagnostics: SafeEmailDiagnostics;
+}> {
+  const diag = getSafeEmailDiagnostics();
+  const provider = getEffectiveEmailProvider();
+
+  if (testTransportOverride) {
+    return {
+      ok: true,
+      provider: 'test-transport',
+      host: 'test-mock',
+      port: 0,
+      secure: false,
+      tlsMode: 'Test In-Memory Transport',
+      message: 'Test transport active for automated testing.',
+      diagnostics: diag,
+    };
+  }
+
+  if (provider === 'resend') {
+    try {
+      const apiKey = cleanEnvString(getEnvFirst('RESEND_API_KEY', 'RESEND_KEY'));
+      const res = await fetch('https://api.resend.com/api-keys', {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS),
+      });
+      if (res.ok || res.status === 200) {
+        return {
+          ok: true,
+          provider: 'resend',
+          host: 'api.resend.com',
+          port: 443,
+          secure: true,
+          tlsMode: 'HTTPS / TLSv1.3',
+          message: 'Resend API key validated successfully.',
+          diagnostics: diag,
+        };
+      }
+      return {
+        ok: false,
+        provider: 'resend',
+        host: 'api.resend.com',
+        port: 443,
+        secure: true,
+        tlsMode: 'HTTPS',
+        message: `Resend API returned HTTP ${res.status}. Verify your RESEND_API_KEY.`,
+        diagnostics: diag,
+      };
+    } catch (err: unknown) {
+      const errMessage = err instanceof Error ? err.message : 'Network error';
+      return {
+        ok: false,
+        provider: 'resend',
+        host: 'api.resend.com',
+        port: 443,
+        secure: true,
+        tlsMode: 'HTTPS',
+        message: `Failed to connect to Resend API: ${errMessage}`,
+        diagnostics: diag,
+      };
+    }
+  }
+
+  const smtpCfg = resolveSmtpConfig();
+  if (!smtpCfg.isConfigured) {
+    return {
+      ok: false,
+      provider: 'none',
+      host: smtpCfg.host || 'unconfigured',
+      port: smtpCfg.port,
+      secure: smtpCfg.secure,
+      tlsMode: smtpCfg.tlsMode,
+      message: `Email provider is not configured. Missing environment variable(s): ${smtpCfg.missing.join(', ')}.`,
+      diagnostics: diag,
+    };
+  }
+
+  try {
+    const transporter = getOrCreateSmtpTransporter();
+    await transporter.verify();
+    return {
+      ok: true,
+      provider: 'smtp',
+      host: smtpCfg.host,
+      port: smtpCfg.port,
+      secure: smtpCfg.secure,
+      tlsMode: smtpCfg.tlsMode,
+      message: `SMTP connection and authentication verified successfully on ${smtpCfg.host}:${smtpCfg.port} via ${smtpCfg.tlsMode}.`,
+      diagnostics: diag,
+    };
+  } catch (err: unknown) {
+    const errorObj = err && typeof err === 'object' ? (err as Record<string, unknown>) : {};
+    const code = typeof errorObj.code === 'string'
+      ? errorObj.code
+      : typeof errorObj.responseCode === 'number'
+      ? String(errorObj.responseCode)
+      : undefined;
+    const rawMsg = err instanceof Error ? err.message : 'SMTP verification failed';
+    let userFriendlyMsg = rawMsg;
+
+    if (code === 'EAUTH' || /535|bad credentials|username and password not accepted/i.test(rawMsg)) {
+      userFriendlyMsg = `Authentication rejected by ${smtpCfg.host} (535 Bad Credentials). For Gmail, ensure you are using a 16-character Google App Password (not your personal Google account password) and that 2-Step Verification is enabled.`;
+    } else if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT' || /timeout/i.test(rawMsg)) {
+      userFriendlyMsg = `Connection to ${smtpCfg.host}:${smtpCfg.port} timed out after ${OUTBOUND_TIMEOUT_MS}ms. Check network connectivity or firewall rules.`;
+    } else if (code === 'ENOTFOUND' || /getaddrinfo/i.test(rawMsg)) {
+      userFriendlyMsg = `Mail server hostname "${smtpCfg.host}" could not be resolved via DNS (ENOTFOUND).`;
+    }
+
+    return {
+      ok: false,
+      provider: 'smtp',
+      host: smtpCfg.host,
+      port: smtpCfg.port,
+      secure: smtpCfg.secure,
+      tlsMode: smtpCfg.tlsMode,
+      code,
+      message: userFriendlyMsg,
+      diagnostics: diag,
+    };
+  }
 }
 
 async function deliverEmailPayload(payload: EmailTransportPayload): Promise<{
@@ -616,7 +1055,7 @@ async function deliverEmailPayload(payload: EmailTransportPayload): Promise<{
 
   const provider = getEffectiveEmailProvider();
   if (provider === 'resend') {
-    const apiKey = (process.env.RESEND_API_KEY || '').trim();
+    const apiKey = cleanEnvString(getEnvFirst('RESEND_API_KEY', 'RESEND_KEY'));
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -646,9 +1085,10 @@ async function deliverEmailPayload(payload: EmailTransportPayload): Promise<{
     return { ok: true, provider: 'resend', httpStatus: res.status };
   }
 
+  const cfg = resolveSmtpConfig();
   const transporter = getOrCreateSmtpTransporter();
   await transporter.sendMail({
-    from: payload.from,
+    from: payload.from || cfg.from,
     to: payload.to.join(', '),
     subject: payload.subject,
     html: payload.html,

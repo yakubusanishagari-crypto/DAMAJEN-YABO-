@@ -1766,6 +1766,38 @@ export interface EmailDeliveryLogEntry {
   createdAt: string;
 }
 
+export interface SafeEmailDiagnostics {
+  runtimeEnvironment: {
+    isVercel: boolean;
+    vercelEnv: string;
+    nodeEnv: string;
+    serverTimestamp: string;
+  };
+  detectedProvider: 'smtp' | 'resend' | 'test-transport' | 'none';
+  smtp: {
+    hostConfigured: boolean;
+    hostRawSample: string;
+    hostResolved: string;
+    hostValid: boolean;
+    port: number;
+    secure: boolean;
+    requireTls: boolean;
+    tlsNegotiation: string;
+    userConfigured: boolean;
+    userDomain: string;
+    passConfigured: boolean;
+    passLength: number;
+    isAppPasswordFormat: boolean;
+    fromConfigured: boolean;
+    fromFormatted: string;
+  };
+  resend: {
+    apiKeyConfigured: boolean;
+    apiKeyPrefix: string;
+  };
+  missingRequiredVars: string[];
+}
+
 export interface EmailNotificationConfigResponse {
   emailConfigured: boolean;
   emailProvider: 'smtp' | 'resend' | 'test-transport' | 'none';
@@ -1777,6 +1809,7 @@ export interface EmailNotificationConfigResponse {
   updatedAt: string;
   updatedBy: string | null;
   recentDeliveries: EmailDeliveryLogEntry[];
+  diagnostics?: SafeEmailDiagnostics;
 }
 
 export async function fetchNotificationConfig(): Promise<EmailNotificationConfigResponse> {
@@ -1807,4 +1840,24 @@ export async function sendTestNotification(email?: string): Promise<{
     results: EmailDeliveryLogEntry[];
     config: EmailNotificationConfigResponse;
   }>(res, 'Failed to send test email notification');
+}
+
+export interface VerifySmtpResult {
+  ok: boolean;
+  provider: 'smtp' | 'resend' | 'test-transport' | 'none';
+  host: string;
+  port: number;
+  secure: boolean;
+  tlsMode: string;
+  message: string;
+  code?: string;
+  diagnostics: SafeEmailDiagnostics;
+}
+
+export async function verifySmtpConnectionApi(): Promise<VerifySmtpResult> {
+  const res = await adminFetch('/api/admin/notifications/verify-smtp', {
+    method: 'POST',
+    body: JSON.stringify({})
+  });
+  return parseJsonOrThrow<VerifySmtpResult>(res, 'Failed to verify SMTP connection');
 }

@@ -6,8 +6,10 @@ import {
   dispatchEmailNotification,
   escapeHtml,
   getMissingEmailConfigVars,
+  getPublicEmailNotificationConfig,
   parseEmailList,
   resetNotificationStateForTesting,
+  resolveSmtpConfig,
   setEmailTransportForTesting,
   updateEmailNotificationConfig,
   type EmailTransportPayload,
@@ -179,6 +181,67 @@ describe('Email-Only Notification System', () => {
     process.env.SMTP_HOST = 'smtp.gmail.com';
     process.env.SMTP_USER = 'portal@example.org';
     assert.deepEqual(getMissingEmailConfigVars(), []);
+  });
+
+  it('sanitizes quotes, schemes, port suffixes, and zero-width spaces in SMTP_HOST', () => {
+    // Quoted host
+    process.env.SMTP_HOST = '"smtp.gmail.com"';
+    process.env.SMTP_USER = 'user@gmail.com';
+    process.env.SMTP_PASS = 'abcd efgh ijkl mnop';
+    assert.deepEqual(getMissingEmailConfigVars(), []);
+
+    // Host with protocol and port
+    process.env.SMTP_HOST = 'smtp://smtp.gmail.com:587/';
+    assert.deepEqual(getMissingEmailConfigVars(), []);
+
+    // Host with unicode zero-width spaces
+    process.env.SMTP_HOST = '\u200Bsmtp.gmail.com\uFEFF';
+    assert.deepEqual(getMissingEmailConfigVars(), []);
+
+    // Email domain entered as host
+    process.env.SMTP_HOST = 'gmail.com';
+    assert.deepEqual(getMissingEmailConfigVars(), []);
+
+    // Auto-inference from Gmail user when host is unset
+    delete process.env.SMTP_HOST;
+    process.env.SMTP_USER = 'candidate@gmail.com';
+    process.env.SMTP_PASS = '1234567890123456';
+    assert.deepEqual(getMissingEmailConfigVars(), []);
+  });
+
+  it('normalizes 16-character Google App Passwords by removing grouping spaces', () => {
+    process.env.SMTP_HOST = 'smtp.gmail.com';
+    process.env.SMTP_USER = 'portal@gmail.com';
+    process.env.SMTP_PASS = 'abcd efgh ijkl mnop';
+    const cfg = resolveSmtpConfig();
+    assert.equal(cfg.pass, 'abcdefghijklmnop');
+    assert.equal(cfg.diagnostics.passLength, 16);
+    assert.equal(cfg.diagnostics.isAppPasswordFormat, true);
+  });
+
+  it('supports SMTP environment variable aliases and never exposes raw secrets in diagnostics', () => {
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_USER;
+    delete process.env.SMTP_PASS;
+
+    process.env.SMTP_SERVER = 'smtp.gmail.com';
+    process.env.SMTP_USERNAME = 'danmaje@gmail.com';
+    process.env.SMTP_PASSWORD = 'supersecretapppassword';
+    process.env.EMAIL_FROM = 'Danmaje Portal <danmaje@gmail.com>';
+
+    const pub = getPublicEmailNotificationConfig();
+    assert.equal(pub.emailConfigured, true);
+    assert.equal(pub.emailProvider, 'smtp');
+    assert.ok(pub.diagnostics);
+    assert.equal(pub.diagnostics.smtp.hostResolved, 'smtp.gmail.com');
+    assert.equal(pub.diagnostics.smtp.userDomain, 'gmail.com');
+    assert.equal(pub.diagnostics.smtp.passConfigured, true);
+    assert.equal(pub.diagnostics.smtp.passLength, 22);
+
+    // Ensure raw password is NEVER leaked in serialized diagnostics
+    const jsonStr = JSON.stringify(pub);
+    assert.ok(!jsonStr.includes('supersecretapppassword'), 'Password must never appear in public config JSON');
+    assert.ok(!jsonStr.includes('danmaje@gmail.com'), 'Raw user email should be masked in sender headers');
   });
 
   it('removes legacy webhook, Termii, and Twilio delivery code from notification modules', () => {

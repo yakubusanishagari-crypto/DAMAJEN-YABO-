@@ -39,6 +39,7 @@ import {
   dispatchEmailNotification,
   getPublicEmailNotificationConfig,
   updateEmailNotificationConfig,
+  verifySmtpConnection,
 } from './notifications.ts';
 import {
   analyticsTrackSchema,
@@ -1329,6 +1330,23 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         results: [result],
         config: getPublicEmailNotificationConfig(),
       });
+    }
+  );
+
+  app.post(
+    '/api/admin/notifications/verify-smtp',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      const result = await verifySmtpConnection();
+      authEngine.logEvent(
+        req.adminUser!.email,
+        req.adminUser!.role,
+        'SMTP Connection Verified',
+        result.ok ? 'SUCCESS' : 'WARNING',
+        authEngine.getClientIp(req),
+        `SMTP verify result: ${result.ok ? 'OK' : 'FAIL'} (${result.message.slice(0, 100)})`
+      );
+      return res.status(result.ok ? 200 : 400).json(result);
     }
   );
 
