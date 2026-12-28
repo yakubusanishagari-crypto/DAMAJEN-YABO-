@@ -1692,6 +1692,7 @@ export interface TotpEncryptionDiagnostics {
   configured: boolean;
   source: string | null;
   format: string | null;
+  fingerprint?: string | null;
   hasDedicatedKey: boolean;
   hasPreviousKey: boolean;
   hasSessionSecret: boolean;
@@ -1713,15 +1714,25 @@ export interface TotpStatusResponse {
     needsReencrypt: boolean;
     decryptionError: string | null;
     recoveryRecommended: boolean;
+    pendingCiphertextVersion?: 'v2' | 'v1' | 'unknown' | null;
+    pendingReadable?: boolean | null;
+    pendingKeySource?: string | null;
+    pendingKeyFingerprint?: string | null;
+    pendingKeyMatchesPrimary?: boolean | null;
+    pendingCreatedAt?: string | null;
+    pendingError?: string | null;
   };
 }
 
 export interface TotpSetupResponse {
   manualKey: string;
   otpauthUri: string;
+  qrCodeDataUrl?: string;
   issuer: string;
   periodSeconds: number;
   keySource?: string;
+  keyFingerprint?: string;
+  replacedPendingSetup?: boolean;
 }
 
 export async function fetchTotpStatus(): Promise<TotpStatusResponse> {
@@ -1734,17 +1745,32 @@ export async function startTotpSetup(): Promise<TotpSetupResponse> {
   return parseJsonOrThrow<TotpSetupResponse>(res, 'Failed to start two-factor authentication setup');
 }
 
+export async function cancelPendingTotpSetup(): Promise<{ ok: boolean; cleared: boolean; preservedActiveTotp: boolean }> {
+  const res = await adminFetch('/api/admin/security/totp/cancel-pending', { method: 'POST' });
+  return parseJsonOrThrow<{ ok: boolean; cleared: boolean; preservedActiveTotp: boolean }>(
+    res,
+    'Failed to cancel pending authenticator setup'
+  );
+}
+
 export async function confirmTotpSetup(
   code: string
-): Promise<{ enabled: boolean; enabledAt?: string; recoveryCodes?: string[] }> {
+): Promise<{ enabled: boolean; enabledAt?: string; keySource?: string; keyFingerprint?: string; recoveryCodes?: string[] }> {
   const res = await adminFetch('/api/admin/security/totp/confirm', {
     method: 'POST',
     body: JSON.stringify({ code })
   });
-  return parseJsonOrThrow<{ enabled: boolean; enabledAt?: string; recoveryCodes?: string[] }>(
-    res,
-    'Failed to confirm authenticator code'
-  );
+  const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+  if (!res.ok) {
+    const err = new Error(data.error || 'Failed to confirm authenticator code') as Error & {
+      code?: string;
+      pendingCleared?: boolean;
+    };
+    err.code = data.code;
+    err.pendingCleared = Boolean(data.pendingCleared);
+    throw err;
+  }
+  return data as { enabled: boolean; enabledAt?: string; keySource?: string; keyFingerprint?: string; recoveryCodes?: string[] };
 }
 
 export async function disableTotp(code: string): Promise<{ enabled: boolean }> {

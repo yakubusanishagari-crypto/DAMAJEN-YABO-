@@ -39,6 +39,7 @@ import {
   TotpStatusResponse,
   VerifySmtpResult,
   addSecurityBlockedIp,
+  cancelPendingTotpSetup,
   confirmTotpSetup,
   disableTotp,
   fetchNotificationConfig,
@@ -162,10 +163,27 @@ export const CybersecurityTab: React.FC<Props> = ({
       setTotpCodeInput('');
       setTotpFeedback({
         type: 'ok',
-        text: 'Add the manual key below to your authenticator app, then enter the 6-digit code to activate 2FA.'
+        text: setup.replacedPendingSetup
+          ? 'Replaced the previous incomplete setup with a fresh QR code and manual key. Scan it in Google Authenticator and enter the 6-digit code to activate 2FA.'
+          : 'Scan the QR code (or add the manual key) in Google Authenticator, then enter the 6-digit code to activate 2FA.'
       });
+      const refreshed = await fetchTotpStatus().catch(() => null);
+      if (refreshed) setTotpStatus(refreshed);
     } catch (err: any) {
       setTotpFeedback({ type: 'err', text: err?.message || 'Unable to initiate two-factor setup.' });
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleCancelTotpSetup = async () => {
+    setTotpBusy(true);
+    try {
+      await cancelPendingTotpSetup().catch(() => undefined);
+      setTotpSetup(null);
+      setTotpCodeInput('');
+      const refreshed = await fetchTotpStatus().catch(() => null);
+      if (refreshed) setTotpStatus(refreshed);
     } finally {
       setTotpBusy(false);
     }
@@ -197,6 +215,12 @@ export const CybersecurityTab: React.FC<Props> = ({
       });
       await loadOverview(false);
     } catch (err: any) {
+      const code = err?.code as string | undefined;
+      if (code === 'PENDING_SETUP_CLEARED' || code === 'NO_PENDING_SETUP') {
+        setTotpSetup(null);
+        setTotpCodeInput('');
+        await loadOverview(false);
+      }
       setTotpFeedback({ type: 'err', text: err?.message || 'Invalid authenticator code.' });
     } finally {
       setTotpBusy(false);
@@ -1089,7 +1113,9 @@ export const CybersecurityTab: React.FC<Props> = ({
           {totpStatus?.diagnostics && (
             <div
               className={`p-3 rounded-xl border text-[11px] space-y-1 ${
-                !totpStatus.diagnostics.encryption.configured || totpStatus.diagnostics.secretReadable === false
+                !totpStatus.diagnostics.encryption.configured ||
+                totpStatus.diagnostics.secretReadable === false ||
+                totpStatus.diagnostics.pendingReadable === false
                   ? 'bg-amber-50 border-amber-300 text-amber-950'
                   : 'bg-stone-50 border-stone-200 text-stone-700'
               }`}
@@ -1105,12 +1131,20 @@ export const CybersecurityTab: React.FC<Props> = ({
               {totpStatus.diagnostics.encryption.configured ? (
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono text-stone-600">
                   <span>format: {totpStatus.diagnostics.encryption.format}</span>
+                  {totpStatus.diagnostics.encryption.fingerprint && (
+                    <span>fp: {totpStatus.diagnostics.encryption.fingerprint}</span>
+                  )}
                   {totpStatus.diagnostics.ciphertextVersion && (
                     <span>record: {totpStatus.diagnostics.ciphertextVersion}</span>
                   )}
                   {totpStatus.diagnostics.secretReadable !== null && (
                     <span className={totpStatus.diagnostics.secretReadable ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold'}>
                       secret: {totpStatus.diagnostics.secretReadable ? 'readable' : 'undecryptable'}
+                    </span>
+                  )}
+                  {totpStatus.pendingSetup && totpStatus.diagnostics.pendingReadable !== null && (
+                    <span className={totpStatus.diagnostics.pendingReadable ? 'text-emerald-700 font-bold' : 'text-amber-800 font-bold'}>
+                      pending: {totpStatus.diagnostics.pendingReadable ? 'ready' : 'unreadable'}
                     </span>
                   )}
                 </div>
@@ -1124,11 +1158,21 @@ export const CybersecurityTab: React.FC<Props> = ({
                   {totpStatus.diagnostics.decryptionError}
                 </p>
               )}
+              {totpStatus.pendingSetup && totpStatus.diagnostics.pendingReadable === false && totpStatus.diagnostics.pendingError && (
+                <p className="text-[11px] leading-relaxed text-amber-950 pt-1">
+                  {totpStatus.diagnostics.pendingError}
+                </p>
+              )}
             </div>
           )}
 
           {!totpStatus?.enabled && !totpSetup && (
             <div className="space-y-3">
+              {totpStatus?.pendingSetup && totpStatus.diagnostics?.pendingReadable === true && (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-900">
+                  A pending authenticator setup is saved on the server. Enter the 6-digit code from your app if you already scanned it, or start fresh setup below to generate a new QR code.
+                </div>
+              )}
               <p className="text-xs text-stone-600 leading-relaxed">
                 Works with Google Authenticator, Microsoft Authenticator, Authy, or 1Password. Codes are validated with replay protection on the server.
               </p>
@@ -1139,13 +1183,67 @@ export const CybersecurityTab: React.FC<Props> = ({
                 className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-2.5 rounded-xl font-bold text-xs cursor-pointer transition inline-flex items-center justify-center gap-2"
               >
                 {totpBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5 text-[#C6A15B]" />}
-                <span>{totpBusy ? 'Preparing Key...' : 'Set Up Authenticator App'}</span>
+                <span>
+                  {totpBusy
+                    ? 'Preparing Key...'
+                    : totpStatus?.pendingSetup
+                      ? 'Restart Setup & Generate Fresh QR Code'
+                      : 'Set Up Authenticator App'}
+                </span>
               </button>
+              {totpStatus?.pendingSetup && totpStatus.diagnostics?.pendingReadable === true && (
+                <form onSubmit={handleConfirmTotpSetup} className="space-y-2.5 pt-2 border-t border-stone-100">
+                  <label htmlFor="totp-resume-code" className="text-[11px] font-bold text-stone-600 block">
+                    Resume Pending Setup — Enter 6-Digit Code
+                  </label>
+                  <input
+                    id="totp-resume-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                    placeholder="000000"
+                    value={totpCodeInput}
+                    onChange={e => setTotpCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl font-mono text-sm text-center tracking-[0.35em] font-bold text-[#103C2E] tabular-nums"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={totpBusy || totpCodeInput.length !== 6}
+                      className="flex-1 bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-2 rounded-xl font-bold text-xs cursor-pointer transition"
+                    >
+                      {totpBusy ? 'Verifying...' : 'Confirm Pending Code'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={totpBusy}
+                      onClick={() => void handleCancelTotpSetup()}
+                      className="px-3 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl font-bold text-xs cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
 
           {totpSetup && (
             <form onSubmit={handleConfirmTotpSetup} className="space-y-3">
+              {totpSetup.qrCodeDataUrl && totpSetup.qrCodeDataUrl.startsWith('data:image/png;base64,') && (
+                <div className="p-3.5 bg-white border border-stone-200 rounded-xl flex flex-col items-center gap-2">
+                  <img
+                    src={totpSetup.qrCodeDataUrl}
+                    alt="Scan this QR code with Google Authenticator"
+                    className="w-44 h-44 rounded-lg border border-stone-100"
+                  />
+                  <span className="text-[11px] text-stone-600 text-center">
+                    Scan with Google Authenticator, Authy, Microsoft Authenticator, or 1Password
+                  </span>
+                </div>
+              )}
+
               <div className="p-3.5 bg-stone-50 border border-stone-200 rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-stone-700">
                   <span>Manual Setup Key</span>
@@ -1212,10 +1310,8 @@ export const CybersecurityTab: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setTotpSetup(null);
-                    setTotpCodeInput('');
-                  }}
+                  disabled={totpBusy}
+                  onClick={() => void handleCancelTotpSetup()}
                   className="px-3.5 py-2.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl font-bold text-xs cursor-pointer"
                 >
                   Cancel

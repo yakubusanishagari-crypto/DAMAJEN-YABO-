@@ -347,6 +347,7 @@ export interface TotpEncryptionDiagnostics {
   configured: boolean;
   source: TotpKeySource | null;
   format: TotpKeyFormat | null;
+  fingerprint: string | null;
   hasDedicatedKey: boolean;
   hasPreviousKey: boolean;
   hasSessionSecret: boolean;
@@ -354,16 +355,32 @@ export interface TotpEncryptionDiagnostics {
 }
 
 export type TotpEncryptResult =
-  | { ok: true; ciphertext: string; keySource: TotpKeySource }
+  | { ok: true; ciphertext: string; keySource: TotpKeySource; keyFingerprint: string }
   | { ok: false; reason: 'MISSING_KEY' | 'INVALID_KEY'; error: string };
 
 export type TotpDecryptResult =
-  | { ok: true; plaintext: string; keySource: TotpKeySource; version: 'v2' | 'v1'; needsReencrypt: boolean }
+  | {
+      ok: true;
+      plaintext: string;
+      keySource: TotpKeySource;
+      keyFingerprint: string;
+      version: 'v2' | 'v1';
+      needsReencrypt: boolean;
+    }
   | {
       ok: false;
       reason: 'MISSING_KEY' | 'INVALID_KEY' | 'CORRUPT_CIPHERTEXT' | 'DECRYPTION_FAILED';
       error: string;
     };
+
+export function computeTotpKeyFingerprint(key: Buffer): string {
+  return crypto
+    .createHash('sha256')
+    .update('danmaje-totp-key-fp-v2:')
+    .update(key)
+    .digest('hex')
+    .slice(0, 12);
+}
 
 function stripWrappingQuotesAndSpace(raw: string | undefined): string {
   const trimmed = (raw || '').trim();
@@ -493,6 +510,7 @@ export function getTotpEncryptionDiagnostics(): TotpEncryptionDiagnostics {
       configured: false,
       source: null,
       format: null,
+      fingerprint: null,
       hasDedicatedKey: Boolean(dedicatedRaw || genericEncRaw),
       hasPreviousKey: Boolean(prevRaw),
       hasSessionSecret: Boolean(sessionRaw),
@@ -504,6 +522,7 @@ export function getTotpEncryptionDiagnostics(): TotpEncryptionDiagnostics {
     configured: true,
     source: primary.source,
     format: primary.format,
+    fingerprint: computeTotpKeyFingerprint(primary.key),
     hasDedicatedKey: Boolean(dedicatedRaw || genericEncRaw),
     hasPreviousKey: Boolean(prevRaw),
     hasSessionSecret: Boolean(sessionRaw),
@@ -538,6 +557,20 @@ function buildTotpDecryptCandidates(
       pushUnique(parsedPrev.key, 'TOTP_ENCRYPTION_KEY_PREVIOUS', false);
     }
     pushUnique(deriveAdminCredCipherKey(prevRaw), 'TOTP_ENCRYPTION_KEY_PREVIOUS', false);
+  }
+
+  // Fallback compatibility if a pending/active secret was encrypted with ENCRYPTION_KEY before TOTP_ENCRYPTION_KEY was added
+  const genericEncRaw = stripWrappingQuotesAndSpace(process.env.ENCRYPTION_KEY);
+  if (genericEncRaw) {
+    const parsedGeneric = parseTotpKeyMaterial(genericEncRaw);
+    if (parsedGeneric.ok) {
+      pushUnique(
+        parsedGeneric.key,
+        'ENCRYPTION_KEY',
+        primary.ok && primary.source === 'ENCRYPTION_KEY' && version === 'v2'
+      );
+    }
+    pushUnique(deriveAdminCredCipherKey(genericEncRaw), 'ENCRYPTION_KEY', false);
   }
 
   // Legacy v1 compatibility keys (read-only migration from earlier deployments)
@@ -590,6 +623,7 @@ export function encryptTotpSecret(plaintext: string): TotpEncryptResult {
     ok: true,
     ciphertext: `gcm:v2:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`,
     keySource: primary.source,
+    keyFingerprint: computeTotpKeyFingerprint(primary.key),
   };
 }
 
@@ -638,6 +672,7 @@ export function decryptTotpSecret(ciphertext: string | undefined | null): TotpDe
           ok: true,
           plaintext,
           keySource: candidate.source,
+          keyFingerprint: computeTotpKeyFingerprint(candidate.key),
           version,
           needsReencrypt: !candidate.isPrimary || version !== 'v2',
         };

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import QRCode from 'qrcode';
 import {
   decryptTotpSecret,
   encryptTotpSecret,
@@ -17,20 +18,23 @@ const TOTP_DIGITS = 6;
 const TOTP_PORTAL_SETTING_KEY = 'admin_totp_state';
 
 /**
- * Portal-wide flag to safely disable Google Authenticator (TOTP) 2FA enforcement
- * while preserving all admin accounts, passwords, roles, permissions, recovery codes,
- * and other security controls.
+ * Portal-wide flag controlling Google Authenticator (TOTP) 2FA enforcement.
+ * Enabled so Chief Administrators can enroll, verify, and enforce 2FA.
  */
-export const TOTP_2FA_DISABLED_GLOBALLY = true;
+export const TOTP_2FA_DISABLED_GLOBALLY = false;
 
 export interface StoredAdminTotpRecord {
   enabled: boolean;
   encryptedSecret?: string | null;
   pendingEncryptedSecret?: string | null;
+  pendingKeySource?: TotpKeySource | null;
+  pendingKeyFingerprint?: string | null;
+  pendingCreatedAt?: string | null;
   enabledAt?: string | null;
   lastVerifiedStep?: number | null;
   resetAt?: string | null;
   keySource?: TotpKeySource | null;
+  keyFingerprint?: string | null;
   updatedAt: string;
 }
 
@@ -83,25 +87,55 @@ async function persistTotpState(state: TotpStateMap): Promise<void> {
   inMemoryTotpState = state;
 }
 
-export async function refreshTotpStateFromSupabase(): Promise<TotpStateMap> {
-  if (!isSupabaseDbReady()) return loadTotpState();
-  try {
-    const { supabaseRestRequest } = await import('./supabaseClient.ts');
-    const res = await supabaseRestRequest(
-      `/rest/v1/portal_settings?key=eq.${encodeURIComponent(TOTP_PORTAL_SETTING_KEY)}&select=payload&limit=1`,
-      { method: 'GET', useServiceRole: true, timeoutMs: 8000 }
-    );
-    if (res.ok) {
-      const rows = (await res.json()) as Array<{ payload?: unknown }>;
-      if (Array.isArray(rows) && rows[0]?.payload && typeof rows[0].payload === 'object') {
-        inMemoryTotpState = rows[0].payload as TotpStateMap;
-        return inMemoryTotpState;
-      }
+function cloneTotpState(source: TotpStateMap): TotpStateMap {
+  const cloned: TotpStateMap = {};
+  for (const [k, v] of Object.entries(source)) {
+    if (v && typeof v === 'object') {
+      cloned[k] = { ...v };
     }
-  } catch {
-    // Keep cached state if Supabase refresh times out
   }
-  return loadTotpState();
+  return cloned;
+}
+
+export async function refreshTotpStateFromSupabase(): Promise<TotpStateMap> {
+  if (!isSupabaseDbReady()) return cloneTotpState(loadTotpState());
+  const maxAttempts = 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const { supabaseRestRequest } = await import('./supabaseClient.ts');
+      const res = await supabaseRestRequest(
+        `/rest/v1/portal_settings?key=eq.${encodeURIComponent(TOTP_PORTAL_SETTING_KEY)}&select=payload&limit=1`,
+        { method: 'GET', useServiceRole: true, timeoutMs: 8000 }
+      );
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{ payload?: unknown }>;
+        if (Array.isArray(rows)) {
+          if (rows.length === 0) {
+            // Authoritative empty state in Supabase: do not return stale ephemeral /tmp pending keys
+            inMemoryTotpState = {};
+            return {};
+          }
+          if (rows[0]?.payload && typeof rows[0].payload === 'object' && !Array.isArray(rows[0].payload)) {
+            inMemoryTotpState = cloneTotpState(rows[0].payload as TotpStateMap);
+            try {
+              storageBackend.writeLocalAtomic(getTotpLocalPath(), JSON.stringify(inMemoryTotpState, null, 2), 0o600);
+            } catch {
+              // Ignore read-only serverless filesystem
+            }
+            return cloneTotpState(inMemoryTotpState);
+          }
+        }
+        return cloneTotpState(loadTotpState());
+      }
+      if (res.status < 500 || attempt === maxAttempts) {
+        break;
+      }
+    } catch {
+      if (attempt === maxAttempts) break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200 * attempt));
+  }
+  return cloneTotpState(loadTotpState());
 }
 
 export function encodeBase32(buffer: Buffer): string {
@@ -218,6 +252,13 @@ export interface TotpStatusWithDiagnostics {
     needsReencrypt: boolean;
     decryptionError: string | null;
     recoveryRecommended: boolean;
+    pendingCiphertextVersion: 'v2' | 'v1' | 'unknown' | null;
+    pendingReadable: boolean | null;
+    pendingKeySource: TotpKeySource | null;
+    pendingKeyFingerprint: string | null;
+    pendingKeyMatchesPrimary: boolean | null;
+    pendingCreatedAt: string | null;
+    pendingError: string | null;
   };
 }
 
@@ -239,6 +280,13 @@ export function getTotpStatusForUser(userId: string): TotpStatusWithDiagnostics 
         needsReencrypt: false,
         decryptionError: null,
         recoveryRecommended: false,
+        pendingCiphertextVersion: null,
+        pendingReadable: null,
+        pendingKeySource: null,
+        pendingKeyFingerprint: null,
+        pendingKeyMatchesPrimary: null,
+        pendingCreatedAt: null,
+        pendingError: null,
       },
     };
   }
@@ -261,9 +309,32 @@ export function getTotpStatusForUser(userId: string): TotpStatusWithDiagnostics 
     }
   }
 
+  const pendingSetup = Boolean(rec?.pendingEncryptedSecret);
+  const pendingCiphertextVersion = detectCiphertextVersion(rec?.pendingEncryptedSecret);
+  let pendingReadable: boolean | null = null;
+  let pendingError: string | null = null;
+  const pendingKeyFingerprint = rec?.pendingKeyFingerprint || null;
+  const pendingKeyMatchesPrimary =
+    pendingSetup && pendingKeyFingerprint && encryption.fingerprint
+      ? pendingKeyFingerprint === encryption.fingerprint
+      : null;
+
+  if (pendingSetup && rec?.pendingEncryptedSecret) {
+    const pendingDec = decryptTotpSecret(rec.pendingEncryptedSecret);
+    if (pendingDec.ok) {
+      pendingReadable = true;
+    } else {
+      pendingReadable = false;
+      pendingError =
+        pendingDec.reason === 'DECRYPTION_FAILED' || pendingDec.reason === 'CORRUPT_CIPHERTEXT'
+          ? 'The incomplete pending authenticator setup cannot be read with the current server encryption key. Start setup again to clear only the pending record and generate a fresh QR code.'
+          : pendingDec.error;
+    }
+  }
+
   return {
     enabled,
-    pendingSetup: Boolean(rec?.pendingEncryptedSecret),
+    pendingSetup,
     enforcementDisabled: false,
     enabledAt: rec?.enabledAt || null,
     resetAt: rec?.resetAt || null,
@@ -274,15 +345,72 @@ export function getTotpStatusForUser(userId: string): TotpStatusWithDiagnostics 
       needsReencrypt,
       decryptionError,
       recoveryRecommended: enabled && secretReadable === false,
+      pendingCiphertextVersion,
+      pendingReadable,
+      pendingKeySource: rec?.pendingKeySource || null,
+      pendingKeyFingerprint,
+      pendingKeyMatchesPrimary,
+      pendingCreatedAt: rec?.pendingCreatedAt || null,
+      pendingError,
     },
   };
+}
+
+function clearPendingFieldsFromState(state: TotpStateMap, userId: string, updatedAt: string): boolean {
+  const existing = state[userId];
+  if (!existing) return false;
+  const hadPending = Boolean(
+    existing.pendingEncryptedSecret ||
+      existing.pendingKeySource ||
+      existing.pendingKeyFingerprint ||
+      existing.pendingCreatedAt
+  );
+  if (!hadPending) return false;
+
+  const hasActiveOrReset = Boolean((existing.enabled && existing.encryptedSecret) || existing.resetAt);
+  if (hasActiveOrReset) {
+    state[userId] = {
+      ...existing,
+      pendingEncryptedSecret: null,
+      pendingKeySource: null,
+      pendingKeyFingerprint: null,
+      pendingCreatedAt: null,
+      updatedAt,
+    };
+  } else {
+    delete state[userId];
+  }
+  return true;
+}
+
+export async function clearPendingTotpSetupForUser(
+  userId: string
+): Promise<{ cleared: boolean; preservedActiveTotp: boolean }> {
+  const state = await refreshTotpStateFromSupabase();
+  const existing = state[userId];
+  const preservedActiveTotp = Boolean(existing?.enabled && existing?.encryptedSecret);
+  const cleared = clearPendingFieldsFromState(state, userId, new Date().toISOString());
+  if (cleared) {
+    await persistTotpState(state);
+  }
+  return { cleared, preservedActiveTotp };
 }
 
 export async function beginTotpSetupForUser(
   userId: string,
   email: string
 ): Promise<
-  | { ok: true; manualKey: string; otpauthUri: string; issuer: string; periodSeconds: number; keySource: TotpKeySource }
+  | {
+      ok: true;
+      manualKey: string;
+      otpauthUri: string;
+      qrCodeDataUrl: string;
+      issuer: string;
+      periodSeconds: number;
+      keySource: TotpKeySource;
+      keyFingerprint: string;
+      replacedPendingSetup: boolean;
+    }
   | { ok: false; status: number; code: string; error: string }
 > {
   if (TOTP_2FA_DISABLED_GLOBALLY) {
@@ -293,7 +421,10 @@ export async function beginTotpSetupForUser(
       error: 'Google Authenticator (TOTP) two-factor authentication is currently disabled on this portal.',
     };
   }
-  const state = { ...(await refreshTotpStateFromSupabase()) };
+  const state = await refreshTotpStateFromSupabase();
+  const existing = state[userId];
+  const replacedPendingSetup = Boolean(existing?.pendingEncryptedSecret);
+
   const secret = generateTotpSecret();
   const encrypted = encryptTotpSecret(secret);
   if (!encrypted.ok) {
@@ -304,33 +435,73 @@ export async function beginTotpSetupForUser(
       error: encrypted.error,
     };
   }
-  const existing = state[userId];
+
+  // Verify encryption round-trip immediately before persisting so unreadable pending keys can never be saved
+  const roundTrip = decryptTotpSecret(encrypted.ciphertext);
+  if (!roundTrip.ok || roundTrip.plaintext !== secret) {
+    return {
+      ok: false,
+      status: 500,
+      code: 'ENCRYPTION_SELF_CHECK_FAILED',
+      error: 'Server encryption self-check failed while preparing the pending authenticator key.',
+    };
+  }
+
+  const issuer = 'Danmaje Yabo Portal';
+  const otpauthUri = buildOtpAuthUri(secret, email, issuer);
+  const qrCodeDataUrl = await QRCode.toDataURL(otpauthUri, {
+    width: 220,
+    margin: 2,
+    errorCorrectionLevel: 'M',
+    color: {
+      dark: '#103C2E',
+      light: '#FFFFFF',
+    },
+  });
+
+  const nowIso = new Date().toISOString();
   state[userId] = {
     enabled: Boolean(existing?.enabled && existing?.encryptedSecret),
     encryptedSecret: existing?.encryptedSecret || null,
     pendingEncryptedSecret: encrypted.ciphertext,
+    pendingKeySource: encrypted.keySource,
+    pendingKeyFingerprint: encrypted.keyFingerprint,
+    pendingCreatedAt: nowIso,
     enabledAt: existing?.enabledAt || null,
     lastVerifiedStep: existing?.lastVerifiedStep ?? null,
     resetAt: existing?.resetAt || null,
     keySource: existing?.keySource || null,
-    updatedAt: new Date().toISOString(),
+    keyFingerprint: existing?.keyFingerprint || null,
+    updatedAt: nowIso,
   };
   await persistTotpState(state);
-  const issuer = 'Danmaje Yabo Portal';
+
   return {
     ok: true,
     manualKey: secret,
-    otpauthUri: buildOtpAuthUri(secret, email, issuer),
+    otpauthUri,
+    qrCodeDataUrl,
     issuer,
     periodSeconds: TOTP_STEP_SECONDS,
     keySource: encrypted.keySource,
+    keyFingerprint: encrypted.keyFingerprint,
+    replacedPendingSetup,
   };
 }
 
 export async function confirmTotpSetupForUser(
   userId: string,
   code: string
-): Promise<{ ok: boolean; code?: string; error?: string; enabledAt?: string; wasReenrollment?: boolean }> {
+): Promise<{
+  ok: boolean;
+  code?: string;
+  error?: string;
+  enabledAt?: string;
+  wasReenrollment?: boolean;
+  pendingCleared?: boolean;
+  keySource?: TotpKeySource;
+  keyFingerprint?: string;
+}> {
   if (TOTP_2FA_DISABLED_GLOBALLY) {
     return {
       ok: false,
@@ -338,13 +509,36 @@ export async function confirmTotpSetupForUser(
       error: 'Google Authenticator (TOTP) two-factor authentication is currently disabled on this portal.',
     };
   }
-  const state = { ...(await refreshTotpStateFromSupabase()) };
+  const state = await refreshTotpStateFromSupabase();
   const existing = state[userId];
   if (!existing?.pendingEncryptedSecret) {
-    return { ok: false, code: 'NO_PENDING_SETUP', error: 'No pending authenticator setup found. Start setup again.' };
+    return {
+      ok: false,
+      code: 'NO_PENDING_SETUP',
+      error: 'No pending authenticator setup found. Start setup to generate a fresh QR code and manual key.',
+    };
   }
   const decrypted = decryptTotpSecret(existing.pendingEncryptedSecret);
   if (!decrypted.ok) {
+    // Only clear the incomplete pending record when the ciphertext itself is corrupted or encrypted with a different key.
+    // Never delete pending data when the server encryption key env var is simply missing or invalid.
+    if (decrypted.reason === 'CORRUPT_CIPHERTEXT' || decrypted.reason === 'DECRYPTION_FAILED') {
+      const primaryDiag = getTotpEncryptionDiagnostics();
+      const keyMismatch =
+        Boolean(existing.pendingKeyFingerprint) &&
+        Boolean(primaryDiag.fingerprint) &&
+        existing.pendingKeyFingerprint !== primaryDiag.fingerprint;
+      clearPendingFieldsFromState(state, userId, new Date().toISOString());
+      await persistTotpState(state);
+      return {
+        ok: false,
+        code: 'PENDING_SETUP_CLEARED',
+        pendingCleared: true,
+        error: keyMismatch
+          ? 'The pending authenticator key was saved with a different server encryption key and has been safely cleared (existing 2FA settings were preserved). Restart setup to generate a fresh QR code and manual key.'
+          : 'The incomplete pending authenticator key could not be read and has been safely cleared (existing 2FA settings were preserved). Restart setup to generate a fresh QR code and manual key.',
+      };
+    }
     return { ok: false, code: decrypted.reason, error: decrypted.error };
   }
   const check = verifyTotpCode(decrypted.plaintext, code, { window: 1 });
@@ -372,14 +566,24 @@ export async function confirmTotpSetupForUser(
     enabled: true,
     encryptedSecret: primaryEncrypted.ciphertext,
     pendingEncryptedSecret: null,
+    pendingKeySource: null,
+    pendingKeyFingerprint: null,
+    pendingCreatedAt: null,
     enabledAt,
     lastVerifiedStep: check.matchedStep,
     resetAt: null,
     keySource: primaryEncrypted.keySource,
+    keyFingerprint: primaryEncrypted.keyFingerprint,
     updatedAt: enabledAt,
   };
   await persistTotpState(state);
-  return { ok: true, enabledAt, wasReenrollment };
+  return {
+    ok: true,
+    enabledAt,
+    wasReenrollment,
+    keySource: primaryEncrypted.keySource,
+    keyFingerprint: primaryEncrypted.keyFingerprint,
+  };
 }
 
 export async function verifyActiveTotpForUser(
@@ -389,7 +593,7 @@ export async function verifyActiveTotpForUser(
   if (TOTP_2FA_DISABLED_GLOBALLY) {
     return { ok: true };
   }
-  const state = { ...(await refreshTotpStateFromSupabase()) };
+  const state = await refreshTotpStateFromSupabase();
   const existing = state[userId];
   if (!existing?.enabled || !existing?.encryptedSecret) {
     return { ok: true };
@@ -413,6 +617,7 @@ export async function verifyActiveTotpForUser(
 
   let nextEncrypted = existing.encryptedSecret;
   let nextKeySource = existing.keySource ?? null;
+  let nextKeyFingerprint = existing.keyFingerprint ?? decrypted.keyFingerprint;
   let reencrypted = false;
 
   if (decrypted.needsReencrypt) {
@@ -420,6 +625,7 @@ export async function verifyActiveTotpForUser(
     if (upgraded.ok) {
       nextEncrypted = upgraded.ciphertext;
       nextKeySource = upgraded.keySource;
+      nextKeyFingerprint = upgraded.keyFingerprint;
       reencrypted = true;
     }
   }
@@ -428,6 +634,7 @@ export async function verifyActiveTotpForUser(
     ...existing,
     encryptedSecret: nextEncrypted,
     keySource: nextKeySource,
+    keyFingerprint: nextKeyFingerprint,
     lastVerifiedStep: check.matchedStep,
     updatedAt: new Date().toISOString(),
   };
@@ -472,10 +679,14 @@ export async function resetTotpEnrollmentForAuthorizedAdmin(
     enabled: false,
     encryptedSecret: null,
     pendingEncryptedSecret: null,
+    pendingKeySource: null,
+    pendingKeyFingerprint: null,
+    pendingCreatedAt: null,
     enabledAt: null,
     lastVerifiedStep: null,
     resetAt,
     keySource: null,
+    keyFingerprint: null,
     updatedAt: resetAt,
   };
   await persistTotpState(state);

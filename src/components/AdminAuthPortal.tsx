@@ -307,9 +307,16 @@ export const AdminAuthPortal: React.FC<Props> = ({
         return;
       }
 
-      if (data.requiresTotp && !data.token) {
+      if (data.requiresTotp && data.totpChallengeToken) {
         setPassword('');
-        setErrorMsg('Two-factor authentication is disabled on this portal, yet the server returned an unexpected verification challenge. Please refresh and sign in again.');
+        setTotpChallengeToken(data.totpChallengeToken);
+        setTotpEmail(data.user?.email || email.trim().toLowerCase());
+        setTotpCode('');
+        setTotpRecoveryCode('');
+        setUseRecoveryDuringTotp(false);
+        setResetTotpOnRecovery(false);
+        setSuccessMsg('Password verified. Enter the 6-digit code from your authenticator app.');
+        setView('totp');
         return;
       }
 

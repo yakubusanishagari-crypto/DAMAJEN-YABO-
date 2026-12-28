@@ -30,6 +30,7 @@ import {
 import {
   TOTP_2FA_DISABLED_GLOBALLY,
   beginTotpSetupForUser,
+  clearPendingTotpSetupForUser,
   confirmTotpSetupForUser,
   disableAllActiveTotpRecords,
   disableTotpForUser,
@@ -1405,21 +1406,52 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         authEngine.logEvent(
           req.adminUser!.email,
           req.adminUser!.role,
-          'TOTP Setup Initiated',
+          setup.replacedPendingSetup ? 'TOTP Setup Restarted' : 'TOTP Setup Initiated',
           'SUCCESS',
           authEngine.getClientIp(req),
-          `Generated pending authenticator enrollment key using stable server key source (${setup.keySource}).`
+          `Generated pending authenticator enrollment key using stable server key source (${setup.keySource}, fp:${setup.keyFingerprint}).`
         );
         await authEngine.flushSupabaseSyncs().catch(() => undefined);
         return res.json({
           manualKey: setup.manualKey,
           otpauthUri: setup.otpauthUri,
+          qrCodeDataUrl: setup.qrCodeDataUrl,
           issuer: setup.issuer,
           periodSeconds: setup.periodSeconds,
           keySource: setup.keySource,
+          keyFingerprint: setup.keyFingerprint,
+          replacedPendingSetup: setup.replacedPendingSetup,
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unable to start authenticator setup.';
+        return res.status(500).json({ error: msg });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/security/totp/cancel-pending',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const result = await clearPendingTotpSetupForUser(req.adminUser!.id);
+        if (result.cleared) {
+          authEngine.logEvent(
+            req.adminUser!.email,
+            req.adminUser!.role,
+            'TOTP Pending Setup Cleared',
+            'WARNING',
+            authEngine.getClientIp(req),
+            result.preservedActiveTotp
+              ? 'Incomplete pending authenticator setup cleared; existing active 2FA configuration preserved.'
+              : 'Incomplete pending authenticator setup cancelled and cleared.'
+          );
+          await authEngine.flushSupabaseSyncs().catch(() => undefined);
+        }
+        return res.json({ ok: true, ...result });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to clear pending authenticator setup.';
         return res.status(500).json({ error: msg });
       }
     }
@@ -1434,15 +1466,30 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         const code = String(req.body?.code || '').trim();
         const confirmed = await confirmTotpSetupForUser(req.adminUser!.id, code);
         if (!confirmed.ok) {
+          const ip = authEngine.getClientIp(req);
+          if (confirmed.code === 'PENDING_SETUP_CLEARED') {
+            authEngine.logEvent(
+              req.adminUser!.email,
+              req.adminUser!.role,
+              'TOTP Pending Setup Cleared',
+              'WARNING',
+              ip,
+              confirmed.error || 'Unreadable pending TOTP enrollment record safely cleared.'
+            );
+            await authEngine.flushSupabaseSyncs().catch(() => undefined);
+          }
           const status =
             confirmed.code === 'TOTP_DISABLED'
               ? 403
-              : confirmed.code === 'MISSING_KEY' || confirmed.code === 'INVALID_KEY'
-                ? 503
-                : 400;
+              : confirmed.code === 'PENDING_SETUP_CLEARED'
+                ? 409
+                : confirmed.code === 'MISSING_KEY' || confirmed.code === 'INVALID_KEY'
+                  ? 503
+                  : 400;
           return res.status(status).json({
             error: confirmed.error || 'Unable to confirm authenticator code.',
             code: confirmed.code,
+            ...(confirmed.pendingCleared ? { pendingCleared: true } : {}),
           });
         }
         const ip = authEngine.getClientIp(req);
@@ -1462,13 +1509,15 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           confirmed.wasReenrollment ? 'TOTP 2FA Re-Enrolled' : 'TOTP 2FA Enabled',
           'SUCCESS',
           ip,
-          'Two-factor authentication activated for Chief Administrator account.'
+          `Two-factor authentication activated for Chief Administrator account (${confirmed.keySource || 'stable-key'}, fp:${confirmed.keyFingerprint || 'n/a'}).`
         );
         await authEngine.flushSupabaseSyncs().catch(() => undefined);
         await storageBackend.flushPendingWrites().catch(() => undefined);
         return res.json({
           enabled: true,
           enabledAt: confirmed.enabledAt,
+          ...(confirmed.keySource ? { keySource: confirmed.keySource } : {}),
+          ...(confirmed.keyFingerprint ? { keyFingerprint: confirmed.keyFingerprint } : {}),
           ...(freshRecoveryCodes ? { recoveryCodes: freshRecoveryCodes } : {}),
         });
       } catch (err) {
