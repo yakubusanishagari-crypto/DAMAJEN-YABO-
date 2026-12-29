@@ -101,10 +101,13 @@ import {
   deleteStoredUpload,
   ensureVaultInitializedSync,
   extractUploadIdFromUrl,
+  getStoredUploadMetaSync,
   initChunkedUpload,
   initializeAndRepairMediaVault,
   listStoredUploadsAsync,
   listUploadStatsAsync,
+  loadStoredUpload,
+  mapSupabaseVaultRowToMetadata,
   registerCloudBackedUpload,
   resolveUploadDelivery,
   saveValidatedUpload,
@@ -119,13 +122,21 @@ import {
   listBackups,
   listBackupsAsync,
   getVerifiedBackupById,
-  verifyAllBackupsIntegrityAsync
+  restoreBackupSnapshotAsync,
+  verifyAllBackupsIntegrityAsync,
+  type StoredBackupSnapshot
 } from './backups.ts';
-import { electionStore, ensureElectionFreshFromSupabase, mountElectionRoutes } from './election.ts';
+import {
+  electionStore,
+  ensureElectionFreshFromSupabase,
+  mountElectionRoutes,
+  restoreElectionRowIntoMemory
+} from './election.ts';
 import { runServerPersistenceDiagnostics } from './diagnostics.ts';
 import {
   getSupabaseEnvConfig,
   getSupabaseStatusSummary,
+  isSupabaseAdminConfigured,
   isSupabaseConfigured,
   recordPersistenceError,
   supabaseAdminEnsureAuthUser,
@@ -137,6 +148,8 @@ import {
   createSupabaseSignedDownloadUrl,
   createSupabaseSignedUploadUrl,
   getSupabaseObjectStream,
+  getSupabaseVaultAssetById,
+  parseSupabaseStorageUrl,
   verifySupabaseObjectExists
 } from './supabaseStorage.ts';
 import {
@@ -161,12 +174,33 @@ import {
   fetchPortalSettingsMapFromSupabase,
   fetchProgramsFromSupabase,
   fetchProjectsFromSupabase,
+  fetchRawRowsByEq,
   fetchTownHallFromSupabase,
+  getBackupFromSupabase,
   incrementDailyAnalyticsInSupabase,
   isSupabaseDbReady,
   loadAuthStateFromSupabase,
   loadElectionStateFromSupabase,
   loadFullPortalStateFromSupabase,
+  mapAdminUserToRow,
+  mapApplicationToRow,
+  mapContactToRow,
+  mapGalleryToRow,
+  mapLegislativeToRow,
+  mapNewsToRow,
+  mapPetitionToRow,
+  mapProgramToRow,
+  mapProjectToRow,
+  mapRowToAdminUser,
+  mapRowToApplication,
+  mapRowToContact,
+  mapRowToGallery,
+  mapRowToLegislative,
+  mapRowToNews,
+  mapRowToPetition,
+  mapRowToProgram,
+  mapRowToProject,
+  mapTopicToRow,
   pushInitialPortalStateToSupabase,
   syncAnalyticsToSupabase,
   syncApplicationToSupabase,
@@ -182,6 +216,13 @@ import {
   syncProjectToSupabase,
   syncTopicToSupabase
 } from './supabaseDb.ts';
+import {
+  createVerifiedDeleteBackup,
+  mountRecycleBinRoutes,
+  recordLiveDeletionOutcome,
+  registerRecycleBinAdapters,
+  type MediaCandidateToArchive
+} from './recycleBin.ts';
 
 function getAppStorePath(): string {
   return storageBackend.getStoreFilePath('app-store.json');
@@ -690,6 +731,285 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     }
     return refs;
   }
+
+  async function buildMediaCandidatesForUrls(
+    urls: Array<string | null | undefined>,
+    stillReferencedIds: Set<string>
+  ): Promise<MediaCandidateToArchive[]> {
+    const seenUploadIds = new Set<string>();
+    const seenStoragePaths = new Set<string>();
+    const candidates: MediaCandidateToArchive[] = [];
+    for (const rawUrl of urls) {
+      if (!rawUrl || typeof rawUrl !== 'string') continue;
+      const uploadId = extractUploadIdFromUrl(rawUrl);
+      if (uploadId) {
+        if (stillReferencedIds.has(uploadId) || seenUploadIds.has(uploadId)) continue;
+        seenUploadIds.add(uploadId);
+        let meta = getStoredUploadMetaSync(uploadId);
+        if (!meta && isSupabaseAdminConfigured()) {
+          const dbRow = await getSupabaseVaultAssetById(uploadId).catch(() => null);
+          if (dbRow && dbRow.id) {
+            meta = mapSupabaseVaultRowToMetadata(dbRow);
+          }
+        }
+        candidates.push({
+          uploadId,
+          storageBucket: meta?.storageBucket,
+          storagePath: meta?.cloudPath,
+          originalName: meta?.originalName,
+          mimeType: meta?.mimeType,
+          sizeBytes: meta?.sizeBytes,
+          sha256: meta?.sha256,
+          meta: meta ? ({ ...meta } as unknown as Record<string, unknown>) : undefined,
+        });
+        continue;
+      }
+      const parsed = parseSupabaseStorageUrl(rawUrl);
+      if (parsed && !parsed.storagePath.includes('..')) {
+        const k = `${parsed.bucket}:${parsed.storagePath}`;
+        if (!seenStoragePaths.has(k)) {
+          seenStoragePaths.add(k);
+          candidates.push({
+            storageBucket: parsed.bucket,
+            storagePath: parsed.storagePath,
+          });
+        }
+      }
+    }
+    return candidates;
+  }
+
+  async function fetchRawPrimaryOrFallback(
+    table: string,
+    column: string,
+    value: string,
+    fallback: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
+    if (isSupabaseDbReady()) {
+      const rows = await fetchRawRowsByEq<Record<string, unknown>>(table, column, value).catch(() => []);
+      if (rows.length > 0) return rows[0];
+    }
+    return fallback;
+  }
+
+  registerRecycleBinAdapters({
+    portal: {
+      hasProject: (id) => store.projects.some((p) => p.id === id),
+      hasLegislative: (id) => store.legislative.some((l) => l.id === id),
+      hasProgram: (id) => store.programs.some((p) => p.id === id),
+      hasNews: (id) => store.news.some((n) => n.id === id),
+      hasGallery: (id) => store.gallery.some((g) => g.id === id),
+      hasContact: (id) => store.contacts.some((c) => c.id === id),
+      hasApplication: (id, referenceNumber) =>
+        store.applications.some(
+          (a) =>
+            (id && a.id === id) ||
+            (referenceNumber && a.referenceNumber?.trim().toLowerCase() === referenceNumber.trim().toLowerCase())
+        ),
+      hasPetition: (id, referenceNumber) =>
+        store.petitions.some(
+          (p) =>
+            (id && p.id === id) ||
+            (referenceNumber && p.referenceNumber?.trim().toLowerCase() === referenceNumber.trim().toLowerCase())
+        ),
+      hasTownHallTopic: (id) => store.townHallTopics.some((t) => t.id === id),
+      restoreProject: async (raw) => {
+        const item = raw as unknown as Project;
+        store.projects = [item, ...store.projects.filter((p) => p.id !== item.id)];
+        if (isSupabaseDbReady()) await syncProjectToSupabase(item);
+        await persistAppStoreAsync();
+      },
+      restoreLegislative: async (raw) => {
+        const item = raw as unknown as LegislativeRecord;
+        store.legislative = [item, ...store.legislative.filter((l) => l.id !== item.id)];
+        if (isSupabaseDbReady()) await syncLegislativeToSupabase(item);
+        await persistAppStoreAsync();
+      },
+      restoreProgram: async (raw, drafts) => {
+        const item = raw as unknown as EmpowermentProgram;
+        store.programs = [item, ...store.programs.filter((p) => p.id !== item.id)];
+        if (drafts && typeof drafts === 'object') {
+          for (const [key, val] of Object.entries(drafts)) {
+            if (val && typeof val === 'object') {
+              const draftVal = val as { programId?: string; step?: number; data?: Record<string, unknown>; savedAt?: string };
+              store.applicationDrafts[key] = draftVal as any;
+              if (isSupabaseDbReady()) {
+                await syncDraftToSupabase({
+                  draftKey: key,
+                  programId: String(draftVal.programId || ''),
+                  step: Number(draftVal.step || 1),
+                  data: (draftVal.data && typeof draftVal.data === 'object' ? draftVal.data : {}) as Record<string, unknown>,
+                  savedAt: String(draftVal.savedAt || new Date().toISOString()),
+                }).catch(() => undefined);
+              }
+            }
+          }
+        }
+        if (isSupabaseDbReady()) await syncProgramToSupabase(item);
+        await persistAppStoreAsync();
+      },
+      restoreNews: async (raw) => {
+        const item = raw as unknown as NewsArticle;
+        store.news = [item, ...store.news.filter((n) => n.id !== item.id)];
+        if (isSupabaseDbReady()) await syncNewsToSupabase(item);
+        await persistAppStoreAsync();
+      },
+      restoreGallery: async (raw, engagement) => {
+        const item = raw as unknown as GalleryItem;
+        store.gallery = sanitizeGalleryList([item, ...store.gallery.filter((g) => g.id !== item.id)]);
+        if (engagement && typeof engagement === 'object') {
+          const eng = engagement as unknown as MediaEngagementItem;
+          if (eng.mediaId) {
+            store.mediaEngagement[eng.mediaId] = eng;
+            if (isSupabaseDbReady()) await syncMediaEngagementToSupabase(eng).catch(() => undefined);
+          }
+        }
+        if (isSupabaseDbReady()) await syncGalleryToSupabase(item);
+        await persistAppStoreAsync();
+      },
+      restoreContact: async (raw) => {
+        const item = raw as unknown as ContactSubmission;
+        store.contacts = [item, ...store.contacts.filter((c) => c.id !== item.id)];
+        if (isSupabaseDbReady()) await syncContactToSupabase(item);
+        await persistAppStoreAsync();
+      },
+      restoreApplication: async (raw) => {
+        const item = raw as unknown as ProgramApplication;
+        store.applications = [item, ...store.applications.filter((a) => a.id !== item.id)];
+        if (isSupabaseDbReady()) await syncApplicationToSupabase(item);
+        await persistAppStoreAsync();
+      },
+      restorePetition: async (raw) => {
+        const item = raw as unknown as ProgramApplication;
+        store.petitions = [item, ...store.petitions.filter((p) => p.id !== item.id)];
+        if (isSupabaseDbReady()) await syncPetitionToSupabase(item);
+        await persistAppStoreAsync();
+      },
+      restoreTownHallTopic: async (raw) => {
+        const item = raw as unknown as TownHallTopic;
+        store.townHallTopics = [item, ...store.townHallTopics.filter((t) => t.id !== item.id)];
+        if (isSupabaseDbReady()) await syncTopicToSupabase(item);
+        await persistAppStoreAsync();
+      },
+    },
+    auth: {
+      hasAdminUser: (id, email) => authEngine.hasAdminUser(id, email),
+      hasBlockedIp: (ip) => authEngine.hasBlockedIp(ip),
+      restoreAdminUser: async (rawUser) => {
+        authEngine.restoreAdminUserFromBackup(rawUser as unknown as Parameters<typeof authEngine.restoreAdminUserFromBackup>[0]);
+        await authEngine.flushSupabaseSyncs();
+        await storageBackend.flushPendingWrites();
+      },
+      restoreBlockedIp: async (rawRecord) => {
+        authEngine.restoreBlockedIpFromBackup(rawRecord as unknown as Parameters<typeof authEngine.restoreBlockedIpFromBackup>[0]);
+        await authEngine.flushSupabaseSyncs();
+        await storageBackend.flushPendingWrites();
+      },
+    },
+    backups: {
+      hasBackup: (id) => Boolean(getVerifiedBackupById(id).ok),
+      restoreBackupSnapshot: async (rawSnap) => {
+        await restoreBackupSnapshotAsync(rawSnap as unknown as StoredBackupSnapshot);
+      },
+    },
+    globalTriggerSync: {
+      onRowRestored: async (tableName, row) => {
+        switch (tableName) {
+          case 'projects': {
+            const item = mapRowToProject(row);
+            store.projects = [item, ...store.projects.filter((p) => p.id !== item.id)];
+            await persistAppStoreAsync();
+            return;
+          }
+          case 'legislative_records': {
+            const item = mapRowToLegislative(row);
+            store.legislative = [item, ...store.legislative.filter((l) => l.id !== item.id)];
+            await persistAppStoreAsync();
+            return;
+          }
+          case 'empowerment_programs': {
+            const item = mapRowToProgram(row);
+            store.programs = [item, ...store.programs.filter((p) => p.id !== item.id)];
+            await persistAppStoreAsync();
+            return;
+          }
+          case 'news_articles': {
+            const item = mapRowToNews(row);
+            store.news = [item, ...store.news.filter((n) => n.id !== item.id)];
+            await persistAppStoreAsync();
+            return;
+          }
+          case 'gallery_items': {
+            const item = mapRowToGallery(row);
+            store.gallery = sanitizeGalleryList([item, ...store.gallery.filter((g) => g.id !== item.id)]);
+            await persistAppStoreAsync();
+            return;
+          }
+          case 'contact_submissions': {
+            const item = mapRowToContact(row);
+            store.contacts = [item, ...store.contacts.filter((c) => c.id !== item.id)];
+            await persistAppStoreAsync();
+            return;
+          }
+          case 'program_applications': {
+            const item = mapRowToApplication(row);
+            store.applications = [item, ...store.applications.filter((a) => a.id !== item.id)];
+            await persistAppStoreAsync();
+            return;
+          }
+          case 'citizen_petitions': {
+            const item = mapRowToPetition(row);
+            store.petitions = [item, ...store.petitions.filter((p) => p.id !== item.id)];
+            await persistAppStoreAsync();
+            return;
+          }
+          case 'town_hall_topics': {
+            const item: TownHallTopic = {
+              id: String(row.id || ''),
+              title: String(row.title || 'Community Topic'),
+              category: String(row.category || 'General'),
+              description: String(row.description || ''),
+              author: String(row.author || 'Constituent'),
+              date: String(row.topic_date || row.date || new Date().toISOString().slice(0, 10)),
+              votes: Number(row.votes || 0),
+              commentsCount: Number(row.comments_count ?? row.commentsCount ?? 0),
+              comments: Array.isArray(row.comments) ? (row.comments as TownHallTopic['comments']) : [],
+              status: (['Open', 'Under Review', 'Scheduled for Debate'].includes(String(row.status))
+                ? String(row.status)
+                : 'Open') as TownHallTopic['status'],
+            };
+            if (item.id) {
+              store.townHallTopics = [item, ...store.townHallTopics.filter((t) => t.id !== item.id)];
+              await persistAppStoreAsync();
+            }
+            return;
+          }
+          case 'admin_users': {
+            const restoredUser = mapRowToAdminUser(row);
+            authEngine.restoreAdminUserFromBackup(
+              restoredUser as unknown as Parameters<typeof authEngine.restoreAdminUserFromBackup>[0]
+            );
+            await authEngine.flushSupabaseSyncs();
+            await storageBackend.flushPendingWrites();
+            return;
+          }
+          case 'blocked_ips': {
+            authEngine.restoreBlockedIpFromBackup(
+              row as unknown as Parameters<typeof authEngine.restoreBlockedIpFromBackup>[0]
+            );
+            await authEngine.flushSupabaseSyncs();
+            await storageBackend.flushPendingWrites();
+            return;
+          }
+          default: {
+            if (restoreElectionRowIntoMemory(tableName, row)) {
+              await storageBackend.flushPendingWrites();
+            }
+          }
+        }
+      },
+    },
+  });
 
   if (!options?.disableAutoBackup && !process.env.VERCEL) {
     ensureDailyBackup(() => store as unknown as Record<string, unknown>);
@@ -2026,13 +2346,51 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
       const ip = authEngine.getClientIp(req);
-      const result = await authEngine.deleteAdminUserAsync(req.adminSession!, req.params.id, ip);
-      if (!result.ok) {
-        return res.status(result.status).json({ error: result.error });
+      const check = authEngine.canDeleteAdminUser(req.adminSession!, req.params.id);
+      if (!check.ok) {
+        return res.status(check.status).json({ error: check.error });
       }
-      await authEngine.flushSupabaseSyncs();
-      await storageBackend.flushPendingWrites();
-      return res.json({ success: true });
+      try {
+        const target = check.target;
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback(
+          'admin_users',
+          'id',
+          target.id,
+          mapAdminUserToRow(target)
+        );
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'admin_users',
+          sourceTable: 'admin_users',
+          sourceRecordId: target.id,
+          recordTitle: `${target.name} (${target.email})`,
+          recordSummary: `Role: ${target.role}, Status: ${target.status}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Administrator account revoked',
+          primaryRowSnapshot,
+          storeSnapshot: { user: { ...target, recoveryCodeHashes: [...(target.recoveryCodeHashes || [])] } },
+          dependenciesSummary: { role: target.role, recoveryCodesCount: (target.recoveryCodeHashes || []).length },
+          containsSensitivePii: true,
+        });
+
+        const result = await authEngine.deleteAdminUserAsync(req.adminSession!, req.params.id, ip);
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'admin_users',
+          sourceTable: 'admin_users',
+          sourceRecordId: target.id,
+          succeeded: result.ok,
+          errorMessage: result.error,
+        });
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+        await authEngine.flushSupabaseSyncs();
+        await storageBackend.flushPendingWrites();
+        return res.json({ success: true, backupEntryId: backupEntry.id });
+      } catch (err: any) {
+        return sendDeleteError(res, err, 'Failed to delete administrator account.');
+      }
     }
   );
 
@@ -2111,13 +2469,47 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
       const actorIp = authEngine.getClientIp(req);
-      const result = authEngine.removeBlockedIp(req.adminSession!, req.params.ip, actorIp);
-      if (!result.ok) {
-        return res.status(result.status).json({ error: result.error });
+      const record = authEngine.getBlockedIpForBackup(req.params.ip);
+      if (!record) {
+        return res.status(404).json({ error: 'IP address was not found in the blocklist.' });
       }
-      await authEngine.flushSupabaseSyncs();
-      await storageBackend.flushPendingWrites();
-      return res.json({ success: true, blockedIps: result.blockedIps });
+      try {
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback('blocked_ips', 'ip_address', record.ip, {
+          ip_address: record.ip,
+          reason: record.reason,
+          blocked_at: record.blockedAt,
+          blocked_by: record.blockedBy,
+        });
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'blocked_ips',
+          sourceTable: 'blocked_ips',
+          sourceRecordId: record.ip,
+          recordTitle: `Blocked IP: ${record.ip}`,
+          recordSummary: `Reason: ${record.reason} • Blocked by ${record.blockedBy}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Firewall IP rule removed',
+          primaryRowSnapshot,
+          storeSnapshot: { record },
+        });
+        const result = authEngine.removeBlockedIp(req.adminSession!, req.params.ip, actorIp);
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'blocked_ips',
+          sourceTable: 'blocked_ips',
+          sourceRecordId: record.ip,
+          succeeded: result.ok,
+          errorMessage: result.error,
+        });
+        if (!result.ok) {
+          return res.status(result.status).json({ error: result.error });
+        }
+        await authEngine.flushSupabaseSyncs();
+        await storageBackend.flushPendingWrites();
+        return res.json({ success: true, blockedIps: result.blockedIps, backupEntryId: backupEntry.id });
+      } catch (err: any) {
+        return sendDeleteError(res, err, 'Failed to remove blocked IP rule.');
+      }
     }
   );
 
@@ -2386,7 +2778,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/projects/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const { id } = req.params;
       try {
         if (isSupabaseDbReady()) {
@@ -2396,18 +2788,57 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         if (!target) {
           return res.status(404).json({ error: 'Project not found' });
         }
-        await deleteProjectFromSupabase(id);
-        const candidateMedia = (target.images || [])
-          .map((img) => extractUploadIdFromUrl(img))
-          .filter((v): v is string => Boolean(v));
+        const candidateUrls = target.images || [];
         const stillReferenced = collectPortalReferencedUploadIds({
           projectId: id,
           includeElectionRefs: true,
         });
+        const mediaItemsToArchive = await buildMediaCandidatesForUrls(candidateUrls, stillReferenced);
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback('projects', 'id', id, mapProjectToRow(target));
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'projects',
+          sourceTable: 'projects',
+          sourceRecordId: id,
+          recordTitle: target.title,
+          recordSummary: `Category: ${target.category} • Location: ${target.location} • Status: ${target.status}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Project record deleted by administrator',
+          primaryRowSnapshot,
+          storeSnapshot: { item: target },
+          mediaItemsToArchive,
+          allowMissingMediaBytes: true,
+          dependenciesSummary: { exclusiveMediaCount: mediaItemsToArchive.length },
+        });
+
+        try {
+          await deleteProjectFromSupabase(id);
+        } catch (delErr: any) {
+          await recordLiveDeletionOutcome({
+            entryId: backupEntry.id,
+            actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+            moduleKey: 'projects',
+            sourceTable: 'projects',
+            sourceRecordId: id,
+            succeeded: false,
+            errorMessage: delErr?.message,
+          });
+          throw delErr;
+        }
+        const candidateMedia = candidateUrls
+          .map((img) => extractUploadIdFromUrl(img))
+          .filter((v): v is string => Boolean(v));
         await cleanupExclusiveUploadIds(candidateMedia, stillReferenced).catch(() => undefined);
         store.projects = store.projects.filter((p) => p.id !== id);
         await persistAppStoreAsync();
-        return res.json({ success: true, id });
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'projects',
+          sourceTable: 'projects',
+          sourceRecordId: id,
+          succeeded: true,
+        });
+        return res.json({ success: true, id, backupEntryId: backupEntry.id });
       } catch (err: any) {
         return sendDeleteError(res, err, 'Failed to delete project from database.');
       }
@@ -2473,20 +2904,64 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/legislative/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const { id } = req.params;
       try {
         if (isSupabaseDbReady()) {
           store.legislative = await fetchLegislativeFromSupabase();
         }
-        const exists = store.legislative.some((l) => l.id === id);
-        if (!exists) {
+        const target = store.legislative.find((l) => l.id === id);
+        if (!target) {
           return res.status(404).json({ error: 'Record not found' });
         }
-        await deleteLegislativeFromSupabase(id);
+        const stillReferenced = collectPortalReferencedUploadIds({ includeElectionRefs: true });
+        const mediaItemsToArchive = target.documentUrl
+          ? await buildMediaCandidatesForUrls([target.documentUrl], stillReferenced)
+          : [];
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback(
+          'legislative_records',
+          'id',
+          id,
+          mapLegislativeToRow(target)
+        );
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'legislative',
+          sourceTable: 'legislative_records',
+          sourceRecordId: id,
+          recordTitle: target.title,
+          recordSummary: `Category: ${target.category} • Date: ${target.date} • Status: ${target.status}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Legislative record deleted by administrator',
+          primaryRowSnapshot,
+          storeSnapshot: { item: target },
+          mediaItemsToArchive,
+          allowMissingMediaBytes: true,
+        });
+        try {
+          await deleteLegislativeFromSupabase(id);
+        } catch (delErr: any) {
+          await recordLiveDeletionOutcome({
+            entryId: backupEntry.id,
+            actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+            moduleKey: 'legislative',
+            sourceTable: 'legislative_records',
+            sourceRecordId: id,
+            succeeded: false,
+            errorMessage: delErr?.message,
+          });
+          throw delErr;
+        }
         store.legislative = store.legislative.filter((l) => l.id !== id);
         await persistAppStoreAsync();
-        return res.json({ success: true, id });
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'legislative',
+          sourceTable: 'legislative_records',
+          sourceRecordId: id,
+          succeeded: true,
+        });
+        return res.json({ success: true, id, backupEntryId: backupEntry.id });
       } catch (err: any) {
         return sendDeleteError(res, err, 'Failed to delete legislative record from database.');
       }
@@ -2552,7 +3027,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/programs/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const { id } = req.params;
       try {
         if (isSupabaseDbReady()) {
@@ -2562,13 +3037,63 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         if (!target) {
           return res.status(404).json({ error: 'Program not found' });
         }
-        await deleteProgramFromSupabase(id);
+        const stillReferenced = collectPortalReferencedUploadIds({
+          programId: id,
+          includeElectionRefs: true,
+        });
+        const mediaItemsToArchive = target.imageUrl
+          ? await buildMediaCandidatesForUrls([target.imageUrl], stillReferenced)
+          : [];
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback(
+          'empowerment_programs',
+          'id',
+          id,
+          mapProgramToRow(target)
+        );
+        const draftRows = isSupabaseDbReady()
+          ? await fetchRawRowsByEq<Record<string, unknown>>('application_drafts', 'program_id', id).catch(() => [])
+          : [];
+        const localDraftsSnapshot: Record<string, unknown> = {};
+        for (const [draftKey, draftVal] of Object.entries(store.applicationDrafts)) {
+          if (draftVal?.programId === id) {
+            localDraftsSnapshot[draftKey] = draftVal;
+          }
+        }
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'programs',
+          sourceTable: 'empowerment_programs',
+          sourceRecordId: id,
+          recordTitle: target.title,
+          recordSummary: `Category: ${target.category} • Status: ${target.status}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Empowerment programme deleted by administrator',
+          primaryRowSnapshot,
+          relatedRecordsSnapshot: draftRows.length > 0 ? [{ table: 'application_drafts', onConflict: 'draft_key', rows: draftRows }] : [],
+          storeSnapshot: { item: target, drafts: localDraftsSnapshot },
+          mediaItemsToArchive,
+          allowMissingMediaBytes: true,
+          dependenciesSummary: {
+            draftsCount: Math.max(draftRows.length, Object.keys(localDraftsSnapshot).length),
+            exclusiveMediaCount: mediaItemsToArchive.length,
+          },
+        });
+
+        try {
+          await deleteProgramFromSupabase(id);
+        } catch (delErr: any) {
+          await recordLiveDeletionOutcome({
+            entryId: backupEntry.id,
+            actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+            moduleKey: 'programs',
+            sourceTable: 'empowerment_programs',
+            sourceRecordId: id,
+            succeeded: false,
+            errorMessage: delErr?.message,
+          });
+          throw delErr;
+        }
         const mediaId = extractUploadIdFromUrl(target.imageUrl);
         if (mediaId) {
-          const stillReferenced = collectPortalReferencedUploadIds({
-            programId: id,
-            includeElectionRefs: true,
-          });
           await cleanupExclusiveUploadIds([mediaId], stillReferenced).catch(() => undefined);
         }
         for (const [draftKey, draftVal] of Object.entries(store.applicationDrafts)) {
@@ -2578,7 +3103,15 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         }
         store.programs = store.programs.filter((p) => p.id !== id);
         await persistAppStoreAsync();
-        return res.json({ success: true, id });
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'programs',
+          sourceTable: 'empowerment_programs',
+          sourceRecordId: id,
+          succeeded: true,
+        });
+        return res.json({ success: true, id, backupEntryId: backupEntry.id });
       } catch (err: any) {
         return sendDeleteError(res, err, 'Failed to delete programme from database.');
       }
@@ -2647,7 +3180,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/news/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const { id } = req.params;
       try {
         if (isSupabaseDbReady()) {
@@ -2657,18 +3190,56 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         if (!target) {
           return res.status(404).json({ error: 'Article not found' });
         }
-        await deleteNewsFromSupabase(id);
-        const candidateMedia = [target.imageUrl, target.videoUrl]
-          .map((u) => extractUploadIdFromUrl(u))
-          .filter((v): v is string => Boolean(v));
+        const candidateUrls = [target.imageUrl, target.videoUrl];
         const stillReferenced = collectPortalReferencedUploadIds({
           newsId: id,
           includeElectionRefs: true,
         });
+        const mediaItemsToArchive = await buildMediaCandidatesForUrls(candidateUrls, stillReferenced);
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback('news_articles', 'id', id, mapNewsToRow(target));
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'news',
+          sourceTable: 'news_articles',
+          sourceRecordId: id,
+          recordTitle: target.title,
+          recordSummary: `Category: ${target.category} • Date: ${target.date}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'News article deleted by administrator',
+          primaryRowSnapshot,
+          storeSnapshot: { item: target },
+          mediaItemsToArchive,
+          allowMissingMediaBytes: true,
+          dependenciesSummary: { exclusiveMediaCount: mediaItemsToArchive.length },
+        });
+        try {
+          await deleteNewsFromSupabase(id);
+        } catch (delErr: any) {
+          await recordLiveDeletionOutcome({
+            entryId: backupEntry.id,
+            actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+            moduleKey: 'news',
+            sourceTable: 'news_articles',
+            sourceRecordId: id,
+            succeeded: false,
+            errorMessage: delErr?.message,
+          });
+          throw delErr;
+        }
+        const candidateMedia = candidateUrls
+          .map((u) => extractUploadIdFromUrl(u))
+          .filter((v): v is string => Boolean(v));
         await cleanupExclusiveUploadIds(candidateMedia, stillReferenced).catch(() => undefined);
         store.news = store.news.filter((n) => n.id !== id);
         await persistAppStoreAsync();
-        return res.json({ success: true, id });
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'news',
+          sourceTable: 'news_articles',
+          sourceRecordId: id,
+          succeeded: true,
+        });
+        return res.json({ success: true, id, backupEntryId: backupEntry.id });
       } catch (err: any) {
         return sendDeleteError(res, err, 'Failed to delete news article from database.');
       }
@@ -2745,7 +3316,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/gallery/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const { id } = req.params;
       try {
         if (isSupabaseDbReady()) {
@@ -2756,18 +3327,65 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         if (!target) {
           return res.status(404).json({ error: 'Gallery item not found' });
         }
-        await deleteGalleryFromSupabase(id);
-        const candidateMedia = [target.imageUrl, target.videoUrl]
-          .map((u) => extractUploadIdFromUrl(u))
-          .filter((v): v is string => Boolean(v));
+        const candidateUrls = [target.imageUrl, target.videoUrl];
         const stillReferenced = collectPortalReferencedUploadIds({
           galleryId: id,
           includeElectionRefs: true,
         });
+        const mediaItemsToArchive = await buildMediaCandidatesForUrls(candidateUrls, stillReferenced);
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback('gallery_items', 'id', id, mapGalleryToRow(target));
+        const relatedRecordsSnapshot: Array<{ table: string; onConflict?: string; rows: Record<string, unknown>[] }> = [];
+        if (isSupabaseDbReady()) {
+          const engRows = await fetchRawRowsByEq<Record<string, unknown>>('media_engagement', 'media_id', id).catch(() => []);
+          if (engRows.length > 0) relatedRecordsSnapshot.push({ table: 'media_engagement', onConflict: 'media_id', rows: engRows });
+          const commentRows = await fetchRawRowsByEq<Record<string, unknown>>('media_comments', 'media_id', id).catch(() => []);
+          if (commentRows.length > 0) relatedRecordsSnapshot.push({ table: 'media_comments', onConflict: 'id', rows: commentRows });
+        }
+        const localEng = store.mediaEngagement[id] || null;
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'gallery',
+          sourceTable: 'gallery_items',
+          sourceRecordId: id,
+          recordTitle: target.title,
+          recordSummary: `Type: ${target.type || 'photo'} • Category: ${target.category} • Date: ${target.date}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Gallery item deleted by administrator',
+          primaryRowSnapshot,
+          relatedRecordsSnapshot,
+          storeSnapshot: { item: target, ...(localEng ? { engagement: localEng } : {}) },
+          mediaItemsToArchive,
+          allowMissingMediaBytes: true,
+          dependenciesSummary: { exclusiveMediaCount: mediaItemsToArchive.length },
+        });
+        try {
+          await deleteGalleryFromSupabase(id);
+        } catch (delErr: any) {
+          await recordLiveDeletionOutcome({
+            entryId: backupEntry.id,
+            actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+            moduleKey: 'gallery',
+            sourceTable: 'gallery_items',
+            sourceRecordId: id,
+            succeeded: false,
+            errorMessage: delErr?.message,
+          });
+          throw delErr;
+        }
+        const candidateMedia = candidateUrls
+          .map((u) => extractUploadIdFromUrl(u))
+          .filter((v): v is string => Boolean(v));
         await cleanupExclusiveUploadIds(candidateMedia, stillReferenced).catch(() => undefined);
         store.gallery = store.gallery.filter((g) => g.id !== id);
         await persistAppStoreAsync();
-        return res.json({ success: true, id });
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'gallery',
+          sourceTable: 'gallery_items',
+          sourceRecordId: id,
+          succeeded: true,
+        });
+        return res.json({ success: true, id, backupEntryId: backupEntry.id });
       } catch (err: any) {
         return sendDeleteError(res, err, 'Failed to delete gallery item from database.');
       }
@@ -2868,19 +3486,58 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/contacts/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       try {
         if (isSupabaseDbReady()) {
           store.contacts = await fetchContactsFromSupabase();
         }
-        const exists = store.contacts.some((c) => c.id === req.params.id);
-        if (!exists) {
+        const target = store.contacts.find((c) => c.id === req.params.id);
+        if (!target) {
           return res.status(404).json({ error: 'Contact not found' });
         }
-        await deleteContactFromSupabase(req.params.id);
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback(
+          'contact_submissions',
+          'id',
+          target.id,
+          mapContactToRow(target)
+        );
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'contacts',
+          sourceTable: 'contact_submissions',
+          sourceRecordId: target.id,
+          recordTitle: `${target.name} — ${target.category || 'Enquiry'}`,
+          recordSummary: `Status: ${target.status} • Date: ${target.date}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Enquiry deleted by administrator',
+          primaryRowSnapshot,
+          storeSnapshot: { item: target },
+          containsSensitivePii: true,
+        });
+        try {
+          await deleteContactFromSupabase(req.params.id);
+        } catch (delErr: any) {
+          await recordLiveDeletionOutcome({
+            entryId: backupEntry.id,
+            actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+            moduleKey: 'contacts',
+            sourceTable: 'contact_submissions',
+            sourceRecordId: target.id,
+            succeeded: false,
+            errorMessage: delErr?.message,
+          });
+          throw delErr;
+        }
         store.contacts = store.contacts.filter((c) => c.id !== req.params.id);
         await persistAppStoreAsync();
-        return res.json({ success: true, id: req.params.id });
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'contacts',
+          sourceTable: 'contact_submissions',
+          sourceRecordId: target.id,
+          succeeded: true,
+        });
+        return res.json({ success: true, id: req.params.id, backupEntryId: backupEntry.id });
       } catch (err: any) {
         return sendDeleteError(res, err, 'Failed to delete contact enquiry from database.');
       }
@@ -3159,7 +3816,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/applications/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       try {
         if (isSupabaseDbReady()) {
           store.applications = await fetchApplicationsFromSupabase();
@@ -3168,21 +3825,65 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         if (!target) {
           return res.status(404).json({ error: 'Application not found' });
         }
-        await deleteApplicationFromSupabase(req.params.id);
-        const candidateMedia = [
+        const candidateUrls = [
           target.passportPhoto,
           ...((target.documents || []).map((d) => d?.dataUrl || (d as { url?: string })?.url)),
-        ]
-          .map((u) => extractUploadIdFromUrl(u))
-          .filter((v): v is string => Boolean(v));
+        ];
         const stillReferenced = collectPortalReferencedUploadIds({
           applicationId: req.params.id,
           includeElectionRefs: true,
         });
+        const mediaItemsToArchive = await buildMediaCandidatesForUrls(candidateUrls, stillReferenced);
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback(
+          'program_applications',
+          'id',
+          target.id,
+          mapApplicationToRow(target)
+        );
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'applications',
+          sourceTable: 'program_applications',
+          sourceRecordId: target.id,
+          recordTitle: `${target.applicantName} (${target.referenceNumber || target.id})`,
+          recordSummary: `Program: ${target.programTitle} • Ward: ${target.wardOrTown} • Status: ${target.status}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Application record deleted by administrator',
+          primaryRowSnapshot,
+          storeSnapshot: { item: target },
+          mediaItemsToArchive,
+          allowMissingMediaBytes: true,
+          containsSensitivePii: true,
+          dependenciesSummary: { exclusiveMediaCount: mediaItemsToArchive.length },
+        });
+        try {
+          await deleteApplicationFromSupabase(req.params.id);
+        } catch (delErr: any) {
+          await recordLiveDeletionOutcome({
+            entryId: backupEntry.id,
+            actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+            moduleKey: 'applications',
+            sourceTable: 'program_applications',
+            sourceRecordId: target.id,
+            succeeded: false,
+            errorMessage: delErr?.message,
+          });
+          throw delErr;
+        }
+        const candidateMedia = candidateUrls
+          .map((u) => extractUploadIdFromUrl(u))
+          .filter((v): v is string => Boolean(v));
         await cleanupExclusiveUploadIds(candidateMedia, stillReferenced).catch(() => undefined);
         store.applications = store.applications.filter((a) => a.id !== req.params.id);
         await persistAppStoreAsync();
-        return res.json({ success: true, id: req.params.id });
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'applications',
+          sourceTable: 'program_applications',
+          sourceRecordId: target.id,
+          succeeded: true,
+        });
+        return res.json({ success: true, id: req.params.id, backupEntryId: backupEntry.id });
       } catch (err: any) {
         return sendDeleteError(res, err, 'Failed to delete application from database.');
       }
@@ -3323,19 +4024,58 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/petitions/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       try {
         if (isSupabaseDbReady()) {
           store.petitions = await fetchPetitionsFromSupabase();
         }
-        const exists = store.petitions.some((p) => p.id === req.params.id);
-        if (!exists) {
+        const target = store.petitions.find((p) => p.id === req.params.id);
+        if (!target) {
           return res.status(404).json({ error: 'Petition not found' });
         }
-        await deletePetitionFromSupabase(req.params.id);
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback(
+          'citizen_petitions',
+          'id',
+          target.id,
+          mapPetitionToRow(target)
+        );
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'petitions',
+          sourceTable: 'citizen_petitions',
+          sourceRecordId: target.id,
+          recordTitle: `${target.programTitle} (${target.referenceNumber || target.id})`,
+          recordSummary: `Submitted by: ${target.applicantName} • Ward: ${target.wardOrTown} • Status: ${target.status}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Petition ticket deleted by administrator',
+          primaryRowSnapshot,
+          storeSnapshot: { item: target },
+          containsSensitivePii: true,
+        });
+        try {
+          await deletePetitionFromSupabase(req.params.id);
+        } catch (delErr: any) {
+          await recordLiveDeletionOutcome({
+            entryId: backupEntry.id,
+            actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+            moduleKey: 'petitions',
+            sourceTable: 'citizen_petitions',
+            sourceRecordId: target.id,
+            succeeded: false,
+            errorMessage: delErr?.message,
+          });
+          throw delErr;
+        }
         store.petitions = store.petitions.filter((p) => p.id !== req.params.id);
         await persistAppStoreAsync();
-        return res.json({ success: true, id: req.params.id });
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'petitions',
+          sourceTable: 'citizen_petitions',
+          sourceRecordId: target.id,
+          succeeded: true,
+        });
+        return res.json({ success: true, id: req.params.id, backupEntryId: backupEntry.id });
       } catch (err: any) {
         return sendDeleteError(res, err, 'Failed to delete petition from database.');
       }
@@ -3514,19 +4254,63 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   app.delete(
     '/api/townhall/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'News Editor'] }),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       try {
         if (isSupabaseDbReady()) {
           store.townHallTopics = await fetchTownHallFromSupabase();
         }
-        const exists = store.townHallTopics.some((t) => t.id === req.params.id);
-        if (!exists) {
+        const target = store.townHallTopics.find((t) => t.id === req.params.id);
+        if (!target) {
           return res.status(404).json({ error: 'Town hall proposal not found.' });
         }
-        await deleteTopicFromSupabase(req.params.id);
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback(
+          'town_hall_topics',
+          'id',
+          target.id,
+          mapTopicToRow(target)
+        );
+        const commentRows = isSupabaseDbReady()
+          ? await fetchRawRowsByEq<Record<string, unknown>>('town_hall_comments', 'topic_id', target.id).catch(() => [])
+          : [];
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'town_hall',
+          sourceTable: 'town_hall_topics',
+          sourceRecordId: target.id,
+          recordTitle: target.title,
+          recordSummary: `Category: ${target.category} • Author: ${target.author} • Comments: ${(target.comments || []).length}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Town Hall topic deleted by administrator',
+          primaryRowSnapshot,
+          relatedRecordsSnapshot:
+            commentRows.length > 0 ? [{ table: 'town_hall_comments', onConflict: 'id', rows: commentRows }] : [],
+          storeSnapshot: { item: target },
+          dependenciesSummary: { commentsCount: Math.max(commentRows.length, (target.comments || []).length) },
+        });
+        try {
+          await deleteTopicFromSupabase(req.params.id);
+        } catch (delErr: any) {
+          await recordLiveDeletionOutcome({
+            entryId: backupEntry.id,
+            actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+            moduleKey: 'town_hall',
+            sourceTable: 'town_hall_topics',
+            sourceRecordId: target.id,
+            succeeded: false,
+            errorMessage: delErr?.message,
+          });
+          throw delErr;
+        }
         store.townHallTopics = store.townHallTopics.filter((t) => t.id !== req.params.id);
         await persistAppStoreAsync();
-        return res.json({ success: true, id: req.params.id });
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'town_hall',
+          sourceTable: 'town_hall_topics',
+          sourceRecordId: target.id,
+          succeeded: true,
+        });
+        return res.json({ success: true, id: req.params.id, backupEntryId: backupEntry.id });
       } catch (err: any) {
         return sendDeleteError(res, err, 'Failed to delete town hall proposal from database.');
       }
@@ -4392,7 +5176,68 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     async (req: AuthenticatedRequest, res) => {
       try {
         const force = req.query.force === '1' && req.adminSession!.role === 'Chief Administrator';
+        let existingMeta = getStoredUploadMetaSync(req.params.id);
+        if (!existingMeta && isSupabaseAdminConfigured()) {
+          const dbRow = await getSupabaseVaultAssetById(req.params.id).catch(() => null);
+          if (dbRow && dbRow.id) {
+            existingMeta = mapSupabaseVaultRowToMetadata(dbRow);
+          }
+        }
+        if (!existingMeta) {
+          return res.status(404).json({ error: 'Stored file not found.' });
+        }
+        if (existingMeta.pinned && !force) {
+          return res.status(409).json({
+            error: 'This asset is pinned to prevent accidental deletion. Unpin it first before deleting.',
+          });
+        }
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback('media_vault_assets', 'id', existingMeta.id, {
+          ...(existingMeta as unknown as Record<string, unknown>),
+          storage_bucket: existingMeta.storageBucket || (existingMeta.visibility === 'public' ? 'portal-public-media' : 'media-vault'),
+          storage_path: existingMeta.cloudPath || existingMeta.id,
+          original_name: existingMeta.originalName,
+          mime_type: existingMeta.mimeType,
+          size_bytes: existingMeta.sizeBytes,
+        });
+        const loaded = await loadStoredUpload(existingMeta.id).catch(() => null);
+        const hasBinaryOnDiskOrStorage = Boolean(loaded?.buffer?.length || existingMeta.cloudPath);
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'media_vault',
+          sourceTable: 'media_vault_assets',
+          sourceRecordId: existingMeta.id,
+          recordTitle: existingMeta.originalName || existingMeta.id,
+          recordSummary: `Folder: ${existingMeta.folder || 'General'} • Type: ${existingMeta.mimeType} • Size: ${existingMeta.sizeBytes} bytes`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Media vault asset deleted by administrator',
+          primaryRowSnapshot,
+          storeSnapshot: { meta: existingMeta },
+          mediaItemsToArchive: [
+            {
+              uploadId: existingMeta.id,
+              storageBucket:
+                existingMeta.storageBucket ||
+                (existingMeta.visibility === 'public' ? 'portal-public-media' : 'media-vault'),
+              storagePath: existingMeta.cloudPath,
+              originalName: existingMeta.originalName,
+              mimeType: existingMeta.mimeType,
+              sizeBytes: existingMeta.sizeBytes,
+              sha256: existingMeta.sha256,
+              meta: { ...existingMeta } as unknown as Record<string, unknown>,
+            },
+          ],
+          allowMissingMediaBytes: !hasBinaryOnDiskOrStorage,
+        });
+
         const result = await deleteStoredUpload(req.params.id, { force });
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'media_vault',
+          sourceTable: 'media_vault_assets',
+          sourceRecordId: existingMeta.id,
+          succeeded: Boolean(result.deleted),
+          errorMessage: result.deleted ? undefined : 'Stored file deletion returned deleted=false',
+        });
         if (result.blockedByPin) {
           return res.status(409).json({
             error: 'This asset is pinned to prevent accidental deletion. Unpin it first before deleting.'
@@ -4408,12 +5253,13 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           'Stored Media Permanently Deleted',
           'WARNING',
           ip,
-          `Permanently deleted stored file ${req.params.id} (${result.meta?.originalName || 'unknown'}).`
+          `Permanently deleted stored file ${req.params.id} (${result.meta?.originalName || 'unknown'}). Backed up in Recycle Bin (${backupEntry.id}).`
         );
         await storageBackend.flushPendingWrites();
         const [files, stats] = await Promise.all([listStoredUploadsAsync(), listUploadStatsAsync()]);
         return res.json({
           success: true,
+          backupEntryId: backupEntry.id,
           files,
           stats,
         });
@@ -4732,7 +5578,46 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
     async (req: AuthenticatedRequest, res) => {
       try {
+        const verified = await getVerifiedBackupByIdAsync(req.params.id);
+        let fullSnap: StoredBackupSnapshot | null = verified.snapshot || null;
+        if (!fullSnap && isSupabaseDbReady()) {
+          fullSnap = (await getBackupFromSupabase(req.params.id).catch(() => null)) as StoredBackupSnapshot | null;
+        }
+        if (!fullSnap) {
+          return res.status(404).json({ error: 'Backup snapshot not found.' });
+        }
+        const primaryRowSnapshot = await fetchRawPrimaryOrFallback('portal_backups', 'id', fullSnap.id, {
+          id: fullSnap.id,
+          created_at: fullSnap.createdAt,
+          date_key: fullSnap.dateKey,
+          trigger_type: fullSnap.trigger,
+          created_by: fullSnap.createdBy,
+          size_bytes: fullSnap.sizeBytes,
+          sha256: fullSnap.sha256,
+          record_counts: fullSnap.recordCounts,
+          data_payload: fullSnap.data,
+        });
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'portal_backups',
+          sourceTable: 'portal_backups',
+          sourceRecordId: fullSnap.id,
+          recordTitle: `Portal Snapshot ${fullSnap.id} (${fullSnap.dateKey})`,
+          recordSummary: `Trigger: ${fullSnap.trigger} • Created by ${fullSnap.createdBy}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Portal backup snapshot deleted by Chief Administrator',
+          primaryRowSnapshot,
+          storeSnapshot: { snapshot: fullSnap },
+        });
         const ok = await deleteBackupByIdAsync(req.params.id);
+        await recordLiveDeletionOutcome({
+          entryId: backupEntry.id,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'portal_backups',
+          sourceTable: 'portal_backups',
+          sourceRecordId: fullSnap.id,
+          succeeded: ok,
+          errorMessage: ok ? undefined : 'Backup snapshot not found during delete',
+        });
         if (!ok) {
           return res.status(404).json({ error: 'Backup snapshot not found.' });
         }
@@ -4744,10 +5629,10 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           'Backup Snapshot Deleted',
           'WARNING',
           ip,
-          `Removed snapshot ${req.params.id}.`
+          `Removed snapshot ${req.params.id}. Preserved in Global Recycle Bin (${backupEntry.id}).`
         );
         await authEngine.flushSupabaseSyncs();
-        return res.json({ success: true, backups: await listBackupsAsync() });
+        return res.json({ success: true, backupEntryId: backupEntry.id, backups: await listBackupsAsync() });
       } catch (err: any) {
         return sendDeleteError(res, err, 'Failed to delete backup snapshot.');
       }
@@ -4918,6 +5803,9 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
   mountElectionRoutes(app, {
     collectExternalReferencedUploadIds: () => collectPortalReferencedUploadIds(),
   });
+
+  // Mount Global Database Recycle Bin, Backup Verification, Restore & Permanent Deletion routes
+  mountRecycleBinRoutes(app);
 
   // Structured JSON error handler for body-parser limits (413 Payload Too Large / malformed JSON)
   app.use('/api', (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {

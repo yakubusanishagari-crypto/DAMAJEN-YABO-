@@ -1548,6 +1548,91 @@ export async function cleanupExclusiveUploadIds(
   return deletedIds;
 }
 
+export async function restoreStoredUploadFromBackup(params: {
+  meta: StoredUploadMetadata;
+  fileBuffer?: Buffer | null;
+}): Promise<StoredUploadMetadata> {
+  const normalized = normalizeRecord(params.meta);
+  if (!normalized.id) {
+    throw new Error('Cannot restore upload metadata without an original upload ID.');
+  }
+
+  let effectiveSha256 = normalized.sha256;
+  let effectiveSize = normalized.sizeBytes;
+
+  if (params.fileBuffer && params.fileBuffer.length > 0) {
+    effectiveSha256 = crypto.createHash('sha256').update(params.fileBuffer).digest('hex');
+    effectiveSize = params.fileBuffer.length;
+    const blobsDir = getBlobsDir();
+    fs.mkdirSync(blobsDir, { recursive: true });
+    const casPath = safeConfinedPath(blobsDir, `${effectiveSha256}.bin`);
+    if (casPath) {
+      storageBackend.writeLocalAtomic(casPath, params.fileBuffer, 0o600);
+    }
+    if (storageBackend.isRemoteEnabled()) {
+      await storageBackend.putObjectStrict(
+        `blobs/${effectiveSha256}.bin`,
+        params.fileBuffer,
+        normalized.mimeType || 'application/octet-stream'
+      );
+    }
+    if (isSupabaseAdminConfigured() && normalized.cloudPath) {
+      const targetBucket =
+        normalized.storageBucket ||
+        (normalized.visibility === 'public' ? 'portal-public-media' : 'media-vault');
+      await uploadFileToSupabaseStorageStrict({
+        bucketName: targetBucket,
+        storagePath: normalized.cloudPath,
+        fileBuffer: params.fileBuffer,
+        contentType: normalized.mimeType || 'application/octet-stream',
+        upsert: true,
+      });
+    }
+  }
+
+  const restoredMeta = normalizeRecord({
+    ...normalized,
+    sha256: effectiveSha256,
+    blobHash: effectiveSha256,
+    sizeBytes: effectiveSize,
+    updatedAt: new Date().toISOString(),
+  });
+
+  if (isSupabaseAdminConfigured()) {
+    const dbRes = await upsertSupabaseVaultAsset({
+      id: restoredMeta.id,
+      originalName: restoredMeta.originalName,
+      mimeType: restoredMeta.mimeType,
+      assetKind: restoredMeta.assetKind,
+      sizeBytes: restoredMeta.sizeBytes,
+      sha256: restoredMeta.sha256,
+      blobHash: restoredMeta.blobHash,
+      visibility: restoredMeta.visibility,
+      category: restoredMeta.category,
+      folder: restoredMeta.folder,
+      tags: restoredMeta.tags,
+      notes: restoredMeta.notes,
+      pinned: restoredMeta.pinned,
+      storageBucket:
+        restoredMeta.storageBucket ||
+        (restoredMeta.visibility === 'public' ? 'portal-public-media' : 'media-vault'),
+      storagePath: restoredMeta.cloudPath || restoredMeta.id,
+      cloudUrl: restoredMeta.cloudUrl || `/api/files/${restoredMeta.id}`,
+      uploadedBy: restoredMeta.uploadedBy,
+      ownerAgentId: restoredMeta.ownerAgentId,
+      createdAt: restoredMeta.createdAt,
+    });
+    if (!dbRes.ok) {
+      throw new Error(dbRes.message || `Failed to restore media_vault_assets row ${restoredMeta.id}.`);
+    }
+  }
+
+  const index = readIndex();
+  index[restoredMeta.id] = restoredMeta;
+  await writeIndexAndSync(index);
+  return stripInlinePayload(restoredMeta);
+}
+
 // ==================== STORAGE INTEGRITY REPAIR & REAL MEDIA SEEDER ====================
 
 interface SeedAssetSpec {

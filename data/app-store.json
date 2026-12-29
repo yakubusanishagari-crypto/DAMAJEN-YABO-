@@ -3,12 +3,120 @@
   "legislative": [],
   "programs": [],
   "news": [],
-  "gallery": [],
+  "gallery": [
+    {
+      "id": "gal-1798217528531",
+      "title": "NURA ORUMA - DAN MAJE AGAIN",
+      "type": "video",
+      "category": "National Assembly",
+      "imageUrl": "https://img.youtube.com/vi/EG3DUeyljiA/hqdefault.jpg",
+      "videoUrl": "https://www.youtube.com/watch?v=EG3DUeyljiA",
+      "showOnHomepage": false,
+      "youtubeTitle": "NURA ORUMA - DAN MAJE AGAIN",
+      "date": "2026-12-25",
+      "description": "NURA ORUMA - DAN MAJE AGAIN"
+    },
+    {
+      "id": "gal-1798141716200",
+      "title": "Profile of Umar Yusuf Yabo, Member, House of Representatives, Yabo/Shagari, Sokoto State.",
+      "type": "video",
+      "category": "National Assembly",
+      "imageUrl": "https://img.youtube.com/vi/tXwdb_h2NWU/hqdefault.jpg",
+      "videoUrl": "https://www.youtube.com/watch?v=tXwdb_h2NWU",
+      "showOnHomepage": false,
+      "youtubeTitle": "Profile of Umar Yusuf Yabo, Member, House of Representatives, Yabo/Shagari, Sokoto State.",
+      "date": "2026-12-24",
+      "description": "Profile of Umar Yusuf Yabo, Member, House of Representatives, Yabo/Shagari, Sokoto State."
+    },
+    {
+      "id": "gal-1798116862045",
+      "title": "SABUWAR WAKAR UMAR YUSUF YABO BY GANDU OFFICIAL VIDEO 2026",
+      "type": "video",
+      "category": "National Assembly",
+      "imageUrl": "https://img.youtube.com/vi/Yn2cLnadz0U/hqdefault.jpg",
+      "videoUrl": "https://www.youtube.com/watch?v=Yn2cLnadz0U",
+      "showOnHomepage": true,
+      "youtubeTitle": "SABUWAR WAKAR UMAR YUSUF YABO BY GANDU OFFICIAL VIDEO 2026",
+      "date": "2026-12-24",
+      "description": "SABUWAR WAKAR UMAR YUSUF YABO BY GANDU OFFICIAL VIDEO 2026"
+    },
+    {
+      "id": "gal-1798106851689",
+      "title": "Dr yakubu sani",
+      "type": "photo",
+      "category": "National Assembly",
+      "imageUrl": "/api/files/upl_my1edjqr_97fdfbce0ce0",
+      "showOnHomepage": false,
+      "date": "2026-12-24",
+      "description": "Dr yakubu sani"
+    },
+    {
+      "id": "gal-1798053105386",
+      "title": "Hula",
+      "type": "photo",
+      "category": "National Assembly",
+      "imageUrl": "/api/files/upl_my0iddm2_24dfb54be3ed",
+      "showOnHomepage": false,
+      "date": "2026-12-23",
+      "description": "Hula"
+    },
+    {
+      "id": "gal-1798042156794",
+      "title": "Umar Yusuf Yabo - Tijjani Gandu | Official Audio 2026.",
+      "type": "video",
+      "category": "National Assembly",
+      "imageUrl": "https://img.youtube.com/vi/kH_QpgQJNYg/hqdefault.jpg",
+      "videoUrl": "https://www.youtube.com/watch?v=kH_QpgQJNYg",
+      "showOnHomepage": false,
+      "youtubeTitle": "Umar Yusuf Yabo - Tijjani Gandu | Official Audio 2026.",
+      "date": "2026-12-23",
+      "description": "Umar Yusuf Yabo - Tijjani Gandu | Official Audio 2026."
+    },
+    {
+      "id": "gal-1798040207995",
+      "title": "Shagari",
+      "type": "photo",
+      "category": "National Assembly",
+      "imageUrl": "/api/files/upl_my0ap30o_db29c5253698",
+      "showOnHomepage": false,
+      "date": "2026-12-23",
+      "description": "Shagari"
+    }
+  ],
   "contacts": [],
   "applications": [],
   "petitions": [],
   "townHallTopics": [],
-  "mediaEngagement": {},
+  "mediaEngagement": {
+    "gal-1798116862045": {
+      "mediaId": "gal-1798116862045",
+      "views": 2,
+      "likes": 0,
+      "updatedAt": "2026-12-25T19:24:20.347659+00:00",
+      "comments": []
+    },
+    "gal-1798141716200": {
+      "mediaId": "gal-1798141716200",
+      "views": 2,
+      "likes": 0,
+      "updatedAt": "2026-12-27T07:22:34.402018+00:00",
+      "comments": []
+    },
+    "gal-1798042156794": {
+      "mediaId": "gal-1798042156794",
+      "views": 3,
+      "likes": 0,
+      "updatedAt": "2026-12-27T14:40:23.798303+00:00",
+      "comments": []
+    },
+    "gal-1798217528531": {
+      "mediaId": "gal-1798217528531",
+      "views": 2,
+      "likes": 2,
+      "updatedAt": "2026-12-29T16:40:50.17433+00:00",
+      "comments": []
+    }
+  },
   "applicationDrafts": {},
   "translations": {
     "home": {
@@ -1210,8 +1318,8 @@
   },
   "analytics": {
     "baselineDate": "2026-12-26T22:00:05.953Z",
-    "totalPageViews": 179,
-    "totalVisits": 37,
+    "totalPageViews": 241,
+    "totalVisits": 48,
     "uniqueVisitors": [
       "vis_pvvveugb",
       "vis_n0mglj5l",
@@ -1267,20 +1375,36 @@
       "vis_ilmdckxs",
       "vis_sgdecaiu",
       "vis_gby9iy9p",
-      "vis_88euzuxl"
+      "vis_88euzuxl",
+      "vis_gfuwkecz",
+      "vis_picb6brg",
+      "vis_ny9vwfwy",
+      "vis_l1jsucjb",
+      "vis_6jccnc0b",
+      "vis_w730bqgx",
+      "vis_7ao4h3lr",
+      "vis_o23l0so0",
+      "vis_0mbn0zia",
+      "vis_4ebuudyf",
+      "vis_lvvbwkji",
+      "vis_95hig5y0",
+      "vis_yua7kg24",
+      "vis_g5cvcxvn",
+      "vis_chdf8ryf",
+      "vis_0loju994"
     ],
     "topPages": {
       "/": {
         "path": "/",
         "title": "Official Home Portal",
-        "views": 135,
-        "lastVisited": "2026-12-28 19:31:40"
+        "views": 186,
+        "lastVisited": "2026-12-29 17:11:06"
       },
       "/news": {
         "path": "/news",
         "title": "Official News & Press Releases",
-        "views": 3,
-        "lastVisited": "2026-12-27 16:16:16"
+        "views": 4,
+        "lastVisited": "2026-12-28 20:51:50"
       },
       "/terms": {
         "path": "/terms",
@@ -1291,20 +1415,20 @@
       "/contact": {
         "path": "/contact",
         "title": "Constituency Liaison & Citizen Office",
-        "views": 3,
-        "lastVisited": "2026-12-27 16:16:10"
+        "views": 4,
+        "lastVisited": "2026-12-28 20:15:59"
       },
       "/gallery": {
         "path": "/gallery",
         "title": "Constituency Media, Photos & Speeches",
-        "views": 6,
-        "lastVisited": "2026-12-27 19:32:00"
+        "views": 10,
+        "lastVisited": "2026-12-29 16:48:12"
       },
       "/gazette": {
         "path": "/gazette",
         "title": "Constituency GAZETTE Portal",
-        "views": 4,
-        "lastVisited": "2026-12-27 16:16:01"
+        "views": 5,
+        "lastVisited": "2026-12-29 16:58:58"
       },
       "/gis-map": {
         "path": "/gis-map",
@@ -1315,8 +1439,8 @@
       "/privacy": {
         "path": "/privacy",
         "title": "Official Privacy Policy",
-        "views": 1,
-        "lastVisited": "2026-12-27 08:17:47"
+        "views": 2,
+        "lastVisited": "2026-12-29 17:01:55"
       },
       "/projects": {
         "path": "/projects",
@@ -1333,14 +1457,14 @@
       "/biography": {
         "path": "/biography",
         "title": "Hon. Umar Yusuf Biography & Profile",
-        "views": 2,
-        "lastVisited": "2026-12-27 16:14:48"
+        "views": 3,
+        "lastVisited": "2026-12-29 17:01:01"
       },
       "/petitions": {
         "path": "/petitions",
         "title": "Constituency PETITIONS Portal",
-        "views": 6,
-        "lastVisited": "2026-12-27 20:25:49"
+        "views": 7,
+        "lastVisited": "2026-12-29 16:58:49"
       },
       "/empowerment": {
         "path": "/empowerment",
@@ -1359,24 +1483,35 @@
         "title": "Constituency AGENT-PORTAL Portal",
         "views": 4,
         "lastVisited": "2026-12-27 14:22:45"
+      },
+      "/accessibility": {
+        "path": "/accessibility",
+        "title": "Accessibility Declaration",
+        "views": 1,
+        "lastVisited": "2026-12-29 17:01:47"
       }
     },
     "deviceCategories": {
-      "mobile": 80,
-      "tablet": 99,
+      "mobile": 117,
+      "tablet": 124,
       "desktop": 0
     },
     "trafficSources": {
-      "vercel.com": 1,
-      "Google Search": 99,
-      "Internal Navigation": 3,
-      "Direct / Liaison Desk": 76
+      "vercel.com": 3,
+      "Google Search": 139,
+      "Internal Navigation": 4,
+      "Direct / Liaison Desk": 95
     },
     "dailyVisits": {
+      "2026-12-29": {
+        "date": "2026-12-29",
+        "views": 34,
+        "visits": 6
+      },
       "2026-12-28": {
         "date": "2026-12-28",
-        "views": 55,
-        "visits": 15
+        "views": 82,
+        "visits": 20
       },
       "2026-12-27": {
         "date": "2026-12-27",
@@ -1431,454 +1566,454 @@
     },
     "recentActivity": [
       {
-        "id": "evt_my7ob32c_5327",
+        "id": "evt_my8yq663_l5eh",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:31:40+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_88euzuxl"
-      },
-      {
-        "id": "evt_my7o993p_tep2",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:30:15+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_88euzuxl"
-      },
-      {
-        "id": "evt_my7o99ne_1kct",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:30:15+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_88euzuxl"
-      },
-      {
-        "id": "evt_my7o93y9_wenh",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:30:08+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_88euzuxl"
-      },
-      {
-        "id": "evt_my7o86i5_s45u",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:29:25+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_gby9iy9p"
-      },
-      {
-        "id": "evt_my7o5w1p_ccys",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:27:38+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_gby9iy9p"
-      },
-      {
-        "id": "evt_my7o5s26_0mu3",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:27:33+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_gby9iy9p"
-      },
-      {
-        "id": "evt_my7o4pd5_ohz8",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:26:43+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_8z36qnld"
-      },
-      {
-        "id": "evt_my7o1tpb_yf4l",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:24:28+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_evbthgto"
-      },
-      {
-        "id": "evt_my7nycc8_af22",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:21:46+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_sgdecaiu"
-      },
-      {
-        "id": "evt_my7nxybi_ltx3",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:21:28+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_sgdecaiu"
-      },
-      {
-        "id": "evt_my7nqro8_5bki",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:15:52+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_ilmdckxs"
-      },
-      {
-        "id": "evt_my7nm4wb_ffdb",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:12:16+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_ilmdckxs"
-      },
-      {
-        "id": "evt_my7nlytd_ftxt",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:12:08+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_ilmdckxs"
-      },
-      {
-        "id": "evt_my7nlfmo_aufs",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:11:43+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_ilmdckxs"
-      },
-      {
-        "id": "evt_my7nlbqz_itbp",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:11:38+00:00",
-        "device": "Tablet",
-        "source": "vercel.com",
-        "visitorIdShort": "vis_ilmdckxs"
-      },
-      {
-        "id": "evt_my7nl64k_9eh8",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:11:31+00:00",
+        "timestamp": "2026-12-29 17:11:06",
         "device": "Mobile",
-        "source": "vercel.com",
-        "visitorIdShort": "vis_ilmdckxs"
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7n8kem_k1v9",
+        "id": "evt_my8ylz0t_s5bh",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:01:43+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_k8xbbdbm"
+        "timestamp": "2026-12-29T17:07:51+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7n8dw7_76me",
+        "id": "evt_my8yi4eq_0qlw",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T19:01:35+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_k8xbbdbm"
+        "timestamp": "2026-12-29T17:04:51+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7n4zcj_t4l7",
+        "id": "evt_my8yecg8_hwkh",
+        "path": "/privacy",
+        "title": "Official Privacy Policy",
+        "timestamp": "2026-12-29T17:01:55+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
+      },
+      {
+        "id": "evt_my8ye6ui_un3o",
+        "path": "/accessibility",
+        "title": "Accessibility Declaration",
+        "timestamp": "2026-12-29T17:01:47+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
+      },
+      {
+        "id": "evt_my8yd70q_o2vj",
+        "path": "/biography",
+        "title": "Hon. Umar Yusuf Biography & Profile",
+        "timestamp": "2026-12-29T17:01:01+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
+      },
+      {
+        "id": "evt_my8yb36v_qtu9",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:58:56+00:00",
+        "timestamp": "2026-12-29T16:59:23+00:00",
         "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_kkbmxo4s"
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7n4qtu_j7ls",
+        "id": "evt_my8yakd6_2pj5",
+        "path": "/gazette",
+        "title": "Constituency GAZETTE Portal",
+        "timestamp": "2026-12-29T16:58:58+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
+      },
+      {
+        "id": "evt_my8yacu0_6dpr",
+        "path": "/petitions",
+        "title": "Constituency PETITIONS Portal",
+        "timestamp": "2026-12-29T16:58:49+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
+      },
+      {
+        "id": "evt_my8ya1jb_mm4z",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:58:45+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_kkbmxo4s"
+        "timestamp": "2026-12-29T16:58:34+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7mqrsw_t7li",
-        "path": "/contact",
-        "title": "Constituency Liaison & Citizen Office",
-        "timestamp": "2026-12-28T18:47:53+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
-      },
-      {
-        "id": "evt_my7mqjty_mk6p",
+        "id": "evt_my8y80k3_g09p",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:47:43+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
+        "timestamp": "2026-12-29T16:56:59+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7lx55h_5f8v",
+        "id": "evt_my8y7lc1_ffjg",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:24:51+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
+        "timestamp": "2026-12-29T16:56:40+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7lsrz2_5pzh",
-        "path": "/agent-portal",
-        "title": "Constituency AGENT-PORTAL Portal",
-        "timestamp": "2026-12-28T18:21:27+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
-      },
-      {
-        "id": "evt_my7lsnc8_zep0",
+        "id": "evt_my8y45dc_ejex",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:21:21+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
+        "timestamp": "2026-12-29T16:53:59+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7lsjif_692o",
+        "id": "evt_my8y2i9n_kbk9",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:21:16+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
+        "timestamp": "2026-12-29T16:52:42+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7lseak_syr8",
+        "id": "evt_my8xwpnk_j5ew",
         "path": "/gallery",
         "title": "Constituency Media, Photos & Speeches",
-        "timestamp": "2026-12-28T18:21:09+00:00",
+        "timestamp": "2026-12-29T16:48:12+00:00",
         "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7ls94a_ft9j",
+        "id": "evt_my8xp7e0_7c9k",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:21:02+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
-      },
-      {
-        "id": "evt_my7lr3gc_6de5",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:20:08+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
-      },
-      {
-        "id": "evt_my7lqzzb_waux",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:20:04+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
-      },
-      {
-        "id": "evt_my7lqzkn_icgg",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:20:03+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_i88vgmyh"
-      },
-      {
-        "id": "evt_my7lb5gh_16hd",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T18:07:44+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_pto4uqbt"
-      },
-      {
-        "id": "evt_my7jjq9j_j6qx",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T17:18:25+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_hg5g96e7"
-      },
-      {
-        "id": "evt_my7jjmvc_gd1a",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T17:18:21+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_hg5g96e7"
-      },
-      {
-        "id": "evt_my7jfvlb_ao7b",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T17:15:26+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_fuxn34az"
-      },
-      {
-        "id": "evt_my7jevlm_r73q",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T17:14:39+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_fuxn34az"
-      },
-      {
-        "id": "evt_my7jejun_eaet",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T17:14:24+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_fuxn34az"
-      },
-      {
-        "id": "evt_my7jejwt_nv9a",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T17:14:24+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_xf74p1fm"
-      },
-      {
-        "id": "evt_my7inf7o_jfrf",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:53:18+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_lhw7h5j0"
-      },
-      {
-        "id": "evt_my7inbw1_5o93",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:53:14+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_lhw7h5j0"
-      },
-      {
-        "id": "evt_my7hma4x_ikfn",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:24:25+00:00",
-        "device": "Tablet",
-        "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_1ezd4i9u"
-      },
-      {
-        "id": "evt_my7hm36c_fgw1",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:24:16+00:00",
-        "device": "Tablet",
-        "source": "vercel.com",
-        "visitorIdShort": "vis_1ezd4i9u"
-      },
-      {
-        "id": "evt_my7hm2ie_jsyh",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:24:15+00:00",
-        "device": "Mobile",
-        "source": "vercel.com",
-        "visitorIdShort": "vis_1ezd4i9u"
-      },
-      {
-        "id": "evt_my7h9sa2_zxab",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:14:42+00:00",
+        "timestamp": "2026-12-29T16:42:22+00:00",
         "device": "Mobile",
         "source": "Google Search",
-        "visitorIdShort": "vis_mdypo378"
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7h821u_9cgc",
+        "id": "evt_my8xn5hk_0doq",
+        "path": "/gallery",
+        "title": "Constituency Media, Photos & Speeches",
+        "timestamp": "2026-12-29T16:40:46+00:00",
+        "device": "Tablet",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
+      },
+      {
+        "id": "evt_my8xc2y6_5llh",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:13:22+00:00",
+        "timestamp": "2026-12-29T16:32:09+00:00",
         "device": "Mobile",
         "source": "Google Search",
-        "visitorIdShort": "vis_mdypo378"
+        "visitorIdShort": "vis_0loju994"
       },
       {
-        "id": "evt_my7h7zzu_6t3z",
+        "id": "evt_my8xbi8w_rbp8",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:13:19+00:00",
+        "timestamp": "2026-12-29T16:31:43+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_0loju994"
+      },
+      {
+        "id": "evt_my8x5213_me1q",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T16:26:42+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_chdf8ryf"
+      },
+      {
+        "id": "evt_my8x51nx_8ft6",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T16:26:41+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_chdf8ryf"
+      },
+      {
+        "id": "evt_my8x4whs_c2ex",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T16:26:35+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_chdf8ryf"
+      },
+      {
+        "id": "evt_my8x4wj5_rjx8",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T16:26:35+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_chdf8ryf"
+      },
+      {
+        "id": "evt_my8q6pma_ttb9",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T13:12:02+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_g5cvcxvn"
+      },
+      {
+        "id": "evt_my8q68bt_o2dv",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T13:11:39+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_g5cvcxvn"
+      },
+      {
+        "id": "evt_my8dxzg8_7x27",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T07:29:19+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_yua7kg24"
+      },
+      {
+        "id": "evt_my8ben4j_3qne",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T06:18:17+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_95hig5y0"
+      },
+      {
+        "id": "evt_my8aovsv_6zss",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T05:58:16+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_lvvbwkji"
+      },
+      {
+        "id": "evt_my8aovog_czrz",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T05:58:15+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_lvvbwkji"
+      },
+      {
+        "id": "evt_my8a1by5_mw3w",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T05:39:57+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_lvvbwkji"
+      },
+      {
+        "id": "evt_my8a17sf_nga4",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T05:39:51+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_lvvbwkji"
+      },
+      {
+        "id": "evt_my89usbc_dpr4",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T05:34:51+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_juyy2nyh"
+      },
+      {
+        "id": "evt_my89r7n7_x1oe",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T05:32:05+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_juyy2nyh"
+      },
+      {
+        "id": "evt_my89r7z5_ikr1",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T05:32:05+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_juyy2nyh"
+      },
+      {
+        "id": "evt_my89r6yq_zeux",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T05:32:04+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_juyy2nyh"
+      },
+      {
+        "id": "evt_my88i8s6_ntoc",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:57:07+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_4ebuudyf"
+      },
+      {
+        "id": "evt_my885i55_fjg9",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:47:12+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_4ebuudyf"
+      },
+      {
+        "id": "evt_my885i68_602k",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:47:12+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_4ebuudyf"
+      },
+      {
+        "id": "evt_my88531y_zf3d",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:46:53+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_0mbn0zia"
+      },
+      {
+        "id": "evt_my883l8e_3lls",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:45:43+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_o23l0so0"
+      },
+      {
+        "id": "evt_my87ts4g_ca2b",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:38:05+00:00",
+        "device": "Mobile",
+        "source": "Google Search",
+        "visitorIdShort": "vis_o23l0so0"
+      },
+      {
+        "id": "evt_my87rfsl_iiwa",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:36:16+00:00",
         "device": "Mobile",
         "source": "Internal Navigation",
-        "visitorIdShort": "vis_mdypo378"
+        "visitorIdShort": "vis_o23l0so0"
       },
       {
-        "id": "evt_my7h7hd7_wrru",
+        "id": "evt_my87dplk_alsp",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:12:55+00:00",
+        "timestamp": "2026-12-29T04:25:35+00:00",
         "device": "Tablet",
         "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_f5noxnh2"
+        "visitorIdShort": "vis_7ao4h3lr"
       },
       {
-        "id": "evt_my7h3mia_rvem",
+        "id": "evt_my87d6xu_p8xo",
         "path": "/",
         "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:09:55+00:00",
+        "timestamp": "2026-12-29T04:25:11+00:00",
         "device": "Tablet",
         "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_f5noxnh2"
+        "visitorIdShort": "vis_7ao4h3lr"
       },
       {
-        "id": "evt_my7h3ifj_bh3c",
-        "path": "/",
-        "title": "Official Home Portal",
-        "timestamp": "2026-12-28T16:09:50+00:00",
+        "id": "evt_my87a8oy_48cj",
+        "path": "/agent-portal",
+        "title": "Constituency AGENT-PORTAL Portal",
+        "timestamp": "2026-12-29T04:22:54+00:00",
         "device": "Tablet",
         "source": "Direct / Liaison Desk",
-        "visitorIdShort": "vis_f5noxnh2"
+        "visitorIdShort": "vis_7ao4h3lr"
+      },
+      {
+        "id": "evt_my879x5o_wply",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:22:39+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_7ao4h3lr"
+      },
+      {
+        "id": "evt_my879s8z_vyao",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:22:32+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_7ao4h3lr"
+      },
+      {
+        "id": "evt_my879orf_5g23",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:22:28+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_7ao4h3lr"
+      },
+      {
+        "id": "evt_my877mhh_gbi3",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:20:51+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_7ao4h3lr"
+      },
+      {
+        "id": "evt_my877a01_rkv8",
+        "path": "/",
+        "title": "Official Home Portal",
+        "timestamp": "2026-12-29T04:20:35+00:00",
+        "device": "Tablet",
+        "source": "Direct / Liaison Desk",
+        "visitorIdShort": "vis_7ao4h3lr"
       }
     ]
   }

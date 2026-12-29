@@ -18,6 +18,11 @@ export const AgentQrVerificationModal: React.FC<Props> = ({ agentId, token, onCl
     setError(null);
     try {
       const data = await verifyAgentQrApi({ id: agentId, token });
+      if (agentId && data.agentId && data.agentId !== agentId) {
+        setResult(null);
+        setError('QR verification identity mismatch: returned agent record does not match the scanned agent ID.');
+        return;
+      }
       setResult(data);
     } catch (err: any) {
       setError(err?.message || 'Verification server unavailable.');
@@ -33,8 +38,12 @@ export const AgentQrVerificationModal: React.FC<Props> = ({ agentId, token, onCl
   const isRevoked =
     result?.verificationStatus === 'REVOKED' ||
     result?.verificationStatus === 'SUSPENDED' ||
+    result?.verificationStatus === 'DEACTIVATED' ||
+    result?.verificationStatus === 'ARCHIVED' ||
     result?.accountStatus === 'REVOKED' ||
-    result?.accountStatus === 'SUSPENDED';
+    result?.accountStatus === 'SUSPENDED' ||
+    result?.accountStatus === 'DEACTIVATED' ||
+    result?.accountStatus === 'ARCHIVED';
 
   return (
     <div className="fixed inset-0 z-50 bg-[#FAF9F5] flex flex-col w-full h-full overflow-hidden animate-fadeIn">

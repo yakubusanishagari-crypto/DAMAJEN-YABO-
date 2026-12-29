@@ -1375,7 +1375,13 @@ export const AdminDashboard: React.FC<Props> = ({
           {activeTab === 'cybersecurity' && (
             <CybersecurityTab
               currentAdminEmail={email}
+              currentAdminRole={adminRole}
               onRefreshGlobalSecurity={fetchServerSecurityData}
+              onDatabaseRestored={async () => {
+                if (authenticatedUser) {
+                  await syncRoleScopedWorkspace(authenticatedUser);
+                }
+              }}
             />
           )}
 

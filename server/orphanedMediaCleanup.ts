@@ -9,6 +9,7 @@ import {
   parseSupabaseStorageUrl,
 } from './supabaseStorage.ts';
 import { syncPortalSettingToSupabase } from './supabaseDb.ts';
+import { createVerifiedDeleteBackup, recordLiveDeletionOutcome } from './recycleBin.ts';
 
 export const CLEANUP_BACKUP_TABLE = 'media_vault_assets_cleanup_backup_20261228';
 export const CLEANUP_METADATA_TABLE = 'media_vault_assets';
@@ -23,6 +24,7 @@ export const PROTECTED_STORAGE_PREFIXES = [
   'citizens/citizen-dossiers',
   'legislative-docs',
   'public',
+  'recycle-bin-archive',
 ] as const;
 
 export class CleanupConfigError extends Error {
@@ -1316,6 +1318,81 @@ export async function executeOrphanedAgentMediaCleanup(params: {
         continue;
       }
 
+      let cleanupBackupEntryId: string | null = null;
+      if (preCheck.exists || ownMeta) {
+        try {
+          const primaryRow: Record<string, unknown> = ownMeta
+            ? { ...(ownMeta as unknown as Record<string, unknown>) }
+            : {
+                id: record.id,
+                storage_bucket: record.storage_bucket,
+                storage_path: record.storage_path,
+                original_name: originalName,
+                category: record.category || 'agent-media',
+                folder: record.folder || 'Election & Agents',
+                size_bytes: record.size_bytes || 0,
+                owner_agent_id: record.owner_agent_id || null,
+                created_at: record.created_at || nowIso,
+              };
+          const createdBackup = await createVerifiedDeleteBackup({
+            moduleKey: 'media_vault',
+            sourceTable: CLEANUP_METADATA_TABLE,
+            sourceRecordId: record.id,
+            recordTitle: originalName || record.storage_path || record.id,
+            recordSummary: `Orphaned agent media cleanup (${record.storage_bucket}/${record.storage_path}) from ${CLEANUP_BACKUP_TABLE}.`,
+            actor: { email: params.actorEmail, role: params.actorRole },
+            deletionReason: `Orphaned Agent Media Storage Cleanup (${CLEANUP_BACKUP_TABLE})`,
+            primaryRowSnapshot: primaryRow,
+            storeSnapshot: { meta: primaryRow },
+            mediaItemsToArchive: [
+              {
+                uploadId: record.id,
+                storageBucket: record.storage_bucket,
+                storagePath: record.storage_path,
+                originalName: originalName || undefined,
+                sizeBytes: Number(record.size_bytes || ownMeta?.size_bytes || 0),
+                meta: primaryRow,
+              },
+            ],
+            allowMissingMediaBytes: !preCheck.exists,
+            legacyBackupTable: CLEANUP_BACKUP_TABLE,
+            legacyBackupId: record.id,
+          });
+          cleanupBackupEntryId = createdBackup.id;
+        } catch (backupErr) {
+          const msg =
+            backupErr instanceof Error
+              ? backupErr.message
+              : 'Failed to create and verify pre-delete archive backup.';
+          const item: CleanupExecutionItem = {
+            id: record.id,
+            storageBucket: record.storage_bucket,
+            storagePath: record.storage_path,
+            originalName,
+            storageStatus: preCheck.exists ? 'ERROR' : 'ALREADY_MISSING',
+            metadataStatus: ownMeta ? 'RETAINED' : 'ALREADY_MISSING',
+            status: 'FAILED',
+            detail: 'Aborted deletion because pre-delete Recycle Bin archive backup failed. Live Storage and metadata were NOT deleted.',
+            error: msg,
+            timestamp: nowIso,
+          };
+          runItems.push(item);
+          newLogs.push({
+            id: `${runId}-${record.id}`,
+            runId,
+            timestamp: nowIso,
+            actorEmail: params.actorEmail,
+            actorRole: params.actorRole,
+            action: actionLabel,
+            recordId: record.id,
+            storagePath: record.storage_path,
+            status: 'FAILED',
+            message: msg,
+          });
+          continue;
+        }
+      }
+
       let storageStatus: CleanupExecutionItem['storageStatus'] = 'ALREADY_MISSING';
 
       if (preCheck.exists) {
@@ -1547,6 +1624,17 @@ export async function executeOrphanedAgentMediaCleanup(params: {
         status = 'SKIPPED_ALREADY_CLEAN';
         detail = 'Both Storage object and metadata record were already absent.';
         logStatus = 'SKIPPED';
+      }
+
+      if (cleanupBackupEntryId) {
+        await recordLiveDeletionOutcome({
+          entryId: cleanupBackupEntryId,
+          actor: { email: params.actorEmail, role: params.actorRole },
+          moduleKey: 'media_vault',
+          sourceTable: CLEANUP_METADATA_TABLE,
+          sourceRecordId: record.id,
+          succeeded: true,
+        }).catch(() => undefined);
       }
 
       runItems.push({

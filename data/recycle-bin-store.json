@@ -1,0 +1,3557 @@
+{
+  "entries": [],
+  "auditLogs": [
+    {
+      "id": "rba_my8ymrxd_4ebdea89",
+      "entryId": "rbin_my8ymrxc_c8b0f6fb50",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.513Z"
+    },
+    {
+      "id": "rba_my8ymrx0_6ca8f7c5",
+      "entryId": "rbin_my8ymrwz_45224ae369",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.500Z"
+    },
+    {
+      "id": "rba_my8ymrwv_9390e377",
+      "entryId": "rbin_my8ymrwu_460117e976",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.495Z"
+    },
+    {
+      "id": "rba_my8ymrwa_be9710ea",
+      "entryId": "rbin_my8ymrw9_a8091179c6",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.474Z"
+    },
+    {
+      "id": "rba_my8ymrw5_e672d7c8",
+      "entryId": "rbin_my8ymrw3_adc8894b69",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.469Z"
+    },
+    {
+      "id": "rba_my8ymrvz_dfd9f6d0",
+      "entryId": "rbin_my8ymrvy_acf4bbc7e7",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.463Z"
+    },
+    {
+      "id": "rba_my8ymrvu_1df7399b",
+      "entryId": "rbin_my8ymrvt_f4aa91aba6",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.458Z"
+    },
+    {
+      "id": "rba_my8ymrvp_ee17f244",
+      "entryId": "rbin_my8ymrvn_99bead1ede",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.453Z"
+    },
+    {
+      "id": "rba_my8ymrvj_fc0ce8bc",
+      "entryId": "rbin_my8ymrvi_b7193fc4c5",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.447Z"
+    },
+    {
+      "id": "rba_my8ymrve_da40c22b",
+      "entryId": "rbin_my8ymrvc_3900d00a20",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.442Z"
+    },
+    {
+      "id": "rba_my8ymrv9_80ae43ad",
+      "entryId": "rbin_my8ymrv7_843246cf55",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.437Z"
+    },
+    {
+      "id": "rba_my8ymrv3_1200db38",
+      "entryId": "rbin_my8ymrv2_7f4f0a5de8",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.431Z"
+    },
+    {
+      "id": "rba_my8ymruy_dd9409ff",
+      "entryId": "rbin_my8ymruw_782fa4752e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.426Z"
+    },
+    {
+      "id": "rba_my8ymrus_c8864fe0",
+      "entryId": "rbin_my8ymruq_e8df552bb9",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.420Z"
+    },
+    {
+      "id": "rba_my8ymrul_63894a3f",
+      "entryId": "rbin_my8ymruk_48f5f076f8",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.413Z"
+    },
+    {
+      "id": "rba_my8ymruf_8b59bfc4",
+      "entryId": "rbin_my8ymrue_f3cf4389d2",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.407Z"
+    },
+    {
+      "id": "rba_my8ymru8_a3ef91d5",
+      "entryId": "rbin_my8ymru6_495da58121",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.400Z"
+    },
+    {
+      "id": "rba_my8ymru1_9a848900",
+      "entryId": "rbin_my8ymru0_263e6f69f6",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.393Z"
+    },
+    {
+      "id": "rba_my8ymrtw_2b1af97a",
+      "entryId": "rbin_my8ymrtv_3c6dec3fd4",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-04",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.388Z"
+    },
+    {
+      "id": "rba_my8ymrtr_b8def706",
+      "entryId": "rbin_my8ymrtq_fe69ba004e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.383Z"
+    },
+    {
+      "id": "rba_my8ymrtn_b00f0769",
+      "entryId": "rbin_my8ymrtm_15296b89de",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.379Z"
+    },
+    {
+      "id": "rba_my8ymrtj_7c7e101c",
+      "entryId": "rbin_my8ymrti_5f6710dcd1",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.375Z"
+    },
+    {
+      "id": "rba_my8ymrsv_d1bd5a63",
+      "entryId": "rbin_my8ymrsu_105c02f46e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.351Z"
+    },
+    {
+      "id": "rba_my8ymrsr_0913a800",
+      "entryId": "rbin_my8ymrsq_568059e342",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.347Z"
+    },
+    {
+      "id": "rba_my8ymrsn_1b22ba3c",
+      "entryId": "rbin_my8ymrsm_ecf2e2b4fc",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.343Z"
+    },
+    {
+      "id": "rba_my8ymrsj_da4bf217",
+      "entryId": "rbin_my8ymrsi_1f514b68a3",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.339Z"
+    },
+    {
+      "id": "rba_my8ymrsf_34780a6d",
+      "entryId": "rbin_my8ymrse_f645a36b19",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.335Z"
+    },
+    {
+      "id": "rba_my8ymrsb_407efbb5",
+      "entryId": "rbin_my8ymrsa_622cc8949b",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.331Z"
+    },
+    {
+      "id": "rba_my8ymrs7_6cdc22b7",
+      "entryId": "rbin_my8ymrs6_cd29fd3b6a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.327Z"
+    },
+    {
+      "id": "rba_my8ymrs3_06d3dd4f",
+      "entryId": "rbin_my8ymrs2_06e088ae5a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.323Z"
+    },
+    {
+      "id": "rba_my8ymrry_6781e096",
+      "entryId": "rbin_my8ymrrx_ab3b008d72",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.318Z"
+    },
+    {
+      "id": "rba_my8ymrrm_fa437319",
+      "entryId": "rbin_my8ymrrl_8a4fc1a683",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.306Z"
+    },
+    {
+      "id": "rba_my8ymrrh_9bcc933a",
+      "entryId": "rbin_my8ymrrf_5dd3f349b5",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.301Z"
+    },
+    {
+      "id": "rba_my8ymrr9_069a467d",
+      "entryId": "rbin_my8ymrr8_2bd7801292",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.293Z"
+    },
+    {
+      "id": "rba_my8ymrr4_cbd01521",
+      "entryId": "rbin_my8ymrr2_2f2b5343c8",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.288Z"
+    },
+    {
+      "id": "rba_my8ymrqy_9c549b50",
+      "entryId": "rbin_my8ymrqx_63eae40919",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.282Z"
+    },
+    {
+      "id": "rba_my8ymrqt_d2d7678d",
+      "entryId": "rbin_my8ymrqo_8bdd72af3d",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:08:28.277Z"
+    },
+    {
+      "id": "rba_my8ylc0k_37a1cb10",
+      "entryId": "rbin_my8ylc0j_6cbd56f882",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.236Z"
+    },
+    {
+      "id": "rba_my8ylc08_39a37567",
+      "entryId": "rbin_my8ylc07_c12a9709f7",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.224Z"
+    },
+    {
+      "id": "rba_my8ylc04_8d052864",
+      "entryId": "rbin_my8ylc02_7070f93042",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.220Z"
+    },
+    {
+      "id": "rba_my8ylbzl_ac51aa57",
+      "entryId": "rbin_my8ylbzk_24a523e1d0",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.201Z"
+    },
+    {
+      "id": "rba_my8ylbzh_fe6f49de",
+      "entryId": "rbin_my8ylbzg_24a9ac54ef",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.197Z"
+    },
+    {
+      "id": "rba_my8ylbzd_b12d4e0a",
+      "entryId": "rbin_my8ylbzc_f232a647be",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.193Z"
+    },
+    {
+      "id": "rba_my8ylbz9_430f8299",
+      "entryId": "rbin_my8ylbz7_7f2ccfe834",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.189Z"
+    },
+    {
+      "id": "rba_my8ylbz4_4b3d3a58",
+      "entryId": "rbin_my8ylbz3_d7c5ce572c",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.184Z"
+    },
+    {
+      "id": "rba_my8ylbz0_2171a08c",
+      "entryId": "rbin_my8ylbyz_baa0579c14",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.180Z"
+    },
+    {
+      "id": "rba_my8ylbyw_77625dee",
+      "entryId": "rbin_my8ylbyv_1d612af163",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.176Z"
+    },
+    {
+      "id": "rba_my8ylbys_38fc1005",
+      "entryId": "rbin_my8ylbyr_ffa4aca0cb",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.172Z"
+    },
+    {
+      "id": "rba_my8ylbyo_fd73b6f5",
+      "entryId": "rbin_my8ylbyn_a1a6e217f8",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.168Z"
+    },
+    {
+      "id": "rba_my8ylbyj_6519566c",
+      "entryId": "rbin_my8ylbyj_aa3f46ccec",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.163Z"
+    },
+    {
+      "id": "rba_my8ylbyg_32547c4e",
+      "entryId": "rbin_my8ylbyf_daf2dca85e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.160Z"
+    },
+    {
+      "id": "rba_my8ylby7_e36b7e15",
+      "entryId": "rbin_my8ylby6_96cf5c7531",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.151Z"
+    },
+    {
+      "id": "rba_my8ylby2_c2f4d180",
+      "entryId": "rbin_my8ylby1_b2a1b4ee49",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.146Z"
+    },
+    {
+      "id": "rba_my8ylbxx_6f0d21b6",
+      "entryId": "rbin_my8ylbxw_03de6eaf4f",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.141Z"
+    },
+    {
+      "id": "rba_my8ylbxr_f57391ee",
+      "entryId": "rbin_my8ylbxq_dba8f1786b",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.135Z"
+    },
+    {
+      "id": "rba_my8ylbxn_6f38543b",
+      "entryId": "rbin_my8ylbxl_42c84dede1",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-04",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.131Z"
+    },
+    {
+      "id": "rba_my8ylbxi_69cc3396",
+      "entryId": "rbin_my8ylbxh_8ffe9a2241",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.126Z"
+    },
+    {
+      "id": "rba_my8ylbxd_78f26047",
+      "entryId": "rbin_my8ylbxc_44fb520721",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.121Z"
+    },
+    {
+      "id": "rba_my8ylbx8_58ce756d",
+      "entryId": "rbin_my8ylbx7_7920f88530",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.116Z"
+    },
+    {
+      "id": "rba_my8ylbwe_b7470bc6",
+      "entryId": "rbin_my8ylbwd_1905e6216b",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.086Z"
+    },
+    {
+      "id": "rba_my8ylbwb_d5d4c935",
+      "entryId": "rbin_my8ylbwa_87ce59de5c",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.083Z"
+    },
+    {
+      "id": "rba_my8ylbw7_ac5dc35c",
+      "entryId": "rbin_my8ylbw6_f7b2ab02af",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.079Z"
+    },
+    {
+      "id": "rba_my8ylbw4_0719a372",
+      "entryId": "rbin_my8ylbw3_9f12a7df2a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.076Z"
+    },
+    {
+      "id": "rba_my8ylbw0_9d735b1c",
+      "entryId": "rbin_my8ylbvz_dccdccd304",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.072Z"
+    },
+    {
+      "id": "rba_my8ylbvx_109ad773",
+      "entryId": "rbin_my8ylbvv_0186178698",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.069Z"
+    },
+    {
+      "id": "rba_my8ylbvt_c0c179b3",
+      "entryId": "rbin_my8ylbvs_66dc407edf",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.065Z"
+    },
+    {
+      "id": "rba_my8ylbvp_f0903ca9",
+      "entryId": "rbin_my8ylbvo_9e65020dfb",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.061Z"
+    },
+    {
+      "id": "rba_my8ylbvl_659afabd",
+      "entryId": "rbin_my8ylbvk_32fd7c88f6",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.057Z"
+    },
+    {
+      "id": "rba_my8ylbvh_16df64ad",
+      "entryId": "rbin_my8ylbvg_df12437618",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.053Z"
+    },
+    {
+      "id": "rba_my8ylbvd_2a9a9e4e",
+      "entryId": "rbin_my8ylbvc_bb14c4a923",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.049Z"
+    },
+    {
+      "id": "rba_my8ylbv0_fe945b8d",
+      "entryId": "rbin_my8ylbuy_4bf614090a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.036Z"
+    },
+    {
+      "id": "rba_my8ylbuv_3c17556c",
+      "entryId": "rbin_my8ylbut_dd2e1c51c5",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.031Z"
+    },
+    {
+      "id": "rba_my8ylbup_1700565f",
+      "entryId": "rbin_my8ylbuo_00203d93ba",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.025Z"
+    },
+    {
+      "id": "rba_my8ylbuk_b3020e9c",
+      "entryId": "rbin_my8ylbuf_46870b5bf9",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:21.020Z"
+    },
+    {
+      "id": "rba_my8ykvwu_d5269307",
+      "entryId": "rbin_my8ykvwt_7e252fd839",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.366Z"
+    },
+    {
+      "id": "rba_my8ykvwg_50353f5b",
+      "entryId": "rbin_my8ykvwf_ba5553be0d",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.352Z"
+    },
+    {
+      "id": "rba_my8ykvwd_ce159bbd",
+      "entryId": "rbin_my8ykvwc_b23dc29f5a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.349Z"
+    },
+    {
+      "id": "rba_my8ykvvr_05222431",
+      "entryId": "rbin_my8ykvvp_e7045ae626",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.326Z"
+    },
+    {
+      "id": "rba_my8ykvvl_2168203a",
+      "entryId": "rbin_my8ykvvk_50c9cd4800",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.321Z"
+    },
+    {
+      "id": "rba_my8ykvvh_e103efca",
+      "entryId": "rbin_my8ykvvg_8d9d3d5024",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.317Z"
+    },
+    {
+      "id": "rba_my8ykvve_142eeb0e",
+      "entryId": "rbin_my8ykvvd_684d2a014d",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.314Z"
+    },
+    {
+      "id": "rba_my8ykvva_31227839",
+      "entryId": "rbin_my8ykvv9_f663a9658b",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.310Z"
+    },
+    {
+      "id": "rba_my8ykvv6_47c84b6d",
+      "entryId": "rbin_my8ykvv5_0df1f873c7",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.306Z"
+    },
+    {
+      "id": "rba_my8ykvv3_4a534d4c",
+      "entryId": "rbin_my8ykvv2_f5aebfa00e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.303Z"
+    },
+    {
+      "id": "rba_my8ykvuz_4a0e5808",
+      "entryId": "rbin_my8ykvuy_17bdbf17a6",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.299Z"
+    },
+    {
+      "id": "rba_my8ykvuw_a3216791",
+      "entryId": "rbin_my8ykvuv_26accad52f",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.296Z"
+    },
+    {
+      "id": "rba_my8ykvut_bba0dad1",
+      "entryId": "rbin_my8ykvus_82aacdff70",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.293Z"
+    },
+    {
+      "id": "rba_my8ykvuq_e90e563a",
+      "entryId": "rbin_my8ykvup_2b70b7815e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.290Z"
+    },
+    {
+      "id": "rba_my8ykvum_b1fdfb73",
+      "entryId": "rbin_my8ykvul_02d0b21430",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.286Z"
+    },
+    {
+      "id": "rba_my8ykvuj_d43bccad",
+      "entryId": "rbin_my8ykvui_015e471fa6",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.283Z"
+    },
+    {
+      "id": "rba_my8ykvuf_f43a0893",
+      "entryId": "rbin_my8ykvue_2ffdf797e7",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.279Z"
+    },
+    {
+      "id": "rba_my8ykvua_0f1f17b6",
+      "entryId": "rbin_my8ykvu9_dc47714382",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.274Z"
+    },
+    {
+      "id": "rba_my8ykvu7_4533e766",
+      "entryId": "rbin_my8ykvu6_4e32537e9d",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-04",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.271Z"
+    },
+    {
+      "id": "rba_my8ykvu4_97b21e92",
+      "entryId": "rbin_my8ykvu3_c06e1ff02c",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.268Z"
+    },
+    {
+      "id": "rba_my8ykvu0_c386da4e",
+      "entryId": "rbin_my8ykvtz_c66296dc26",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.264Z"
+    },
+    {
+      "id": "rba_my8ykvtx_1bdde765",
+      "entryId": "rbin_my8ykvtv_da2f3f97ef",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.260Z"
+    },
+    {
+      "id": "rba_my8ykvt8_642d0381",
+      "entryId": "rbin_my8ykvt7_4e20c4aa16",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.236Z"
+    },
+    {
+      "id": "rba_my8ykvsw_77e341e6",
+      "entryId": "rbin_my8ykvsv_dced8dbd8a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.224Z"
+    },
+    {
+      "id": "rba_my8ykvsr_ad72ef23",
+      "entryId": "rbin_my8ykvsq_ba7515a1ed",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.219Z"
+    },
+    {
+      "id": "rba_my8ykvsm_8bed7fba",
+      "entryId": "rbin_my8ykvsl_7aee34eb34",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.214Z"
+    },
+    {
+      "id": "rba_my8ykvsi_2ae57a77",
+      "entryId": "rbin_my8ykvsg_35c7e50683",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.210Z"
+    },
+    {
+      "id": "rba_my8ykvsc_555aebf9",
+      "entryId": "rbin_my8ykvsa_9feba55c24",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.204Z"
+    },
+    {
+      "id": "rba_my8ykvs6_3a9e0798",
+      "entryId": "rbin_my8ykvs4_697f0fae16",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.198Z"
+    },
+    {
+      "id": "rba_my8ykvs1_e1796d78",
+      "entryId": "rbin_my8ykvrw_6d1c3e7fc3",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.193Z"
+    },
+    {
+      "id": "rba_my8ykvrs_cc8ab2f2",
+      "entryId": "rbin_my8ykvrr_d22cc9088e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.184Z"
+    },
+    {
+      "id": "rba_my8ykvrn_f4dc7d62",
+      "entryId": "rbin_my8ykvrm_b2e7fc0d93",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.179Z"
+    },
+    {
+      "id": "rba_my8ykvrj_f31fa3c9",
+      "entryId": "rbin_my8ykvri_de215fdcba",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.175Z"
+    },
+    {
+      "id": "rba_my8ykvrf_418935fe",
+      "entryId": "rbin_my8ykvrd_2df9cbe99e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.171Z"
+    },
+    {
+      "id": "rba_my8ykvra_de94ecc9",
+      "entryId": "rbin_my8ykvr8_760893ffa7",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.166Z"
+    },
+    {
+      "id": "rba_my8ykvr4_0ac08531",
+      "entryId": "rbin_my8ykvr2_6584c8ed56",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.160Z"
+    },
+    {
+      "id": "rba_my8ykvqz_9bc86d21",
+      "entryId": "rbin_my8ykvqt_210c0b09bb",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:07:00.155Z"
+    },
+    {
+      "id": "rba_my8yj5b7_1c41a150",
+      "entryId": "rbin_my8yj5b6_9d6ab6bf4f",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.235Z"
+    },
+    {
+      "id": "rba_my8yj5au_4bb640a0",
+      "entryId": "rbin_my8yj5at_bc8c6908ef",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.222Z"
+    },
+    {
+      "id": "rba_my8yj5as_362015cb",
+      "entryId": "rbin_my8yj5aq_39f2ab28e4",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.220Z"
+    },
+    {
+      "id": "rba_my8yj5ab_7838a8f8",
+      "entryId": "rbin_my8yj5aa_4d367d5fe1",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.203Z"
+    },
+    {
+      "id": "rba_my8yj5a7_0832ac56",
+      "entryId": "rbin_my8yj5a5_d773f3e1f5",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.199Z"
+    },
+    {
+      "id": "rba_my8yj59z_34b7d9c0",
+      "entryId": "rbin_my8yj59y_00f0859c52",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.191Z"
+    },
+    {
+      "id": "rba_my8yj59w_9ed61870",
+      "entryId": "rbin_my8yj59v_8aaa67ecca",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.188Z"
+    },
+    {
+      "id": "rba_my8yj59t_8ae651b5",
+      "entryId": "rbin_my8yj59s_214a15daf0",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.185Z"
+    },
+    {
+      "id": "rba_my8yj59q_2282d552",
+      "entryId": "rbin_my8yj59p_9779d27c63",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.182Z"
+    },
+    {
+      "id": "rba_my8yj59e_4530f28b",
+      "entryId": "rbin_my8yj59d_54bdc79fa8",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.170Z"
+    },
+    {
+      "id": "rba_my8yj59c_f416e8fd",
+      "entryId": "rbin_my8yj59b_590dc9b7cd",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.168Z"
+    },
+    {
+      "id": "rba_my8yj594_fb942220",
+      "entryId": "rbin_my8yj593_8dcf75673f",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.160Z"
+    },
+    {
+      "id": "rba_my8yj590_350156a3",
+      "entryId": "rbin_my8yj58z_123915460b",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.156Z"
+    },
+    {
+      "id": "rba_my8yj58x_4a419922",
+      "entryId": "rbin_my8yj58v_d4cd92b09a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.153Z"
+    },
+    {
+      "id": "rba_my8yj58t_92777a0e",
+      "entryId": "rbin_my8yj58r_464447f534",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.149Z"
+    },
+    {
+      "id": "rba_my8yj58o_6adf64c5",
+      "entryId": "rbin_my8yj58n_9dd545c224",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.144Z"
+    },
+    {
+      "id": "rba_my8yj58k_5e7d28c1",
+      "entryId": "rbin_my8yj58i_62556a9009",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.140Z"
+    },
+    {
+      "id": "rba_my8yj58e_2d88c061",
+      "entryId": "rbin_my8yj58c_4ba39445ea",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.134Z"
+    },
+    {
+      "id": "rba_my8yj589_f22cfd79",
+      "entryId": "rbin_my8yj587_405fea03dd",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-04",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.129Z"
+    },
+    {
+      "id": "rba_my8yj584_cd5b7ae4",
+      "entryId": "rbin_my8yj583_f420fdf764",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.124Z"
+    },
+    {
+      "id": "rba_my8yj580_7839514f",
+      "entryId": "rbin_my8yj57y_077c60dec9",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.120Z"
+    },
+    {
+      "id": "rba_my8yj57v_ea6b7f97",
+      "entryId": "rbin_my8yj57u_fbdcfddc0f",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.115Z"
+    },
+    {
+      "id": "rba_my8yj573_f24da8be",
+      "entryId": "rbin_my8yj572_049680957b",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.087Z"
+    },
+    {
+      "id": "rba_my8yj56z_3666d6a0",
+      "entryId": "rbin_my8yj56y_74f5904504",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.083Z"
+    },
+    {
+      "id": "rba_my8yj56s_90c4ba3b",
+      "entryId": "rbin_my8yj56r_1ad17abacf",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.076Z"
+    },
+    {
+      "id": "rba_my8yj56q_280b5a75",
+      "entryId": "rbin_my8yj56p_cfba552ed4",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.074Z"
+    },
+    {
+      "id": "rba_my8yj56n_a5651765",
+      "entryId": "rbin_my8yj56m_4ee895f7a9",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.071Z"
+    },
+    {
+      "id": "rba_my8yj56k_f0f61e40",
+      "entryId": "rbin_my8yj56j_b144af48b1",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.068Z"
+    },
+    {
+      "id": "rba_my8yj56h_e671f5fc",
+      "entryId": "rbin_my8yj56g_bd22699ac3",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.065Z"
+    },
+    {
+      "id": "rba_my8yj56e_7b6bd261",
+      "entryId": "rbin_my8yj56d_d36c15b87b",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.062Z"
+    },
+    {
+      "id": "rba_my8yj56b_a887fb6c",
+      "entryId": "rbin_my8yj56a_8301c73397",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.059Z"
+    },
+    {
+      "id": "rba_my8yj567_988ee957",
+      "entryId": "rbin_my8yj567_5aa26705a1",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.055Z"
+    },
+    {
+      "id": "rba_my8yj565_b0759c62",
+      "entryId": "rbin_my8yj564_0202fb7312",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.053Z"
+    },
+    {
+      "id": "rba_my8yj562_00a3a9a8",
+      "entryId": "rbin_my8yj561_381d099d1e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.050Z"
+    },
+    {
+      "id": "rba_my8yj55z_9ca95a4b",
+      "entryId": "rbin_my8yj55y_cfa2d56f4f",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.047Z"
+    },
+    {
+      "id": "rba_my8yj55w_39f4bd5d",
+      "entryId": "rbin_my8yj55v_0c8919021a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.044Z"
+    },
+    {
+      "id": "rba_my8yj55t_0b460f10",
+      "entryId": "rbin_my8yj55o_f21513fdf8",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:05:39.041Z"
+    },
+    {
+      "id": "rba_my8yh7ss_9313d7e1",
+      "entryId": "rbin_my8yh7sr_4f5255484d",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.148Z"
+    },
+    {
+      "id": "rba_my8yh7sf_45fd810e",
+      "entryId": "rbin_my8yh7se_ac25bbe0b1",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.135Z"
+    },
+    {
+      "id": "rba_my8yh7sd_aaa62d10",
+      "entryId": "rbin_my8yh7sc_9222f7c045",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.133Z"
+    },
+    {
+      "id": "rba_my8yh7ry_80092123",
+      "entryId": "rbin_my8yh7rx_fab2146304",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.118Z"
+    },
+    {
+      "id": "rba_my8yh7rw_c56042f1",
+      "entryId": "rbin_my8yh7rv_dcde5ed66d",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.116Z"
+    },
+    {
+      "id": "rba_my8yh7rt_4334bc86",
+      "entryId": "rbin_my8yh7rs_76a6c5be69",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.113Z"
+    },
+    {
+      "id": "rba_my8yh7rr_b1db573f",
+      "entryId": "rbin_my8yh7rq_b963709391",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.111Z"
+    },
+    {
+      "id": "rba_my8yh7ro_522e9aa9",
+      "entryId": "rbin_my8yh7ro_3263e7ec0d",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.108Z"
+    },
+    {
+      "id": "rba_my8yh7rh_13d06a1f",
+      "entryId": "rbin_my8yh7rf_58b4d6bfc7",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.101Z"
+    },
+    {
+      "id": "rba_my8yh7rd_d910861f",
+      "entryId": "rbin_my8yh7rc_17c24e031f",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.097Z"
+    },
+    {
+      "id": "rba_my8yh7ra_055355c2",
+      "entryId": "rbin_my8yh7r8_bbfeb61c04",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.094Z"
+    },
+    {
+      "id": "rba_my8yh7r6_30be8053",
+      "entryId": "rbin_my8yh7r4_a16765a11e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.090Z"
+    },
+    {
+      "id": "rba_my8yh7r2_0d8b637d",
+      "entryId": "rbin_my8yh7r1_697b67ebad",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.086Z"
+    },
+    {
+      "id": "rba_my8yh7qy_8833194e",
+      "entryId": "rbin_my8yh7qx_f932a2c50a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.082Z"
+    },
+    {
+      "id": "rba_my8yh7qu_5c03fa28",
+      "entryId": "rbin_my8yh7qt_3603da2f5a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.078Z"
+    },
+    {
+      "id": "rba_my8yh7qq_c2b522e1",
+      "entryId": "rbin_my8yh7qo_2f5c609fc2",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.074Z"
+    },
+    {
+      "id": "rba_my8yh7qk_369315bd",
+      "entryId": "rbin_my8yh7qi_36b2babadf",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.068Z"
+    },
+    {
+      "id": "rba_my8yh7qf_bbbaac53",
+      "entryId": "rbin_my8yh7qd_f2b5a18553",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.063Z"
+    },
+    {
+      "id": "rba_my8yh7qa_64bca885",
+      "entryId": "rbin_my8yh7q8_8d9fb73a76",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-04",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.058Z"
+    },
+    {
+      "id": "rba_my8yh7q6_930dd431",
+      "entryId": "rbin_my8yh7q4_cc8804b512",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.054Z"
+    },
+    {
+      "id": "rba_my8yh7q2_158a7cda",
+      "entryId": "rbin_my8yh7q0_2062c82f16",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.050Z"
+    },
+    {
+      "id": "rba_my8yh7py_a7b63841",
+      "entryId": "rbin_my8yh7pw_a7c2ceecef",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.046Z"
+    },
+    {
+      "id": "rba_my8yh7p5_78445c41",
+      "entryId": "rbin_my8yh7p4_4b5b444a6e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.017Z"
+    },
+    {
+      "id": "rba_my8yh7p1_dd6e4855",
+      "entryId": "rbin_my8yh7p0_9117ebbf4b",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.013Z"
+    },
+    {
+      "id": "rba_my8yh7oy_df5251ba",
+      "entryId": "rbin_my8yh7ox_b29dd268c4",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.010Z"
+    },
+    {
+      "id": "rba_my8yh7ow_f961f7ab",
+      "entryId": "rbin_my8yh7ov_49b7c73933",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.008Z"
+    },
+    {
+      "id": "rba_my8yh7ot_7e09f2ea",
+      "entryId": "rbin_my8yh7os_888c04ed6e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.005Z"
+    },
+    {
+      "id": "rba_my8yh7or_d371d268",
+      "entryId": "rbin_my8yh7oq_1c6d2cf830",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.003Z"
+    },
+    {
+      "id": "rba_my8yh7oo_7184199d",
+      "entryId": "rbin_my8yh7on_ceba3ec75e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:09.000Z"
+    },
+    {
+      "id": "rba_my8yh7om_71164cba",
+      "entryId": "rbin_my8yh7ol_64f525ce4a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:08.998Z"
+    },
+    {
+      "id": "rba_my8yh7oj_12f4bc76",
+      "entryId": "rbin_my8yh7oi_c928d943e1",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:08.995Z"
+    },
+    {
+      "id": "rba_my8yh7oh_b8354b17",
+      "entryId": "rbin_my8yh7og_46046e37d1",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:08.993Z"
+    },
+    {
+      "id": "rba_my8yh7oe_b0f3b171",
+      "entryId": "rbin_my8yh7od_089b8ce1ce",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:08.990Z"
+    },
+    {
+      "id": "rba_my8yh7oc_18d6ec03",
+      "entryId": "rbin_my8yh7ob_9ddbc32f1c",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:08.988Z"
+    },
+    {
+      "id": "rba_my8yh7o9_ce0e5986",
+      "entryId": "rbin_my8yh7o8_fd8c52e72a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:08.985Z"
+    },
+    {
+      "id": "rba_my8yh7o6_5ec500f6",
+      "entryId": "rbin_my8yh7o5_59dff3f509",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:08.982Z"
+    },
+    {
+      "id": "rba_my8yh7o3_3ab83b69",
+      "entryId": "rbin_my8yh7ny_1f87eaffb0",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T17:04:08.979Z"
+    },
+    {
+      "id": "rba_my8y6euo_e187b2bd",
+      "entryId": "rbin_my8y6eum_7a117e5b95",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.072Z"
+    },
+    {
+      "id": "rba_my8y6eu8_dc4060b8",
+      "entryId": "rbin_my8y6eu6_2a375a07b7",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.056Z"
+    },
+    {
+      "id": "rba_my8y6eu4_ead1c2f6",
+      "entryId": "rbin_my8y6eu2_6258db7077",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.052Z"
+    },
+    {
+      "id": "rba_my8y6etk_e308ff04",
+      "entryId": "rbin_my8y6etj_8c01f3809c",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.032Z"
+    },
+    {
+      "id": "rba_my8y6eti_4680b5fc",
+      "entryId": "rbin_my8y6eth_db32f4f842",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.030Z"
+    },
+    {
+      "id": "rba_my8y6etg_54ee45fa",
+      "entryId": "rbin_my8y6etf_b0c1775353",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.028Z"
+    },
+    {
+      "id": "rba_my8y6etd_304b5ab5",
+      "entryId": "rbin_my8y6etd_a85c3134e8",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.025Z"
+    },
+    {
+      "id": "rba_my8y6etb_2d15fd74",
+      "entryId": "rbin_my8y6etb_1e73cbf362",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.023Z"
+    },
+    {
+      "id": "rba_my8y6et9_453f246f",
+      "entryId": "rbin_my8y6et9_706c565444",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.021Z"
+    },
+    {
+      "id": "rba_my8y6et7_cefd4c9e",
+      "entryId": "rbin_my8y6et6_89d1dd4e5b",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.019Z"
+    },
+    {
+      "id": "rba_my8y6et5_0eca443c",
+      "entryId": "rbin_my8y6et4_9162ef1e47",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.017Z"
+    },
+    {
+      "id": "rba_my8y6et3_0a3876f2",
+      "entryId": "rbin_my8y6et2_ab2b3e90f2",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.015Z"
+    },
+    {
+      "id": "rba_my8y6et1_e883459e",
+      "entryId": "rbin_my8y6esz_070622fd03",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.013Z"
+    },
+    {
+      "id": "rba_my8y6esy_e649120d",
+      "entryId": "rbin_my8y6esx_fb157324c3",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.010Z"
+    },
+    {
+      "id": "rba_my8y6esw_6359b5d4",
+      "entryId": "rbin_my8y6esv_b9a48f0da0",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.008Z"
+    },
+    {
+      "id": "rba_my8y6esu_d551a513",
+      "entryId": "rbin_my8y6est_0fa7375573",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.006Z"
+    },
+    {
+      "id": "rba_my8y6ess_bc41f98a",
+      "entryId": "rbin_my8y6esr_7e3967a1cb",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.004Z"
+    },
+    {
+      "id": "rba_my8y6esp_29e25ce8",
+      "entryId": "rbin_my8y6eso_4eccfcd5fb",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:45.001Z"
+    },
+    {
+      "id": "rba_my8y6esn_985d914a",
+      "entryId": "rbin_my8y6esm_a1a43b3f99",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-04",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.999Z"
+    },
+    {
+      "id": "rba_my8y6esl_2d2c3b8b",
+      "entryId": "rbin_my8y6esk_5a0a492742",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-03",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.997Z"
+    },
+    {
+      "id": "rba_my8y6esj_f1704dbc",
+      "entryId": "rbin_my8y6esi_c5d030cd79",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-02",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.995Z"
+    },
+    {
+      "id": "rba_my8y6esh_7b58cf9a",
+      "entryId": "rbin_my8y6esg_24fd9bb02e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-01",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.993Z"
+    },
+    {
+      "id": "rba_my8y6erv_10e2c881",
+      "entryId": "rbin_my8y6eru_726bbc404e",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-19",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.971Z"
+    },
+    {
+      "id": "rba_my8y6ers_2eb4d517",
+      "entryId": "rbin_my8y6err_9165e38153",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-18",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.968Z"
+    },
+    {
+      "id": "rba_my8y6erq_6224f87f",
+      "entryId": "rbin_my8y6ero_8df3dfe083",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-17",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.966Z"
+    },
+    {
+      "id": "rba_my8y6ern_0db72843",
+      "entryId": "rbin_my8y6erl_910f67e104",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-16",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.963Z"
+    },
+    {
+      "id": "rba_my8y6erk_980d129d",
+      "entryId": "rbin_my8y6eri_7ef3ef7007",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-15",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.960Z"
+    },
+    {
+      "id": "rba_my8y6erh_19ad5fa3",
+      "entryId": "rbin_my8y6erg_ca24dd5485",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-14",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.957Z"
+    },
+    {
+      "id": "rba_my8y6ere_a51e493e",
+      "entryId": "rbin_my8y6erd_2398fca76d",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-13",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.954Z"
+    },
+    {
+      "id": "rba_my8y6erb_2225dd22",
+      "entryId": "rbin_my8y6era_260bfb3e52",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-12",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.951Z"
+    },
+    {
+      "id": "rba_my8y6er8_16f5da28",
+      "entryId": "rbin_my8y6er7_95c41f1af3",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-11",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.948Z"
+    },
+    {
+      "id": "rba_my8y6er5_12ef0ae5",
+      "entryId": "rbin_my8y6er4_00af48e6dd",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-10",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.945Z"
+    },
+    {
+      "id": "rba_my8y6er3_076c6aaa",
+      "entryId": "rbin_my8y6er1_b4c59f4511",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-09",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.943Z"
+    },
+    {
+      "id": "rba_my8y6er0_3bf9a207",
+      "entryId": "rbin_my8y6eqy_05be9f144a",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-08",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.940Z"
+    },
+    {
+      "id": "rba_my8y6eqx_6f85db0e",
+      "entryId": "rbin_my8y6eqv_8f7973c816",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-07",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.937Z"
+    },
+    {
+      "id": "rba_my8y6equ_612c976b",
+      "entryId": "rbin_my8y6eqt_74670ec567",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-06",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.934Z"
+    },
+    {
+      "id": "rba_my8y6eqr_4bcc580c",
+      "entryId": "rbin_my8y6eqn_266cf31518",
+      "action": "BACKUP_FAILED_DELETE_ABORTED",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "moduleKey": "media_vault",
+      "sourceTable": "media_vault_assets",
+      "sourceRecordId": "orphan-asset-05",
+      "status": "FAILED",
+      "details": "Aborted deletion because pre-delete backup/verification failed: Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found",
+      "metadata": {
+        "reason": "Supabase UPSERT recycle_bin_entries failed (404, code PGRST205): Table recycle_bin_entries not found"
+      },
+      "createdAt": "2026-12-29T16:55:44.931Z"
+    }
+  ]
+}

@@ -349,6 +349,23 @@ export async function deleteBackupByIdAsync(id: string): Promise<boolean> {
   return true;
 }
 
+export async function restoreBackupSnapshotAsync(snapshot: StoredBackupSnapshot): Promise<void> {
+  if (!snapshot || !snapshot.id || !snapshot.data) {
+    throw new Error('Invalid portal backup snapshot payload.');
+  }
+  const serialized = JSON.stringify(snapshot, null, 2);
+  if (!(IS_VERCEL_RUNTIME && isSupabaseDbReady())) {
+    const dir = getBackupsDir();
+    storageBackend.writeLocalAtomic(path.join(dir, `${snapshot.id}.json`), serialized, 0o600);
+    if (storageBackend.isRemoteEnabled()) {
+      await storageBackend.putObjectStrict(`backups/${snapshot.id}.json`, Buffer.from(serialized, 'utf-8'), 'application/json');
+    }
+  }
+  if (isSupabaseDbReady()) {
+    await saveBackupToSupabase(snapshot);
+  }
+}
+
 export function ensureDailyBackup(getStoreFn: () => Record<string, unknown>): void {
   try {
     const today = new Date().toISOString().slice(0, 10);

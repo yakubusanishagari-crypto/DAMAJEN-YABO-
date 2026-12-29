@@ -2042,6 +2042,91 @@ class AuthEngine {
     return { ok: true, status: 200 };
   }
 
+  public getAdminUserForBackup(targetId: string): StoredAdminUser | null {
+    const found = this.state.users.find((u) => u.id === targetId);
+    return found ? { ...found, recoveryCodeHashes: [...(found.recoveryCodeHashes || [])] } : null;
+  }
+
+  public hasAdminUser(id?: string, email?: string): boolean {
+    if (id && this.state.users.some((u) => u.id === id)) return true;
+    if (email && this.state.users.some((u) => u.email.trim().toLowerCase() === email.trim().toLowerCase())) {
+      return true;
+    }
+    return false;
+  }
+
+  public getBlockedIpForBackup(ipAddress: string): BlockedIpRecord | null {
+    const norm = this.normalizeIp(ipAddress);
+    const found = (this.state.blockedIps || []).find((b) => this.normalizeIp(b.ip) === norm);
+    return found ? { ...found } : null;
+  }
+
+  public hasBlockedIp(ipAddress: string): boolean {
+    const norm = this.normalizeIp(ipAddress);
+    return (this.state.blockedIps || []).some((b) => this.normalizeIp(b.ip) === norm);
+  }
+
+  public canDeleteAdminUser(
+    actor: AdminSession,
+    targetId: string
+  ): { ok: true; target: StoredAdminUser } | { ok: false; status: number; error: string } {
+    const target = this.state.users.find((u) => u.id === targetId);
+    if (!target) return { ok: false, status: 404, error: 'Administrator account not found.' };
+    if (this.getPrimaryAdmin().id === target.id || target.id === actor.userId) {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Cannot delete the primary Chief Administrator or your currently active account.',
+      };
+    }
+    return { ok: true, target };
+  }
+
+  public restoreAdminUserFromBackup(user: StoredAdminUser): void {
+    const cleanEmail = String(user.email || '').trim().toLowerCase();
+    const cloned: StoredAdminUser = {
+      ...user,
+      email: cleanEmail,
+      recoveryCodeHashes: Array.isArray(user.recoveryCodeHashes) ? user.recoveryCodeHashes : [],
+    };
+    const existingIdx = this.state.users.findIndex((u) => u.id === cloned.id);
+    if (existingIdx >= 0) {
+      this.state.users[existingIdx] = cloned;
+    } else {
+      this.state.users.push(cloned);
+    }
+    this.saveState();
+    this.enqueueSupabaseSync(syncAdminUserToSupabase(cloned), 'admin_users');
+    this.logEvent(
+      'recycle-bin-restore',
+      'Chief Administrator',
+      'Restored Administrator Account',
+      'SUCCESS',
+      'system',
+      `Restored administrator account ${cloned.email} (${cloned.role}) from Recycle Bin.`
+    );
+  }
+
+  public restoreBlockedIpFromBackup(record: BlockedIpRecord): void {
+    const norm = this.normalizeIp(record.ip);
+    const cloned: BlockedIpRecord = {
+      ip: norm,
+      reason: String(record.reason || 'Restored firewall rule'),
+      blockedAt: record.blockedAt || new Date().toISOString(),
+      blockedBy: record.blockedBy || 'recycle-bin-restore',
+    };
+    const list = this.state.blockedIps || [];
+    const idx = list.findIndex((b) => this.normalizeIp(b.ip) === norm);
+    if (idx >= 0) {
+      list[idx] = cloned;
+      this.state.blockedIps = [...list];
+    } else {
+      this.state.blockedIps = [cloned, ...list];
+    }
+    this.saveState();
+    this.enqueueSupabaseSync(syncBlockedIpToSupabase(cloned), 'blocked_ips');
+  }
+
   public async deleteAdminUserAsync(
     actor: AdminSession,
     targetId: string,

@@ -202,7 +202,24 @@ export interface PollingUnitAgentLink {
   createdAt: string;
   updatedAt?: string;
   isUsed: boolean;
-  status?: 'PENDING' | 'ACTIVE' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED' | 'SUSPENDED' | string;
+  status?:
+    | 'PENDING'
+    | 'ACTIVE'
+    | 'SUBMITTED'
+    | 'VERIFIED'
+    | 'REJECTED'
+    | 'REVOKED'
+    | 'SUSPENDED'
+    | 'DEACTIVATED'
+    | 'ARCHIVED'
+    | string;
+  isActive?: boolean;
+  deactivatedAt?: string;
+  deactivatedBy?: string;
+  deactivationReason?: string;
+  archivedAt?: string;
+  archivedBy?: string;
+  archiveReason?: string;
   username?: string;
   approvalNotes?: string;
   reviewedBy?: string;

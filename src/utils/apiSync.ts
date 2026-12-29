@@ -1942,3 +1942,291 @@ export async function verifySmtpConnectionApi(): Promise<VerifySmtpResult> {
   });
   return parseJsonOrThrow<VerifySmtpResult>(res, 'Failed to verify SMTP connection');
 }
+
+// ==================== GLOBAL RECYCLE BIN & RESTORE API ====================
+
+export type RecycleBinModuleKey =
+  | 'election_agents'
+  | 'agent_assignments'
+  | 'agent_id_cards'
+  | 'agent_card_verifications'
+  | 'election_reports'
+  | 'candidate_vote_scores'
+  | 'ec8a_documents'
+  | 'election_incidents'
+  | 'verification_records'
+  | 'election_master'
+  | 'notifications'
+  | 'projects'
+  | 'legislative'
+  | 'programs'
+  | 'applications'
+  | 'petitions'
+  | 'news'
+  | 'gallery'
+  | 'contacts'
+  | 'town_hall'
+  | 'media_vault'
+  | 'admin_users'
+  | 'blocked_ips'
+  | 'portal_backups'
+  | 'database_records';
+
+export type RecycleBinBackupStatus = 'PENDING' | 'VERIFIED' | 'FAILED';
+export type RecycleBinRestoreStatus =
+  | 'AVAILABLE'
+  | 'RESTORED'
+  | 'PARTIALLY_RESTORED'
+  | 'NOT_ELIGIBLE'
+  | 'FAILED'
+  | 'PERMANENTLY_DELETED';
+
+export interface RecycleBinStorageBackupRef {
+  index: number;
+  uploadId?: string;
+  originalBucket: string;
+  originalPath: string;
+  archiveBucket: string;
+  archivePath: string;
+  originalName?: string;
+  mimeType?: string;
+  sizeBytes: number;
+  sha256: string;
+  bytesArchived: boolean;
+  archiveVerified: boolean;
+  note?: string;
+}
+
+export interface RecycleBinEntryItem {
+  id: string;
+  sourceTable: string;
+  sourceRecordId: string;
+  moduleKey: RecycleBinModuleKey;
+  recordTitle: string;
+  recordSummary: string;
+  backupStatus: RecycleBinBackupStatus;
+  restoreStatus: RecycleBinRestoreStatus;
+  deletedByEmail: string;
+  deletedByRole: string;
+  deletionReason: string;
+  deletedAt: string;
+  primaryRowSnapshot: Record<string, unknown>;
+  relatedRecordsSnapshot: Array<{ table: string; onConflict?: string; rows: Record<string, unknown>[] }>;
+  storageBackups: RecycleBinStorageBackupRef[];
+  dependenciesSummary: Record<string, unknown>;
+  containsSensitivePii: boolean;
+  backupChecksum: string;
+  backupVerifiedAt: string | null;
+  restoredAt: string | null;
+  restoredByEmail: string | null;
+  restoredDetails: Record<string, unknown> | null;
+  permanentlyDeletedAt: string | null;
+  permanentlyDeletedByEmail: string | null;
+  permanentDeleteReason: string | null;
+  legacyBackupTable: string | null;
+  legacyBackupId: string | null;
+  isVirtualLegacy?: boolean;
+  isVirtualGlobalTrigger?: boolean;
+  globalTriggerBackupId?: string | null;
+  restoreError?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RecycleBinOverviewStats {
+  totalDeleted: number;
+  totalBackedUp: number;
+  availableForRestore: number;
+  restored: number;
+  permanentlyDeleted: number;
+  notEligible: number;
+  backupFailures: number;
+  legacyCleanupRecords: number;
+  byModule: Record<string, number>;
+}
+
+export interface RecycleBinDependencyIssue {
+  code: 'MISSING_DEPENDENCY' | 'DUPLICATE_ID' | 'DUPLICATE_UNIQUE' | 'ARCHIVE_UNAVAILABLE' | 'NOT_ELIGIBLE';
+  table: string;
+  id: string;
+  message: string;
+}
+
+export interface RecycleBinPreflightResult {
+  entryId: string;
+  canRestore: boolean;
+  hasOptionalWarnings: boolean;
+  blockingIssues: RecycleBinDependencyIssue[];
+  warnings: RecycleBinDependencyIssue[];
+  willRestoreCounts: Record<string, number>;
+}
+
+export interface RecycleBinEntriesResponse {
+  items: RecycleBinEntryItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  stats: RecycleBinOverviewStats;
+  allowedModules: RecycleBinModuleKey[];
+  moduleLabels: Record<RecycleBinModuleKey, string>;
+}
+
+export interface RecycleBinHealthResponse {
+  checkedAt: string;
+  supabaseConfigured: boolean;
+  supabaseAdminReady: boolean;
+  tablesDeployed: boolean;
+  entriesTableReachable: boolean;
+  auditTableReachable: boolean;
+  legacyBackupTableReachable: boolean;
+  legacyBackupRowCount: number;
+  globalTriggerTableReachable?: boolean;
+  globalTriggerRowCount?: number;
+  archiveBucket: string;
+  archivePrefix: string;
+  localArchiveDir: string;
+  stats: RecycleBinOverviewStats;
+  recentFailures: Array<{
+    id: string;
+    action: string;
+    moduleKey: RecycleBinModuleKey | null;
+    sourceTable: string;
+    sourceRecordId: string;
+    details: string;
+    createdAt: string;
+  }>;
+  warnings: string[];
+}
+
+export interface RecycleBinAuditLogItem {
+  id: string;
+  entryId: string | null;
+  action: string;
+  actorEmail: string;
+  actorRole: string;
+  moduleKey: RecycleBinModuleKey | null;
+  sourceTable: string;
+  sourceRecordId: string;
+  status: 'SUCCESS' | 'WARNING' | 'FAILED' | 'BLOCKED';
+  details: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+
+export async function fetchRecycleBinEntries(params: {
+  search?: string;
+  module?: string;
+  status?: string;
+  backupStatus?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  legacyOnly?: boolean;
+  sortBy?: 'deletedAt' | 'recordTitle' | 'moduleKey' | 'restoreStatus';
+  sortDir?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
+} = {}): Promise<RecycleBinEntriesResponse> {
+  const qs = new URLSearchParams();
+  if (params.search) qs.set('search', params.search);
+  if (params.module && params.module !== 'ALL') qs.set('module', params.module);
+  if (params.status && params.status !== 'ALL') qs.set('status', params.status);
+  if (params.backupStatus && params.backupStatus !== 'ALL') qs.set('backupStatus', params.backupStatus);
+  if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params.dateTo) qs.set('dateTo', params.dateTo);
+  if (params.legacyOnly) qs.set('legacyOnly', '1');
+  if (params.sortBy) qs.set('sortBy', params.sortBy);
+  if (params.sortDir) qs.set('sortDir', params.sortDir);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.pageSize) qs.set('pageSize', String(params.pageSize));
+  const query = qs.toString();
+  const res = await adminFetch(`/api/admin/recycle-bin/entries${query ? `?${query}` : ''}`, {
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<RecycleBinEntriesResponse>(res, 'Failed to load Global Recycle Bin records');
+}
+
+export async function inspectRecycleBinEntry(entryId: string): Promise<{
+  entry: RecycleBinEntryItem;
+  preflight: RecycleBinPreflightResult;
+}> {
+  const res = await adminFetch(`/api/admin/recycle-bin/entries/${encodeURIComponent(entryId)}`, {
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow(res, 'Failed to inspect Recycle Bin backup record');
+}
+
+export async function restoreRecycleBinEntryApi(entryId: string): Promise<{
+  success: boolean;
+  entry: RecycleBinEntryItem;
+  restoredCounts: Record<string, number>;
+  restoredStorageFiles: number;
+  warnings: string[];
+}> {
+  const res = await adminFetch(`/api/admin/recycle-bin/entries/${encodeURIComponent(entryId)}/restore`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return parseJsonOrThrow(res, 'Failed to restore record from Recycle Bin');
+}
+
+export async function permanentlyDeleteRecycleBinEntryApi(
+  entryId: string,
+  payload: {
+    confirmPermanentDelete: boolean;
+    confirmBackupNoLongerNeeded: boolean;
+    confirmationPhrase: string;
+    reason: string;
+  }
+): Promise<{
+  success: boolean;
+  entry: RecycleBinEntryItem;
+  deletedArchiveObjects: number;
+}> {
+  const res = await adminFetch(
+    `/api/admin/recycle-bin/entries/${encodeURIComponent(entryId)}/permanent-delete`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  return parseJsonOrThrow(res, 'Failed to permanently delete Recycle Bin backup');
+}
+
+export async function fetchRecycleBinHealth(): Promise<RecycleBinHealthResponse> {
+  const res = await adminFetch('/api/admin/recycle-bin/health', { cache: 'no-store' });
+  return parseJsonOrThrow<RecycleBinHealthResponse>(res, 'Failed to load Recycle Bin backup health');
+}
+
+export async function ensureGlobalDeleteTriggersApi(): Promise<{
+  ok: boolean;
+  tableCount?: number;
+  tables?: string[];
+  error?: string;
+}> {
+  const res = await adminFetch('/api/admin/recycle-bin/ensure-triggers', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return parseJsonOrThrow(res, 'Failed to verify global database deletion triggers');
+}
+
+export async function fetchRecycleBinAuditLogs(params: {
+  search?: string;
+  status?: string;
+  limit?: number;
+} = {}): Promise<{ logs: RecycleBinAuditLogItem[]; total: number }> {
+  const qs = new URLSearchParams();
+  if (params.search) qs.set('search', params.search);
+  if (params.status && params.status !== 'ALL') qs.set('status', params.status);
+  if (params.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  const res = await adminFetch(`/api/admin/recycle-bin/audit${query ? `?${query}` : ''}`, {
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<{ logs: RecycleBinAuditLogItem[]; total: number }>(
+    res,
+    'Failed to load Recycle Bin audit trail'
+  );
+}
+

@@ -23,9 +23,12 @@ import { AgentDigitalIdCard } from '../agent/AgentDigitalIdCard';
 import { ProtectedImage } from '../ProtectedImage';
 import {
   approveAdminIdCardApi,
+  auditIdCardMismatchesApi,
+  AuditIdCardMismatchesResponse,
   bulkIssueAdminIdCardsApi,
   downloadAgentIdCardPdfApi,
   downloadElectionExportFile,
+  reconcileIdCardMismatchesApi,
   rejectAdminIdCardApi,
   revokeAdminIdCardApi
 } from '../../utils/electionApi';
@@ -34,9 +37,10 @@ interface Props {
   agents: PollingUnitAgentLink[];
   setAgents: React.Dispatch<React.SetStateAction<PollingUnitAgentLink[]>>;
   onSyncFromStorage?: () => void;
+  isChiefAdmin?: boolean;
 }
 
-export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSyncFromStorage }) => {
+export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSyncFromStorage, isChiefAdmin = false }) => {
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'NOT_ENROLLED'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAgent, setSelectedAgent] = useState<PollingUnitAgentLink | null>(null);
@@ -46,6 +50,7 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [auditReport, setAuditReport] = useState<AuditIdCardMismatchesResponse | null>(null);
 
   const counts = {
     total: agents.length,
@@ -181,6 +186,49 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
     }
   };
 
+  const handleAuditMismatches = async () => {
+    if (busyKey === 'audit' || busyKey === 'reconcile') return;
+    setBusyKey('audit');
+    setActionBanner(null);
+    try {
+      const report = await auditIdCardMismatchesApi();
+      setAuditReport(report);
+      setActionBanner({
+        type: report.mismatchCount > 0 ? 'error' : 'success',
+        text:
+          report.mismatchCount > 0
+            ? `Identity audit detected ${report.mismatchCount} ID card binding mismatch(es) across ${report.totalCardsChecked} issued cards.`
+            : `Identity audit passed cleanly: all ${report.totalCardsChecked} ID cards match their canonical agent_id.`,
+      });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Unable to run ID card mismatch audit.' });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleReconcileCards = async () => {
+    if (busyKey === 'reconcile' || actionBusy) return;
+    setActionBusy(true);
+    setBusyKey('reconcile');
+    setActionBanner(null);
+    try {
+      const res = await reconcileIdCardMismatchesApi();
+      const updatedAudit = await auditIdCardMismatchesApi().catch(() => null);
+      if (updatedAudit) setAuditReport(updatedAudit);
+      if (onSyncFromStorage) onSyncFromStorage();
+      setActionBanner({
+        type: 'success',
+        text: `Identity reconciliation complete: repaired ${res.reconciledCardsCount} card(s), resolved ${res.reconciledCardNumbersCount} colliding card number(s), and archived ${res.orphanedCardsArchivedCount} orphaned card(s).`,
+      });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Reconciliation requires Chief Administrator privileges.' });
+    } finally {
+      setActionBusy(false);
+      setBusyKey(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header Bar */}
@@ -225,6 +273,34 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
           )}
           <button
             type="button"
+            disabled={busyKey === 'audit'}
+            onClick={() => void handleAuditMismatches()}
+            className="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 disabled:opacity-60 px-3.5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition"
+          >
+            {busyKey === 'audit' ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <ShieldAlert className="w-4 h-4 text-amber-700" />
+            )}
+            <span>{busyKey === 'audit' ? 'Auditing...' : 'Audit ID Mismatches'}</span>
+          </button>
+          {isChiefAdmin && (
+            <button
+              type="button"
+              disabled={actionBusy || busyKey === 'reconcile'}
+              onClick={() => void handleReconcileCards()}
+              className="bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 disabled:opacity-60 px-3.5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition"
+            >
+              {busyKey === 'reconcile' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ShieldCheck className="w-4 h-4 text-emerald-700" />
+              )}
+              <span>{busyKey === 'reconcile' ? 'Reconciling...' : 'Reconcile All Cards'}</span>
+            </button>
+          )}
+          <button
+            type="button"
             disabled={busyKey === 'csv'}
             onClick={() => void handleExportRegisterCsv()}
             className="bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition shadow"
@@ -251,6 +327,34 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
           <button type="button" onClick={() => setActionBanner(null)} className="p-1 cursor-pointer hover:opacity-70 transition" aria-label="Dismiss message">
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {auditReport && auditReport.mismatchCount > 0 && (
+        <div className="p-4 rounded-2xl border border-amber-300 bg-amber-50 text-xs text-amber-950 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
+              <ShieldAlert className="w-4 h-4 text-amber-700" />
+              <span>Detected {auditReport.mismatchCount} ID Card Identity / Duplicate Mismatch(es)</span>
+            </strong>
+            {isChiefAdmin && (
+              <button
+                type="button"
+                disabled={actionBusy || busyKey === 'reconcile'}
+                onClick={() => void handleReconcileCards()}
+                className="bg-[#103C2E] hover:bg-[#09291F] text-white px-3 py-1.5 rounded-lg font-bold text-[11px] uppercase cursor-pointer"
+              >
+                {busyKey === 'reconcile' ? 'Reconciling...' : 'Repair All Mismatches Now'}
+              </button>
+            )}
+          </div>
+          <ul className="space-y-1 font-mono text-[11px] bg-white/80 p-3 rounded-xl border border-amber-200 max-h-40 overflow-y-auto">
+            {auditReport.mismatches.map((m, idx) => (
+              <li key={`${m.cardId}-${m.type}-${idx}`}>
+                <strong>[{m.type}]</strong> agent={m.agentId} card={m.cardId} — {m.details}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -331,7 +435,12 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
               {filteredAgents.map(ag => {
                 const enrollStatus = ag.idCardStatus || 'NOT_ENROLLED';
                 const isRevoked =
-                  ag.status === 'REVOKED' || ag.status === 'SUSPENDED' || ag.status === 'REJECTED';
+                  ag.status === 'REVOKED' ||
+                  ag.status === 'SUSPENDED' ||
+                  ag.status === 'REJECTED' ||
+                  ag.status === 'DEACTIVATED' ||
+                  ag.status === 'ARCHIVED' ||
+                  ag.isActive === false;
                 return (
                   <tr key={ag.id} className="hover:bg-stone-50 transition">
                     <td className="p-4">
@@ -644,7 +753,7 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
           </div>
           <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-10 print:p-0 print:overflow-visible">
             <div className="max-w-4xl mx-auto w-full">
-              <AgentDigitalIdCard agent={previewCardAgent} viewerRole="admin" />
+              <AgentDigitalIdCard key={previewCardAgent.id} agent={previewCardAgent} viewerRole="admin" />
             </div>
           </div>
         </div>

@@ -81,6 +81,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [loginAccountPreserved, setLoginAccountPreserved] = useState(false);
   const [verifiedAgentLink, setVerifiedAgentLink] = useState<PollingUnitAgentLink | null>(null);
   const [masterCatalog, setMasterCatalog] = useState<ElectionMasterCatalog | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -267,6 +268,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setLoginAccountPreserved(false);
     setAuthInfoMessage('');
 
     const rawIdentifier = sanitizeCredentialInput(identifierInput);
@@ -291,7 +293,14 @@ export const AgentElectionPortal: React.FC<Props> = ({
       setServerNotifications(session.notifications || []);
       setPasswordInput('');
       setError('');
+      setLoginAccountPreserved(false);
     } catch (err: any) {
+      const errCode = String(err?.code || '');
+      const preserved =
+        Boolean(err?.accountPreserved) ||
+        errCode === 'AGENT_DEACTIVATED' ||
+        errCode === 'AGENT_ARCHIVED';
+      setLoginAccountPreserved(preserved);
       setError(err?.message || 'Invalid username/email or password.');
     } finally {
       setLoading(false);
@@ -583,7 +592,11 @@ export const AgentElectionPortal: React.FC<Props> = ({
     if (!verifiedAgentLink) return [];
     const effectiveId = verifiedAgentLink.token || verifiedAgentLink.uniqueToken || verifiedAgentLink.id;
     return electionReports.filter(
-      r => r.linkId === effectiveId || r.linkId === verifiedAgentLink.id || r.linkId === verifiedAgentLink.token
+      r =>
+        r.agentId === verifiedAgentLink.id ||
+        r.linkId === effectiveId ||
+        r.linkId === verifiedAgentLink.id ||
+        r.linkId === verifiedAgentLink.token
     );
   }, [verifiedAgentLink, electionReports]);
 
@@ -815,10 +828,20 @@ export const AgentElectionPortal: React.FC<Props> = ({
               )}
 
               {error && (
-                <div className="bg-rose-50 border border-rose-200 text-rose-700 p-3.5 rounded-xl text-xs space-y-1">
+                <div
+                  className={`p-3.5 rounded-xl text-xs space-y-1 border ${
+                    loginAccountPreserved
+                      ? 'bg-amber-50 border-amber-300 text-amber-950'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
                   <div className="flex items-center gap-2 font-bold">
                     <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>Authentication Notice</span>
+                    <span>
+                      {loginAccountPreserved
+                        ? 'Existing Identity & Profile Preserved'
+                        : 'Authentication Notice'}
+                    </span>
                   </div>
                   <p className="text-[11px] leading-relaxed">{error}</p>
                 </div>
@@ -1263,7 +1286,12 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-900">
                         {verifiedAgentLink.status === 'PENDING'
                           ? 'Application Pending Review'
-                          : verifiedAgentLink.status === 'REVOKED' || verifiedAgentLink.status === 'SUSPENDED' || verifiedAgentLink.status === 'REJECTED'
+                          : verifiedAgentLink.status === 'REVOKED' ||
+                            verifiedAgentLink.status === 'SUSPENDED' ||
+                            verifiedAgentLink.status === 'REJECTED' ||
+                            verifiedAgentLink.status === 'DEACTIVATED' ||
+                            verifiedAgentLink.status === 'ARCHIVED' ||
+                            verifiedAgentLink.isActive === false
                           ? `Account ${verifiedAgentLink.status}`
                           : 'Approved Polling Unit Agent'}
                       </span>
@@ -1320,7 +1348,12 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 </div>
               )}
 
-              {(verifiedAgentLink.status === 'SUSPENDED' || verifiedAgentLink.status === 'REJECTED' || verifiedAgentLink.status === 'REVOKED') && (
+              {(verifiedAgentLink.status === 'SUSPENDED' ||
+                verifiedAgentLink.status === 'REJECTED' ||
+                verifiedAgentLink.status === 'REVOKED' ||
+                verifiedAgentLink.status === 'DEACTIVATED' ||
+                verifiedAgentLink.status === 'ARCHIVED' ||
+                verifiedAgentLink.isActive === false) && (
                 <div className="bg-rose-50 border border-rose-300 text-rose-950 px-4 py-3 rounded-2xl text-xs space-y-1">
                   <strong className="uppercase text-[11px] font-black flex items-center gap-1.5">
                     <XCircle className="w-4 h-4 text-rose-700" />
@@ -1328,6 +1361,19 @@ export const AgentElectionPortal: React.FC<Props> = ({
                   </strong>
                   <p className="leading-relaxed">
                     {verifiedAgentLink.approvalNotes || 'Please contact the Constituency Administration office for assistance with your account status.'}
+                  </p>
+                </div>
+              )}
+
+              {(!verifiedAgentLink.pollingUnitName ||
+                verifiedAgentLink.pollingUnitName === 'Unassigned — Awaiting Assignment') && (
+                <div className="bg-amber-50 border border-amber-300 text-amber-950 px-4 py-3 rounded-2xl text-xs space-y-1">
+                  <strong className="uppercase text-[11px] font-black flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 text-amber-700" />
+                    <span>Polling Unit Assignment Removed — Identity Preserved</span>
+                  </strong>
+                  <p className="leading-relaxed">
+                    Your original registration profile, login credentials, Digital ID Card, and submission history remain intact. Please contact Central Command to assign a Polling Unit before transmitting new results.
                   </p>
                 </div>
               )}
@@ -1343,6 +1389,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
               <>
                 {agentTab === 'id_card' && (
                   <AgentDigitalIdCard
+                    key={verifiedAgentLink.id}
                     agent={verifiedAgentLink}
                     onAgentUpdated={handleAgentUpdated}
                     onRefresh={() => syncPortalData(true)}
@@ -2105,10 +2152,21 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 )}
 
                 {agentTab === 'report' && (
-                  (verifiedAgentLink.status === 'REVOKED' || verifiedAgentLink.status === 'SUSPENDED' || verifiedAgentLink.status === 'REJECTED') ? (
+                  (verifiedAgentLink.status === 'REVOKED' ||
+                    verifiedAgentLink.status === 'SUSPENDED' ||
+                    verifiedAgentLink.status === 'REJECTED' ||
+                    verifiedAgentLink.status === 'DEACTIVATED' ||
+                    verifiedAgentLink.status === 'ARCHIVED' ||
+                    verifiedAgentLink.isActive === false) ? (
                     <div className="bg-rose-50 border border-rose-200 text-rose-900 p-6 rounded-2xl space-y-2 text-xs">
-                      <strong className="text-sm uppercase block">Account {verifiedAgentLink.status}</strong>
-                      <p>Your account is currently {verifiedAgentLink.status.toLowerCase()} by the Administrator. Result submissions are paused until reactivation.</p>
+                      <strong className="text-sm uppercase block">Account {verifiedAgentLink.status || 'DEACTIVATED'}</strong>
+                      <p>Your account is currently {(verifiedAgentLink.status || 'DEACTIVATED').toLowerCase()} by the Administrator. Result submissions are paused until reactivation, while your registration profile and identity remain preserved.</p>
+                    </div>
+                  ) : (!verifiedAgentLink.pollingUnitName ||
+                    verifiedAgentLink.pollingUnitName === 'Unassigned — Awaiting Assignment') ? (
+                    <div className="bg-amber-50 border border-amber-300 text-amber-950 p-6 rounded-2xl space-y-2 text-xs">
+                      <strong className="text-sm uppercase block">No Polling Unit Currently Assigned</strong>
+                      <p>Your polling unit assignment was removed, but your agent identity, credentials, and submission history remain intact. Please contact Central Command to be assigned a polling unit before submitting election results.</p>
                     </div>
                   ) : (
                   <form onSubmit={handleSubmitReport} className="space-y-6">

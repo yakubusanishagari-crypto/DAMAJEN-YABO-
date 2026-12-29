@@ -646,6 +646,11 @@ export function mapAgentToRow(
     });
   }
 
+  const effectiveIsActive =
+    a.isActive !== undefined
+      ? Boolean(a.isActive)
+      : !['DEACTIVATED', 'ARCHIVED', 'SUSPENDED', 'REVOKED', 'REJECTED'].includes(statusCheck.value);
+
   return {
     id: a.id,
     election_id: safeElecId,
@@ -671,6 +676,13 @@ export function mapAgentToRow(
     emergency_contact: nullableText(a.emergencyContact),
     passport_photo_url: nullableText(a.passportPhotoUrl),
     status: statusCheck.value,
+    is_active: effectiveIsActive,
+    deactivated_at: coerceIsoTimestamp(a.deactivatedAt, false),
+    deactivated_by: nullableText(a.deactivatedBy),
+    deactivation_reason: nullableText(a.deactivationReason),
+    archived_at: coerceIsoTimestamp(a.archivedAt, false),
+    archived_by: nullableText(a.archivedBy),
+    archive_reason: nullableText(a.archiveReason),
     approval_notes: nullableText(a.approvalNotes),
     reviewed_by: nullableText(a.reviewedBy),
     reviewed_at: coerceIsoTimestamp(a.reviewedAt, false),
@@ -722,6 +734,13 @@ export function mapRowToAgent(r: Record<string, unknown>): StoredAgentRecord {
     ...(r.emergency_contact ? { emergencyContact: cleanText(r.emergency_contact) } : {}),
     ...(r.passport_photo_url ? { passportPhotoUrl: cleanText(r.passport_photo_url) } : {}),
     status: cleanText(r.status) as StoredAgentRecord['status'],
+    ...(typeof r.is_active === 'boolean' ? { isActive: r.is_active } : {}),
+    ...(r.deactivated_at ? { deactivatedAt: cleanText(r.deactivated_at) } : {}),
+    ...(r.deactivated_by ? { deactivatedBy: cleanText(r.deactivated_by) } : {}),
+    ...(r.deactivation_reason ? { deactivationReason: cleanText(r.deactivation_reason) } : {}),
+    ...(r.archived_at ? { archivedAt: cleanText(r.archived_at) } : {}),
+    ...(r.archived_by ? { archivedBy: cleanText(r.archived_by) } : {}),
+    ...(r.archive_reason ? { archiveReason: cleanText(r.archive_reason) } : {}),
     ...(r.approval_notes ? { approvalNotes: cleanText(r.approval_notes) } : {}),
     ...(r.reviewed_by ? { reviewedBy: cleanText(r.reviewed_by) } : {}),
     ...(r.reviewed_at ? { reviewedAt: cleanText(r.reviewed_at) } : {}),
@@ -814,6 +833,7 @@ export function mapIdCardToVerificationRow(c: AgentIdCardRecord): Record<string,
   }
   return {
     token: c.qrVerificationToken,
+    agent_id: nullableText(c.agentId),
     card_number: c.cardNumber,
     agent_display_name: cleanText(c.fullName, 'Agent'),
     party_name: cleanText(c.partyName, 'APC'),
@@ -821,6 +841,8 @@ export function mapIdCardToVerificationRow(c: AgentIdCardRecord): Record<string,
     local_government: cleanLga,
     ward: cleanWard,
     polling_unit_name: cleanText(c.pollingUnitName, 'Polling Unit'),
+    polling_unit_code: nullableText(c.pollingUnitCode),
+    passport_photo_url: nullableText(c.passportPhotoUrl),
     verification_status: statusCheck.value,
     issue_date: coerceIsoDate(c.issueDate, 0),
     expiry_date: coerceIsoDate(c.expiryDate, 730),
@@ -1410,6 +1432,37 @@ export async function syncElectionMasterToSupabase(
   }
 }
 
+function stripOptionalAgentMigrationCols(row: Record<string, unknown>): Record<string, unknown> {
+  const {
+    encrypted_password: _ep,
+    password_hash: _ph,
+    password_salt: _ps,
+    username: _un,
+    approval_notes: _an,
+    reviewed_by: _rb,
+    reviewed_at: _ra,
+    is_active: _ia,
+    deactivated_at: _da,
+    deactivated_by: _db,
+    deactivation_reason: _dr,
+    archived_at: _aa,
+    archived_by: _ab,
+    archive_reason: _ar,
+    ...coreRow
+  } = row;
+  return coreRow;
+}
+
+function isMissingOptionalAgentColError(err: unknown): boolean {
+  return (
+    err instanceof SupabaseOperationError &&
+    (err.code === 'PGRST204' || err.code === '42703') &&
+    /encrypted_password|password_hash|password_salt|username|approval_notes|reviewed_by|reviewed_at|is_active|deactivated_at|deactivated_by|deactivation_reason|archived_at|archived_by|archive_reason/i.test(
+      `${err.pgMessage} ${err.message}`
+    )
+  );
+}
+
 async function upsertAgentRowWithFallbacks(
   row: Record<string, unknown>,
   _agent: StoredAgentRecord
@@ -1417,22 +1470,8 @@ async function upsertAgentRowWithFallbacks(
   try {
     await supabaseUpsert('polling_unit_agents', row);
   } catch (err) {
-    if (
-      err instanceof SupabaseOperationError &&
-      err.code === 'PGRST204' &&
-      /encrypted_password|password_hash|password_salt|username|approval_notes|reviewed_by|reviewed_at/i.test(err.pgMessage)
-    ) {
-      const {
-        encrypted_password: _ep,
-        password_hash: _ph,
-        password_salt: _ps,
-        username: _un,
-        approval_notes: _an,
-        reviewed_by: _rb,
-        reviewed_at: _ra,
-        ...coreRow
-      } = row;
-      await supabaseUpsert('polling_unit_agents', coreRow);
+    if (isMissingOptionalAgentColError(err)) {
+      await supabaseUpsert('polling_unit_agents', stripOptionalAgentMigrationCols(row));
       return;
     }
     throw err;
@@ -1550,18 +1589,8 @@ export async function patchAgentFieldsInSupabase(
   try {
     await supabasePatchEq('polling_unit_agents', 'id', agentId, validatedPatch);
   } catch (err) {
-    if (
-      err instanceof SupabaseOperationError &&
-      err.code === 'PGRST204' &&
-      /username|approval_notes|reviewed_by|reviewed_at/i.test(err.pgMessage)
-    ) {
-      const {
-        username: _un,
-        approval_notes: _an,
-        reviewed_by: _rb,
-        reviewed_at: _ra,
-        ...safePatch
-      } = validatedPatch;
+    if (isMissingOptionalAgentColError(err)) {
+      const safePatch = stripOptionalAgentMigrationCols(validatedPatch);
       if (Object.keys(safePatch).length > 0) {
         await supabasePatchEq('polling_unit_agents', 'id', agentId, safePatch);
       }
@@ -2167,10 +2196,495 @@ export async function verifyAgentDeletionInSupabase(params: {
   return { verified: totalRemaining === 0, remaining };
 }
 
+async function upsertAgentCardVerificationsWithFallback(
+  rows: Record<string, unknown> | Record<string, unknown>[],
+  writeFn: typeof supabaseUpsert = supabaseUpsert
+): Promise<void> {
+  try {
+    await writeFn('agent_card_verifications', rows, 'token');
+  } catch (err) {
+    const isMissing0017Col =
+      err instanceof SupabaseOperationError &&
+      (err.code === 'PGRST204' || err.code === '42703') &&
+      /agent_id|polling_unit_code|passport_photo_url/i.test(`${err.pgMessage} ${err.message}`);
+    if (!isMissing0017Col) throw err;
+    const stripRow = (r: Record<string, unknown>) => {
+      const { agent_id: _aid, polling_unit_code: _puc, passport_photo_url: _ppu, ...legacyRow } = r;
+      return legacyRow;
+    };
+    const fallbackRows = Array.isArray(rows) ? rows.map(stripRow) : stripRow(rows);
+    await writeFn('agent_card_verifications', fallbackRows, 'token');
+  }
+}
+
 export async function syncAgentIdCardToSupabase(card: AgentIdCardRecord): Promise<void> {
   if (!isSupabaseDbReady()) return;
   await supabaseUpsert('agent_id_cards', mapIdCardToRow(card));
-  await supabaseUpsert('agent_card_verifications', mapIdCardToVerificationRow(card), 'token');
+  await upsertAgentCardVerificationsWithFallback(mapIdCardToVerificationRow(card));
+}
+
+export async function deactivateAgentSoftInSupabase(params: {
+  agentId: string;
+  mode: 'DEACTIVATE' | 'ARCHIVE';
+  actorEmail: string;
+  reason?: string;
+  revokeAssignment?: boolean;
+}): Promise<void> {
+  if (!isSupabaseDbReady() || !params.agentId) return;
+  const { agentId, mode, actorEmail, reason = '', revokeAssignment = true } = params;
+  const nowIso = new Date().toISOString();
+  const targetStatus = mode === 'ARCHIVE' ? 'ARCHIVED' : 'DEACTIVATED';
+  const cleanReason = nullableText(reason) || (mode === 'ARCHIVE' ? 'Archived by administrator' : 'Deactivated by administrator');
+
+  let rpcHandled = false;
+  try {
+    const res = await supabaseRpcDetailed<{ ok?: boolean }>(
+      'deactivate_agent_soft',
+      {
+        p_agent_id: agentId,
+        p_mode: mode,
+        p_actor: actorEmail || 'admin',
+        p_reason: cleanReason,
+        p_revoke_assignment: revokeAssignment,
+      },
+      { recordErrorOn404: false }
+    );
+    if (res && res.ok === true) rpcHandled = true;
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const rpcMissing = err.status === 404 || err.code === 'PGRST202' || err.code === '42883';
+      if (!rpcMissing) throw err;
+    } else {
+      throw err;
+    }
+  }
+
+  if (!rpcHandled) {
+    await patchAgentFieldsInSupabase(agentId, {
+      status: targetStatus,
+      is_active: false,
+      ...(mode === 'ARCHIVE'
+        ? {
+            archived_at: nowIso,
+            archived_by: actorEmail || 'admin',
+            archive_reason: cleanReason,
+          }
+        : {
+            deactivated_at: nowIso,
+            deactivated_by: actorEmail || 'admin',
+            deactivation_reason: cleanReason,
+          }),
+      approval_notes: cleanReason,
+      reviewed_by: actorEmail || 'admin',
+      reviewed_at: nowIso,
+      updated_at: nowIso,
+    }).catch(async (patchErr) => {
+      // If remote DB has older CHECK constraint without DEACTIVATED/ARCHIVED, fall back to SUSPENDED
+      if (
+        patchErr instanceof SupabaseOperationError &&
+        patchErr.code === '23514'
+      ) {
+        await patchAgentFieldsInSupabase(agentId, {
+          status: 'SUSPENDED',
+          approval_notes: `[${targetStatus}] ${cleanReason}`,
+          reviewed_by: actorEmail || 'admin',
+          reviewed_at: nowIso,
+          updated_at: nowIso,
+        });
+        return;
+      }
+      throw patchErr;
+    });
+
+    if (revokeAssignment) {
+      await supabasePatchEq('agent_assignments', 'agent_id', agentId, {
+        status: 'SUSPENDED',
+        updated_at: nowIso,
+      }).catch(() => undefined);
+    }
+
+    const cardRows = await supabaseSelectSafe<Record<string, unknown>>(
+      'agent_id_cards',
+      `select=qr_verification_token&agent_id=eq.${encodeURIComponent(agentId)}`
+    );
+    const tokens = cardRows
+      .map((c) => cleanText(c.qr_verification_token))
+      .filter(Boolean);
+    for (const tok of tokens) {
+      await supabasePatchEq('agent_card_verifications', 'token', tok, {
+        verification_status: 'REVOKED',
+        updated_at: nowIso,
+      }).catch(() => undefined);
+    }
+  }
+}
+
+export async function reactivateAgentSoftInSupabase(params: {
+  agentId: string;
+  actorEmail: string;
+  targetStatus?: 'ACTIVE' | 'VERIFIED';
+  reactivateAssignment?: boolean;
+}): Promise<void> {
+  if (!isSupabaseDbReady() || !params.agentId) return;
+  const { agentId, actorEmail, targetStatus = 'VERIFIED', reactivateAssignment = true } = params;
+  const nowIso = new Date().toISOString();
+
+  let rpcHandled = false;
+  try {
+    const res = await supabaseRpcDetailed<{ ok?: boolean }>(
+      'reactivate_agent_soft',
+      {
+        p_agent_id: agentId,
+        p_actor: actorEmail || 'admin',
+        p_target_status: targetStatus,
+        p_reactivate_assignment: reactivateAssignment,
+      },
+      { recordErrorOn404: false }
+    );
+    if (res && res.ok === true) rpcHandled = true;
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const rpcMissing = err.status === 404 || err.code === 'PGRST202' || err.code === '42883';
+      if (!rpcMissing) throw err;
+    } else {
+      throw err;
+    }
+  }
+
+  if (!rpcHandled) {
+    await patchAgentFieldsInSupabase(agentId, {
+      status: targetStatus,
+      is_active: true,
+      deactivated_at: null,
+      deactivated_by: null,
+      deactivation_reason: null,
+      archived_at: null,
+      archived_by: null,
+      archive_reason: null,
+      reviewed_by: actorEmail || 'admin',
+      reviewed_at: nowIso,
+      updated_at: nowIso,
+    });
+    if (reactivateAssignment) {
+      await supabasePatchEq('agent_assignments', 'agent_id', agentId, {
+        status: 'ACTIVE',
+        updated_at: nowIso,
+      }).catch(() => undefined);
+    }
+  }
+}
+
+export async function removeAgentAssignmentsInSupabase(params: {
+  agentId: string;
+  mode?: 'DELETE' | 'SUSPEND';
+}): Promise<void> {
+  if (!isSupabaseDbReady() || !params.agentId) return;
+  const mode = params.mode === 'SUSPEND' ? 'SUSPEND' : 'DELETE';
+  if (mode === 'SUSPEND') {
+    await supabasePatchEq('agent_assignments', 'agent_id', params.agentId, {
+      status: 'SUSPENDED',
+      updated_at: new Date().toISOString(),
+    });
+    return;
+  }
+  await supabaseDeleteEq('agent_assignments', 'agent_id', params.agentId);
+}
+
+export async function deleteSingleElectionReportFromSupabase(params: {
+  reportId: string;
+  agentId?: string | null;
+  resetAgentIsUsed?: boolean;
+}): Promise<void> {
+  if (!isSupabaseDbReady() || !params.reportId) return;
+  const { reportId, agentId, resetAgentIsUsed = false } = params;
+
+  let rpcHandled = false;
+  try {
+    const res = await supabaseRpcDetailed<{ ok?: boolean }>(
+      'delete_single_election_report',
+      {
+        p_report_id: reportId,
+        p_reset_agent_is_used: resetAgentIsUsed,
+      },
+      { recordErrorOn404: false }
+    );
+    if (res && res.ok === true) rpcHandled = true;
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const rpcMissing = err.status === 404 || err.code === 'PGRST202' || err.code === '42883';
+      if (!rpcMissing) throw err;
+    } else {
+      throw err;
+    }
+  }
+
+  if (!rpcHandled) {
+    const ec8aRows = await supabaseSelectSafe<{ id: string }>(
+      'ec8a_documents',
+      `select=id&report_id=eq.${encodeURIComponent(reportId)}`
+    );
+    const verTargetIds = Array.from(new Set([reportId, ...ec8aRows.map((d) => cleanText(d.id)).filter(Boolean)]));
+    if (verTargetIds.length > 0) {
+      await supabaseDeleteIn('verification_records', 'target_id', verTargetIds);
+    }
+    await supabaseDeleteEq('candidate_vote_scores', 'report_id', reportId);
+    await supabaseDeleteEq('ec8a_documents', 'report_id', reportId);
+    await supabaseDeleteEq('election_reports', 'id', reportId);
+
+    if (resetAgentIsUsed && agentId) {
+      await patchAgentFieldsInSupabase(agentId, {
+        is_used: false,
+        status: 'VERIFIED',
+        updated_at: new Date().toISOString(),
+      }).catch(() => undefined);
+    }
+  }
+}
+
+export interface GlobalDeletedRecordRow {
+  id: string;
+  source_schema: string;
+  table_name: string;
+  module_key: string;
+  record_id: string;
+  record_name: string | null;
+  deleted_data: Record<string, unknown>;
+  deleted_by: string;
+  deleted_at: string;
+  deletion_reason: string | null;
+  restore_status: 'AVAILABLE' | 'RESTORED' | 'RESTORE_FAILED' | 'PERMANENTLY_DELETED' | string;
+  restored_at: string | null;
+  restored_by: string | null;
+  restore_error: string | null;
+  permanently_deleted_at: string | null;
+  permanently_deleted_by: string | null;
+  recycle_bin_entry_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function fetchGlobalDeletedRecordsFromSupabase(): Promise<{
+  available: boolean;
+  rows: GlobalDeletedRecordRow[];
+  detail?: string;
+}> {
+  if (!isSupabaseDbReady()) return { available: false, rows: [], detail: 'Supabase admin not configured' };
+  try {
+    const rows = await supabaseSelectAll<GlobalDeletedRecordRow>(
+      'global_deleted_records',
+      'order=deleted_at.desc',
+      { timeoutMs: 12000, retries: 1 }
+    );
+    return { available: true, rows };
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const missingTable =
+        err.status === 404 ||
+        err.code === 'PGRST205' ||
+        err.code === '42P01' ||
+        /global_deleted_records/i.test(err.pgMessage);
+      if (missingTable) {
+        return {
+          available: false,
+          rows: [],
+          detail: 'Migration 0017 (public.global_deleted_records) not yet applied in Supabase.',
+        };
+      }
+      return {
+        available: false,
+        rows: [],
+        detail: `${err.code || err.status}: ${err.pgMessage}`,
+      };
+    }
+    return {
+      available: false,
+      rows: [],
+      detail: err instanceof Error ? err.message : 'Unable to query global_deleted_records',
+    };
+  }
+}
+
+export async function updateGlobalDeletedRecordInSupabase(
+  backupId: string,
+  patch: Record<string, unknown>
+): Promise<void> {
+  if (!isSupabaseDbReady() || !backupId) return;
+  try {
+    await supabasePatchEq('global_deleted_records', 'id', backupId, {
+      ...patch,
+      updated_at: new Date().toISOString(),
+    });
+  } catch {
+    // Non-fatal if migration 0017 hasn't run yet
+  }
+}
+
+export async function restoreGlobalDeletedRecordInSupabase(params: {
+  backupId: string;
+  restoredBy: string;
+  tableName?: string;
+  recordId?: string;
+  deletedData?: Record<string, unknown>;
+}): Promise<{
+  ok: boolean;
+  tableName: string;
+  recordId: string;
+  code?: string;
+  error?: string;
+}> {
+  if (!isSupabaseDbReady()) {
+    return {
+      ok: true,
+      tableName: params.tableName || 'unknown',
+      recordId: params.recordId || params.backupId,
+    };
+  }
+
+  try {
+    const rpcRes = await supabaseRpcDetailed<{
+      ok?: boolean;
+      code?: string;
+      error?: string;
+      table_name?: string;
+      record_id?: string;
+    }>(
+      'restore_deleted_record',
+      {
+        p_backup_id: params.backupId,
+        p_restored_by: params.restoredBy || 'admin',
+      },
+      { recordErrorOn404: false }
+    );
+    if (rpcRes && typeof rpcRes.ok === 'boolean') {
+      if (!rpcRes.ok) {
+        return {
+          ok: false,
+          tableName: cleanText(rpcRes.table_name, params.tableName || ''),
+          recordId: cleanText(rpcRes.record_id, params.recordId || ''),
+          code: rpcRes.code || 'RESTORE_FAILED',
+          error: rpcRes.error || 'Database restore RPC rejected restoration.',
+        };
+      }
+      return {
+        ok: true,
+        tableName: cleanText(rpcRes.table_name, params.tableName || ''),
+        recordId: cleanText(rpcRes.record_id, params.recordId || ''),
+      };
+    }
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const rpcMissing = err.status === 404 || err.code === 'PGRST202' || err.code === '42883';
+      if (!rpcMissing) {
+        return {
+          ok: false,
+          tableName: params.tableName || '',
+          recordId: params.recordId || '',
+          code: err.code || String(err.status),
+          error: err.pgMessage,
+        };
+      }
+    } else {
+      throw err;
+    }
+  }
+
+  // Fallback path if PostgREST doesn't yet expose 2-arg RPC: re-insert directly via PostgREST
+  if (!params.tableName || !params.deletedData) {
+    return {
+      ok: false,
+      tableName: params.tableName || '',
+      recordId: params.recordId || '',
+      code: 'RPC_MISSING',
+      error: 'Database restore RPC is not deployed yet and row snapshot is unavailable.',
+    };
+  }
+
+  try {
+    const conflictCol =
+      params.tableName === 'agent_card_verifications'
+        ? 'token'
+        : params.tableName === 'portal_settings'
+          ? 'key'
+          : params.tableName === 'media_engagement'
+            ? 'media_id'
+            : params.tableName === 'blocked_ips'
+              ? 'ip_address'
+              : params.tableName === 'application_drafts'
+                ? 'draft_key'
+                : 'id';
+    await supabaseInsertIfMissing(params.tableName, params.deletedData, conflictCol);
+    await updateGlobalDeletedRecordInSupabase(params.backupId, {
+      restore_status: 'RESTORED',
+      restored_at: new Date().toISOString(),
+      restored_by: params.restoredBy || 'admin',
+      restore_error: null,
+    });
+    return {
+      ok: true,
+      tableName: params.tableName,
+      recordId: params.recordId || '',
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to restore database row.';
+    const code = err instanceof SupabaseOperationError ? err.code || String(err.status) : 'RESTORE_FAILED';
+    await updateGlobalDeletedRecordInSupabase(params.backupId, {
+      restore_status: 'RESTORE_FAILED',
+      restore_error: msg,
+    });
+    return {
+      ok: false,
+      tableName: params.tableName,
+      recordId: params.recordId || '',
+      code,
+      error: msg,
+    };
+  }
+}
+
+export async function ensureGlobalDeleteTriggersInSupabase(): Promise<{
+  ok: boolean;
+  attachedTables?: string[];
+  tableCount?: number;
+  error?: string;
+}> {
+  if (!isSupabaseDbReady()) return { ok: false, error: 'Supabase not configured' };
+  try {
+    const res = await supabaseRpcDetailed<{
+      ok?: boolean;
+      attached_tables?: string[];
+      table_count?: number;
+    }>('attach_global_delete_trigger_to_all_tables', {}, { recordErrorOn404: false });
+    return {
+      ok: Boolean(res?.ok ?? true),
+      attachedTables: Array.isArray(res?.attached_tables) ? res.attached_tables : [],
+      tableCount: Number(res?.table_count || 0),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'RPC attach_global_delete_trigger_to_all_tables unavailable',
+    };
+  }
+}
+
+export async function auditAgentIdCardMismatchesInSupabase(): Promise<{
+  available: boolean;
+  mismatches: Array<Record<string, unknown>>;
+}> {
+  if (!isSupabaseDbReady()) return { available: false, mismatches: [] };
+  try {
+    const rows = await supabaseRpcDetailed<Array<Record<string, unknown>>>(
+      'audit_agent_id_card_mismatches',
+      {},
+      { recordErrorOn404: false }
+    );
+    return {
+      available: true,
+      mismatches: Array.isArray(rows) ? rows : [],
+    };
+  } catch {
+    return { available: false, mismatches: [] };
+  }
 }
 
 export async function syncPrimaryElectionReportToSupabase(
@@ -3370,7 +3884,15 @@ export async function pushFullElectionStateToSupabase(
       }
       return row;
     });
-    await writeFn('polling_unit_agents', agentRows);
+    try {
+      await writeFn('polling_unit_agents', agentRows);
+    } catch (err) {
+      if (isMissingOptionalAgentColError(err)) {
+        await writeFn('polling_unit_agents', agentRows.map(stripOptionalAgentMigrationCols));
+      } else {
+        throw err;
+      }
+    }
   }
   if (state.agentAssignments.length > 0) {
     await writeFn(
@@ -3388,10 +3910,9 @@ export async function pushFullElectionStateToSupabase(
   }
   if (state.agentIdCards.length > 0) {
     await writeFn('agent_id_cards', state.agentIdCards.map(mapIdCardToRow));
-    await writeFn(
-      'agent_card_verifications',
+    await upsertAgentCardVerificationsWithFallback(
       state.agentIdCards.map(mapIdCardToVerificationRow),
-      'token'
+      writeFn
     );
   }
   const agentIds = new Set(state.agents.map((a) => a.id));
@@ -3510,3 +4031,68 @@ export async function pushFullElectionStateToSupabase(
 export async function isSupabaseHealthyForWrites(): Promise<boolean> {
   return isSupabaseConfigured() && isSupabaseAdminConfigured();
 }
+
+export async function fetchRawRowsByEq<T = Record<string, unknown>>(
+  table: string,
+  column: string,
+  value: string,
+  extraQuery = ''
+): Promise<T[]> {
+  if (!isSupabaseDbReady()) return [];
+  const suffix = extraQuery ? `&${extraQuery.replace(/^&+/, '')}` : '';
+  return supabaseSelectAll<T>(
+    table,
+    `${encodeURIComponent(column)}=eq.${encodeURIComponent(value)}${suffix}`
+  );
+}
+
+export async function fetchRawRowsIn<T = Record<string, unknown>>(
+  table: string,
+  column: string,
+  values: string[],
+  extraQuery = ''
+): Promise<T[]> {
+  if (!isSupabaseDbReady()) return [];
+  const uniqueValues = Array.from(new Set(values.map((v) => String(v || '').trim()).filter(Boolean)));
+  if (uniqueValues.length === 0) return [];
+  const rows: T[] = [];
+  const chunkSize = 80;
+  const suffix = extraQuery ? `&${extraQuery.replace(/^&+/, '')}` : '';
+  for (let i = 0; i < uniqueValues.length; i += chunkSize) {
+    const chunk = uniqueValues.slice(i, i + chunkSize);
+    const inClause = buildPostgrestInClause(chunk);
+    const batch = await supabaseSelectAll<T>(
+      table,
+      `${encodeURIComponent(column)}=in.(${encodeURIComponent(inClause)})${suffix}`
+    );
+    rows.push(...batch);
+  }
+  return rows;
+}
+
+export async function fetchAllRawRows<T = Record<string, unknown>>(
+  table: string,
+  extraQuery = ''
+): Promise<T[]> {
+  if (!isSupabaseDbReady()) return [];
+  return supabaseSelectAll<T>(table, extraQuery);
+}
+
+export async function upsertRawRowsStrict(
+  table: string,
+  rows: Record<string, unknown> | Record<string, unknown>[],
+  onConflict = 'id'
+): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseUpsert(table, rows, onConflict);
+}
+
+export async function insertRawRowsIfMissing(
+  table: string,
+  rows: Record<string, unknown> | Record<string, unknown>[],
+  onConflict = 'id'
+): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseInsertIfMissing(table, rows, onConflict);
+}
+

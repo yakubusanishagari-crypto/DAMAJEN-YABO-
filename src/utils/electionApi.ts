@@ -74,6 +74,7 @@ export interface AgentSessionPayload {
   supabaseSession?: { accessToken?: string; refreshToken?: string } | null;
   message?: string;
   agent: PollingUnitAgentLink;
+  assignment?: Record<string, any> | null;
   reports: ElectionReport[];
   incidents: AgentIncidentReport[];
   notifications: AgentNotificationItem[];
@@ -108,6 +109,8 @@ export interface AdminElectionOverviewPayload {
 
 export interface QrVerificationResponse {
   valid: boolean;
+  agentId?: string;
+  code?: string;
   verificationStatus: string;
   accountStatus: string;
   cardNumber: string;
@@ -161,9 +164,24 @@ export async function agentFetch(url: string, options: RequestInit = {}): Promis
 }
 
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {
-  const data = await res.json().catch(() => ({}));
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    code?: string;
+    accountPreserved?: boolean;
+    agentId?: string;
+  };
   if (!res.ok) {
-    throw new Error((data as { error?: string })?.error || `Request failed with status ${res.status}`);
+    const err = new Error(data?.error || `Request failed with status ${res.status}`) as Error & {
+      status?: number;
+      code?: string;
+      accountPreserved?: boolean;
+      agentId?: string;
+    };
+    err.status = res.status;
+    if (data?.code) err.code = data.code;
+    if (typeof data?.accountPreserved === 'boolean') err.accountPreserved = data.accountPreserved;
+    if (data?.agentId) err.agentId = data.agentId;
+    throw err;
   }
   return data as T;
 }
@@ -634,7 +652,7 @@ export async function fetchAdminElectionOverviewApi(): Promise<AdminElectionOver
 export async function reviewAdminAgentApplicationApi(
   agentId: string,
   payload: {
-    decision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE';
+    decision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE' | 'DEACTIVATE' | 'ARCHIVE';
     notes?: string;
     lgaId?: string;
     localGovernment?: string;
@@ -651,6 +669,64 @@ export async function reviewAdminAgentApplicationApi(
     body: JSON.stringify(payload),
   });
   return parseJsonOrThrow<PollingUnitAgentLink>(res);
+}
+
+export async function deactivateAdminAgentApi(
+  agentId: string,
+  payload: { mode?: 'DEACTIVATE' | 'ARCHIVE'; reason?: string; revokeAssignment?: boolean } = {}
+): Promise<{ success: boolean; agent: PollingUnitAgentLink }> {
+  const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}/deactivate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<{ success: boolean; agent: PollingUnitAgentLink }>(res);
+}
+
+export async function reactivateAdminAgentApi(
+  agentId: string
+): Promise<{
+  success: boolean;
+  agent: PollingUnitAgentLink;
+  assignmentRestored?: boolean;
+  assignment?: Record<string, any>;
+}> {
+  const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}/reactivate`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return parseJsonOrThrow(res);
+}
+
+export async function removeAdminAgentAssignmentApi(
+  agentId: string,
+  payload: { mode?: 'DELETE' | 'SUSPEND'; reason?: string } = {}
+): Promise<{
+  success: boolean;
+  backupEntryId?: string;
+  agent: PollingUnitAgentLink;
+  identityPreserved: boolean;
+}> {
+  const res = await adminFetch(`/api/admin/agents/${encodeURIComponent(agentId)}/assignment`, {
+    method: 'DELETE',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(res);
+}
+
+export async function deleteAdminReportApi(
+  reportId: string,
+  payload: { reason?: string; resetAgentSubmissionStatus?: boolean } = {}
+): Promise<{
+  success: boolean;
+  deletedReportId: string;
+  backupEntryId?: string;
+  agentPreserved: boolean;
+}> {
+  const res = await adminFetch(`/api/admin/reports/${encodeURIComponent(reportId)}`, {
+    method: 'DELETE',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(res);
 }
 
 export async function updateAdminAgentApi(
@@ -796,6 +872,43 @@ export async function bulkIssueAdminIdCardsApi(): Promise<{
     body: JSON.stringify({}),
   });
   return parseJsonOrThrow<{ issuedCount: number; agents: PollingUnitAgentLink[] }>(res);
+}
+
+export interface IdCardMismatchItem {
+  cardId: string;
+  agentId: string;
+  type: string;
+  details: string;
+}
+
+export interface AuditIdCardMismatchesResponse {
+  totalAgentsChecked: number;
+  totalCardsChecked: number;
+  mismatchCount: number;
+  mismatches: IdCardMismatchItem[];
+  remoteMismatches: Array<Record<string, unknown>>;
+}
+
+export async function auditIdCardMismatchesApi(): Promise<AuditIdCardMismatchesResponse> {
+  const res = await adminFetch('/api/admin/id-cards/audit-mismatches', {
+    method: 'GET',
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<AuditIdCardMismatchesResponse>(res);
+}
+
+export async function reconcileIdCardMismatchesApi(): Promise<{
+  success: boolean;
+  reconciledCardsCount: number;
+  reconciledCardNumbersCount: number;
+  orphanedCardsArchivedCount: number;
+  remainingMismatches: IdCardMismatchItem[];
+}> {
+  const res = await adminFetch('/api/admin/id-cards/reconcile', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return parseJsonOrThrow(res);
 }
 
 export async function verifyAdminReportApi(

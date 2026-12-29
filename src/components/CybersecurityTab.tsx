@@ -54,16 +54,20 @@ import {
   toggleSecurityLockdown,
   verifySmtpConnectionApi
 } from '../utils/apiSync';
-import { OrphanedMediaCleanupPanel } from './admin/OrphanedMediaCleanupPanel';
+import { DatabaseManagementCenter } from './admin/DatabaseManagementCenter';
 
 interface Props {
   currentAdminEmail: string;
+  currentAdminRole?: string;
   onRefreshGlobalSecurity?: () => Promise<void>;
+  onDatabaseRestored?: () => Promise<void> | void;
 }
 
 export const CybersecurityTab: React.FC<Props> = ({
   currentAdminEmail,
-  onRefreshGlobalSecurity
+  currentAdminRole,
+  onRefreshGlobalSecurity,
+  onDatabaseRestored
 }) => {
   const [overview, setOverview] = useState<SecurityOverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1807,8 +1811,15 @@ export const CybersecurityTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Database Maintenance: Orphaned Agent Media Storage Cleanup */}
-      <OrphanedMediaCleanupPanel />
+      {/* Unified Database, Backup & Global Recycle Bin Management Center */}
+      <DatabaseManagementCenter
+        currentAdminEmail={currentAdminEmail}
+        currentAdminRole={currentAdminRole}
+        onDatabaseRestored={async () => {
+          await onDatabaseRestored?.();
+          await onRefreshGlobalSecurity?.();
+        }}
+      />
 
       {/* Live Server Audit Log Stream */}
       <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-4">

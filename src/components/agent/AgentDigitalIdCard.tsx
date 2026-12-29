@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Award,
   Shield,
@@ -133,16 +133,49 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const photoUploadControllerRef = useRef<AbortController | null>(null);
 
+  useEffect(() => {
+    setFullName(agent.fullName || agent.agentName || '');
+    setGender(agent.gender || '');
+    setPhone(agent.phone || '');
+    setDateOfBirth(agent.dateOfBirth || '');
+    setEmail(agent.email || '');
+    setNin(agent.nin || '');
+    setVotersCardNumber(agent.votersCardNumber || '');
+    setPartyName(agent.partyName || 'APC');
+    setDesignation(agent.designation || 'Polling Unit Agent');
+    setResidentialAddress(agent.residentialAddress || '');
+    setEmergencyContact(agent.emergencyContact || '');
+    setPassportPhotoUrl(agent.passportPhotoUrl || '');
+    setAttested(false);
+    setFormError(null);
+    setIsEditingEnrollment(false);
+  }, [
+    agent.id,
+    agent.idCardNumber,
+    agent.fullName,
+    agent.agentName,
+    agent.passportPhotoUrl,
+    agent.pollingUnitName,
+    agent.pollingUnitCode,
+    agent.idCardStatus,
+    agent.status,
+  ]);
+
   const enrollmentStatus = agent.idCardStatus || 'NOT_ENROLLED';
   const showEnrollmentForm =
     enrollmentStatus === 'NOT_ENROLLED' ||
     (enrollmentStatus === 'REJECTED' && isEditingEnrollment);
 
   const isSuspended =
-    agent.status === 'REVOKED' || agent.status === 'SUSPENDED' || agent.status === 'REJECTED';
+    agent.status === 'REVOKED' ||
+    agent.status === 'SUSPENDED' ||
+    agent.status === 'REJECTED' ||
+    agent.status === 'DEACTIVATED' ||
+    agent.status === 'ARCHIVED' ||
+    agent.isActive === false;
   const agentIdNumber =
     agent.idCardNumber ||
-    `DAN-${(agent.localGovernment || 'YAB').substring(0, 3).toUpperCase()}-${(agent.id || '0001').slice(-4).toUpperCase()}`;
+    `DAN-${(agent.localGovernment || 'YAB').substring(0, 3).toUpperCase()}-${(agent.id || '000001').replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase()}`;
   const issueDate = agent.idCardReviewedAt || agent.createdAt || '18 Oct 2026';
   const expiryDate = '31 Dec 2027';
   const verificationUrl = `${window.location.origin}/?verify_agent=${encodeURIComponent(agent.id)}&token=${encodeURIComponent(agent.token || agent.uniqueToken)}`;

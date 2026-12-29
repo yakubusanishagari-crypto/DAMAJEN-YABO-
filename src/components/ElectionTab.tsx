@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
-import { X, Trash2, Printer, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, UserCheck, Ban, RotateCcw, Loader2, Edit3 } from 'lucide-react';
+import { X, Trash2, Printer, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, UserCheck, Ban, RotateCcw, Loader2, Edit3, Archive, Unlink, Power } from 'lucide-react';
 import { ElectionAnalyticsModule } from './admin/ElectionAnalyticsModule';
 import { ResultSheetEvidenceReview } from './admin/ResultSheetEvidenceReview';
 import { AgentIdCardManagement } from './admin/AgentIdCardManagement';
@@ -15,10 +15,14 @@ import {
 import {
   AdminElectionOverviewPayload,
   AgentDeletePreviewResponse,
+  deactivateAdminAgentApi,
   deleteAdminAgentApi,
+  deleteAdminReportApi,
   fetchAdminAgentDeletePreviewApi,
   fetchAdminElectionOverviewApi,
   purgeOrphanedReportsApi,
+  reactivateAdminAgentApi,
+  removeAdminAgentAssignmentApi,
   respondAdminIncidentApi,
   reviewAdminAgentApplicationApi,
   updateAdminAgentApi,
@@ -45,7 +49,7 @@ export const ElectionTab: React.FC<Props> = ({
 }) => {
   const [agentFilter, setAgentFilter] = useState<AgentFilterTab>('ALL');
   const [reviewTargetAgent, setReviewTargetAgent] = useState<PollingUnitAgentLink | null>(null);
-  const [reviewDecision, setReviewDecision] = useState<'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE'>('APPROVE');
+  const [reviewDecision, setReviewDecision] = useState<'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE' | 'DEACTIVATE' | 'ARCHIVE'>('APPROVE');
   const [reviewNotes, setReviewNotes] = useState('');
   const [reviewLgaId, setReviewLgaId] = useState('');
   const [reviewLga, setReviewLga] = useState('');
@@ -62,7 +66,7 @@ export const ElectionTab: React.FC<Props> = ({
   const [editEmail, setEditEmail] = useState('');
   const [editPartyName, setEditPartyName] = useState('APC');
   const [editDesignation, setEditDesignation] = useState('Polling Unit Agent');
-  const [editStatus, setEditStatus] = useState<'PENDING' | 'ACTIVE' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED' | 'SUSPENDED'>('PENDING');
+  const [editStatus, setEditStatus] = useState<'PENDING' | 'ACTIVE' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED' | 'SUSPENDED' | 'DEACTIVATED' | 'ARCHIVED'>('PENDING');
   const [editLocation, setEditLocation] = useState<ConstituencyLocationValue>({
     lgaId: '',
     localGovernment: '',
@@ -79,6 +83,12 @@ export const ElectionTab: React.FC<Props> = ({
   const [deleteAgentError, setDeleteAgentError] = useState<string | null>(null);
   const [deletePreview, setDeletePreview] = useState<AgentDeletePreviewResponse | null>(null);
   const [deletePreviewLoading, setDeletePreviewLoading] = useState(false);
+  const [removeAssignmentTarget, setRemoveAssignmentTarget] = useState<PollingUnitAgentLink | null>(null);
+  const [removeAssignmentBusy, setRemoveAssignmentBusy] = useState(false);
+  const [removeAssignmentError, setRemoveAssignmentError] = useState<string | null>(null);
+  const [deleteReportTarget, setDeleteReportTarget] = useState<ElectionReport | null>(null);
+  const [deleteReportBusy, setDeleteReportBusy] = useState(false);
+  const [deleteReportError, setDeleteReportError] = useState<string | null>(null);
   const [showPurgeOrphansModal, setShowPurgeOrphansModal] = useState(false);
   const [purgingOrphans, setPurgingOrphans] = useState(false);
   const [purgeOrphansError, setPurgeOrphansError] = useState<string | null>(null);
@@ -150,11 +160,11 @@ export const ElectionTab: React.FC<Props> = ({
   const pendingAgentCount = agents.filter(a => (a.status || 'PENDING').toUpperCase() === 'PENDING').length;
   const approvedAgentCount = agents.filter(a => {
     const s = (a.status || '').toUpperCase();
-    return s === 'ACTIVE' || s === 'VERIFIED' || s === 'SUBMITTED';
+    return (s === 'ACTIVE' || s === 'VERIFIED' || s === 'SUBMITTED') && a.isActive !== false;
   }).length;
   const blockedAgentCount = agents.filter(a => {
     const s = (a.status || '').toUpperCase();
-    return s === 'REJECTED' || s === 'SUSPENDED' || s === 'REVOKED';
+    return s === 'REJECTED' || s === 'SUSPENDED' || s === 'REVOKED' || s === 'DEACTIVATED' || s === 'ARCHIVED' || a.isActive === false;
   }).length;
 
   const filteredAgents = useMemo(() => {
@@ -164,13 +174,13 @@ export const ElectionTab: React.FC<Props> = ({
     if (agentFilter === 'APPROVED') {
       return agents.filter(a => {
         const s = (a.status || '').toUpperCase();
-        return s === 'ACTIVE' || s === 'VERIFIED' || s === 'SUBMITTED';
+        return (s === 'ACTIVE' || s === 'VERIFIED' || s === 'SUBMITTED') && a.isActive !== false;
       });
     }
     if (agentFilter === 'BLOCKED') {
       return agents.filter(a => {
         const s = (a.status || '').toUpperCase();
-        return s === 'REJECTED' || s === 'SUSPENDED' || s === 'REVOKED';
+        return s === 'REJECTED' || s === 'SUSPENDED' || s === 'REVOKED' || s === 'DEACTIVATED' || s === 'ARCHIVED' || a.isActive === false;
       });
     }
     return agents;
@@ -382,7 +392,7 @@ export const ElectionTab: React.FC<Props> = ({
 
   const openReviewModal = (
     agent: PollingUnitAgentLink,
-    initialDecision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE'
+    initialDecision: 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE' | 'DEACTIVATE' | 'ARCHIVE'
   ) => {
     const loc = resolveAgentLocationState(agent);
     setReviewTargetAgent(agent);
@@ -402,12 +412,12 @@ export const ElectionTab: React.FC<Props> = ({
     const loc = resolveAgentLocationState(agent);
     const normalizedStatus = (agent.status || 'PENDING').toUpperCase();
     const validStatus = (
-      ['PENDING', 'ACTIVE', 'SUBMITTED', 'VERIFIED', 'REJECTED', 'REVOKED', 'SUSPENDED'].includes(
+      ['PENDING', 'ACTIVE', 'SUBMITTED', 'VERIFIED', 'REJECTED', 'REVOKED', 'SUSPENDED', 'DEACTIVATED', 'ARCHIVED'].includes(
         normalizedStatus
       )
         ? normalizedStatus
         : 'PENDING'
-    ) as 'PENDING' | 'ACTIVE' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED' | 'SUSPENDED';
+    ) as 'PENDING' | 'ACTIVE' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED' | 'SUSPENDED' | 'DEACTIVATED' | 'ARCHIVED';
 
     setEditTargetAgent(agent);
     setEditAgentName(agent.fullName || agent.agentName || '');
@@ -739,6 +749,100 @@ export const ElectionTab: React.FC<Props> = ({
     }
   };
 
+  const handleSoftDeactivateOrArchive = async (
+    agent: PollingUnitAgentLink,
+    mode: 'DEACTIVATE' | 'ARCHIVE'
+  ) => {
+    if (busyAgentKey) return;
+    setBusyAgentKey(`${agent.id}:${mode}`);
+    setActionBanner(null);
+    try {
+      const res = await deactivateAdminAgentApi(agent.id, {
+        mode,
+        revokeAssignment: false,
+      });
+      setAgents(prev => prev.map(a => (a.id === res.agent.id ? res.agent : a)));
+      setActionBanner({
+        type: 'success',
+        text: `${mode === 'ARCHIVE' ? 'Archived' : 'Deactivated'} ${res.agent.fullName || res.agent.agentName}. Original registration details, login identity, and submitted reports remain preserved for recovery.`,
+      });
+      await syncFromServer(false);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || `Unable to ${mode.toLowerCase()} agent account.` });
+    } finally {
+      setBusyAgentKey(null);
+    }
+  };
+
+  const handleReactivateAgent = async (agent: PollingUnitAgentLink) => {
+    if (busyAgentKey) return;
+    setBusyAgentKey(`${agent.id}:REACTIVATE`);
+    setActionBanner(null);
+    try {
+      const res = await reactivateAdminAgentApi(agent.id);
+      setAgents(prev => prev.map(a => (a.id === res.agent.id ? res.agent : a)));
+      setActionBanner({
+        type: 'success',
+        text: `Reactivated ${res.agent.fullName || res.agent.agentName} with preserved identity and credentials.${res.assignmentRestored ? ' Polling unit assignment restored.' : ''}`,
+      });
+      await syncFromServer(false);
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Unable to reactivate agent account.' });
+    } finally {
+      setBusyAgentKey(null);
+    }
+  };
+
+  const confirmRemoveAssignmentOnly = async () => {
+    const agent = removeAssignmentTarget;
+    if (!agent || removeAssignmentBusy) return;
+    setRemoveAssignmentBusy(true);
+    setRemoveAssignmentError(null);
+    setActionBanner(null);
+    try {
+      const res = await removeAdminAgentAssignmentApi(agent.id, {
+        mode: 'DELETE',
+        reason: 'Polling unit assignment removed by administrator (agent identity preserved)',
+      });
+      setAgents(prev => prev.map(a => (a.id === res.agent.id ? res.agent : a)));
+      setRemoveAssignmentTarget(null);
+      setActionBanner({
+        type: 'success',
+        text: `Removed polling unit assignment for ${agent.fullName || agent.agentName}. Their account, credentials, registration profile, and past reports remain intact.`,
+      });
+      await syncFromServer(false);
+    } catch (err: any) {
+      setRemoveAssignmentError(err?.message || 'Unable to remove polling unit assignment.');
+    } finally {
+      setRemoveAssignmentBusy(false);
+    }
+  };
+
+  const confirmDeleteSingleReportOnly = async () => {
+    const rep = deleteReportTarget;
+    if (!rep || deleteReportBusy) return;
+    setDeleteReportBusy(true);
+    setDeleteReportError(null);
+    setActionBanner(null);
+    try {
+      await deleteAdminReportApi(rep.id, {
+        reason: 'Single election report deleted by administrator (agent identity & assignment preserved)',
+        resetAgentSubmissionStatus: true,
+      });
+      setElectionReports(prev => prev.filter(r => r.id !== rep.id));
+      setDeleteReportTarget(null);
+      setActionBanner({
+        type: 'success',
+        text: `Moved report for ${rep.pollingUnitName} to Global Recycle Bin. Submitting agent's identity, credentials, registration details, and polling unit assignment remain completely preserved.`,
+      });
+      await syncFromServer(false);
+    } catch (err: any) {
+      setDeleteReportError(err?.message || 'Unable to delete election report.');
+    } finally {
+      setDeleteReportBusy(false);
+    }
+  };
+
   return (
     <div className="w-full min-w-0 space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-stone-200 pb-4">
@@ -903,7 +1007,12 @@ export const ElectionTab: React.FC<Props> = ({
       </div>
 
       {subView === 'id_cards' ? (
-        <AgentIdCardManagement agents={agents} setAgents={setAgents} onSyncFromStorage={() => void syncFromServer(true)} />
+        <AgentIdCardManagement
+          agents={agents}
+          setAgents={setAgents}
+          onSyncFromStorage={() => void syncFromServer(true)}
+          isChiefAdmin={isChiefAdmin}
+        />
       ) : subView === 'inquiries' ? (
         <div className="space-y-6">
           <div className="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1265,7 +1374,7 @@ export const ElectionTab: React.FC<Props> = ({
                 <select
                   value={reviewDecision}
                   onChange={(e) => {
-                    setReviewDecision(e.target.value as 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE');
+                    setReviewDecision(e.target.value as 'APPROVE' | 'REJECT' | 'SUSPEND' | 'REACTIVATE' | 'DEACTIVATE' | 'ARCHIVE');
                     setReviewModalError('');
                   }}
                   className="w-full px-3 py-2.5 bg-stone-50 border border-stone-200 rounded-xl font-bold text-[#103C2E]"
@@ -1273,7 +1382,9 @@ export const ElectionTab: React.FC<Props> = ({
                   <option value="APPROVE">APPROVE — Verify Polling Unit &amp; Activate Account</option>
                   <option value="REJECT">REJECT — Decline Application</option>
                   <option value="SUSPEND">SUSPEND — Temporarily Pause Access</option>
-                  <option value="REACTIVATE">REACTIVATE — Restore Suspended Account</option>
+                  <option value="DEACTIVATE">DEACTIVATE — Soft-Deactivate (Preserve Identity &amp; Reports)</option>
+                  <option value="ARCHIVE">ARCHIVE — Archive Account (Preserve Identity &amp; Reports)</option>
+                  <option value="REACTIVATE">REACTIVATE — Restore Account &amp; Access</option>
                 </select>
               </div>
               {(reviewDecision === 'APPROVE' || reviewDecision === 'REACTIVATE') && (
@@ -1373,6 +1484,10 @@ export const ElectionTab: React.FC<Props> = ({
                           ? 'Reject Application'
                           : reviewDecision === 'SUSPEND'
                           ? 'Suspend Agent'
+                          : reviewDecision === 'DEACTIVATE'
+                          ? 'Deactivate Agent'
+                          : reviewDecision === 'ARCHIVE'
+                          ? 'Archive Agent'
                           : 'Reactivate Agent'}
                       </span>
                     </button>
@@ -1468,6 +1583,8 @@ export const ElectionTab: React.FC<Props> = ({
                           | 'REJECTED'
                           | 'REVOKED'
                           | 'SUSPENDED'
+                          | 'DEACTIVATED'
+                          | 'ARCHIVED'
                       );
                       setEditModalError('');
                     }}
@@ -1480,6 +1597,8 @@ export const ElectionTab: React.FC<Props> = ({
                     <option value="REJECTED">REJECTED</option>
                     <option value="SUSPENDED">SUSPENDED</option>
                     <option value="REVOKED">REVOKED</option>
+                    <option value="DEACTIVATED">DEACTIVATED</option>
+                    <option value="ARCHIVED">ARCHIVED</option>
                   </select>
                 </div>
               </div>
@@ -1605,8 +1724,17 @@ export const ElectionTab: React.FC<Props> = ({
                     r => r.agentId === ag.id || r.linkId === tokenVal || r.linkId === ag.id
                   );
                   const acctStatus = (ag.status || 'PENDING').toUpperCase();
-                  const isBlocked = acctStatus === 'REVOKED' || acctStatus === 'SUSPENDED' || acctStatus === 'REJECTED';
+                  const isSoftDeactivated =
+                    acctStatus === 'DEACTIVATED' || acctStatus === 'ARCHIVED' || ag.isActive === false;
+                  const isBlocked =
+                    acctStatus === 'REVOKED' ||
+                    acctStatus === 'SUSPENDED' ||
+                    acctStatus === 'REJECTED' ||
+                    isSoftDeactivated;
                   const isPending = acctStatus === 'PENDING';
+                  const hasActiveAssignment = (overviewSnapshot?.master?.agentAssignments || []).some(
+                    (a) => a.agentId === ag.id && a.status === 'ACTIVE'
+                  );
                   return (
                     <tr key={ag.id} className="hover:bg-stone-50 transition">
                       <td className="p-3.5">
@@ -1699,7 +1827,7 @@ export const ElectionTab: React.FC<Props> = ({
                             title="Review Application & Assign Polling Unit"
                           >
                             <UserCheck className="w-3.5 h-3.5 text-[#D4AF37]" />
-                            <span>{isPending ? 'Review' : 'Edit PU'}</span>
+                            <span>{isPending ? 'Review' : 'Assign PU'}</span>
                           </button>
                           <button
                             type="button"
@@ -1710,13 +1838,31 @@ export const ElectionTab: React.FC<Props> = ({
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
+                          {hasActiveAssignment && (
+                            <button
+                              type="button"
+                              disabled={Boolean(busyAgentKey)}
+                              onClick={() => {
+                                setRemoveAssignmentError(null);
+                                setRemoveAssignmentTarget(ag);
+                              }}
+                              className="p-1.5 rounded-lg text-amber-700 hover:bg-amber-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                              title="Remove Polling Unit Assignment Only (Preserves Agent Identity & Reports)"
+                            >
+                              <Unlink className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {isBlocked ? (
                             <button
                               type="button"
                               disabled={Boolean(busyAgentKey)}
-                              onClick={() => void handleQuickReviewAction(ag, 'REACTIVATE')}
+                              onClick={() =>
+                                isSoftDeactivated
+                                  ? void handleReactivateAgent(ag)
+                                  : void handleQuickReviewAction(ag, 'REACTIVATE')
+                              }
                               className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
-                              title="Reactivate Agent"
+                              title="Reactivate Agent (Preserved Identity)"
                             >
                               {busyAgentKey === `${ag.id}:REACTIVATE` ? (
                                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -1725,19 +1871,34 @@ export const ElectionTab: React.FC<Props> = ({
                               )}
                             </button>
                           ) : (
-                            <button
-                              type="button"
-                              disabled={Boolean(busyAgentKey)}
-                              onClick={() => void handleQuickReviewAction(ag, isPending ? 'REJECT' : 'SUSPEND')}
-                              className="p-1.5 rounded-lg text-amber-700 hover:bg-amber-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
-                              title={isPending ? 'Reject Application' : 'Suspend Agent'}
-                            >
-                              {busyAgentKey === `${ag.id}:${isPending ? 'REJECT' : 'SUSPEND'}` ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                              ) : (
-                                <Ban className="w-4 h-4" />
-                              )}
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={Boolean(busyAgentKey)}
+                                onClick={() => void handleSoftDeactivateOrArchive(ag, 'DEACTIVATE')}
+                                className="p-1.5 rounded-lg text-amber-700 hover:bg-amber-50 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                                title="Deactivate Agent (Preserves Identity & Reports)"
+                              >
+                                {busyAgentKey === `${ag.id}:DEACTIVATE` ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <Power className="w-4 h-4" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(busyAgentKey)}
+                                onClick={() => void handleSoftDeactivateOrArchive(ag, 'ARCHIVE')}
+                                className="p-1.5 rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+                                title="Archive Agent (Preserves Identity & Reports)"
+                              >
+                                {busyAgentKey === `${ag.id}:ARCHIVE` ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <Archive className="w-4 h-4" />
+                                )}
+                              </button>
+                            </>
                           )}
                           {isChiefAdmin && (
                             <button
@@ -1745,7 +1906,7 @@ export const ElectionTab: React.FC<Props> = ({
                               disabled={Boolean(busyAgentKey)}
                               onClick={() => void handleDeleteAgent(ag)}
                               className="text-rose-600 hover:text-rose-800 p-1.5 hover:bg-rose-50 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
-                              title="Delete Agent Record"
+                              title="Permanently Delete Agent Account (Chief Admin Only)"
                             >
                               {busyAgentKey === `${ag.id}:DELETE` ? (
                                 <Loader2 className="w-4 h-4 animate-spin inline" />
@@ -1876,18 +2037,32 @@ export const ElectionTab: React.FC<Props> = ({
                       {!rep.inquiryDetails && !rep.notes && !rep.adminResponse && (
                         <span className="text-stone-400 italic text-[11px]">Certified - Normal conduct</span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReplyingReport(rep);
-                          setReportReplyText(rep.adminResponse || rep.auditNotes || '');
-                          setReportVerifyStatus(rep.verificationStatus || 'VERIFIED');
-                        }}
-                        className="mt-1 inline-flex items-center gap-1 bg-stone-100 hover:bg-[#103C2E] hover:text-white text-[#103C2E] px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition cursor-pointer"
-                      >
-                        <Reply className="w-3 h-3" />
-                        <span>{rep.adminResponse ? 'Edit Reply' : 'Respond / Verify'}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyingReport(rep);
+                            setReportReplyText(rep.adminResponse || rep.auditNotes || '');
+                            setReportVerifyStatus(rep.verificationStatus || 'VERIFIED');
+                          }}
+                          className="inline-flex items-center gap-1 bg-stone-100 hover:bg-[#103C2E] hover:text-white text-[#103C2E] px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition cursor-pointer"
+                        >
+                          <Reply className="w-3 h-3" />
+                          <span>{rep.adminResponse ? 'Edit Reply' : 'Respond / Verify'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteReportError(null);
+                            setDeleteReportTarget(rep);
+                          }}
+                          className="inline-flex items-center gap-1 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition cursor-pointer"
+                          title="Delete Report Only (Preserves Agent Account, Credentials & Assignment)"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Delete Report Only</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -2309,6 +2484,58 @@ export const ElectionTab: React.FC<Props> = ({
           }
         }}
         onConfirm={() => void confirmDeleteAgent()}
+      />
+      <ConfirmDeleteModal
+        isOpen={Boolean(removeAssignmentTarget)}
+        title="Remove Polling Unit Assignment Only"
+        itemName={
+          removeAssignmentTarget
+            ? `${removeAssignmentTarget.fullName || removeAssignmentTarget.agentName} — ${removeAssignmentTarget.pollingUnitName}`
+            : undefined
+        }
+        description="Removes the agent's current polling unit assignment while 100% preserving their original agent identity, registration profile, login credentials, ID card, and historical election reports. The removed assignment is backed up in the Global Recycle Bin."
+        cascadeItems={[
+          'Removes active agent_assignments link for this polling unit',
+          'Backs up the assignment row to the Global Recycle Bin',
+          'Preserves agent account, registration profile, login access & past reports',
+        ]}
+        confirmLabel="Remove Assignment Only"
+        loadingLabel="Removing Assignment..."
+        loading={removeAssignmentBusy}
+        error={removeAssignmentError}
+        onCancel={() => {
+          if (!removeAssignmentBusy) {
+            setRemoveAssignmentTarget(null);
+            setRemoveAssignmentError(null);
+          }
+        }}
+        onConfirm={() => void confirmRemoveAssignmentOnly()}
+      />
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteReportTarget)}
+        title="Delete Election Report Only"
+        itemName={
+          deleteReportTarget
+            ? `${deleteReportTarget.pollingUnitName} (${deleteReportTarget.pollingUnitCode || deleteReportTarget.id})`
+            : undefined
+        }
+        description="Moves ONLY this election report (and its vote score breakdown & EC8A document attachment) into the Global Recycle Bin. The submitting agent's original registration, identity, login credentials, ID card, and polling unit assignment remain completely intact."
+        cascadeItems={[
+          'Archives & deletes this single election_reports record and linked vote scores',
+          'Resets agent submission status so the agent can re-submit if still assigned',
+          'Preserves agent identity, registration profile, credentials & PU assignment 100%',
+        ]}
+        confirmLabel="Delete Report Only"
+        loadingLabel="Backing Up & Deleting..."
+        loading={deleteReportBusy}
+        error={deleteReportError}
+        onCancel={() => {
+          if (!deleteReportBusy) {
+            setDeleteReportTarget(null);
+            setDeleteReportError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteSingleReportOnly()}
       />
       <ConfirmDeleteModal
         isOpen={isChiefAdmin && showPurgeOrphansModal}

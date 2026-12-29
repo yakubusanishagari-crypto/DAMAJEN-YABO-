@@ -37,13 +37,27 @@ import {
   type SupabaseFailureDetail,
 } from './supabaseClient.ts';
 import {
+  auditAgentIdCardMismatchesInSupabase,
+  deactivateAgentSoftInSupabase,
   deleteAgentCascadeFromSupabase,
   deleteOrphanedReportsFromSupabase,
+  deleteSingleElectionReportFromSupabase,
   discoverAgentRecordsInSupabase,
+  fetchRawRowsByEq,
+  fetchRawRowsIn,
   isSessionRevokedInSupabase,
   isSupabaseDbReady,
   loadElectionStateFromSupabase,
+  mapAgentToRow,
+  mapElectionReportToRow,
+  mapIdCardToRow,
+  mapIdCardToVerificationRow,
+  mapRowToAgent,
+  mapRowToElectionReport,
+  mapRowToIdCard,
   persistRevokedSessionToSupabase,
+  reactivateAgentSoftInSupabase,
+  removeAgentAssignmentsInSupabase,
   syncAgentAssignmentToSupabase,
   syncAgentIdCardToSupabase,
   syncAgentToSupabase,
@@ -62,6 +76,7 @@ import {
 import {
   deleteFileFromSupabaseStorage,
   deleteSupabaseVaultAssetRow,
+  getSupabaseVaultAssetById,
   listSupabaseStoragePrefix,
   parseSupabaseStorageUrl,
 } from './supabaseStorage.ts';
@@ -69,11 +84,22 @@ import {
   cleanupExclusiveUploadIds,
   extractUploadIdFromUrl,
   findAgentOwnedUploadIds,
+  getStoredUploadMetaSync,
   loadStoredUpload,
+  mapSupabaseVaultRowToMetadata,
   registerCloudBackedUpload,
   saveValidatedUpload,
 } from './uploads.ts';
 import {
+  createVerifiedDeleteBackup,
+  recordLiveDeletionOutcome,
+  registerRecycleBinAdapters,
+  type MediaCandidateToArchive,
+} from './recycleBin.ts';
+import {
+  adminDeactivateAgentSchema,
+  adminDeleteSingleReportSchema,
+  adminRemoveAssignmentSchema,
   adminReviewAgentApplicationSchema,
   adminReviewDecisionSchema,
   adminUpdateAgentSchema,
@@ -189,7 +215,7 @@ export interface AgentAssignmentRecord {
   lgaId: string;
   wardId: string;
   pollingUnitId: string;
-  status: 'ACTIVE' | 'REASSIGNED' | 'REVOKED';
+  status: 'ACTIVE' | 'REASSIGNED' | 'REVOKED' | 'SUSPENDED';
   createdAt: string;
   updatedAt: string;
 }
@@ -437,6 +463,37 @@ function generateUniqueAgentToken(wardOrUsername: string, agents: StoredAgentRec
     }
   }
   return `${cleanBase}-${Date.now().toString(36).slice(-4)}${crypto.randomBytes(1).toString('hex')}`;
+}
+
+export function buildUniqueAgentCardNumber(
+  agent: { id: string; localGovernment?: string; idCardNumber?: string },
+  allAgents: StoredAgentRecord[] = [],
+  allCards: AgentIdCardRecord[] = []
+): string {
+  const takenByOther = (candidate: string): boolean => {
+    const norm = candidate.trim().toUpperCase();
+    if (!norm) return true;
+    return (
+      allAgents.some((a) => a.id !== agent.id && (a.idCardNumber || '').trim().toUpperCase() === norm) ||
+      allCards.some((c) => c.agentId !== agent.id && (c.cardNumber || '').trim().toUpperCase() === norm)
+    );
+  };
+  if (agent.idCardNumber && agent.idCardNumber.trim() && !takenByOther(agent.idCardNumber)) {
+    return agent.idCardNumber.trim().toUpperCase();
+  }
+  const lgaPrefix =
+    (agent.localGovernment || 'CON')
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .substring(0, 3)
+      .toUpperCase() || 'CON';
+  const cleanId = String(agent.id || '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase();
+  const baseSlug = (cleanId.slice(-6) || cleanId).padStart(4, '0');
+  const candidate = `DAN-${lgaPrefix}-${baseSlug}`;
+  if (!takenByOther(candidate)) return candidate;
+  const hashSuffix = crypto.createHash('sha256').update(String(agent.id || '')).digest('hex').slice(0, 6).toUpperCase();
+  return `DAN-${lgaPrefix}-${hashSuffix}`;
 }
 
 // ==================== INTERNAL STORE MANAGER ====================
@@ -1032,6 +1089,269 @@ export class ElectionBackendStore {
 
 export const electionStore = new ElectionBackendStore();
 
+export function restoreElectionRowIntoMemory(tableName: string, r: Record<string, unknown>): boolean {
+  if (!r || typeof r !== 'object') return false;
+  const txt = (v: unknown, fb = ''): string => (typeof v === 'string' ? v.trim() || fb : v === null || v === undefined ? fb : String(v).trim() || fb);
+  const mergeById = <T extends { id: string }>(arr: T[], item: T): T[] => {
+    if (!item.id) return arr;
+    return [item, ...arr.filter((x) => x.id !== item.id)];
+  };
+
+  switch (tableName) {
+    case 'polling_unit_agents': {
+      const item = mapRowToAgent(r);
+      if (!item.id) return false;
+      electionStore.state.agents = mergeById(electionStore.state.agents, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'agent_assignments': {
+      const item: AgentAssignmentRecord = {
+        id: txt(r.id),
+        agentId: txt(r.agent_id || r.agentId),
+        electionId: txt(r.election_id || r.electionId),
+        lgaId: txt(r.lga_id || r.lgaId),
+        wardId: txt(r.ward_id || r.wardId),
+        pollingUnitId: txt(r.polling_unit_id || r.pollingUnitId),
+        status: txt(r.status, 'ACTIVE') as AgentAssignmentRecord['status'],
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        updatedAt: txt(r.updated_at || r.updatedAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.agentAssignments = mergeById(electionStore.state.agentAssignments, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'agent_id_cards': {
+      const item = mapRowToIdCard(r);
+      if (!item.id) return false;
+      electionStore.state.agentIdCards = mergeById(electionStore.state.agentIdCards, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'agent_card_verifications': {
+      const aid = txt(r.agent_id || r.agentId);
+      const tok = txt(r.token || r.qr_verification_token);
+      if (aid || tok) {
+        const cardIdx = electionStore.state.agentIdCards.findIndex(
+          (c) => (aid && c.agentId === aid) || (tok && c.qrVerificationToken === tok)
+        );
+        if (cardIdx >= 0) {
+          electionStore.state.agentIdCards[cardIdx] = {
+            ...electionStore.state.agentIdCards[cardIdx],
+            cardNumber: txt(r.card_number, electionStore.state.agentIdCards[cardIdx].cardNumber),
+            verificationStatus: txt(
+              r.verification_status,
+              electionStore.state.agentIdCards[cardIdx].verificationStatus
+            ) as AgentIdCardRecord['verificationStatus'],
+          };
+          electionStore.saveState();
+          return true;
+        }
+      }
+      return false;
+    }
+    case 'election_reports': {
+      const item = mapRowToElectionReport(r) as unknown as ElectionReport;
+      if (!item.id) return false;
+      electionStore.state.electionReports = mergeById(electionStore.state.electionReports, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'candidate_vote_scores': {
+      const item: CandidateVoteScoreRecord = {
+        id: txt(r.id),
+        reportId: txt(r.report_id || r.reportId),
+        electionId: txt(r.election_id || r.electionId),
+        candidateId: txt(r.candidate_id || r.candidateId),
+        partyCode: txt(r.party_code || r.partyCode),
+        votes: Number(r.votes || 0),
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        updatedAt: txt(r.updated_at || r.updatedAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.candidateVoteScores = mergeById(electionStore.state.candidateVoteScores, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'ec8a_documents': {
+      const item: Ec8aDocumentRecord = {
+        id: txt(r.id),
+        reportId: txt(r.report_id || r.reportId),
+        agentId: txt(r.agent_id || r.agentId),
+        electionId: txt(r.election_id || r.electionId),
+        pollingUnitCode: txt(r.polling_unit_code || r.pollingUnitCode),
+        pollingUnitName: txt(r.polling_unit_name || r.pollingUnitName),
+        ward: txt(r.ward),
+        localGovernment: txt(r.local_government || r.localGovernment),
+        fileUrl: txt(r.file_url || r.fileUrl),
+        storagePath: txt(r.storage_path || r.storagePath),
+        sha256: txt(r.sha256),
+        verificationStatus: txt(r.verification_status || r.verificationStatus, 'PENDING_REVIEW') as Ec8aDocumentRecord['verificationStatus'],
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        updatedAt: txt(r.updated_at || r.updatedAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.ec8aDocuments = mergeById(electionStore.state.ec8aDocuments, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'election_incidents': {
+      const aId = txt(r.agent_id || r.agentId);
+      const matchedAg = electionStore.state.agents.find((a) => a.id === aId);
+      const item: AgentIncidentReport = {
+        id: txt(r.id),
+        agentId: aId,
+        linkId: txt(r.link_id || r.linkId, matchedAg?.token || matchedAg?.uniqueToken || aId),
+        agentName: txt(r.agent_name || r.agentName, matchedAg?.fullName || matchedAg?.agentName || 'Polling Unit Agent'),
+        pollingUnitCode: txt(r.polling_unit_code || r.pollingUnitCode),
+        pollingUnitName: txt(r.polling_unit_name || r.pollingUnitName),
+        ward: txt(r.ward),
+        localGovernment: txt(r.local_government || r.localGovernment),
+        category: txt(r.category),
+        severity: txt(r.severity, 'Medium') as AgentIncidentReport['severity'],
+        description: txt(r.description),
+        status: txt(r.status, 'OPEN') as AgentIncidentReport['status'],
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        submittedAt: txt(r.submitted_at || r.created_at, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.electionIncidents = mergeById(electionStore.state.electionIncidents, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'notifications': {
+      const item: NotificationRecord = {
+        id: txt(r.id),
+        recipientId: txt(r.recipient_id || r.recipientId),
+        recipientRole: txt(r.recipient_role || r.recipientRole) === 'ADMIN' ? 'ADMIN' : 'AGENT',
+        title: txt(r.title),
+        message: txt(r.message),
+        category: txt(r.category, 'GENERAL'),
+        isRead: Boolean(r.is_read ?? r.isRead),
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        updatedAt: txt(r.updated_at || r.updatedAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.notifications = mergeById(electionStore.state.notifications, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'verification_records': {
+      const item: VerificationRecordEntry = {
+        id: txt(r.id),
+        targetType: txt(r.target_type || r.targetType) as VerificationRecordEntry['targetType'],
+        targetId: txt(r.target_id || r.targetId),
+        agentId: txt(r.agent_id || r.agentId),
+        decision: txt(r.decision),
+        reviewerEmail: txt(r.reviewer_email || r.reviewerEmail),
+        notes: txt(r.notes),
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.verificationRecords = mergeById(electionStore.state.verificationRecords, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'elections': {
+      const item: ElectionRecord = {
+        id: txt(r.id),
+        title: txt(r.title),
+        constituency: txt(r.constituency),
+        electionType: txt(r.election_type || r.electionType),
+        electionDate: txt(r.election_date || r.electionDate),
+        status: txt(r.status, 'ACTIVE') as ElectionRecord['status'],
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        updatedAt: txt(r.updated_at || r.updatedAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.elections = mergeById(electionStore.state.elections, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'political_parties': {
+      const item: PoliticalPartyRecord = {
+        id: txt(r.id),
+        code: txt(r.code),
+        name: txt(r.name),
+        colorHex: txt(r.color_hex || r.colorHex, '#103C2E'),
+        ...(r.logo_url || r.logoUrl ? { logoUrl: txt(r.logo_url || r.logoUrl) } : {}),
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        updatedAt: txt(r.updated_at || r.updatedAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.politicalParties = mergeById(electionStore.state.politicalParties, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'candidates': {
+      const item: CandidateRecord = {
+        id: txt(r.id),
+        electionId: txt(r.election_id || r.electionId),
+        partyId: txt(r.party_id || r.partyId),
+        partyCode: txt(r.party_code || r.partyCode),
+        fullName: txt(r.full_name || r.fullName),
+        isPrimaryCandidate: Boolean(r.is_primary_candidate ?? r.isPrimaryCandidate),
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        updatedAt: txt(r.updated_at || r.updatedAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.candidates = mergeById(electionStore.state.candidates, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'lgas': {
+      const item: LgaRecord = {
+        id: txt(r.id),
+        name: txt(r.name),
+        state: txt(r.state, 'Sokoto'),
+        code: txt(r.code),
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        updatedAt: txt(r.updated_at || r.updatedAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.lgas = mergeById(electionStore.state.lgas, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'wards': {
+      const item: WardRecord = {
+        id: txt(r.id),
+        lgaId: txt(r.lga_id || r.lgaId),
+        lgaName: txt(r.lga_name || r.lgaName),
+        name: txt(r.name),
+        code: txt(r.code),
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        updatedAt: txt(r.updated_at || r.updatedAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.wards = mergeById(electionStore.state.wards, item);
+      electionStore.saveState();
+      return true;
+    }
+    case 'polling_units': {
+      const item: PollingUnitRecord = {
+        id: txt(r.id),
+        lgaId: txt(r.lga_id || r.lgaId),
+        wardId: txt(r.ward_id || r.wardId),
+        lgaName: txt(r.lga_name || r.lgaName),
+        wardName: txt(r.ward_name || r.wardName),
+        name: txt(r.name),
+        code: txt(r.code),
+        registeredVoters: Number(r.registered_voters ?? r.registeredVoters ?? 0),
+        createdAt: txt(r.created_at || r.createdAt, new Date().toISOString()),
+        updatedAt: txt(r.updated_at || r.updatedAt, new Date().toISOString()),
+      };
+      if (!item.id) return false;
+      electionStore.state.pollingUnits = mergeById(electionStore.state.pollingUnits, item);
+      electionStore.saveState();
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
 // ==================== EXPRESS ROUTES ====================
 
 let inFlightElectionRefresh: Promise<void> | null = null;
@@ -1135,6 +1455,19 @@ async function requireAgentAuth(req: express.Request, res: express.Response, nex
       });
     }
   }
+  if (
+    resolved.agent.status === 'DEACTIVATED' ||
+    resolved.agent.status === 'ARCHIVED' ||
+    resolved.agent.isActive === false
+  ) {
+    const isArchived = resolved.agent.status === 'ARCHIVED';
+    return res.status(403).json({
+      error: isArchived
+        ? 'Your agent account is currently archived. Your registration profile and identity remain preserved; contact Central Election Command to reactivate.'
+        : 'Your agent account is currently deactivated. Your registration profile and identity remain preserved; contact Central Election Command to reactivate.',
+      code: isArchived ? 'AGENT_ARCHIVED' : 'AGENT_DEACTIVATED',
+    });
+  }
   if (resolved.agent.status === 'REVOKED' || resolved.agent.status === 'SUSPENDED' || resolved.agent.status === 'REJECTED') {
     return res.status(403).json({
       error: `Your agent accreditation is currently ${resolved.agent.status}. Contact Central Election Command.`,
@@ -1184,6 +1517,129 @@ export function mountElectionRoutes(
 ) {
   type AgentReq = express.Request & { agentRecord?: StoredAgentRecord };
 
+  async function buildElectionMediaCandidates(
+    uploadIds: Iterable<string>,
+    storageObjects: Map<string, { bucket: string; storagePath: string }>,
+    stillReferencedIds: Set<string>,
+    stillReferencedStorageKeys: Set<string>
+  ): Promise<MediaCandidateToArchive[]> {
+    const candidates: MediaCandidateToArchive[] = [];
+    const seenUploadIds = new Set<string>();
+    const seenStorageKeys = new Set<string>();
+
+    for (const rawId of uploadIds) {
+      const uid = String(rawId || '').trim();
+      if (!uid || stillReferencedIds.has(uid) || seenUploadIds.has(uid)) continue;
+      seenUploadIds.add(uid);
+      let meta = getStoredUploadMetaSync(uid);
+      if (!meta && isSupabaseAdminConfigured()) {
+        const dbRow = await getSupabaseVaultAssetById(uid).catch(() => null);
+        if (dbRow && dbRow.id) {
+          meta = mapSupabaseVaultRowToMetadata(dbRow);
+        }
+      }
+      const b = meta?.storageBucket || (meta?.visibility === 'public' ? 'portal-public-media' : 'media-vault');
+      const p = meta?.cloudPath || '';
+      if (b && p) seenStorageKeys.add(`${b}:${p}`);
+      candidates.push({
+        uploadId: uid,
+        storageBucket: b,
+        storagePath: p || undefined,
+        originalName: meta?.originalName,
+        mimeType: meta?.mimeType,
+        sizeBytes: meta?.sizeBytes,
+        sha256: meta?.sha256,
+        meta: meta ? ({ ...meta } as unknown as Record<string, unknown>) : undefined,
+      });
+    }
+
+    for (const [key, ref] of storageObjects.entries()) {
+      if (stillReferencedStorageKeys.has(key) || seenStorageKeys.has(key)) continue;
+      seenStorageKeys.add(key);
+      candidates.push({
+        storageBucket: ref.bucket,
+        storagePath: ref.storagePath,
+      });
+    }
+
+    return candidates;
+  }
+
+  registerRecycleBinAdapters({
+    election: {
+      hasElection: (id) => electionStore.state.elections.some((e) => e.id === id),
+      hasCandidate: (id) => electionStore.state.candidates.some((c) => c.id === id),
+      hasLga: (id) => electionStore.state.lgas.some((l) => l.id === id),
+      hasWard: (id) => electionStore.state.wards.some((w) => w.id === id),
+      hasPollingUnit: (id) => electionStore.state.pollingUnits.some((pu) => pu.id === id),
+      hasAgent: (id, token, email) =>
+        electionStore.state.agents.some(
+          (a) =>
+            (id && a.id === id) ||
+            (token && (a.uniqueToken === token || a.token === token)) ||
+            (email && (a.authLoginEmail || '').trim().toLowerCase() === email.trim().toLowerCase())
+        ),
+      hasActiveAssignmentSlot: (electionId, pollingUnitId) =>
+        electionStore.state.agentAssignments.some(
+          (asg) => asg.electionId === electionId && asg.pollingUnitId === pollingUnitId && asg.status === 'ACTIVE'
+        ),
+      hasReport: (id) => electionStore.state.electionReports.some((r) => r.id === id),
+      restoreAgentCascade: async (snap) => {
+        const mergeList = <T extends { id: string }>(current: T[], incoming: unknown): T[] => {
+          if (!Array.isArray(incoming) || incoming.length === 0) return current;
+          const map = new Map(current.map((item) => [item.id, item]));
+          for (const rawItem of incoming as T[]) {
+            if (rawItem && rawItem.id) map.set(rawItem.id, rawItem);
+          }
+          return Array.from(map.values());
+        };
+        const ag = snap.agent as StoredAgentRecord | undefined;
+        if (ag && ag.id) {
+          electionStore.state.agents = mergeList(electionStore.state.agents, [ag]);
+        }
+        electionStore.state.agentAssignments = mergeList(electionStore.state.agentAssignments, snap.assignments);
+        electionStore.state.agentIdCards = mergeList(electionStore.state.agentIdCards, snap.idCards);
+        electionStore.state.electionReports = mergeList(electionStore.state.electionReports, snap.electionReports);
+        electionStore.state.candidateVoteScores = mergeList(
+          electionStore.state.candidateVoteScores,
+          snap.candidateVoteScores
+        );
+        electionStore.state.ec8aDocuments = mergeList(electionStore.state.ec8aDocuments, snap.ec8aDocuments);
+        electionStore.state.electionIncidents = mergeList(electionStore.state.electionIncidents, snap.incidents);
+        electionStore.state.notifications = mergeList(electionStore.state.notifications, snap.notifications);
+        electionStore.state.verificationRecords = mergeList(
+          electionStore.state.verificationRecords,
+          snap.verificationRecords
+        );
+        electionStore.saveState();
+        await storageBackend.flushPendingWrites();
+      },
+      restoreOrphanedReportsBatch: async (snap) => {
+        const mergeList = <T extends { id: string }>(current: T[], incoming: unknown): T[] => {
+          if (!Array.isArray(incoming) || incoming.length === 0) return current;
+          const map = new Map(current.map((item) => [item.id, item]));
+          for (const rawItem of incoming as T[]) {
+            if (rawItem && rawItem.id) map.set(rawItem.id, rawItem);
+          }
+          return Array.from(map.values());
+        };
+        electionStore.state.electionReports = mergeList(electionStore.state.electionReports, snap.electionReports);
+        electionStore.state.candidateVoteScores = mergeList(
+          electionStore.state.candidateVoteScores,
+          snap.candidateVoteScores
+        );
+        electionStore.state.ec8aDocuments = mergeList(electionStore.state.ec8aDocuments, snap.ec8aDocuments);
+        electionStore.state.electionIncidents = mergeList(electionStore.state.electionIncidents, snap.incidents);
+        electionStore.state.verificationRecords = mergeList(
+          electionStore.state.verificationRecords,
+          snap.verificationRecords
+        );
+        electionStore.saveState();
+        await storageBackend.flushPendingWrites();
+      },
+    },
+  });
+
   // 1. Public Master Catalog (Elections, Parties, Candidates, LGAs, Wards, Polling Units, Non-PII Assigned PU Tokens)
   app.get('/api/election/master', async (_req, res) => {
     try {
@@ -1230,11 +1686,50 @@ export function mountElectionRoutes(
       return res.status(400).json({ error: 'Agent verification ID or token is required.' });
     }
 
-    const matched = electionStore.state.agents.find(
-      (a) =>
-        (tokenParam && (a.token === tokenParam || a.uniqueToken === tokenParam || a.idCardNumber === tokenParam)) ||
-        (idParam && a.id === idParam)
-    );
+    let matched: StoredAgentRecord | undefined;
+    if (idParam) {
+      // Strictly resolve by primary unique agent_id first — NEVER match another agent by tokenParam!
+      matched = electionStore.state.agents.find((a) => a.id === idParam);
+      if (!matched) {
+        return res.status(404).json({
+          valid: false,
+          error: 'No accredited party agent card matches this agent ID.',
+        });
+      }
+      if (tokenParam) {
+        const ownCard = electionStore.state.agentIdCards.find((c) => c.agentId === matched!.id);
+        const tokenMatchesThisAgent =
+          matched.token === tokenParam ||
+          matched.uniqueToken === tokenParam ||
+          matched.idCardNumber === tokenParam ||
+          (ownCard &&
+            (ownCard.qrVerificationToken === tokenParam || ownCard.cardNumber === tokenParam));
+        if (!tokenMatchesThisAgent) {
+          return res.status(409).json({
+            valid: false,
+            code: 'QR_IDENTITY_MISMATCH',
+            error:
+              'QR verification token does not match the specified agent ID. This QR code may be corrupted or mismatched.',
+          });
+        }
+      }
+    } else {
+      // Token-only lookup: search agent tokens directly, or uniquely bound agentIdCards
+      matched = electionStore.state.agents.find(
+        (a) =>
+          a.token === tokenParam ||
+          a.uniqueToken === tokenParam ||
+          a.idCardNumber === tokenParam
+      );
+      if (!matched) {
+        const matchedCard = electionStore.state.agentIdCards.find(
+          (c) => c.qrVerificationToken === tokenParam || c.cardNumber === tokenParam
+        );
+        if (matchedCard?.agentId) {
+          matched = electionStore.state.agents.find((a) => a.id === matchedCard.agentId);
+        }
+      }
+    }
 
     if (!matched) {
       return res.status(404).json({
@@ -1243,9 +1738,28 @@ export function mountElectionRoutes(
       });
     }
 
+    // Strictly match ID card where card.agentId === matched.id
     const card = electionStore.state.agentIdCards.find((c) => c.agentId === matched.id);
+    const activeAssignment = electionStore.state.agentAssignments.find(
+      (asg) => asg.agentId === matched.id && asg.status === 'ACTIVE'
+    );
+    const assignedPu = activeAssignment
+      ? electionStore.state.pollingUnits.find((pu) => pu.id === activeAssignment.pollingUnitId)
+      : undefined;
+    const assignedWard = activeAssignment
+      ? electionStore.state.wards.find((w) => w.id === activeAssignment.wardId)
+      : undefined;
+    const assignedLga = activeAssignment
+      ? electionStore.state.lgas.find((l) => l.id === activeAssignment.lgaId)
+      : undefined;
+
     const isRevoked =
-      matched.status === 'REVOKED' || matched.status === 'SUSPENDED' || matched.status === 'REJECTED';
+      matched.status === 'REVOKED' ||
+      matched.status === 'SUSPENDED' ||
+      matched.status === 'REJECTED' ||
+      matched.status === 'DEACTIVATED' ||
+      matched.status === 'ARCHIVED' ||
+      matched.isActive === false;
     const effectiveStatus = isRevoked
       ? matched.status
       : matched.idCardStatus || 'NOT_ENROLLED';
@@ -1262,22 +1776,30 @@ export function mountElectionRoutes(
       details: `QR check for ${matched.id} returned ${effectiveStatus}.`,
     });
 
-    // Strictly non-PII public response (no phone, email, NIN, voter ID, address, or password)
+    const canonicalCardNumber = buildUniqueAgentCardNumber(
+      {
+        id: matched.id,
+        localGovernment: assignedLga?.name || matched.localGovernment,
+        idCardNumber: matched.idCardNumber || card?.cardNumber,
+      },
+      electionStore.state.agents,
+      electionStore.state.agentIdCards
+    );
+
+    // Strictly non-PII public response derived canonically from matched.id
     return res.json({
       valid: isValid,
+      agentId: matched.id,
       verificationStatus: effectiveStatus,
       accountStatus: matched.status || 'PENDING',
-      cardNumber:
-        matched.idCardNumber ||
-        card?.cardNumber ||
-        `DAN-${(matched.localGovernment || 'YAB').substring(0, 3).toUpperCase()}-${matched.id.slice(-4).toUpperCase()}`,
+      cardNumber: canonicalCardNumber,
       agentDisplayName: matched.fullName || matched.agentName,
       partyName: matched.partyName || 'APC',
       designation: matched.designation || 'Polling Unit Agent',
-      localGovernment: matched.localGovernment,
-      ward: matched.ward || matched.wardName || '',
-      pollingUnitName: matched.pollingUnitName,
-      pollingUnitCode: matched.pollingUnitCode || '',
+      localGovernment: assignedLga?.name || matched.localGovernment,
+      ward: assignedWard?.name || matched.ward || matched.wardName || '',
+      pollingUnitName: assignedPu?.name || matched.pollingUnitName,
+      pollingUnitCode: assignedPu?.code || matched.pollingUnitCode || '',
       passportPhotoUrl: isValid ? matched.passportPhotoUrl || '' : '',
       issueDate: matched.idCardReviewedAt || card?.issueDate || matched.createdAt || '2026-10-18',
       expiryDate: card?.expiryDate || '31 Dec 2027',
@@ -1594,6 +2116,18 @@ export function mountElectionRoutes(
       });
     }
 
+    if (matched.status === 'DEACTIVATED' || matched.status === 'ARCHIVED' || matched.isActive === false) {
+      const isArchived = matched.status === 'ARCHIVED';
+      return res.status(403).json({
+        error: isArchived
+          ? 'Your agent account is currently ARCHIVED, but your original identity, registration details, and history remain preserved. Please contact an Administrator to reactivate your account — do not register again.'
+          : 'Your agent account is currently DEACTIVATED, but your original identity, registration details, and history remain preserved. Please contact an Administrator to reactivate your account — do not register again.',
+        code: isArchived ? 'AGENT_ARCHIVED' : 'AGENT_DEACTIVATED',
+        accountPreserved: true,
+        agentId: matched.id,
+      });
+    }
+
     if (matched.status === 'REVOKED' || matched.status === 'SUSPENDED') {
       return res.status(403).json({
         error: `This Agent Account is currently ${matched.status}. Contact Central Command to reactivate access.`,
@@ -1671,19 +2205,30 @@ export function mountElectionRoutes(
     });
 
     const effectiveToken = matched.token || matched.uniqueToken;
-    const reports = electionStore.state.electionReports.filter(
-      (r) => r.linkId === effectiveToken || r.linkId === matched.id || r.linkId === matched.token
-    );
+    const reports = electionStore.state.electionReports.filter((r) => {
+      const repAgentId = (r as unknown as { agentId?: string }).agentId;
+      return (
+        repAgentId === matched.id ||
+        r.linkId === effectiveToken ||
+        r.linkId === matched.id ||
+        r.linkId === matched.token
+      );
+    });
     const incidents = electionStore.state.electionIncidents.filter(
       (i) => i.agentId === matched.id || i.linkId === effectiveToken
     );
     const notifications = electionStore.state.notifications.filter(
       (n) => n.recipientRole === 'AGENT' && (n.recipientId === matched.id || n.recipientId === effectiveToken)
     );
+    const activeAssignment =
+      electionStore.state.agentAssignments.find(
+        (asg) => asg.agentId === matched.id && asg.status === 'ACTIVE'
+      ) || null;
 
     return res.json({
       agentToken: sessionToken,
       agent: electionStore.sanitizeAgentForClient(matched),
+      assignment: activeAssignment,
       supabaseSession,
       reports,
       incidents,
@@ -1785,17 +2330,28 @@ export function mountElectionRoutes(
   app.get('/api/agents/session', requireAgentAuth, (req, res) => {
     const agent = (req as AgentReq).agentRecord!;
     const effectiveToken = agent.token || agent.uniqueToken;
-    const reports = electionStore.state.electionReports.filter(
-      (r) => r.linkId === effectiveToken || r.linkId === agent.id || r.linkId === agent.token
-    );
+    const reports = electionStore.state.electionReports.filter((r) => {
+      const repAgentId = (r as unknown as { agentId?: string }).agentId;
+      return (
+        repAgentId === agent.id ||
+        r.linkId === effectiveToken ||
+        r.linkId === agent.id ||
+        r.linkId === agent.token
+      );
+    });
     const incidents = electionStore.state.electionIncidents.filter(
       (i) => i.agentId === agent.id || i.linkId === effectiveToken
     );
     const notifications = electionStore.state.notifications.filter(
       (n) => n.recipientRole === 'AGENT' && (n.recipientId === agent.id || n.recipientId === effectiveToken)
     );
+    const activeAssignment =
+      electionStore.state.agentAssignments.find(
+        (asg) => asg.agentId === agent.id && asg.status === 'ACTIVE'
+      ) || null;
     return res.json({
       agent: electionStore.sanitizeAgentForClient(agent),
+      assignment: activeAssignment,
       reports,
       incidents,
       notifications,
@@ -1883,16 +2439,6 @@ export function mountElectionRoutes(
     const d = parsed.data;
     const nowDisplay = new Date().toLocaleString();
     const nowIso = new Date().toISOString();
-    const cardNumber =
-      agent.idCardNumber ||
-      `DAN-${(agent.localGovernment || 'CON').substring(0, 3).toUpperCase()}-${agent.id.slice(-4).toUpperCase()}`;
-
-    const historyEvent: IdCardAuditEvent = {
-      action: agent.idCardStatus === 'REJECTED' ? 'RESUBMITTED_ENROLLMENT' : 'ENROLLED_FOR_APPROVAL',
-      timestamp: nowDisplay,
-      actor: d.fullName,
-      note: 'Submitted full credentials and passport photograph for Admin approval.',
-    };
 
     const idx = electionStore.state.agents.findIndex((a) => a.id === agent.id);
     if (idx === -1) return res.status(404).json({ error: 'Agent record not found.' });
@@ -1901,13 +2447,29 @@ export function mountElectionRoutes(
     if (
       currentAgent.status === 'REJECTED' ||
       currentAgent.status === 'REVOKED' ||
-      currentAgent.status === 'SUSPENDED'
+      currentAgent.status === 'SUSPENDED' ||
+      currentAgent.status === 'DEACTIVATED' ||
+      currentAgent.status === 'ARCHIVED' ||
+      currentAgent.isActive === false
     ) {
       return res.status(403).json({
         error: `Cannot submit ID card enrollment while agent account status is ${currentAgent.status}.`,
         code: 'AGENT_ACCOUNT_BLOCKED',
       });
     }
+
+    const cardNumber = buildUniqueAgentCardNumber(
+      currentAgent,
+      electionStore.state.agents,
+      electionStore.state.agentIdCards
+    );
+
+    const historyEvent: IdCardAuditEvent = {
+      action: agent.idCardStatus === 'REJECTED' ? 'RESUBMITTED_ENROLLMENT' : 'ENROLLED_FOR_APPROVAL',
+      timestamp: nowDisplay,
+      actor: d.fullName,
+      note: 'Submitted full credentials and passport photograph for Admin approval.',
+    };
     const statusCheck = normalizeAgentStatusStrict(currentAgent.status);
     if (!statusCheck.ok) {
       return res.status(400).json({ error: statusCheck.error, code: 'INVALID_AGENT_STATUS' });
@@ -2021,9 +2583,24 @@ export function mountElectionRoutes(
     const requestedAgentId = String(req.query.agentId || '').trim();
 
     let targetAgent: StoredAgentRecord | undefined;
-    if (adminCheck.session && adminCheck.session.scope === 'FULL_ACCESS' && requestedAgentId) {
+    if (adminCheck.session && adminCheck.session.scope === 'FULL_ACCESS') {
+      if (!requestedAgentId) {
+        return res.status(400).json({
+          error: 'Explicit agentId query parameter is required when an administrator exports an ID card PDF.',
+          code: 'AGENT_ID_REQUIRED',
+        });
+      }
       targetAgent = electionStore.state.agents.find((a) => a.id === requestedAgentId);
+      if (!targetAgent) {
+        return res.status(404).json({ error: 'Requested agent ID card record was not found.' });
+      }
     } else if (agentCheck.agent) {
+      if (requestedAgentId && requestedAgentId !== agentCheck.agent.id) {
+        return res.status(403).json({
+          error: 'Agents can only download their own official ID Card PDF.',
+          code: 'FORBIDDEN_AGENT_CARD',
+        });
+      }
       targetAgent = agentCheck.agent;
     }
 
@@ -2037,10 +2614,30 @@ export function mountElectionRoutes(
       });
     }
 
+    const card = electionStore.state.agentIdCards.find((c) => c.agentId === targetAgent!.id);
+    const activeAssignment = electionStore.state.agentAssignments.find(
+      (asg) => asg.agentId === targetAgent!.id && asg.status === 'ACTIVE'
+    );
+    const assignedPu = activeAssignment
+      ? electionStore.state.pollingUnits.find((pu) => pu.id === activeAssignment.pollingUnitId)
+      : undefined;
+    const assignedWard = activeAssignment
+      ? electionStore.state.wards.find((w) => w.id === activeAssignment.wardId)
+      : undefined;
+    const assignedLga = activeAssignment
+      ? electionStore.state.lgas.find((l) => l.id === activeAssignment.lgaId)
+      : undefined;
+
     const origin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
-    const cardNumber =
-      targetAgent.idCardNumber ||
-      `DAN-${(targetAgent.localGovernment || 'YAB').substring(0, 3).toUpperCase()}-${targetAgent.id.slice(-4).toUpperCase()}`;
+    const cardNumber = buildUniqueAgentCardNumber(
+      {
+        id: targetAgent.id,
+        localGovernment: assignedLga?.name || targetAgent.localGovernment,
+        idCardNumber: targetAgent.idCardNumber || card?.cardNumber,
+      },
+      electionStore.state.agents,
+      electionStore.state.agentIdCards
+    );
 
     let passportPhotoBuffer: Buffer | undefined;
     const rawPhotoUrl = String(targetAgent.passportPhotoUrl || '').trim();
@@ -2077,18 +2674,21 @@ export function mountElectionRoutes(
       phone: targetAgent.phone,
       partyName: targetAgent.partyName || 'APC',
       designation: targetAgent.designation || 'Polling Unit Agent',
-      localGovernment: targetAgent.localGovernment,
-      ward: targetAgent.ward || targetAgent.wardName || '',
-      pollingUnitName: targetAgent.pollingUnitName,
-      pollingUnitCode: targetAgent.pollingUnitCode || '01/05/00/000',
+      localGovernment: assignedLga?.name || targetAgent.localGovernment,
+      ward: assignedWard?.name || targetAgent.ward || targetAgent.wardName || '',
+      pollingUnitName: assignedPu?.name || targetAgent.pollingUnitName,
+      pollingUnitCode: assignedPu?.code || targetAgent.pollingUnitCode || '01/05/00/000',
       verificationStatus:
         targetAgent.status === 'REVOKED' ||
         targetAgent.status === 'SUSPENDED' ||
-        targetAgent.status === 'REJECTED'
-          ? targetAgent.status
+        targetAgent.status === 'REJECTED' ||
+        targetAgent.status === 'DEACTIVATED' ||
+        targetAgent.status === 'ARCHIVED' ||
+        targetAgent.isActive === false
+          ? targetAgent.status || 'DEACTIVATED'
           : targetAgent.idCardStatus || 'APPROVED',
-      issueDate: targetAgent.idCardReviewedAt || targetAgent.createdAt || '2026-10-18',
-      expiryDate: '31 Dec 2027',
+      issueDate: targetAgent.idCardReviewedAt || card?.issueDate || targetAgent.createdAt || '2026-10-18',
+      expiryDate: card?.expiryDate || '31 Dec 2027',
       verificationUrl: `${origin}/?verify_agent=${encodeURIComponent(targetAgent.id)}&token=${encodeURIComponent(
         targetAgent.token || targetAgent.uniqueToken
       )}`,
@@ -2148,6 +2748,13 @@ export function mountElectionRoutes(
 
     const agentLga = (agent.localGovernment || '').trim();
     const agentWard = (agent.ward || agent.wardName || '').trim();
+    const agentPuName = (agent.pollingUnitName || '').trim();
+    if (!agentPuName || agentPuName === 'Unassigned — Awaiting Assignment') {
+      return res.status(400).json({
+        error: 'Your polling unit assignment has been removed. Please wait for an administrator to assign you to a polling unit before submitting results.',
+        code: 'AGENT_UNASSIGNED',
+      });
+    }
     if (!agentLga || !agentWard) {
       return res.status(400).json({
         error: 'Agent profile is missing valid Local Government Area or Ward assignment.',
@@ -2930,12 +3537,109 @@ export function mountElectionRoutes(
         if (!ec8aIdSet.has(doc.id)) protectUrl(doc.fileUrl);
       }
 
-      const voteScoreCount = electionStore.state.candidateVoteScores.filter((s) => reportIdSet.has(s.reportId)).length;
+      const voteScoresToArchive = electionStore.state.candidateVoteScores.filter((s) => reportIdSet.has(s.reportId));
+      const voteScoreCount = voteScoresToArchive.length;
+      const verificationsToArchive = electionStore.state.verificationRecords.filter(
+        (v) =>
+          reportIdSet.has(v.targetId || '') ||
+          ec8aIdSet.has(v.targetId || '') ||
+          incidentIdSet.has(v.targetId || '')
+      );
+
+      // Gather exact PostgreSQL rows + archive media BEFORE deleting any orphaned records
+      const relatedRecordsSnapshot: Array<{ table: string; onConflict?: string; rows: Record<string, unknown>[] }> = [];
+      let primaryReportRow: Record<string, unknown> = {};
+      if (isSupabaseDbReady()) {
+        const [rawReports, rawScores, rawEc8a, rawIncidents, rawVerif] = await Promise.all([
+          reportIds.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('election_reports', 'id', reportIds).catch(() => []) : Promise.resolve([]),
+          reportIds.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('candidate_vote_scores', 'report_id', reportIds).catch(() => []) : Promise.resolve([]),
+          ec8aIds.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('ec8a_documents', 'id', ec8aIds).catch(() => []) : Promise.resolve([]),
+          incidentIds.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('election_incidents', 'id', incidentIds).catch(() => []) : Promise.resolve([]),
+          Promise.resolve([]),
+        ]);
+        const targetIdsAll = [...reportIds, ...ec8aIds, ...incidentIds];
+        const verifRows =
+          targetIdsAll.length > 0
+            ? await fetchRawRowsIn<Record<string, unknown>>('verification_records', 'target_id', targetIdsAll).catch(() => rawVerif)
+            : [];
+        if (rawReports.length > 0) {
+          primaryReportRow = rawReports[0];
+          relatedRecordsSnapshot.push({ table: 'election_reports', onConflict: 'id', rows: rawReports });
+        }
+        if (rawScores.length > 0) relatedRecordsSnapshot.push({ table: 'candidate_vote_scores', onConflict: 'id', rows: rawScores });
+        if (rawEc8a.length > 0) relatedRecordsSnapshot.push({ table: 'ec8a_documents', onConflict: 'id', rows: rawEc8a });
+        if (rawIncidents.length > 0) relatedRecordsSnapshot.push({ table: 'election_incidents', onConflict: 'id', rows: rawIncidents });
+        if (verifRows.length > 0) relatedRecordsSnapshot.push({ table: 'verification_records', onConflict: 'id', rows: verifRows });
+      } else if (orphaned.orphanedReports.length > 0) {
+        const repRows = orphaned.orphanedReports.map((r) => mapElectionReportToRow(r as unknown as Record<string, unknown>));
+        primaryReportRow = repRows[0] || {};
+        relatedRecordsSnapshot.push({ table: 'election_reports', onConflict: 'id', rows: repRows });
+      }
+
+      const mediaItemsToArchive = await buildElectionMediaCandidates(
+        candidateMediaIds,
+        candidateStorageObjects,
+        stillReferencedIds,
+        stillReferencedStorageKeys
+      );
+
+      let backupEntryId: string;
+      try {
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'election_reports',
+          sourceTable: 'election_reports',
+          sourceRecordId: reportIds[0] || ec8aIds[0] || incidentIds[0] || `orphan_${Date.now()}`,
+          recordTitle: `Orphaned Election Reports Batch (${reportIds.length} report(s))`,
+          recordSummary: `Reports: ${reportIds.length} • Vote Scores: ${voteScoreCount} • EC8A Docs: ${ec8aIds.length} • Incidents: ${incidentIds.length}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Purged orphaned election reports from deleted agents',
+          primaryRowSnapshot: primaryReportRow,
+          relatedRecordsSnapshot,
+          storeSnapshot: {
+            electionReports: orphaned.orphanedReports,
+            candidateVoteScores: voteScoresToArchive,
+            ec8aDocuments: orphaned.orphanedEc8a,
+            incidents: orphaned.orphanedIncidents,
+            verificationRecords: verificationsToArchive,
+          },
+          mediaItemsToArchive,
+          allowMissingMediaBytes: true,
+          dependenciesSummary: {
+            reportCount: reportIds.length,
+            voteScoreCount,
+            ec8aCount: ec8aIds.length,
+            incidentCount: incidentIds.length,
+            exclusiveMediaCount: mediaItemsToArchive.length,
+          },
+        });
+        backupEntryId = backupEntry.id;
+      } catch (backupErr: any) {
+        const statusCode =
+          typeof backupErr?.statusCode === 'number' && backupErr.statusCode >= 400 && backupErr.statusCode < 600
+            ? backupErr.statusCode
+            : 500;
+        return res.status(statusCode).json({
+          error:
+            backupErr instanceof Error
+              ? backupErr.message
+              : 'Pre-delete backup failed; orphaned reports were NOT deleted.',
+          code: backupErr?.code || 'BACKUP_VERIFICATION_FAILED',
+        });
+      }
 
       // Delete from PostgreSQL FIRST (fail-closed)
       try {
         await deleteOrphanedReportsFromSupabase({ reportIds, ec8aIds, incidentIds });
       } catch (err: any) {
+        await recordLiveDeletionOutcome({
+          entryId: backupEntryId,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'election_reports',
+          sourceTable: 'election_reports',
+          sourceRecordId: reportIds[0] || 'orphaned-batch',
+          succeeded: false,
+          errorMessage: err instanceof Error ? err.message : 'PostgreSQL delete failed',
+        }).catch(() => undefined);
         const statusCode =
           typeof err?.status === 'number' && err.status >= 400 && err.status < 600
             ? err.status
@@ -2995,13 +3699,22 @@ export function mountElectionRoutes(
         entityId: 'orphaned-cleanup',
         status: 'WARNING',
         ip: authEngine.getClientIp(req),
-        details: `Purged orphaned records: reports=${reportIds.length}, voteScores=${voteScoreCount}, ec8a=${ec8aIds.length}, incidents=${incidentIds.length}, mediaAssets=${deletedMediaIds.length}, storageObjects=${deletedStorageObjectsCount}.`,
+        details: `Purged orphaned records (Recycle Bin backup ${backupEntryId}): reports=${reportIds.length}, voteScores=${voteScoreCount}, ec8a=${ec8aIds.length}, incidents=${incidentIds.length}, mediaAssets=${deletedMediaIds.length}, storageObjects=${deletedStorageObjectsCount}.`,
       });
+      await recordLiveDeletionOutcome({
+        entryId: backupEntryId,
+        actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+        moduleKey: 'election_reports',
+        sourceTable: 'election_reports',
+        sourceRecordId: reportIds[0] || 'orphaned-batch',
+        succeeded: true,
+      }).catch(() => undefined);
       await electionStore.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
 
       return res.json({
         success: true,
+        backupEntryId,
         purgedCounts: {
           electionReports: reportIds.length,
           candidateVoteScores: voteScoreCount,
@@ -3209,6 +3922,16 @@ export function mountElectionRoutes(
     nowIso: string
   ): AgentIdCardRecord => ({
     ...card,
+    agentId: agent.id,
+    cardNumber: buildUniqueAgentCardNumber(
+      {
+        id: agent.id,
+        localGovernment: agent.localGovernment,
+        idCardNumber: agent.idCardNumber || card.cardNumber,
+      },
+      electionStore.state.agents,
+      electionStore.state.agentIdCards
+    ),
     fullName: agent.fullName || agent.agentName,
     gender: agent.gender || card.gender || 'Male',
     phone: agent.phone || '',
@@ -3313,6 +4036,8 @@ export function mountElectionRoutes(
       if (decision === 'APPROVE') nextStatusRaw = 'ACTIVE';
       else if (decision === 'REJECT') nextStatusRaw = 'REJECTED';
       else if (decision === 'SUSPEND') nextStatusRaw = 'SUSPENDED';
+      else if (decision === 'DEACTIVATE') nextStatusRaw = 'DEACTIVATED';
+      else if (decision === 'ARCHIVE') nextStatusRaw = 'ARCHIVED';
       else if (decision === 'REACTIVATE') {
         nextStatusRaw = existing.idCardStatus === 'APPROVED' ? 'VERIFIED' : 'ACTIVE';
       } else {
@@ -3480,6 +4205,29 @@ export function mountElectionRoutes(
       const updated: StoredAgentRecord = {
         ...existing,
         status: nextStatus,
+        isActive: nextStatus !== 'DEACTIVATED' && nextStatus !== 'ARCHIVED' && nextStatus !== 'SUSPENDED' && nextStatus !== 'REVOKED' && nextStatus !== 'REJECTED',
+        ...(nextStatus === 'DEACTIVATED'
+          ? {
+              deactivatedAt: nowIso,
+              deactivatedBy: req.adminSession!.email,
+              deactivationReason: notes || 'Deactivated by administrator',
+            }
+          : nextStatus === 'ARCHIVED'
+          ? {
+              archivedAt: nowIso,
+              archivedBy: req.adminSession!.email,
+              archiveReason: notes || 'Archived by administrator',
+            }
+          : decision === 'REACTIVATE'
+          ? {
+              deactivatedAt: undefined,
+              deactivatedBy: undefined,
+              deactivationReason: undefined,
+              archivedAt: undefined,
+              archivedBy: undefined,
+              archiveReason: undefined,
+            }
+          : {}),
         approvalNotes: notes || existing.approvalNotes,
         reviewedBy: req.adminSession!.email,
         reviewedAt: nowIso,
@@ -3515,7 +4263,7 @@ export function mountElectionRoutes(
         );
         assignmentChanges = built.toPersist;
         activeAssignment = built.updatedActive;
-      } else if (decision === 'REJECT' || decision === 'SUSPEND') {
+      } else if (decision === 'REJECT' || decision === 'SUSPEND' || decision === 'DEACTIVATE' || decision === 'ARCHIVE') {
         assignmentChanges = buildRevokedAssignmentChanges(existing.id, nowIso);
       }
 
@@ -4011,6 +4759,629 @@ export function mountElectionRoutes(
     }
   );
 
+  // ==================== LIFECYCLE SEPARATION: DEACTIVATE / REACTIVATE / ASSIGNMENT REMOVAL / SINGLE REPORT DELETE ====================
+
+  app.post(
+    '/api/admin/agents/:id/deactivate',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
+      const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.id);
+      if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
+
+      const parsed = adminDeactivateAgentSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+
+      const existing = electionStore.state.agents[idx];
+      const { mode, reason, revokeAssignment } = parsed.data;
+      const nowIso = new Date().toISOString();
+      const targetStatus = mode === 'ARCHIVE' ? 'ARCHIVED' : 'DEACTIVATED';
+      const cleanReason =
+        reason || (mode === 'ARCHIVE' ? 'Archived by administrator (account & identity preserved).' : 'Deactivated by administrator (account & identity preserved).');
+
+      try {
+        await deactivateAgentSoftInSupabase({
+          agentId: existing.id,
+          mode,
+          actorEmail: req.adminSession!.email,
+          reason: cleanReason,
+          revokeAssignment,
+        });
+      } catch (err: any) {
+        const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Unable to deactivate agent in database.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+
+      const updated: StoredAgentRecord = {
+        ...existing,
+        status: targetStatus,
+        isActive: false,
+        approvalNotes: cleanReason,
+        reviewedBy: req.adminSession!.email,
+        reviewedAt: nowIso,
+        updatedAt: nowIso,
+        ...(mode === 'ARCHIVE'
+          ? { archivedAt: nowIso, archivedBy: req.adminSession!.email, archiveReason: cleanReason }
+          : { deactivatedAt: nowIso, deactivatedBy: req.adminSession!.email, deactivationReason: cleanReason }),
+      };
+
+      electionStore.state.agents[idx] = updated;
+      if (revokeAssignment) {
+        electionStore.state.agentAssignments = electionStore.state.agentAssignments.map((asg) =>
+          asg.agentId === existing.id && asg.status === 'ACTIVE'
+            ? { ...asg, status: 'SUSPENDED', updatedAt: nowIso }
+            : asg
+        );
+      }
+      const cIdx = electionStore.state.agentIdCards.findIndex((c) => c.agentId === existing.id);
+      if (cIdx >= 0) {
+        electionStore.state.agentIdCards[cIdx] = {
+          ...electionStore.state.agentIdCards[cIdx],
+          verificationStatus: 'REVOKED',
+          adminNotes: cleanReason,
+          updatedAt: nowIso,
+        };
+      }
+
+      const sessionsToRevoke = electionStore.state.agentSessions.filter((s) => s.agentId === existing.id);
+      for (const ses of sessionsToRevoke) {
+        electionStore.revokeAgentSession(ses.id, ses.expiresAt);
+      }
+
+      electionStore.saveState();
+      electionStore.recordVerification({
+        targetType: 'AGENT',
+        targetId: updated.id,
+        agentId: updated.id,
+        decision: targetStatus,
+        reviewerEmail: req.adminSession!.email,
+        notes: cleanReason,
+      });
+      electionStore.logAudit({
+        actorEmail: req.adminSession!.email,
+        actorRole: req.adminSession!.role,
+        action: mode === 'ARCHIVE' ? 'Archived Agent Account (Preserved Identity)' : 'Deactivated Agent Account (Preserved Identity)',
+        entityType: 'agent',
+        entityId: updated.id,
+        status: 'WARNING',
+        ip: authEngine.getClientIp(req),
+        details: `${targetStatus} agent ${updated.fullName || updated.agentName} (@${updated.username || updated.token}). Credentials, registration details, and submitted reports remain intact.`,
+      });
+      await storageBackend.flushPendingWrites();
+
+      return res.json({
+        success: true,
+        agent: electionStore.sanitizeAgentForAdmin(updated),
+      });
+    }
+  );
+
+  app.post(
+    '/api/admin/agents/:id/reactivate',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
+      const idx = electionStore.state.agents.findIndex((a) => a.id === req.params.id);
+      if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
+
+      const existing = electionStore.state.agents[idx];
+      const nowIso = new Date().toISOString();
+      const targetStatus: 'VERIFIED' | 'ACTIVE' = existing.idCardStatus === 'APPROVED' ? 'VERIFIED' : 'ACTIVE';
+
+      const priorAssignment = findLatestAgentAssignment(existing.id, existing.electionId);
+      let canRestoreAssignment = false;
+      if (priorAssignment) {
+        const occupied = electionStore.state.agentAssignments.some(
+          (asg) =>
+            asg.agentId !== existing.id &&
+            asg.electionId === priorAssignment.electionId &&
+            asg.pollingUnitId === priorAssignment.pollingUnitId &&
+            asg.status === 'ACTIVE'
+        );
+        canRestoreAssignment = !occupied;
+      }
+
+      try {
+        await reactivateAgentSoftInSupabase({
+          agentId: existing.id,
+          actorEmail: req.adminSession!.email,
+          targetStatus,
+          reactivateAssignment: canRestoreAssignment,
+        });
+      } catch (err: any) {
+        const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Unable to reactivate agent account.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+
+      const updated: StoredAgentRecord = {
+        ...existing,
+        status: targetStatus,
+        isActive: true,
+        deactivatedAt: undefined,
+        deactivatedBy: undefined,
+        deactivationReason: undefined,
+        archivedAt: undefined,
+        archivedBy: undefined,
+        archiveReason: undefined,
+        reviewedBy: req.adminSession!.email,
+        reviewedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      electionStore.state.agents[idx] = updated;
+
+      let restoredAssignment: AgentAssignmentRecord | null = null;
+      if (priorAssignment && canRestoreAssignment) {
+        electionStore.state.agentAssignments = electionStore.state.agentAssignments.map((asg) => {
+          if (asg.id === priorAssignment.id) {
+            restoredAssignment = { ...asg, status: 'ACTIVE', updatedAt: nowIso };
+            return restoredAssignment;
+          }
+          return asg;
+        });
+      }
+
+      const cIdx = electionStore.state.agentIdCards.findIndex((c) => c.agentId === existing.id);
+      if (cIdx >= 0) {
+        const restoredCard: AgentIdCardRecord = {
+          ...syncCardRecordWithAgent(electionStore.state.agentIdCards[cIdx], updated, nowIso),
+          verificationStatus: existing.idCardStatus === 'APPROVED' ? 'APPROVED' : 'PENDING_APPROVAL',
+          adminNotes: 'Reactivated by administrator.',
+        };
+        electionStore.state.agentIdCards[cIdx] = restoredCard;
+        await syncAgentIdCardToSupabase(restoredCard).catch(() => undefined);
+      }
+
+      electionStore.saveState();
+      electionStore.recordVerification({
+        targetType: 'AGENT',
+        targetId: updated.id,
+        agentId: updated.id,
+        decision: 'REACTIVATED',
+        reviewerEmail: req.adminSession!.email,
+        notes: 'Agent account reactivated with preserved identity and credentials.',
+      });
+      electionStore.logAudit({
+        actorEmail: req.adminSession!.email,
+        actorRole: req.adminSession!.role,
+        action: 'Reactivated Agent Account',
+        entityType: 'agent',
+        entityId: updated.id,
+        status: 'SUCCESS',
+        ip: authEngine.getClientIp(req),
+        details: `Reactivated agent ${updated.fullName || updated.agentName} (${targetStatus}).`,
+      });
+      await storageBackend.flushPendingWrites();
+
+      return res.json({
+        success: true,
+        agent: electionStore.sanitizeAgentForAdmin(updated),
+        assignmentRestored: Boolean(restoredAssignment),
+        ...(restoredAssignment ? { assignment: restoredAssignment } : {}),
+      });
+    }
+  );
+
+  const handleRemoveAgentAssignment = async (req: AuthenticatedRequest, res: express.Response) => {
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
+    const agentId = req.params.id || req.params.agentId;
+    const idx = electionStore.state.agents.findIndex((a) => a.id === agentId);
+    if (idx === -1) return res.status(404).json({ error: 'Agent not found.' });
+
+    const parsed = adminRemoveAssignmentSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ error: formatZodError(parsed.error) });
+    }
+
+    const existing = electionStore.state.agents[idx];
+    const mode = parsed.data.mode;
+    const nowIso = new Date().toISOString();
+    const assignments = electionStore.state.agentAssignments.filter((a) => a.agentId === existing.id);
+    let rawAssignmentRows: Record<string, unknown>[] = [];
+    if (isSupabaseDbReady()) {
+      rawAssignmentRows = await fetchRawRowsByEq<Record<string, unknown>>('agent_assignments', 'agent_id', existing.id).catch(() => []);
+    }
+
+    if (assignments.length === 0 && rawAssignmentRows.length === 0) {
+      return res.status(404).json({
+        error: 'No polling unit assignment found for this agent.',
+        code: 'NO_ASSIGNMENT_FOUND',
+      });
+    }
+
+    const primaryRow = rawAssignmentRows[0] || (assignments[0] as unknown as Record<string, unknown>);
+    const primaryAssignmentId = String((primaryRow as Record<string, unknown>).id || `asg-${existing.id}`);
+    const reason =
+      parsed.data.reason ||
+      'Polling unit assignment removed by administrator (agent identity, credentials, and reports preserved).';
+
+    let backupEntryId: string | undefined;
+    if (mode === 'DELETE') {
+      const backupEntry = await createVerifiedDeleteBackup({
+        moduleKey: 'agent_assignments',
+        sourceTable: 'agent_assignments',
+        sourceRecordId: primaryAssignmentId,
+        recordTitle: `PU Assignment — ${existing.fullName || existing.agentName} (${existing.pollingUnitName})`,
+        recordSummary: `Agent ID: ${existing.id} • PU: ${existing.pollingUnitCode || existing.pollingUnitName} • Ward: ${existing.ward || existing.wardName}`,
+        actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+        deletionReason: reason,
+        primaryRowSnapshot: primaryRow,
+        relatedRecordsSnapshot:
+          rawAssignmentRows.length > 1
+            ? [{ table: 'agent_assignments', onConflict: 'id', rows: rawAssignmentRows }]
+            : [],
+        storeSnapshot: {
+          agentId: existing.id,
+          assignments,
+        },
+        dependenciesSummary: {
+          agentId: existing.id,
+          assignmentCount: Math.max(assignments.length, rawAssignmentRows.length),
+          identityPreserved: true,
+        },
+      });
+      backupEntryId = backupEntry.id;
+    }
+
+    try {
+      await removeAgentAssignmentsInSupabase({ agentId: existing.id, mode });
+    } catch (err: any) {
+      if (backupEntryId) {
+        await recordLiveDeletionOutcome({
+          entryId: backupEntryId,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'agent_assignments',
+          sourceTable: 'agent_assignments',
+          sourceRecordId: primaryAssignmentId,
+          succeeded: false,
+          errorMessage: err instanceof Error ? err.message : 'Assignment removal failed in PostgreSQL',
+        }).catch(() => undefined);
+      }
+      const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+      return res.status(statusCode).json({
+        error: err instanceof Error ? err.message : 'Unable to remove polling unit assignment.',
+        ...(err?.code ? { code: err.code } : {}),
+      });
+    }
+
+    if (mode === 'DELETE') {
+      electionStore.state.agentAssignments = electionStore.state.agentAssignments.filter(
+        (asg) => asg.agentId !== existing.id
+      );
+    } else {
+      electionStore.state.agentAssignments = electionStore.state.agentAssignments.map((asg) =>
+        asg.agentId === existing.id ? { ...asg, status: 'SUSPENDED', updatedAt: nowIso } : asg
+      );
+    }
+
+    // Preserve agent's identity, credentials, status, ID card status, and historical reports;
+    // only mark polling unit as Unassigned and allow login to continue.
+    const updatedAgent: StoredAgentRecord = {
+      ...existing,
+      pollingUnitName: 'Unassigned — Awaiting Assignment',
+      pollingUnitCode: '',
+      approvalNotes: reason,
+      updatedAt: nowIso,
+    };
+    electionStore.state.agents[idx] = updatedAgent;
+    await syncAgentToSupabase(updatedAgent).catch(() => undefined);
+
+    if (backupEntryId) {
+      await recordLiveDeletionOutcome({
+        entryId: backupEntryId,
+        actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+        moduleKey: 'agent_assignments',
+        sourceTable: 'agent_assignments',
+        sourceRecordId: primaryAssignmentId,
+        succeeded: true,
+      }).catch(() => undefined);
+    }
+
+    electionStore.saveState();
+    electionStore.logAudit({
+      actorEmail: req.adminSession!.email,
+      actorRole: req.adminSession!.role,
+      action: 'Removed Agent Polling Unit Assignment',
+      entityType: 'agent_assignment',
+      entityId: primaryAssignmentId,
+      status: 'WARNING',
+      ip: authEngine.getClientIp(req),
+      details: `Removed assignment (${mode}) for ${existing.fullName || existing.agentName} (${existing.id}). Original agent identity, credentials, and reports preserved.`,
+    });
+    await electionStore.flushSupabaseSyncs();
+    await storageBackend.flushPendingWrites();
+
+    return res.json({
+      success: true,
+      ...(backupEntryId ? { backupEntryId } : {}),
+      agent: electionStore.sanitizeAgentForAdmin(updatedAgent),
+      identityPreserved: true,
+    });
+  };
+
+  app.delete(
+    '/api/admin/agents/:id/assignment',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    handleRemoveAgentAssignment
+  );
+  app.delete(
+    '/api/admin/assignments/:agentId',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    handleRemoveAgentAssignment
+  );
+
+  // Safe Single Election Report Deletion — NEVER deletes or modifies the submitting agent's identity/credentials/assignment!
+  app.delete(
+    '/api/admin/reports/:id',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
+      const reportIdx = electionStore.state.electionReports.findIndex((r) => r.id === req.params.id);
+      if (reportIdx === -1) {
+        return res.status(404).json({ error: 'Election report not found.' });
+      }
+      const parsed = adminDeleteSingleReportSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({ error: formatZodError(parsed.error) });
+      }
+
+      const targetReport = electionStore.state.electionReports[reportIdx];
+      const repAgentId = (targetReport as unknown as { agentId?: string }).agentId;
+      const matchedAgentIdx = electionStore.state.agents.findIndex(
+        (a) =>
+          (repAgentId && a.id === repAgentId) ||
+          (targetReport.linkId &&
+            (a.id === targetReport.linkId || a.token === targetReport.linkId || a.uniqueToken === targetReport.linkId))
+      );
+      const matchedAgent = matchedAgentIdx >= 0 ? electionStore.state.agents[matchedAgentIdx] : undefined;
+
+      const voteScoresToDelete = electionStore.state.candidateVoteScores.filter(
+        (s) => s.reportId === targetReport.id
+      );
+      const ec8aToDelete = electionStore.state.ec8aDocuments.filter(
+        (d) => d.reportId === targetReport.id
+      );
+      const ec8aIdSet = new Set(ec8aToDelete.map((d) => d.id));
+      const verifsToDelete = electionStore.state.verificationRecords.filter(
+        (v) => v.targetId === targetReport.id || ec8aIdSet.has(v.targetId || '')
+      );
+
+      // Determine whether this agent has any other reports left after deleting this one
+      const remainingAgentReports = matchedAgent
+        ? electionStore.state.electionReports.filter((r) => {
+            if (r.id === targetReport.id) return false;
+            const rAid = (r as unknown as { agentId?: string }).agentId;
+            return (
+              rAid === matchedAgent.id ||
+              r.linkId === matchedAgent.id ||
+              r.linkId === matchedAgent.token ||
+              r.linkId === matchedAgent.uniqueToken
+            );
+          })
+        : [];
+      const shouldResetIsUsed =
+        Boolean(matchedAgent) &&
+        remainingAgentReports.length === 0 &&
+        parsed.data.resetAgentSubmissionStatus !== false;
+
+      // Collect media exclusive to this report (never touching passport photos or other reports)
+      const candidateMediaIds = new Set<string>();
+      const candidateStorageObjects = new Map<string, { bucket: string; storagePath: string }>();
+      const stillReferencedIds = options?.collectExternalReferencedUploadIds
+        ? options.collectExternalReferencedUploadIds()
+        : new Set<string>();
+      const stillReferencedStorageKeys = new Set<string>();
+
+      const addUploadFromUrl = (set: Set<string>, rawUrl?: string | null) => {
+        const extracted = extractUploadIdFromUrl(rawUrl);
+        if (extracted) set.add(extracted);
+      };
+      const addStorageFromUrl = (map: Map<string, { bucket: string; storagePath: string }>, rawUrl?: string | null) => {
+        const parsedUrl = parseSupabaseStorageUrl(rawUrl);
+        if (parsedUrl && !parsedUrl.storagePath.includes('..')) {
+          map.set(`${parsedUrl.bucket}:${parsedUrl.storagePath}`, parsedUrl);
+        }
+      };
+      addUploadFromUrl(candidateMediaIds, targetReport.ec8aPhotoUrl);
+      addStorageFromUrl(candidateStorageObjects, targetReport.ec8aPhotoUrl);
+      for (const doc of ec8aToDelete) {
+        addUploadFromUrl(candidateMediaIds, doc.fileUrl);
+        addStorageFromUrl(candidateStorageObjects, doc.fileUrl);
+      }
+
+      const protectUrl = (rawUrl?: string | null) => {
+        addUploadFromUrl(stillReferencedIds, rawUrl);
+        const parsedUrl = parseSupabaseStorageUrl(rawUrl);
+        if (parsedUrl) stillReferencedStorageKeys.add(`${parsedUrl.bucket}:${parsedUrl.storagePath}`);
+      };
+      for (const ag of electionStore.state.agents) protectUrl(ag.passportPhotoUrl);
+      for (const card of electionStore.state.agentIdCards) protectUrl(card.passportPhotoUrl);
+      for (const rep of electionStore.state.electionReports) {
+        if (rep.id !== targetReport.id) protectUrl(rep.ec8aPhotoUrl);
+      }
+      for (const doc of electionStore.state.ec8aDocuments) {
+        if (doc.reportId !== targetReport.id) protectUrl(doc.fileUrl);
+      }
+
+      let primaryReportRow = mapElectionReportToRow(targetReport as unknown as Record<string, unknown>);
+      const relatedRecordsSnapshot: Array<{ table: string; onConflict?: string; rows: Record<string, unknown>[] }> = [];
+      if (isSupabaseDbReady()) {
+        const [rawReports, rawScores, rawEc8a, rawVerifs] = await Promise.all([
+          fetchRawRowsByEq<Record<string, unknown>>('election_reports', 'id', targetReport.id).catch(() => []),
+          fetchRawRowsByEq<Record<string, unknown>>('candidate_vote_scores', 'report_id', targetReport.id).catch(() => []),
+          fetchRawRowsByEq<Record<string, unknown>>('ec8a_documents', 'report_id', targetReport.id).catch(() => []),
+          fetchRawRowsIn<Record<string, unknown>>(
+            'verification_records',
+            'target_id',
+            [targetReport.id, ...Array.from(ec8aIdSet)]
+          ).catch(() => []),
+        ]);
+        if (rawReports.length > 0) primaryReportRow = rawReports[0];
+        if (rawScores.length > 0) relatedRecordsSnapshot.push({ table: 'candidate_vote_scores', onConflict: 'id', rows: rawScores });
+        if (rawEc8a.length > 0) relatedRecordsSnapshot.push({ table: 'ec8a_documents', onConflict: 'id', rows: rawEc8a });
+        if (rawVerifs.length > 0) relatedRecordsSnapshot.push({ table: 'verification_records', onConflict: 'id', rows: rawVerifs });
+      } else {
+        if (voteScoresToDelete.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'candidate_vote_scores', onConflict: 'id', rows: voteScoresToDelete as unknown as Record<string, unknown>[] });
+        }
+        if (ec8aToDelete.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'ec8a_documents', onConflict: 'id', rows: ec8aToDelete as unknown as Record<string, unknown>[] });
+        }
+        if (verifsToDelete.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'verification_records', onConflict: 'id', rows: verifsToDelete as unknown as Record<string, unknown>[] });
+        }
+      }
+
+      const mediaItemsToArchive = await buildElectionMediaCandidates(
+        candidateMediaIds,
+        candidateStorageObjects,
+        stillReferencedIds,
+        stillReferencedStorageKeys
+      );
+
+      let backupEntryId: string;
+      try {
+        const backupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'election_reports',
+          sourceTable: 'election_reports',
+          sourceRecordId: targetReport.id,
+          recordTitle: `${targetReport.pollingUnitName || 'Polling Unit Report'} (${targetReport.pollingUnitCode || targetReport.id})`,
+          recordSummary: `Agent: ${targetReport.agentName || matchedAgent?.fullName || 'Agent'} • Valid Votes: ${targetReport.totalValidVotes} • Danmaje: ${targetReport.danmajeVotes}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason:
+            parsed.data.reason ||
+            'Single election report deleted by administrator (agent identity, credentials, and assignment preserved)',
+          primaryRowSnapshot: primaryReportRow,
+          relatedRecordsSnapshot,
+          storeSnapshot: {
+            electionReports: [targetReport],
+            candidateVoteScores: voteScoresToDelete,
+            ec8aDocuments: ec8aToDelete,
+            verificationRecords: verifsToDelete,
+          },
+          mediaItemsToArchive,
+          allowMissingMediaBytes: true,
+          dependenciesSummary: {
+            agentId: matchedAgent?.id || null,
+            agentPreserved: true,
+            voteScoresCount: voteScoresToDelete.length,
+            ec8aCount: ec8aToDelete.length,
+            verificationRecordsCount: verifsToDelete.length,
+          },
+        });
+        backupEntryId = backupEntry.id;
+      } catch (backupErr: any) {
+        const statusCode =
+          typeof backupErr?.statusCode === 'number' && backupErr.statusCode >= 400 && backupErr.statusCode < 600
+            ? backupErr.statusCode
+            : 500;
+        return res.status(statusCode).json({
+          error:
+            backupErr instanceof Error
+              ? backupErr.message
+              : 'Pre-delete backup failed; election report was NOT deleted.',
+          code: backupErr?.code || 'BACKUP_VERIFICATION_FAILED',
+        });
+      }
+
+      try {
+        await deleteSingleElectionReportFromSupabase({
+          reportId: targetReport.id,
+          agentId: matchedAgent?.id || null,
+          resetAgentIsUsed: shouldResetIsUsed,
+        });
+      } catch (err: any) {
+        await recordLiveDeletionOutcome({
+          entryId: backupEntryId,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'election_reports',
+          sourceTable: 'election_reports',
+          sourceRecordId: targetReport.id,
+          succeeded: false,
+          errorMessage: err instanceof Error ? err.message : 'PostgreSQL report delete failed',
+        }).catch(() => undefined);
+        const statusCode = typeof err?.status === 'number' && err.status >= 400 && err.status < 500 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Unable to delete election report in PostgreSQL.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+
+      // Clean up exclusive report EC8A media after backup & DB delete succeed
+      await cleanupExclusiveUploadIds(candidateMediaIds, stillReferencedIds, { force: true }).catch(() => undefined);
+      if (isSupabaseAdminConfigured()) {
+        for (const [key, ref] of candidateStorageObjects.entries()) {
+          if (stillReferencedStorageKeys.has(key)) continue;
+          await deleteFileFromSupabaseStorage(ref.bucket, ref.storagePath).catch(() => undefined);
+        }
+      }
+
+      // Mutate in-memory state for THIS report only — agent identity, credentials & assignment stay untouched!
+      electionStore.state.electionReports = electionStore.state.electionReports.filter(
+        (r) => r.id !== targetReport.id
+      );
+      electionStore.state.candidateVoteScores = electionStore.state.candidateVoteScores.filter(
+        (s) => s.reportId !== targetReport.id
+      );
+      electionStore.state.ec8aDocuments = electionStore.state.ec8aDocuments.filter(
+        (d) => d.reportId !== targetReport.id
+      );
+      electionStore.state.verificationRecords = electionStore.state.verificationRecords.filter(
+        (v) => v.targetId !== targetReport.id && !ec8aIdSet.has(v.targetId || '')
+      );
+
+      let updatedAgent: StoredAgentRecord | undefined;
+      if (matchedAgentIdx >= 0 && shouldResetIsUsed) {
+        const cur = electionStore.state.agents[matchedAgentIdx];
+        updatedAgent = {
+          ...cur,
+          isUsed: false,
+          status: cur.status === 'SUBMITTED' ? (cur.idCardStatus === 'APPROVED' ? 'VERIFIED' : 'ACTIVE') : cur.status,
+          updatedAt: new Date().toISOString(),
+        };
+        electionStore.state.agents[matchedAgentIdx] = updatedAgent;
+      }
+
+      await recordLiveDeletionOutcome({
+        entryId: backupEntryId,
+        actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+        moduleKey: 'election_reports',
+        sourceTable: 'election_reports',
+        sourceRecordId: targetReport.id,
+        succeeded: true,
+      }).catch(() => undefined);
+
+      electionStore.saveState();
+      electionStore.logAudit({
+        actorEmail: req.adminSession!.email,
+        actorRole: req.adminSession!.role,
+        action: 'Deleted Single Election Report (Agent Preserved)',
+        entityType: 'election_report',
+        entityId: targetReport.id,
+        status: 'WARNING',
+        ip: authEngine.getClientIp(req),
+        details: `Deleted report ${targetReport.id} (${targetReport.pollingUnitName}). Agent ${matchedAgent?.id || 'N/A'} identity, registration details, and assignment were preserved.`,
+      });
+      await electionStore.flushSupabaseSyncs();
+      await storageBackend.flushPendingWrites();
+
+      return res.json({
+        success: true,
+        backupEntryId,
+        deletedReportId: targetReport.id,
+        agentPreserved: true,
+        ...(updatedAgent ? { agent: electionStore.sanitizeAgentForAdmin(updatedAgent) } : {}),
+      });
+    }
+  );
+
   app.delete(
     '/api/admin/agents/:id',
     requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
@@ -4199,6 +5570,153 @@ export function mountElectionRoutes(
       );
       const deleteAuthUser = Boolean(target.ownerUid && !adminUsesEmail && !otherAgentSharesUid);
 
+      // Include any agent-prefixed files in private media-vault bucket BEFORE deleting
+      if (isSupabaseAdminConfigured()) {
+        const safeAgentFolder = target.id.replace(/[^a-zA-Z0-9_-]/g, '_');
+        if (safeAgentFolder) {
+          const prefixedPaths = await listSupabaseStoragePrefix('media-vault', `agents/${safeAgentFolder}`).catch(() => []);
+          for (const p of prefixedPaths) {
+            addStorageRef(candidateStorageObjects, 'media-vault', p);
+          }
+        }
+      }
+
+      // Build complete verified pre-deletion backup (primary row + all cascade children + exclusive media binaries)
+      const allReportIdsArr = Array.from(reportIdSet);
+      const allEc8aIdsArr = Array.from(ec8aIdSet);
+      const allIncidentIdsArr = Array.from(incidentIdSet);
+      const allCardIdsArr = Array.from(cardIdSet);
+      const allNotifIdsArr = Array.from(notificationIdSet);
+      const allVerifIdsArr = Array.from(verificationIdSet);
+      const voteScoresToArchive = electionStore.state.candidateVoteScores.filter((s) => reportIdSet.has(s.reportId));
+
+      let primaryAgentRow = mapAgentToRow(target);
+      const relatedRecordsSnapshot: Array<{ table: string; onConflict?: string; rows: Record<string, unknown>[] }> = [];
+
+      if (isSupabaseDbReady()) {
+        const [
+          rawAgents,
+          rawAssignments,
+          rawCards,
+          rawCardVerifs,
+          rawReports,
+          rawScores,
+          rawEc8a,
+          rawIncidents,
+          rawNotifs,
+          rawVerifs,
+        ] = await Promise.all([
+          fetchRawRowsByEq<Record<string, unknown>>('polling_unit_agents', 'id', target.id).catch(() => []),
+          fetchRawRowsByEq<Record<string, unknown>>('agent_assignments', 'agent_id', target.id).catch(() => []),
+          allCardIdsArr.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('agent_id_cards', 'id', allCardIdsArr).catch(() => []) : Promise.resolve([]),
+          cardTokens.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('agent_card_verifications', 'token', cardTokens).catch(() => []) : Promise.resolve([]),
+          allReportIdsArr.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('election_reports', 'id', allReportIdsArr).catch(() => []) : Promise.resolve([]),
+          allReportIdsArr.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('candidate_vote_scores', 'report_id', allReportIdsArr).catch(() => []) : Promise.resolve([]),
+          allEc8aIdsArr.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('ec8a_documents', 'id', allEc8aIdsArr).catch(() => []) : Promise.resolve([]),
+          allIncidentIdsArr.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('election_incidents', 'id', allIncidentIdsArr).catch(() => []) : Promise.resolve([]),
+          allNotifIdsArr.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('notifications', 'id', allNotifIdsArr).catch(() => []) : Promise.resolve([]),
+          allVerifIdsArr.length > 0 ? fetchRawRowsIn<Record<string, unknown>>('verification_records', 'id', allVerifIdsArr).catch(() => []) : Promise.resolve([]),
+        ]);
+        if (rawAgents.length > 0) primaryAgentRow = rawAgents[0];
+        if (rawAssignments.length > 0) relatedRecordsSnapshot.push({ table: 'agent_assignments', onConflict: 'id', rows: rawAssignments });
+        if (rawCards.length > 0) relatedRecordsSnapshot.push({ table: 'agent_id_cards', onConflict: 'id', rows: rawCards });
+        if (rawCardVerifs.length > 0) relatedRecordsSnapshot.push({ table: 'agent_card_verifications', onConflict: 'token', rows: rawCardVerifs });
+        if (rawReports.length > 0) relatedRecordsSnapshot.push({ table: 'election_reports', onConflict: 'id', rows: rawReports });
+        if (rawScores.length > 0) relatedRecordsSnapshot.push({ table: 'candidate_vote_scores', onConflict: 'id', rows: rawScores });
+        if (rawEc8a.length > 0) relatedRecordsSnapshot.push({ table: 'ec8a_documents', onConflict: 'id', rows: rawEc8a });
+        if (rawIncidents.length > 0) relatedRecordsSnapshot.push({ table: 'election_incidents', onConflict: 'id', rows: rawIncidents });
+        if (rawNotifs.length > 0) relatedRecordsSnapshot.push({ table: 'notifications', onConflict: 'id', rows: rawNotifs });
+        if (rawVerifs.length > 0) relatedRecordsSnapshot.push({ table: 'verification_records', onConflict: 'id', rows: rawVerifs });
+      } else {
+        if (assignmentsToDelete.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'agent_assignments', onConflict: 'id', rows: assignmentsToDelete as unknown as Record<string, unknown>[] });
+        }
+        if (memCards.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'agent_id_cards', onConflict: 'id', rows: memCards.map((c) => mapIdCardToRow(c)) });
+          relatedRecordsSnapshot.push({ table: 'agent_card_verifications', onConflict: 'token', rows: memCards.map((c) => mapIdCardToVerificationRow(c)) });
+        }
+        if (reportsToDelete.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'election_reports', onConflict: 'id', rows: reportsToDelete.map((r) => mapElectionReportToRow(r as unknown as Record<string, unknown>)) });
+        }
+        if (voteScoresToArchive.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'candidate_vote_scores', onConflict: 'id', rows: voteScoresToArchive as unknown as Record<string, unknown>[] });
+        }
+        if (ec8aToDelete.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'ec8a_documents', onConflict: 'id', rows: ec8aToDelete as unknown as Record<string, unknown>[] });
+        }
+        if (incidentsToDelete.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'election_incidents', onConflict: 'id', rows: incidentsToDelete as unknown as Record<string, unknown>[] });
+        }
+        if (notificationsToDelete.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'notifications', onConflict: 'id', rows: notificationsToDelete as unknown as Record<string, unknown>[] });
+        }
+        if (verificationsToDelete.length > 0) {
+          relatedRecordsSnapshot.push({ table: 'verification_records', onConflict: 'id', rows: verificationsToDelete as unknown as Record<string, unknown>[] });
+        }
+      }
+
+      const mediaItemsToArchive = await buildElectionMediaCandidates(
+        candidateMediaIds,
+        candidateStorageObjects,
+        stillReferencedIds,
+        stillReferencedStorageKeys
+      );
+
+      let agentBackupEntryId: string;
+      try {
+        const agentBackupEntry = await createVerifiedDeleteBackup({
+          moduleKey: 'election_agents',
+          sourceTable: 'polling_unit_agents',
+          sourceRecordId: target.id,
+          recordTitle: `${target.fullName || target.agentName} (${target.pollingUnitName})`,
+          recordSummary: `LGA: ${target.localGovernment} • Ward: ${target.ward || target.wardName} • Reports: ${reportIdSet.size} • ID Cards: ${cardIdSet.size}`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: typeof req.body?.reason === 'string' ? req.body.reason : 'Agent account & cascaded records deleted by Chief Administrator',
+          primaryRowSnapshot: primaryAgentRow,
+          relatedRecordsSnapshot,
+          storeSnapshot: {
+            agent: target,
+            assignments: assignmentsToDelete,
+            idCards: memCards,
+            electionReports: reportsToDelete,
+            candidateVoteScores: voteScoresToArchive,
+            ec8aDocuments: ec8aToDelete,
+            incidents: incidentsToDelete,
+            notifications: notificationsToDelete,
+            verificationRecords: verificationsToDelete,
+          },
+          mediaItemsToArchive,
+          allowMissingMediaBytes: true,
+          containsSensitivePii: true,
+          dependenciesSummary: {
+            electionId: target.electionId || null,
+            assignmentsCount: assignmentsToDelete.length,
+            idCardsCount: cardIdSet.size,
+            reportsCount: reportIdSet.size,
+            voteScoresCount: voteScoresToDeleteCount,
+            ec8aCount: ec8aIdSet.size,
+            incidentsCount: incidentIdSet.size,
+            notificationsCount: notificationIdSet.size,
+            verificationRecordsCount: verificationIdSet.size,
+            exclusiveMediaCount: mediaItemsToArchive.length,
+            authAccountRemoved: deleteAuthUser,
+          },
+        });
+        agentBackupEntryId = agentBackupEntry.id;
+      } catch (backupErr: any) {
+        const statusCode =
+          typeof backupErr?.statusCode === 'number' && backupErr.statusCode >= 400 && backupErr.statusCode < 600
+            ? backupErr.statusCode
+            : 500;
+        return res.status(statusCode).json({
+          error:
+            backupErr instanceof Error
+              ? backupErr.message
+              : 'Pre-delete backup failed; agent account and operational records were NOT deleted.',
+          code: backupErr?.code || 'BACKUP_VERIFICATION_FAILED',
+        });
+      }
+
       // Execute authoritative PostgreSQL cascade BEFORE mutating local state (fail closed).
       try {
         await deleteAgentCascadeFromSupabase({
@@ -4215,6 +5733,15 @@ export function mountElectionRoutes(
           verificationRecordIds: Array.from(verificationIdSet),
         });
       } catch (err: any) {
+        await recordLiveDeletionOutcome({
+          entryId: agentBackupEntryId,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          moduleKey: 'election_agents',
+          sourceTable: 'polling_unit_agents',
+          sourceRecordId: target.id,
+          succeeded: false,
+          errorMessage: err instanceof Error ? err.message : 'PostgreSQL cascade delete failed',
+        }).catch(() => undefined);
         const statusCode =
           typeof err?.status === 'number' && err.status >= 400 && err.status < 600
             ? err.status
@@ -4332,12 +5859,23 @@ export function mountElectionRoutes(
         details: `Deleted agent ${target.fullName || target.agentName} (${target.id}) with cascade: reports=${reportIdSet.size}, voteScores=${voteScoresToDeleteCount}, ec8a=${ec8aIdSet.size}, incidents=${incidentIdSet.size}, idCards=${cardIdSet.size}, assignments=${assignmentsToDelete.length}, notifications=${notificationIdSet.size}, verificationRecords=${verificationIdSet.size}, mediaAssets=${deletedMediaIds.length}, storageObjects=${deletedStorageObjectsCount}, verified=${verification.verified}.`,
       });
 
+      await recordLiveDeletionOutcome({
+        entryId: agentBackupEntryId,
+        actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+        moduleKey: 'election_agents',
+        sourceTable: 'polling_unit_agents',
+        sourceRecordId: target.id,
+        succeeded: verification.verified,
+        errorMessage: verification.verified ? undefined : 'Post-delete verification reported remaining records',
+      }).catch(() => undefined);
+
       await electionStore.flushSupabaseSyncs();
       await storageBackend.flushPendingWrites();
 
       if (!verification.verified) {
         return res.status(500).json({
           success: false,
+          backupEntryId: agentBackupEntryId,
           verified: false,
           code: 'DELETION_VERIFICATION_FAILED',
           error: 'Agent deletion completed with remaining database rows. Review remainingCounts and apply migration 0014.',
@@ -4349,6 +5887,7 @@ export function mountElectionRoutes(
 
       return res.json({
         success: true,
+        backupEntryId: agentBackupEntryId,
         verified: true,
         deletedAgentId: target.id,
         deletedCounts: {
@@ -4395,10 +5934,11 @@ export function mountElectionRoutes(
 
       const nowDisplay = new Date().toLocaleString();
       const nowIso = new Date().toISOString();
-      const lgaPrefix = (agent.localGovernment || '').trim().substring(0, 3).toUpperCase() || 'CON';
-      const cardNumber =
-        agent.idCardNumber ||
-        `DAN-${lgaPrefix}-${agent.id.slice(-4).toUpperCase()}`;
+      const cardNumber = buildUniqueAgentCardNumber(
+        agent,
+        electionStore.state.agents,
+        electionStore.state.agentIdCards
+      );
       const note =
         (typeof req.body?.notes === 'string' && req.body.notes.trim()) ||
         'Credentials and passport photograph verified. Official ID Card issued.';
@@ -4795,10 +6335,11 @@ export function mountElectionRoutes(
 
         if (eligibleAccount && ag.idCardStatus === 'PENDING_APPROVAL' && ag.passportPhotoUrl) {
           issuedCount += 1;
-          const lgaPrefix = (ag.localGovernment || '').trim().substring(0, 3).toUpperCase() || 'CON';
-          const cardNumber =
-            ag.idCardNumber ||
-            `DAN-${lgaPrefix}-${ag.id.slice(-4).toUpperCase()}`;
+          const cardNumber = buildUniqueAgentCardNumber(
+            ag,
+            electionStore.state.agents,
+            nextCardsSnapshot
+          );
           const nextAg: StoredAgentRecord = {
             ...ag,
             status: 'VERIFIED',
@@ -4883,6 +6424,250 @@ export function mountElectionRoutes(
       return res.json({
         issuedCount,
         agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForAdmin(a)),
+      });
+    }
+  );
+
+  // Admin ID Card Identity Mismatch Audit & Reconciliation (Issue 3)
+  const detectLocalIdCardMismatches = () => {
+    const mismatches: Array<{
+      type: 'CARD_AGENT_MISMATCH' | 'DUPLICATE_CARD_NUMBER' | 'DUPLICATE_QR_TOKEN' | 'ORPHANED_CARD';
+      cardId: string;
+      agentId: string;
+      cardNumber: string;
+      cardName: string;
+      expectedName?: string;
+      expectedPollingUnitCode?: string;
+      cardPollingUnitCode?: string;
+      differences: string[];
+    }> = [];
+
+    const agentById = new Map(electionStore.state.agents.map((a) => [a.id, a]));
+    const byCardNum = new Map<string, AgentIdCardRecord[]>();
+    const byQrTok = new Map<string, AgentIdCardRecord[]>();
+
+    for (const card of electionStore.state.agentIdCards) {
+      const normNum = (card.cardNumber || '').trim().toUpperCase();
+      if (normNum) {
+        const list = byCardNum.get(normNum) || [];
+        list.push(card);
+        byCardNum.set(normNum, list);
+      }
+      const normTok = (card.qrVerificationToken || '').trim().toLowerCase();
+      if (normTok) {
+        const list = byQrTok.get(normTok) || [];
+        list.push(card);
+        byQrTok.set(normTok, list);
+      }
+
+      const ag = agentById.get(card.agentId);
+      if (!ag) {
+        mismatches.push({
+          type: 'ORPHANED_CARD',
+          cardId: card.id,
+          agentId: card.agentId,
+          cardNumber: card.cardNumber,
+          cardName: card.fullName,
+          differences: ['Orphaned ID card references missing agent_id'],
+        });
+        continue;
+      }
+
+      const diffs: string[] = [];
+      const expectedName = (ag.fullName || ag.agentName || '').trim();
+      if (expectedName && card.fullName.trim() !== expectedName) {
+        diffs.push(`fullName ("${card.fullName}" != "${expectedName}")`);
+      }
+      if ((ag.pollingUnitCode || '').trim() && (card.pollingUnitCode || '').trim() !== (ag.pollingUnitCode || '').trim()) {
+        diffs.push(`pollingUnitCode ("${card.pollingUnitCode}" != "${ag.pollingUnitCode}")`);
+      }
+      if ((ag.pollingUnitName || '').trim() && (card.pollingUnitName || '').trim() !== (ag.pollingUnitName || '').trim()) {
+        diffs.push(`pollingUnitName ("${card.pollingUnitName}" != "${ag.pollingUnitName}")`);
+      }
+      const expectedTok = (ag.token || ag.uniqueToken || '').trim();
+      if (expectedTok && (card.qrVerificationToken || '').trim() !== expectedTok) {
+        diffs.push(`qrVerificationToken mismatch`);
+      }
+      if ((ag.idCardNumber || '').trim() && (card.cardNumber || '').trim() !== (ag.idCardNumber || '').trim()) {
+        diffs.push(`cardNumber ("${card.cardNumber}" != "${ag.idCardNumber}")`);
+      }
+      if ((ag.passportPhotoUrl || '').trim() && (card.passportPhotoUrl || '').trim() !== (ag.passportPhotoUrl || '').trim()) {
+        diffs.push('passportPhotoUrl mismatch');
+      }
+
+      if (diffs.length > 0) {
+        mismatches.push({
+          type: 'CARD_AGENT_MISMATCH',
+          cardId: card.id,
+          agentId: ag.id,
+          cardNumber: card.cardNumber,
+          cardName: card.fullName,
+          expectedName,
+          expectedPollingUnitCode: ag.pollingUnitCode,
+          cardPollingUnitCode: card.pollingUnitCode,
+          differences: diffs,
+        });
+      }
+    }
+
+    for (const [cardNum, group] of byCardNum.entries()) {
+      const distinctAgents = new Set(group.map((g) => g.agentId));
+      if (distinctAgents.size > 1) {
+        for (const c of group) {
+          mismatches.push({
+            type: 'DUPLICATE_CARD_NUMBER',
+            cardId: c.id,
+            agentId: c.agentId,
+            cardNumber: cardNum,
+            cardName: c.fullName,
+            differences: [`Card number ${cardNum} is shared across ${distinctAgents.size} distinct agents`],
+          });
+        }
+      }
+    }
+
+    for (const [tok, group] of byQrTok.entries()) {
+      const distinctAgents = new Set(group.map((g) => g.agentId));
+      if (distinctAgents.size > 1) {
+        for (const c of group) {
+          mismatches.push({
+            type: 'DUPLICATE_QR_TOKEN',
+            cardId: c.id,
+            agentId: c.agentId,
+            cardNumber: c.cardNumber,
+            cardName: c.fullName,
+            differences: [`QR verification token ${tok} is shared across ${distinctAgents.size} distinct agents`],
+          });
+        }
+      }
+    }
+
+    return mismatches;
+  };
+
+  app.get(
+    '/api/admin/id-cards/audit-mismatches',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    async (_req, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
+      const localMismatches = detectLocalIdCardMismatches();
+      const remoteAudit = await auditAgentIdCardMismatchesInSupabase().catch(() => ({
+        checkedCount: 0,
+        mismatches: [],
+      }));
+      return res.json({
+        totalAgentsChecked: electionStore.state.agents.length,
+        totalCardsChecked: electionStore.state.agentIdCards.length,
+        mismatchCount: localMismatches.length + remoteAudit.mismatches.length,
+        mismatches: localMismatches,
+        remoteMismatches: remoteAudit.mismatches,
+      });
+    }
+  );
+
+  app.post(
+    '/api/admin/id-cards/reconcile',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator'] }),
+    async (req: AuthenticatedRequest, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
+      const nowIso = new Date().toISOString();
+      const agentById = new Map(electionStore.state.agents.map((a) => [a.id, a]));
+      const reconciledCards: AgentIdCardRecord[] = [];
+      const orphanedCards: AgentIdCardRecord[] = [];
+      let updatedAgentsCount = 0;
+      let updatedCardsCount = 0;
+
+      // Step 1: Ensure every agent has a globally unique card number
+      const nextAgents = [...electionStore.state.agents];
+      for (let i = 0; i < nextAgents.length; i++) {
+        const ag = nextAgents[i];
+        if (ag.idCardNumber) {
+          const uniqueNum = buildUniqueAgentCardNumber(ag, nextAgents, electionStore.state.agentIdCards);
+          if (uniqueNum !== ag.idCardNumber) {
+            nextAgents[i] = { ...ag, idCardNumber: uniqueNum, updatedAt: nowIso };
+            agentById.set(ag.id, nextAgents[i]);
+            await syncAgentToSupabase(nextAgents[i]).catch(() => undefined);
+            updatedAgentsCount += 1;
+          }
+        }
+      }
+
+      // Step 2: Reconcile all cards against their owning agent_id
+      for (const card of electionStore.state.agentIdCards) {
+        const ag = agentById.get(card.agentId);
+        if (!ag) {
+          orphanedCards.push(card);
+          continue;
+        }
+        const expectedStatus: AgentIdCardRecord['verificationStatus'] =
+          ag.status === 'REVOKED' || ag.status === 'SUSPENDED' || ag.status === 'DEACTIVATED' || ag.status === 'ARCHIVED' || ag.isActive === false
+            ? 'REVOKED'
+            : ag.idCardStatus === 'APPROVED'
+            ? 'APPROVED'
+            : ag.idCardStatus === 'REJECTED'
+            ? 'REJECTED'
+            : 'PENDING_APPROVAL';
+
+        const synced: AgentIdCardRecord = {
+          ...syncCardRecordWithAgent(card, ag, nowIso),
+          verificationStatus: expectedStatus,
+        };
+        const changed =
+          synced.fullName !== card.fullName ||
+          synced.cardNumber !== card.cardNumber ||
+          synced.pollingUnitCode !== card.pollingUnitCode ||
+          synced.pollingUnitName !== card.pollingUnitName ||
+          synced.qrVerificationToken !== card.qrVerificationToken ||
+          synced.passportPhotoUrl !== card.passportPhotoUrl ||
+          synced.verificationStatus !== card.verificationStatus;
+
+        if (changed) {
+          updatedCardsCount += 1;
+          await syncAgentIdCardToSupabase(synced).catch(() => undefined);
+        }
+        reconciledCards.push(synced);
+      }
+
+      // Archive any orphaned ID cards into Recycle Bin before pruning
+      if (orphanedCards.length > 0) {
+        await createVerifiedDeleteBackup({
+          moduleKey: 'agent_id_cards',
+          sourceTable: 'agent_id_cards',
+          sourceRecordId: orphanedCards[0].id,
+          recordTitle: `Orphaned Agent ID Cards Cleanup (${orphanedCards.length})`,
+          recordSummary: `Removed ${orphanedCards.length} orphaned card(s) with no matching polling_unit_agents row`,
+          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          deletionReason: 'Orphaned ID cards pruned during Chief Admin ID card identity reconciliation',
+          primaryRowSnapshot: mapIdCardToRow(orphanedCards[0]),
+          relatedRecordsSnapshot: [
+            { table: 'agent_id_cards', onConflict: 'id', rows: orphanedCards.map((c) => mapIdCardToRow(c)) },
+          ],
+          storeSnapshot: { orphanedCards },
+        }).catch(() => undefined);
+      }
+
+      electionStore.state.agents = nextAgents;
+      electionStore.state.agentIdCards = reconciledCards;
+      electionStore.saveState();
+      electionStore.logAudit({
+        actorEmail: req.adminSession!.email,
+        actorRole: req.adminSession!.role,
+        action: 'Reconciled Agent ID Cards Identity',
+        entityType: 'agent_id_card',
+        entityId: 'reconcile',
+        status: 'SUCCESS',
+        ip: authEngine.getClientIp(req),
+        details: `Reconciled ${updatedCardsCount} ID card(s), ${updatedAgentsCount} colliding card number(s), archived ${orphanedCards.length} orphaned card(s).`,
+      });
+      await electionStore.flushSupabaseSyncs();
+      await storageBackend.flushPendingWrites();
+
+      return res.json({
+        success: true,
+        reconciledCardsCount: updatedCardsCount,
+        reconciledCardNumbersCount: updatedAgentsCount,
+        orphanedCardsArchivedCount: orphanedCards.length,
+        remainingMismatches: detectLocalIdCardMismatches(),
       });
     }
   );

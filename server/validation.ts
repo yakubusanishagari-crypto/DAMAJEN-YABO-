@@ -795,6 +795,8 @@ export const ALLOWED_AGENT_STATUSES = [
   'REJECTED',
   'REVOKED',
   'SUSPENDED',
+  'DEACTIVATED',
+  'ARCHIVED',
 ] as const;
 
 export type AgentAccountStatus = (typeof ALLOWED_AGENT_STATUSES)[number];
@@ -876,7 +878,7 @@ export function normalizeCardVerificationStatusStrict(
 }
 
 export const adminReviewAgentApplicationSchema = z.object({
-  decision: z.enum(['APPROVE', 'REJECT', 'SUSPEND', 'REACTIVATE']),
+  decision: z.enum(['APPROVE', 'REJECT', 'SUSPEND', 'REACTIVATE', 'DEACTIVATE', 'ARCHIVE']),
   notes: cleanText(1000).optional().default(''),
   lgaId: cleanText(120).optional(),
   localGovernment: cleanText(120).optional(),
@@ -886,6 +888,23 @@ export const adminReviewAgentApplicationSchema = z.object({
   pollingUnitCode: cleanText(40).optional(),
   pollingUnitId: cleanText(120).optional(),
   electionId: cleanText(120).optional(),
+});
+
+export const adminDeactivateAgentSchema = z.object({
+  mode: z.enum(['DEACTIVATE', 'ARCHIVE']).optional().default('DEACTIVATE'),
+  reason: cleanText(500).optional().default(''),
+  revokeAssignment: z.boolean().optional().default(true),
+});
+
+export const adminDeleteSingleReportSchema = z.object({
+  reason: cleanText(500).optional().default(''),
+  deleteEc8aDocuments: z.boolean().optional().default(true),
+  resetAgentSubmissionStatus: z.boolean().optional().default(true),
+});
+
+export const adminRemoveAssignmentSchema = z.object({
+  reason: cleanText(500).optional().default(''),
+  mode: z.enum(['DELETE', 'SUSPEND']).optional().default('DELETE'),
 });
 
 export const adminUpdateAgentSchema = z.object({
