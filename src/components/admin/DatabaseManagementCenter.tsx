@@ -80,15 +80,17 @@ function formatBytes(bytes: number | null | undefined): string {
 
 function restoreStatusBadge(status: string): string {
   switch (status) {
-    case 'AVAILABLE':
+    case 'DELETED':
       return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+    case 'RESTORING':
+      return 'bg-blue-50 text-blue-800 border-blue-200';
     case 'RESTORED':
       return 'bg-sky-50 text-sky-800 border-sky-200';
     case 'PARTIALLY_RESTORED':
       return 'bg-amber-50 text-amber-800 border-amber-200';
     case 'PERMANENTLY_DELETED':
+    case 'FAILED':
       return 'bg-rose-50 text-rose-800 border-rose-200';
-    case 'NOT_ELIGIBLE':
     default:
       return 'bg-stone-100 text-stone-700 border-stone-200';
   }
@@ -197,9 +199,9 @@ export const DatabaseManagementCenter: React.FC<DatabaseManagementCenterProps> =
   const [auditStatusFilter, setAuditStatusFilter] = useState('ALL');
 
   const effectiveStatusFilter = useMemo(() => {
-    if (activeSubTab === 'restore') return statusFilter === 'ALL' ? 'AVAILABLE' : statusFilter;
+    if (activeSubTab === 'restore') return statusFilter === 'ALL' ? 'DELETED' : statusFilter;
     if (activeSubTab === 'permanent_delete') {
-      return statusFilter === 'ALL' ? 'AVAILABLE' : statusFilter;
+      return statusFilter === 'ALL' ? 'DELETED' : statusFilter;
     }
     return statusFilter;
   }, [activeSubTab, statusFilter]);
@@ -717,10 +719,11 @@ export const DatabaseManagementCenter: React.FC<DatabaseManagementCenterProps> =
               <option value="ALL">
                 {activeSubTab === 'recycle_bin' ? 'All Restore Statuses' : 'Default (Available)'}
               </option>
-              <option value="AVAILABLE">AVAILABLE</option>
+              <option value="DELETED">DELETED</option>
+              <option value="RESTORING">RESTORING</option>
               <option value="RESTORED">RESTORED</option>
               <option value="PARTIALLY_RESTORED">PARTIALLY_RESTORED</option>
-              <option value="NOT_ELIGIBLE">NOT_ELIGIBLE</option>
+              <option value="FAILED">FAILED</option>
               <option value="PERMANENTLY_DELETED">PERMANENTLY_DELETED</option>
             </select>
 
@@ -833,7 +836,7 @@ export const DatabaseManagementCenter: React.FC<DatabaseManagementCenterProps> =
                     {entries.map((entry) => {
                       const canRestoreRow =
                         entry.backupStatus === 'VERIFIED' &&
-                        (entry.restoreStatus === 'AVAILABLE' ||
+                        (entry.restoreStatus === 'DELETED' ||
                           entry.restoreStatus === 'PARTIALLY_RESTORED');
                       return (
                         <tr key={entry.id} className="hover:bg-stone-50/80">
@@ -1633,7 +1636,7 @@ export const DatabaseManagementCenter: React.FC<DatabaseManagementCenterProps> =
               </button>
               {inspectedEntry &&
                 inspectedPreflight?.canRestore &&
-                (inspectedEntry.restoreStatus === 'AVAILABLE' ||
+                (inspectedEntry.restoreStatus === 'DELETED' ||
                   inspectedEntry.restoreStatus === 'PARTIALLY_RESTORED') && (
                   <button
                     type="button"

@@ -82,15 +82,15 @@ export type RecycleBinModuleKey =
   | 'portal_backups'
   | 'database_records';
 
-export type RecycleBinBackupStatus = 'VERIFIED' | 'FAILED';
+export type RecycleBinBackupStatus = 'PENDING' | 'VERIFIED' | 'FAILED' | 'PARTIAL';
 
 export type RecycleBinRestoreStatus =
-  | 'AVAILABLE'
+  | 'DELETED'
+  | 'RESTORING'
   | 'RESTORED'
   | 'PARTIALLY_RESTORED'
-  | 'PERMANENTLY_DELETED'
   | 'FAILED'
-  | 'NOT_ELIGIBLE';
+  | 'PERMANENTLY_DELETED';
 
 export type RecycleBinAuditStatus = 'SUCCESS' | 'WARNING' | 'FAILED' | 'BLOCKED';
 
@@ -650,8 +650,12 @@ function mapDbRowToEntry(r: Record<string, unknown>): RecycleBinEntry {
     moduleKey: String(r.module_key || 'portal_backups') as RecycleBinModuleKey,
     recordTitle: String(r.record_title || r.source_record_id || 'Deleted Record'),
     recordSummary: String(r.record_summary || ''),
-    backupStatus: (r.backup_status === 'FAILED' ? 'FAILED' : 'VERIFIED') as RecycleBinBackupStatus,
-    restoreStatus: String(r.restore_status || 'AVAILABLE') as RecycleBinRestoreStatus,
+    backupStatus: (['PENDING', 'VERIFIED', 'FAILED', 'PARTIAL'].includes(String(r.backup_status))
+      ? String(r.backup_status)
+      : 'VERIFIED') as RecycleBinBackupStatus,
+    restoreStatus: (['DELETED', 'RESTORING', 'RESTORED', 'PARTIALLY_RESTORED', 'FAILED', 'PERMANENTLY_DELETED'].includes(String(r.restore_status))
+      ? String(r.restore_status)
+      : 'DELETED') as RecycleBinRestoreStatus,
     deletedByEmail: String(r.deleted_by_email || 'system'),
     deletedByRole: String(r.deleted_by_role || 'Administrator'),
     deletionReason: String(r.deletion_reason || ''),
@@ -703,17 +707,17 @@ function mapEntryToDbRow(e: RecycleBinEntry): Record<string, unknown> {
     module_key: e.moduleKey,
     record_title: e.recordTitle.slice(0, 300),
     record_summary: e.recordSummary.slice(0, 1000),
-    backup_status: e.backupStatus,
-    restore_status: e.restoreStatus,
+    backup_status: e.backupStatus || 'VERIFIED',
+    restore_status: e.restoreStatus || 'DELETED',
     deleted_by_email: e.deletedByEmail,
     deleted_by_role: e.deletedByRole,
     deletion_reason: e.deletionReason,
     deleted_at: e.deletedAt,
-    primary_row_snapshot: e.primaryRowSnapshot || {},
-    related_records_snapshot: e.relatedRecordsSnapshot || [],
-    storage_backups: e.storageBackups || [],
-    store_snapshot: e.storeSnapshot || {},
-    dependencies_summary: e.dependenciesSummary || {},
+    primary_row_snapshot: e.primaryRowSnapshot && typeof e.primaryRowSnapshot === 'object' ? e.primaryRowSnapshot : {},
+    related_records_snapshot: Array.isArray(e.relatedRecordsSnapshot) ? e.relatedRecordsSnapshot : [],
+    storage_backups: Array.isArray(e.storageBackups) ? e.storageBackups : [],
+    store_snapshot: e.storeSnapshot && typeof e.storeSnapshot === 'object' ? e.storeSnapshot : {},
+    dependencies_summary: e.dependenciesSummary && typeof e.dependenciesSummary === 'object' ? e.dependenciesSummary : {},
     contains_sensitive_pii: Boolean(e.containsSensitivePii),
     backup_checksum: e.backupChecksum,
     backup_verified_at: e.backupVerifiedAt,
@@ -723,7 +727,7 @@ function mapEntryToDbRow(e: RecycleBinEntry): Record<string, unknown> {
     permanently_deleted_at: e.permanentlyDeletedAt,
     permanently_deleted_by_email: e.permanentlyDeletedByEmail,
     permanent_delete_reason: e.permanentDeleteReason,
-    retention_policy: e.retentionPolicy,
+    retention_policy: e.retentionPolicy && typeof e.retentionPolicy === 'object' ? e.retentionPolicy : {},
     legacy_backup_table: e.legacyBackupTable,
     legacy_backup_id: e.legacyBackupId,
   };
@@ -1050,7 +1054,7 @@ export async function createVerifiedDeleteBackup(
       recordTitle: (input.recordTitle || input.sourceRecordId || 'Deleted Record').slice(0, 280),
       recordSummary: (input.recordSummary || '').slice(0, 900),
       backupStatus: 'VERIFIED',
-      restoreStatus: 'AVAILABLE',
+      restoreStatus: 'DELETED',
       deletedByEmail: input.actor.email,
       deletedByRole: input.actor.role,
       deletionReason: (input.deletionReason || 'Administrator deletion').slice(0, 400),
@@ -1069,7 +1073,7 @@ export async function createVerifiedDeleteBackup(
       permanentlyDeletedAt: null,
       permanentlyDeletedByEmail: null,
       permanentDeleteReason: null,
-      retentionPolicy: null,
+      retentionPolicy: {},
       legacyBackupTable: input.legacyBackupTable ?? null,
       legacyBackupId: input.legacyBackupId ?? null,
       createdAt: nowIso,
@@ -1272,7 +1276,7 @@ async function fetchLegacy19BackupEntries(): Promise<RecycleBinEntry[]> {
       recordTitle: String(row.original_name || path.basename(storagePath) || id),
       recordSummary: `Legacy orphaned agent media cleanup backup (${bucket}/${storagePath}) preserved from ${LEGACY_CLEANUP_BACKUP_TABLE}.`,
       backupStatus: 'VERIFIED',
-      restoreStatus: canInspectRecoverability ? 'AVAILABLE' : 'NOT_ELIGIBLE',
+      restoreStatus: canInspectRecoverability ? 'DELETED' : 'FAILED',
       deletedByEmail: 'system-cleanup-archive@danmajeyabo.gov.ng',
       deletedByRole: 'Chief Administrator',
       deletionReason: `Tracked by ${LEGACY_CLEANUP_BACKUP_TABLE} orphaned agent media cleanup system`,
@@ -1371,7 +1375,11 @@ function mapGlobalTriggerRowToRecycleBinEntry(row: GlobalDeletedRecordRow): Recy
         ? 'PERMANENTLY_DELETED'
         : rawStatus === 'restore_failed' || rawStatus === 'failed'
           ? 'FAILED'
-          : 'AVAILABLE';
+          : rawStatus === 'restoring'
+            ? 'RESTORING'
+            : rawStatus === 'partially_restored'
+              ? 'PARTIALLY_RESTORED'
+              : 'DELETED';
   const containsSensitivePii = Boolean(
     rowData.nin ||
       rowData.account_number ||
@@ -1634,10 +1642,10 @@ export function computeOverviewStats(entries: RecycleBinEntry[]): RecycleBinOver
     byModule[e.moduleKey] = (byModule[e.moduleKey] || 0) + 1;
     if (e.backupStatus === 'VERIFIED') totalBackedUp += 1;
     if (e.backupStatus === 'FAILED') backupFailures += 1;
-    if (e.restoreStatus === 'AVAILABLE') availableForRestore += 1;
+    if (e.restoreStatus === 'DELETED') availableForRestore += 1;
     if (e.restoreStatus === 'RESTORED' || e.restoreStatus === 'PARTIALLY_RESTORED') restored += 1;
     if (e.restoreStatus === 'PERMANENTLY_DELETED') permanentlyDeleted += 1;
-    if (e.restoreStatus === 'NOT_ELIGIBLE') notEligible += 1;
+    if (e.restoreStatus === 'FAILED' || e.restoreStatus === 'PERMANENTLY_DELETED') notEligible += 1;
     if (e.legacyBackupTable === LEGACY_CLEANUP_BACKUP_TABLE) legacyCleanupRecords += 1;
   }
 
@@ -1934,7 +1942,7 @@ export async function checkRestoreDependencies(entry: RecycleBinEntry): Promise<
       id: entry.sourceRecordId,
       message: 'This Recycle Bin entry has already been restored.',
     });
-  } else if (entry.restoreStatus === 'NOT_ELIGIBLE' || entry.backupStatus !== 'VERIFIED') {
+  } else if (entry.backupStatus !== 'VERIFIED' && entry.backupStatus !== 'PARTIAL') {
     blockingIssues.push({
       code: 'NOT_ELIGIBLE',
       table: entry.sourceTable,
@@ -1944,7 +1952,7 @@ export async function checkRestoreDependencies(entry: RecycleBinEntry): Promise<
   }
 
   // Check checksum integrity
-  if (entry.restoreStatus === 'AVAILABLE') {
+  if (entry.restoreStatus === 'DELETED') {
     const expectedChecksum = computeBackupChecksum({
       sourceTable: entry.sourceTable,
       sourceRecordId: entry.sourceRecordId,
@@ -2991,7 +2999,7 @@ export async function permanentlyDeleteRecycleBinEntry(params: {
 
   // Dependency safety check: make sure no OTHER available entry depends on the same archive paths
   const allOtherEntries = (await loadAllEntriesRaw()).filter(
-    (o) => o.id !== entry.id && o.restoreStatus === 'AVAILABLE'
+    (o) => o.id !== entry.id && o.restoreStatus === 'DELETED'
   );
   const protectedArchivePaths = new Set<string>();
   for (const other of allOtherEntries) {

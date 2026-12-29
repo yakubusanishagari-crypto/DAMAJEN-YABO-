@@ -86,6 +86,8 @@ describe('Supabase Orphaned Agent Media Storage Cleanup System', () => {
       'gallery_items',
       'program_applications',
       'political_parties',
+      'recycle_bin_entries',
+      'recycle_bin_audit_logs',
     ];
     for (const t of emptyTables) {
       mockTables.set(t, []);

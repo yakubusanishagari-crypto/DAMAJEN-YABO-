@@ -1,5 +1,17 @@
 [
   {
+    "id": "eml_my93ijg8_7b0d71",
+    "event": "BACKUP_INTEGRITY_FAILED",
+    "channel": "EMAIL",
+    "recipient": "none",
+    "subject": "[Security Alert] Backup Integrity Check Failed (100)",
+    "status": "SKIPPED_UNCONFIGURED",
+    "provider": "smtp",
+    "summary": "Backup integrity check detected 100 failed snapshot(s)",
+    "error": "No valid recipient email address configured.",
+    "createdAt": "2026-12-29T19:25:08.984Z"
+  },
+  {
     "id": "eml_my8yjolb_ee13a2",
     "event": "SECURITY_ALERT",
     "channel": "EMAIL",
