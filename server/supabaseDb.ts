@@ -11,6 +11,7 @@ import {
   supabaseDeleteEq,
   supabaseDeleteIn,
   supabaseInsertIfMissing,
+  supabaseInsertStrict,
   supabasePatchEq,
   supabaseRestRequest,
   supabaseRpc,
@@ -2442,25 +2443,17 @@ export async function deleteSingleElectionReportFromSupabase(params: {
 }
 
 export interface GlobalDeletedRecordRow {
-  id: string;
+  id: number | string;
   source_schema: string;
-  table_name: string;
-  module_key: string;
-  record_id: string;
-  record_name: string | null;
-  deleted_data: Record<string, unknown>;
-  deleted_by: string;
+  source_table: string;
+  record_id: Record<string, unknown> | string | number | null;
+  row_data: Record<string, unknown>;
   deleted_at: string;
-  deletion_reason: string | null;
-  restore_status: 'AVAILABLE' | 'RESTORED' | 'RESTORE_FAILED' | 'PERMANENTLY_DELETED' | string;
+  deleted_by: string | null;
+  deleted_by_email: string | null;
   restored_at: string | null;
   restored_by: string | null;
-  restore_error: string | null;
-  permanently_deleted_at: string | null;
-  permanently_deleted_by: string | null;
-  recycle_bin_entry_id: string | null;
-  created_at: string;
-  updated_at: string;
+  status: 'deleted' | 'restored' | 'permanently_deleted' | 'restore_failed' | string;
 }
 
 export async function fetchGlobalDeletedRecordsFromSupabase(): Promise<{
@@ -2487,7 +2480,7 @@ export async function fetchGlobalDeletedRecordsFromSupabase(): Promise<{
         return {
           available: false,
           rows: [],
-          detail: 'Migration 0017 (public.global_deleted_records) not yet applied in Supabase.',
+          detail: 'Table public.global_deleted_records is not reachable via service_role in Supabase.',
         };
       }
       return {
@@ -2505,26 +2498,51 @@ export async function fetchGlobalDeletedRecordsFromSupabase(): Promise<{
 }
 
 export async function updateGlobalDeletedRecordInSupabase(
-  backupId: string,
-  patch: Record<string, unknown>
+  backupId: string | number,
+  patch: {
+    status?: string;
+    restored_at?: string | null;
+    restored_by?: string | null;
+  }
 ): Promise<void> {
-  if (!isSupabaseDbReady() || !backupId) return;
+  if (!isSupabaseDbReady() || backupId === '' || backupId === null || backupId === undefined) return;
+  const safePatch: Record<string, unknown> = {};
+  if (patch.status !== undefined) safePatch.status = patch.status;
+  if (patch.restored_at !== undefined) safePatch.restored_at = patch.restored_at;
+  if (patch.restored_by !== undefined) safePatch.restored_by = patch.restored_by;
+  if (Object.keys(safePatch).length === 0) return;
   try {
-    await supabasePatchEq('global_deleted_records', 'id', backupId, {
-      ...patch,
-      updated_at: new Date().toISOString(),
-    });
+    await supabasePatchEq('global_deleted_records', 'id', String(backupId), safePatch);
   } catch {
-    // Non-fatal if migration 0017 hasn't run yet
+    // Non-fatal fallback if PostgREST rejects status patch
+  }
+}
+
+function getConflictColumnForTable(tableName: string): string {
+  switch (tableName) {
+    case 'agent_card_verifications':
+      return 'token';
+    case 'portal_settings':
+      return 'key';
+    case 'media_engagement':
+      return 'media_id';
+    case 'blocked_ips':
+      return 'ip_address';
+    case 'application_drafts':
+      return 'draft_key';
+    case 'translations':
+      return 'lang';
+    default:
+      return 'id';
   }
 }
 
 export async function restoreGlobalDeletedRecordInSupabase(params: {
-  backupId: string;
+  backupId: string | number;
   restoredBy: string;
-  tableName?: string;
+  sourceTable?: string;
   recordId?: string;
-  deletedData?: Record<string, unknown>;
+  rowData?: Record<string, unknown>;
 }): Promise<{
   ok: boolean;
   tableName: string;
@@ -2535,11 +2553,16 @@ export async function restoreGlobalDeletedRecordInSupabase(params: {
   if (!isSupabaseDbReady()) {
     return {
       ok: true,
-      tableName: params.tableName || 'unknown',
-      recordId: params.recordId || params.backupId,
+      tableName: params.sourceTable || 'unknown',
+      recordId: params.recordId || String(params.backupId),
     };
   }
 
+  const rawIdStr = String(params.backupId ?? '').trim();
+  const rpcBackupId: number | string = /^\d+$/.test(rawIdStr) ? Number(rawIdStr) : rawIdStr;
+  const restorer = params.restoredBy || 'Chief Administrator';
+
+  // 1. Prefer 2-arg restore_global_deleted_record(bigint, text) if deployed via Migration 0017
   try {
     const rpcRes = await supabaseRpcDetailed<{
       ok?: boolean;
@@ -2548,10 +2571,10 @@ export async function restoreGlobalDeletedRecordInSupabase(params: {
       table_name?: string;
       record_id?: string;
     }>(
-      'restore_deleted_record',
+      'restore_global_deleted_record',
       {
-        p_backup_id: params.backupId,
-        p_restored_by: params.restoredBy || 'admin',
+        p_backup_id: rpcBackupId,
+        p_restored_by: restorer,
       },
       { recordErrorOn404: false }
     );
@@ -2559,7 +2582,7 @@ export async function restoreGlobalDeletedRecordInSupabase(params: {
       if (!rpcRes.ok) {
         return {
           ok: false,
-          tableName: cleanText(rpcRes.table_name, params.tableName || ''),
+          tableName: cleanText(rpcRes.table_name, params.sourceTable || ''),
           recordId: cleanText(rpcRes.record_id, params.recordId || ''),
           code: rpcRes.code || 'RESTORE_FAILED',
           error: rpcRes.error || 'Database restore RPC rejected restoration.',
@@ -2567,7 +2590,7 @@ export async function restoreGlobalDeletedRecordInSupabase(params: {
       }
       return {
         ok: true,
-        tableName: cleanText(rpcRes.table_name, params.tableName || ''),
+        tableName: cleanText(rpcRes.table_name, params.sourceTable || ''),
         recordId: cleanText(rpcRes.record_id, params.recordId || ''),
       };
     }
@@ -2577,7 +2600,7 @@ export async function restoreGlobalDeletedRecordInSupabase(params: {
       if (!rpcMissing) {
         return {
           ok: false,
-          tableName: params.tableName || '',
+          tableName: params.sourceTable || '',
           recordId: params.recordId || '',
           code: err.code || String(err.status),
           error: err.pgMessage,
@@ -2588,52 +2611,118 @@ export async function restoreGlobalDeletedRecordInSupabase(params: {
     }
   }
 
-  // Fallback path if PostgREST doesn't yet expose 2-arg RPC: re-insert directly via PostgREST
-  if (!params.tableName || !params.deletedData) {
+  // 2. Fallback to existing production 1-arg restore_deleted_record(p_backup_id BIGINT)
+  try {
+    const legacyRpcRes = await supabaseRpcDetailed<Record<string, unknown> | null>(
+      'restore_deleted_record',
+      {
+        p_backup_id: rpcBackupId,
+      },
+      { recordErrorOn404: false }
+    );
+    if (legacyRpcRes && typeof legacyRpcRes === 'object' && typeof (legacyRpcRes as any).ok === 'boolean') {
+      const typed = legacyRpcRes as {
+        ok: boolean;
+        code?: string;
+        error?: string;
+        table_name?: string;
+        record_id?: string;
+      };
+      if (!typed.ok) {
+        return {
+          ok: false,
+          tableName: cleanText(typed.table_name, params.sourceTable || ''),
+          recordId: cleanText(typed.record_id, params.recordId || ''),
+          code: typed.code || 'RESTORE_FAILED',
+          error: typed.error || 'Database restore RPC rejected restoration.',
+        };
+      }
+    }
+    await updateGlobalDeletedRecordInSupabase(rawIdStr, {
+      status: 'restored',
+      restored_at: new Date().toISOString(),
+      restored_by: restorer,
+    });
+    return {
+      ok: true,
+      tableName: params.sourceTable || '',
+      recordId: params.recordId || rawIdStr,
+    };
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const rpcMissing = err.status === 404 || err.code === 'PGRST202' || err.code === '42883';
+      if (!rpcMissing) {
+        const lowerMsg = err.pgMessage.toLowerCase();
+        const inferredCode =
+          err.code === '23503' || lowerMsg.includes('foreign key')
+            ? 'MISSING_DEPENDENCY'
+            : err.code === '23505' || lowerMsg.includes('duplicate key')
+              ? 'DUPLICATE_ID'
+              : err.code || String(err.status);
+        return {
+          ok: false,
+          tableName: params.sourceTable || '',
+          recordId: params.recordId || '',
+          code: inferredCode,
+          error: err.pgMessage,
+        };
+      }
+    } else {
+      throw err;
+    }
+  }
+
+  // 3. Fallback path if neither RPC is exposed via PostgREST: duplicate-safe REST re-insert
+  if (!params.sourceTable || !params.rowData) {
     return {
       ok: false,
-      tableName: params.tableName || '',
+      tableName: params.sourceTable || '',
       recordId: params.recordId || '',
       code: 'RPC_MISSING',
-      error: 'Database restore RPC is not deployed yet and row snapshot is unavailable.',
+      error: 'Database restore RPC is not exposed and row_data snapshot is unavailable.',
     };
   }
 
   try {
-    const conflictCol =
-      params.tableName === 'agent_card_verifications'
-        ? 'token'
-        : params.tableName === 'portal_settings'
-          ? 'key'
-          : params.tableName === 'media_engagement'
-            ? 'media_id'
-            : params.tableName === 'blocked_ips'
-              ? 'ip_address'
-              : params.tableName === 'application_drafts'
-                ? 'draft_key'
-                : 'id';
-    await supabaseInsertIfMissing(params.tableName, params.deletedData, conflictCol);
-    await updateGlobalDeletedRecordInSupabase(params.backupId, {
-      restore_status: 'RESTORED',
+    const conflictCol = getConflictColumnForTable(params.sourceTable);
+    const pkValue = params.rowData[conflictCol] !== undefined ? String(params.rowData[conflictCol]) : '';
+    if (pkValue) {
+      const existing = await supabaseSelectAll<Record<string, unknown>>(
+        params.sourceTable,
+        `${encodeURIComponent(conflictCol)}=eq.${encodeURIComponent(pkValue)}&select=${encodeURIComponent(conflictCol)}`
+      );
+      if (existing.length > 0) {
+        return {
+          ok: false,
+          tableName: params.sourceTable,
+          recordId: params.recordId || pkValue,
+          code: 'DUPLICATE_ID',
+          error: `Conflict: active record already exists in ${params.sourceTable} (${conflictCol}=${pkValue}).`,
+        };
+      }
+    }
+
+    await supabaseInsertStrict(params.sourceTable, params.rowData);
+    await updateGlobalDeletedRecordInSupabase(rawIdStr, {
+      status: 'restored',
       restored_at: new Date().toISOString(),
-      restored_by: params.restoredBy || 'admin',
-      restore_error: null,
+      restored_by: restorer,
     });
     return {
       ok: true,
-      tableName: params.tableName,
-      recordId: params.recordId || '',
+      tableName: params.sourceTable,
+      recordId: params.recordId || pkValue,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to restore database row.';
     const code = err instanceof SupabaseOperationError ? err.code || String(err.status) : 'RESTORE_FAILED';
-    await updateGlobalDeletedRecordInSupabase(params.backupId, {
-      restore_status: 'RESTORE_FAILED',
-      restore_error: msg,
+    await updateGlobalDeletedRecordInSupabase(rawIdStr, {
+      status: 'restore_failed',
+      restored_by: restorer,
     });
     return {
       ok: false,
-      tableName: params.tableName,
+      tableName: params.sourceTable,
       recordId: params.recordId || '',
       code,
       error: msg,
@@ -4094,5 +4183,13 @@ export async function insertRawRowsIfMissing(
 ): Promise<void> {
   if (!isSupabaseDbReady()) return;
   await supabaseInsertIfMissing(table, rows, onConflict);
+}
+
+export async function insertRawRowsStrict(
+  table: string,
+  rows: Record<string, unknown> | Record<string, unknown>[]
+): Promise<void> {
+  if (!isSupabaseDbReady()) return;
+  await supabaseInsertStrict(table, rows);
 }
 

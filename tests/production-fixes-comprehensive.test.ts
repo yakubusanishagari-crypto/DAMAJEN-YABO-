@@ -336,7 +336,7 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
           );
         }
 
-        if (rpcName === 'restore_deleted_record') {
+        if (rpcName === 'restore_global_deleted_record' || rpcName === 'restore_deleted_record') {
           const backupId = String(body.p_backup_id || '');
           const gdrRows = mockTables.get('global_deleted_records') || [];
           const rec = gdrRows.find((r) => String(r.id) === backupId);
@@ -346,8 +346,8 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
               { status: 404, headers: { 'Content-Type': 'application/json' } }
             );
           }
-          const tableName = String(rec.table_name || '');
-          const rowData = (rec.deleted_data || {}) as Record<string, unknown>;
+          const tableName = String(rec.source_table || '');
+          const rowData = (rec.row_data || {}) as Record<string, unknown>;
           const targetRows = mockTables.get(tableName) || [];
 
           // Simulate FK dependency check: election_reports require polling_unit_agents row when agent_id is set
@@ -370,16 +370,21 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
           const pkCol = getPkColumn(tableName);
           const idx = targetRows.findIndex((r) => String(r[pkCol]) === String(rowData[pkCol]));
           if (idx >= 0) {
-            targetRows[idx] = { ...targetRows[idx], ...rowData };
-          } else {
-            targetRows.push({ ...rowData });
+            return new Response(
+              JSON.stringify({
+                ok: false,
+                code: 'DUPLICATE_ID',
+                error: `Duplicate primary key in ${tableName}`,
+              }),
+              { status: 409, headers: { 'Content-Type': 'application/json' } }
+            );
           }
+          targetRows.push({ ...rowData });
           mockTables.set(tableName, targetRows);
 
-          rec.restored = true;
+          rec.status = 'restored';
           rec.restored_at = new Date().toISOString();
           rec.restored_by = String(body.p_restored_by || 'admin');
-          rec.restore_error = null;
 
           return new Response(
             JSON.stringify({
@@ -440,6 +445,35 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
           return new Response(JSON.stringify({ code: '42501', message: `permission denied for ${table}` }), {
             status: 403,
           });
+        }
+
+        if (table === 'recycle_bin_audit_logs') {
+          const preferHeader = headers.get('prefer') || '';
+          if (method !== 'POST' || preferHeader.includes('resolution=merge-duplicates')) {
+            return new Response(
+              JSON.stringify({
+                code: '42501',
+                message: 'recycle_bin_audit_logs is strictly append-only (no UPDATE, DELETE, or merge-duplicates UPSERT)',
+              }),
+              { status: 403 }
+            );
+          }
+        }
+
+        if (table === 'global_deleted_records' && method === 'PATCH') {
+          const payload = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+          const validCols = new Set(['status', 'restored_at', 'restored_by']);
+          for (const col of Object.keys(payload)) {
+            if (!validCols.has(col)) {
+              return new Response(
+                JSON.stringify({
+                  code: 'PGRST204',
+                  message: `Could not find column '${col}' of 'global_deleted_records' in schema cache`,
+                }),
+                { status: 400 }
+              );
+            }
+          }
         }
 
         if (method === 'POST' || method === 'PATCH') {
@@ -736,17 +770,21 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
     assert.strictEqual(reactBody.agent.status, 'ACTIVE');
   });
 
-  test('Issue 2: Global trigger records across modules appear, filter, restore safely, sync triggers, and protect legacy table', async () => {
+  test('Issue 2: Global trigger records across modules use verified schema, restore safely, append audit logs strictly, and guard unauthorized restores', async () => {
     const nowIso = new Date().toISOString();
     mockTables.set('global_deleted_records', [
       {
-        id: '101',
-        table_name: 'projects',
-        record_id: 'proj-gdr-101',
-        deleted_by: 'yakubusanishagari@gmail.com',
+        id: 101,
+        source_schema: 'public',
+        source_table: 'projects',
+        record_id: { id: 'proj-gdr-101' },
+        deleted_by: 'service_role',
+        deleted_by_email: 'yakubusanishagari@gmail.com',
         deleted_at: nowIso,
-        restored: false,
-        deleted_data: {
+        restored_at: null,
+        restored_by: null,
+        status: 'deleted',
+        row_data: {
           id: 'proj-gdr-101',
           title: 'Shagari Solar Water Scheme',
           category: 'Water & Sanitation',
@@ -756,13 +794,17 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
         },
       },
       {
-        id: '102',
-        table_name: 'election_reports',
-        record_id: 'rep-gdr-orphan-102',
-        deleted_by: 'db_trigger_direct',
+        id: 102,
+        source_schema: 'public',
+        source_table: 'election_reports',
+        record_id: { id: 'rep-gdr-orphan-102' },
+        deleted_by: 'postgres',
+        deleted_by_email: 'db_trigger_direct',
         deleted_at: nowIso,
-        restored: false,
-        deleted_data: {
+        restored_at: null,
+        restored_by: null,
+        status: 'deleted',
+        row_data: {
           id: 'rep-gdr-orphan-102',
           agent_id: 'ag-missing-parent-999',
           danmaje_votes: 120,
@@ -770,16 +812,50 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
         },
       },
       {
-        id: '103',
-        table_name: 'custom_future_table',
-        record_id: 'fut-103',
-        deleted_by: 'migration_test',
+        id: 103,
+        source_schema: 'public',
+        source_table: 'custom_future_table',
+        record_id: { id: 'fut-103' },
+        deleted_by: 'postgres',
+        deleted_by_email: 'migration_test',
         deleted_at: nowIso,
-        restored: false,
-        deleted_data: {
+        restored_at: null,
+        restored_by: null,
+        status: 'deleted',
+        row_data: {
           id: 'fut-103',
           label: 'Future Migration Record',
         },
+      },
+      {
+        id: 104,
+        source_schema: 'public',
+        source_table: 'agent_id_cards',
+        record_id: { id: 'card-unauth-104' },
+        deleted_by: 'postgres',
+        deleted_by_email: 'db_trigger_direct',
+        deleted_at: nowIso,
+        restored_at: null,
+        restored_by: null,
+        status: 'deleted',
+        row_data: {
+          id: 'card-unauth-104',
+          agent_id: 'ag-deactivated-parent-104',
+          card_number: 'DAN-YAB-UNAUTH104',
+          full_name: 'Deactivated Agent Name',
+          verification_status: 'APPROVED',
+          qr_verification_token: 'qr-unauth-104',
+        },
+      },
+    ]);
+
+    mockTables.set('polling_unit_agents', [
+      {
+        id: 'ag-deactivated-parent-104',
+        full_name: 'Deactivated Agent Name',
+        status: 'DEACTIVATED',
+        id_card_status: 'NOT_ENROLLED',
+        is_active: false,
       },
     ]);
 
@@ -789,13 +865,13 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
     });
     assert.strictEqual(listAllRes.status, 200);
     const listAll = (await listAllRes.json()) as {
-      entries: Array<{ id: string; moduleKey: string; sourceTable: string; isVirtualGlobalTrigger?: boolean }>;
+      entries: Array<{ id: string; moduleKey: string; sourceTable: string; sourceRecordId: string; isVirtualGlobalTrigger?: boolean }>;
       moduleBreakdown?: Record<string, number>;
     };
     const gdrProj = listAll.entries.find((e) => e.id === 'gdr_101');
     const gdrRep = listAll.entries.find((e) => e.id === 'gdr_102');
     const gdrFuture = listAll.entries.find((e) => e.id === 'gdr_103');
-    assert.ok(gdrProj && gdrProj.moduleKey === 'projects' && gdrProj.isVirtualGlobalTrigger);
+    assert.ok(gdrProj && gdrProj.moduleKey === 'projects' && gdrProj.sourceRecordId === 'proj-gdr-101' && gdrProj.isVirtualGlobalTrigger);
     assert.ok(gdrRep && gdrRep.moduleKey === 'election_reports' && gdrRep.isVirtualGlobalTrigger);
     assert.ok(gdrFuture && gdrFuture.moduleKey === 'database_records' && gdrFuture.isVirtualGlobalTrigger);
 
@@ -809,15 +885,26 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
     assert.ok(filterFuture.entries.some((e) => e.id === 'gdr_103'));
     assert.ok(!filterFuture.entries.some((e) => e.id === 'gdr_101'));
 
-    // Restore project trigger snapshot -> updates global_deleted_records.restored = true & inserts row
+    // Restore project trigger snapshot -> updates global_deleted_records.status = 'restored' & inserts row
     const restoreProjRes = await fetch(`${baseUrl}/api/admin/recycle-bin/entries/gdr_101/restore`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${chiefToken}` },
     });
     assert.strictEqual(restoreProjRes.status, 200);
     assert.ok((mockTables.get('projects') || []).some((p) => p.id === 'proj-gdr-101'));
-    const gdr101After = (mockTables.get('global_deleted_records') || []).find((r) => r.id === '101');
-    assert.strictEqual(gdr101After?.restored, true);
+    const gdr101After = (mockTables.get('global_deleted_records') || []).find((r) => String(r.id) === '101');
+    assert.strictEqual(gdr101After?.status, 'restored');
+
+    // Append-only recycle_bin_audit_logs check: restore succeeded logged cleanly without UPDATE/UPSERT failure
+    const auditLogs = mockTables.get('recycle_bin_audit_logs') || [];
+    assert.ok(auditLogs.some((l) => l.action === 'RESTORE_SUCCEEDED' && l.entry_id === 'gdr_101'));
+
+    // Restore unauthorized ID card whose parent agent is DEACTIVATED/NOT_ENROLLED -> blocked safely (409 NOT_ELIGIBLE)
+    const restoreUnauthCardRes = await fetch(`${baseUrl}/api/admin/recycle-bin/entries/gdr_104/restore`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${chiefToken}` },
+    });
+    assert.strictEqual(restoreUnauthCardRes.status, 409);
 
     // Restore report whose FK parent agent is missing -> must fail safely (non-2xx) without crashing
     const restoreOrphanRes = await fetch(`${baseUrl}/api/admin/recycle-bin/entries/gdr_102/restore`, {
@@ -836,7 +923,7 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
       globalTriggerRowCount?: number;
     };
     assert.strictEqual(health.globalTriggerTableReachable, true);
-    assert.strictEqual(health.globalTriggerRowCount, 3);
+    assert.strictEqual(health.globalTriggerRowCount, 4);
 
     // ensure-triggers: Chief Admin succeeds; Content Manager blocked with 403
     const deniedTrigRes = await fetch(`${baseUrl}/api/admin/recycle-bin/ensure-triggers`, {
@@ -862,9 +949,25 @@ describe('Critical Production Fixes — Agent Identity, Global Backup/Restore, a
         confirmPermanentDelete: true,
         confirmBackupNoLongerNeeded: true,
         confirmationPhrase: 'PERMANENTLY DELETE',
+        reason: 'Unauthorized role attempt',
       }),
     });
     assert.strictEqual(deniedPermDel.status, 403);
+
+    // Chief Admin permanent delete on gdr_103 uses verified schema (status = 'permanently_deleted') & creates tombstone
+    const chiefPermDel = await fetch(`${baseUrl}/api/admin/recycle-bin/entries/gdr_103/permanent-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chiefToken}` },
+      body: JSON.stringify({
+        confirmPermanentDelete: true,
+        confirmBackupNoLongerNeeded: true,
+        confirmationPhrase: 'PERMANENTLY DELETE',
+        reason: 'Verified permanent delete of future test table record',
+      }),
+    });
+    assert.strictEqual(chiefPermDel.status, 200);
+    const gdr103After = (mockTables.get('global_deleted_records') || []).find((r) => String(r.id) === '103');
+    assert.strictEqual(gdr103After?.status, 'permanently_deleted');
 
     // Legacy 19-record table stays completely untouched
     assert.strictEqual(legacyTableMutations.length, 0);

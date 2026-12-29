@@ -1972,7 +1972,7 @@ export type RecycleBinModuleKey =
   | 'portal_backups'
   | 'database_records';
 
-export type RecycleBinBackupStatus = 'PENDING' | 'VERIFIED' | 'FAILED';
+export type RecycleBinBackupStatus = 'VERIFIED' | 'FAILED';
 export type RecycleBinRestoreStatus =
   | 'AVAILABLE'
   | 'RESTORED'

@@ -736,7 +736,6 @@ export const DatabaseManagementCenter: React.FC<DatabaseManagementCenterProps> =
               <option value="ALL">All Backup States</option>
               <option value="VERIFIED">VERIFIED</option>
               <option value="FAILED">FAILED</option>
-              <option value="PENDING">PENDING</option>
             </select>
 
             <select
@@ -884,7 +883,8 @@ export const DatabaseManagementCenter: React.FC<DatabaseManagementCenterProps> =
                             </span>
                             {entry.storageBackups.length > 0 && (
                               <div className="text-[10px] text-stone-500 mt-1 font-mono">
-                                {entry.storageBackups.length} file(s)
+                                {entry.storageBackups.filter((s) => s.bytesArchived).length}/{entry.storageBackups.length}{' '}
+                                binary file(s) archived
                               </div>
                             )}
                           </td>
@@ -1568,12 +1568,29 @@ export const DatabaseManagementCenter: React.FC<DatabaseManagementCenterProps> =
                         Archived Media &amp; Storage Files ({inspectedEntry.storageBackups.length})
                       </div>
                       {inspectedEntry.storageBackups.length === 0 ? (
-                        <div className="text-[11px] text-stone-500">No Storage binaries attached.</div>
+                        <div className="text-[11px] text-stone-500">
+                          {inspectedEntry.isVirtualGlobalTrigger
+                            ? 'DB JSON row snapshot only (SQL DELETE trigger does not copy Storage file bytes).'
+                            : 'No Storage binaries attached.'}
+                        </div>
                       ) : (
-                        <ul className="space-y-1 text-[11px]">
+                        <ul className="space-y-1.5 text-[11px]">
                           {inspectedEntry.storageBackups.map((sb) => (
-                            <li key={`${sb.index}-${sb.originalPath}`} className="font-mono truncate text-stone-700">
-                              {sb.originalBucket}/{sb.originalPath} ({formatBytes(sb.sizeBytes)})
+                            <li key={`${sb.index}-${sb.originalPath}`} className="font-mono text-stone-700 space-y-0.5">
+                              <div className="truncate">
+                                {sb.originalBucket}/{sb.originalPath} ({formatBytes(sb.sizeBytes)})
+                              </div>
+                              <div
+                                className={`text-[10px] font-sans ${
+                                  sb.bytesArchived && sb.archiveVerified
+                                    ? 'text-emerald-700 font-semibold'
+                                    : 'text-amber-700 font-semibold'
+                                }`}
+                              >
+                                {sb.bytesArchived && sb.archiveVerified
+                                  ? 'Storage bytes archived & SHA-256 verified'
+                                  : sb.note || 'DB metadata only — Storage bytes not archived separately'}
+                              </div>
                             </li>
                           ))}
                         </ul>

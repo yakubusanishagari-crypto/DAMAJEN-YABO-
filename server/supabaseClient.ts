@@ -1266,6 +1266,39 @@ export async function supabaseInsertIfMissing(
   }
 }
 
+/**
+ * Strictly inserts new rows via plain PostgREST POST without on_conflict or
+ * resolution=merge-duplicates. Required for append-only tables (such as
+ * recycle_bin_audit_logs) where UPDATE/UPSERT is blocked by RLS and triggers.
+ */
+export async function supabaseInsertStrict(
+  table: string,
+  rows: Record<string, unknown> | Record<string, unknown>[]
+): Promise<void> {
+  if (!isSupabaseAdminConfigured()) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for authoritative PostgreSQL writes.');
+  }
+  const list = Array.isArray(rows) ? rows : [rows];
+  if (list.length === 0) return;
+
+  const chunkSize = 200;
+  for (let i = 0; i < list.length; i += chunkSize) {
+    const chunk = list.slice(i, i + chunkSize);
+    const res = await supabaseRestRequest(`/rest/v1/${table}`, {
+      method: 'POST',
+      headers: {
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify(chunk),
+      useServiceRole: true,
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw buildSupabaseOperationError(table, 'UPSERT', res.status, errText);
+    }
+  }
+}
+
 export async function supabasePatchEq<T = Record<string, unknown>>(
   table: string,
   column: string,

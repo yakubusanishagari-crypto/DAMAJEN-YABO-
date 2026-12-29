@@ -57,6 +57,9 @@ const ALL_AUTHORITATIVE_TABLES = [
   'notifications',
   'verification_records',
   'election_audit_logs',
+  'recycle_bin_entries',
+  'recycle_bin_audit_logs',
+  'global_deleted_records',
 ] as const;
 
 export interface StorageBucketProbe {

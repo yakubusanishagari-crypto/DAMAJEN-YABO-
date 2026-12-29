@@ -15,12 +15,18 @@ import {
   fetchRawRowsByEq,
   fetchRawRowsIn,
   insertRawRowsIfMissing,
+  insertRawRowsStrict,
   isSupabaseDbReady,
   restoreGlobalDeletedRecordInSupabase,
   updateGlobalDeletedRecordInSupabase,
   upsertRawRowsStrict,
   type GlobalDeletedRecordRow,
 } from './supabaseDb.ts';
+import {
+  normalizeAgentStatusStrict,
+  normalizeCardVerificationStatusStrict,
+  normalizeIdCardStatusStrict,
+} from './validation.ts';
 import {
   deleteFileFromSupabaseStorage,
   downloadSupabaseObjectBuffer,
@@ -776,7 +782,7 @@ export async function appendRecycleBinAuditLog(params: {
 
   if (isSupabaseDbReady()) {
     try {
-      await upsertRawRowsStrict(RECYCLE_BIN_AUDIT_TABLE, {
+      await insertRawRowsStrict(RECYCLE_BIN_AUDIT_TABLE, {
         id: log.id,
         entry_id: log.entryId,
         action: log.action,
@@ -791,7 +797,7 @@ export async function appendRecycleBinAuditLog(params: {
         created_at: log.createdAt,
       });
     } catch {
-      // Do not crash primary flow if audit table hasn't been migrated yet, local log preserves trace
+      // Do not crash primary flow if audit table hasn't been migrated yet; local log preserves trace
     }
   }
 
@@ -1301,94 +1307,176 @@ async function fetchLegacy19BackupEntries(): Promise<RecycleBinEntry[]> {
   return entries;
 }
 
+function getPkColumnForTable(tableName: string): string {
+  switch (tableName) {
+    case 'agent_card_verifications':
+      return 'token';
+    case 'portal_settings':
+      return 'key';
+    case 'media_engagement':
+      return 'media_id';
+    case 'blocked_ips':
+      return 'ip_address';
+    case 'application_drafts':
+      return 'draft_key';
+    case 'translations':
+      return 'lang';
+    default:
+      return 'id';
+  }
+}
+
+function extractRecordIdFromGlobalRow(
+  rawRecordId: GlobalDeletedRecordRow['record_id'],
+  rowData: Record<string, unknown>,
+  fallbackId: string | number
+): string {
+  if (rawRecordId !== null && rawRecordId !== undefined) {
+    if (typeof rawRecordId === 'string' || typeof rawRecordId === 'number') {
+      const trimmed = String(rawRecordId).trim();
+      if (trimmed) return trimmed;
+    } else if (typeof rawRecordId === 'object') {
+      const obj = rawRecordId as Record<string, unknown>;
+      for (const key of ['id', 'token', 'key', 'media_id', 'ip_address', 'draft_key', 'lang']) {
+        if (obj[key] !== undefined && obj[key] !== null && String(obj[key]).trim()) {
+          return String(obj[key]).trim();
+        }
+      }
+      const values = Object.values(obj).filter(
+        (v) => v !== null && v !== undefined && String(v).trim() !== ''
+      );
+      if (values.length === 1) return String(values[0]).trim();
+      if (values.length > 1) return JSON.stringify(obj);
+    }
+  }
+  for (const key of ['id', 'token', 'key', 'media_id', 'ip_address', 'draft_key', 'lang']) {
+    if (rowData[key] !== undefined && rowData[key] !== null && String(rowData[key]).trim()) {
+      return String(rowData[key]).trim();
+    }
+  }
+  return String(fallbackId ?? '');
+}
+
 function mapGlobalTriggerRowToRecycleBinEntry(row: GlobalDeletedRecordRow): RecycleBinEntry {
-  const tableName = String(row.table_name || 'unknown');
-  const recordId = String(row.record_id || row.id || '');
-  const moduleKey = resolveModuleKeyForTable(tableName, row.module_key);
-  const deletedData =
-    row.deleted_data && typeof row.deleted_data === 'object' ? row.deleted_data : {};
-  const deletedAt = String(row.deleted_at || row.created_at || new Date().toISOString());
-  const rawRestore = String(row.restore_status || 'AVAILABLE').toUpperCase();
+  const sourceTable = String(row.source_table || 'unknown');
+  const rowData = row.row_data && typeof row.row_data === 'object' ? row.row_data : {};
+  const recordId = extractRecordIdFromGlobalRow(row.record_id, rowData, row.id);
+  const moduleKey = resolveModuleKeyForTable(sourceTable);
+  const deletedAt = String(row.deleted_at || new Date().toISOString());
+  const rawStatus = String(row.status || 'deleted').trim().toLowerCase();
   const restoreStatus: RecycleBinRestoreStatus =
-    rawRestore === 'RESTORED'
+    rawStatus === 'restored'
       ? 'RESTORED'
-      : rawRestore === 'PERMANENTLY_DELETED'
+      : rawStatus === 'permanently_deleted'
         ? 'PERMANENTLY_DELETED'
-        : rawRestore === 'RESTORE_FAILED'
+        : rawStatus === 'restore_failed' || rawStatus === 'failed'
           ? 'FAILED'
           : 'AVAILABLE';
   const containsSensitivePii = Boolean(
-    deletedData.nin ||
-      deletedData.account_number ||
-      deletedData.voters_card_number ||
-      deletedData.password_hash ||
-      tableName === 'polling_unit_agents' ||
-      tableName === 'program_applications' ||
-      tableName === 'admin_users'
+    rowData.nin ||
+      rowData.account_number ||
+      rowData.voters_card_number ||
+      rowData.password_hash ||
+      rowData.totp_secret_encrypted ||
+      sourceTable === 'polling_unit_agents' ||
+      sourceTable === 'program_applications' ||
+      sourceTable === 'admin_users'
   );
-  const recordTitle =
-    String(
-      row.record_name ||
-        deletedData.full_name ||
-        deletedData.agent_name ||
-        deletedData.title ||
-        deletedData.name ||
-        deletedData.card_number ||
-        deletedData.polling_unit_name ||
-        deletedData.email ||
-        recordId ||
-        tableName
-    ).slice(0, 280);
+  const recordTitle = String(
+    rowData.full_name ||
+      rowData.agent_name ||
+      rowData.title ||
+      rowData.name ||
+      rowData.card_number ||
+      rowData.polling_unit_name ||
+      rowData.original_name ||
+      rowData.email ||
+      recordId ||
+      sourceTable
+  ).slice(0, 280);
+
+  const storageBackups: StorageBackupRef[] = [];
+  if (typeof rowData.storage_path === 'string' && rowData.storage_path.trim()) {
+    const origBucket =
+      typeof rowData.storage_bucket === 'string' && rowData.storage_bucket.trim()
+        ? rowData.storage_bucket.trim()
+        : sourceTable === 'ec8a_documents'
+          ? 'media-vault'
+          : 'portal-public-media';
+    storageBackups.push({
+      index: 0,
+      uploadId: typeof rowData.id === 'string' ? rowData.id : undefined,
+      originalBucket: origBucket,
+      originalPath: rowData.storage_path.trim(),
+      archiveBucket: origBucket,
+      archivePath: rowData.storage_path.trim(),
+      originalName: typeof rowData.original_name === 'string' ? rowData.original_name : undefined,
+      mimeType: typeof rowData.mime_type === 'string' ? rowData.mime_type : undefined,
+      sizeBytes: Number(rowData.size_bytes || 0),
+      sha256: typeof rowData.sha256 === 'string' ? rowData.sha256 : '',
+      bytesArchived: false,
+      archiveVerified: false,
+      note: 'Captured by PostgreSQL DELETE trigger (row JSON metadata only — raw Storage bytes are not copied by SQL triggers).',
+    });
+  }
+
+  const deletedByEmail = String(row.deleted_by_email || row.deleted_by || 'postgres-trigger');
+  const deletedByRole = String(row.deleted_by || 'Database Trigger');
+  const globalBackupIdStr = String(row.id ?? '');
 
   const checksum = computeBackupChecksum({
-    sourceTable: tableName,
+    sourceTable,
     sourceRecordId: recordId,
-    primaryRowSnapshot: deletedData,
+    primaryRowSnapshot: rowData,
     relatedRecordsSnapshot: [],
-    storageBackups: [],
-    storeSnapshot: { globalDeletedRecordId: row.id, tableName },
+    storageBackups,
+    storeSnapshot: { globalDeletedRecordId: globalBackupIdStr, sourceTable },
   });
 
   return {
-    id: `gdr_${row.id}`,
-    sourceTable: tableName,
+    id: `gdr_${globalBackupIdStr}`,
+    sourceTable,
     sourceRecordId: recordId,
     moduleKey,
     recordTitle,
-    recordSummary: `PostgreSQL trigger backup from ${row.source_schema || 'public'}.${tableName} (ID: ${recordId}).${row.deletion_reason ? ` Reason: ${row.deletion_reason}` : ''}`,
+    recordSummary: `PostgreSQL trigger backup from ${row.source_schema || 'public'}.${sourceTable} (ID: ${recordId}).`,
     backupStatus: 'VERIFIED',
     restoreStatus,
-    deletedByEmail: String(row.deleted_by || 'postgres-trigger'),
-    deletedByRole: 'Database Trigger',
-    deletionReason: String(row.deletion_reason || `Automatic DELETE trigger capture on ${tableName}`),
+    deletedByEmail,
+    deletedByRole,
+    deletionReason: `Automatic DELETE trigger capture on ${sourceTable}`,
     deletedAt,
-    primaryRowSnapshot: deletedData,
+    primaryRowSnapshot: rowData,
     relatedRecordsSnapshot: [],
-    storageBackups: [],
-    storeSnapshot: { globalDeletedRecordId: row.id, tableName },
+    storageBackups,
+    storeSnapshot: { globalDeletedRecordId: globalBackupIdStr, sourceTable },
     dependenciesSummary: {
       captureSource: 'postgres_global_delete_trigger',
       sourceSchema: row.source_schema || 'public',
-      sourceTable: tableName,
-      globalDeletedRecordId: row.id,
+      sourceTable,
+      globalDeletedRecordId: globalBackupIdStr,
+      storageBytesArchived: false,
     },
     containsSensitivePii,
     backupChecksum: checksum,
     backupVerifiedAt: deletedAt,
     restoredAt: row.restored_at || null,
     restoredByEmail: row.restored_by || null,
-    restoredDetails: row.restore_error ? { error: row.restore_error } : null,
-    permanentlyDeletedAt: row.permanently_deleted_at || null,
-    permanentlyDeletedByEmail: row.permanently_deleted_by || null,
+    restoredDetails: restoreStatus === 'FAILED' ? { error: 'Previous restore attempt failed; inspect dependencies before retrying.' } : null,
+    permanentlyDeletedAt: restoreStatus === 'PERMANENTLY_DELETED' ? row.restored_at || deletedAt : null,
+    permanentlyDeletedByEmail: restoreStatus === 'PERMANENTLY_DELETED' ? row.restored_by || null : null,
     permanentDeleteReason: null,
     retentionPolicy: { sourceTable: GLOBAL_DELETED_RECORDS_TABLE },
     legacyBackupTable: null,
     legacyBackupId: null,
-    createdAt: String(row.created_at || deletedAt),
-    updatedAt: String(row.updated_at || deletedAt),
+    createdAt: deletedAt,
+    updatedAt: row.restored_at || deletedAt,
     isVirtualGlobalTrigger: true,
-    globalTriggerBackupId: row.id,
-    restoreError: row.restore_error || null,
+    globalTriggerBackupId: globalBackupIdStr,
+    restoreError:
+      restoreStatus === 'FAILED'
+        ? 'Previous restore attempt failed; verify parent dependencies or uniqueness before retrying.'
+        : null,
   };
 }
 
@@ -1417,9 +1505,13 @@ async function loadAllEntriesRaw(): Promise<RecycleBinEntry[]> {
 
     const legacyEntries = await fetchLegacy19BackupEntries();
     const backedLegacyIds = new Set<string>();
+    const tombstonedGlobalBackupIds = new Set<string>();
     for (const entry of byId.values()) {
       if (entry.legacyBackupTable === LEGACY_CLEANUP_BACKUP_TABLE && entry.legacyBackupId) {
         backedLegacyIds.add(entry.legacyBackupId);
+      }
+      if (entry.legacyBackupTable === GLOBAL_DELETED_RECORDS_TABLE && entry.legacyBackupId) {
+        tombstonedGlobalBackupIds.add(entry.legacyBackupId);
       }
     }
     for (const leg of legacyEntries) {
@@ -1433,18 +1525,31 @@ async function loadAllEntriesRaw(): Promise<RecycleBinEntry[]> {
     if (globalResult.available && globalResult.rows.length > 0) {
       const existingEntries = Array.from(byId.values());
       for (const gRow of globalResult.rows) {
-        // Skip recycle_bin_* meta tables if somehow logged
-        if (gRow.table_name === RECYCLE_BIN_ENTRIES_TABLE || gRow.table_name === RECYCLE_BIN_AUDIT_TABLE) {
+        const gSourceTable = String(gRow.source_table || '');
+        const gRowData = gRow.row_data && typeof gRow.row_data === 'object' ? gRow.row_data : {};
+        const gRecordId = extractRecordIdFromGlobalRow(gRow.record_id, gRowData, gRow.id);
+        const gBackupIdStr = String(gRow.id ?? '');
+
+        // Skip recycle_bin_* / backup meta tables if somehow logged
+        if (
+          gSourceTable === RECYCLE_BIN_ENTRIES_TABLE ||
+          gSourceTable === RECYCLE_BIN_AUDIT_TABLE ||
+          gSourceTable === GLOBAL_DELETED_RECORDS_TABLE ||
+          gSourceTable === LEGACY_CLEANUP_BACKUP_TABLE
+        ) {
+          continue;
+        }
+        // Skip global trigger row if already persisted as a tombstoned recycle_bin_entries record
+        if (gBackupIdStr && tombstonedGlobalBackupIds.has(gBackupIdStr)) {
           continue;
         }
         // Deduplicate against an existing rich recycle_bin_entries entry for the same primary record
-        // captured around the same deletion window unless the global trigger entry was explicitly linked/different
-        const gMs = Date.parse(gRow.deleted_at || gRow.created_at || '');
+        // captured around the same deletion window
+        const gMs = Date.parse(gRow.deleted_at || '');
         const alreadyCovered = existingEntries.some((existing) => {
-          if (gRow.recycle_bin_entry_id && existing.id === gRow.recycle_bin_entry_id) return true;
           if (
-            existing.sourceTable === gRow.table_name &&
-            existing.sourceRecordId === gRow.record_id &&
+            existing.sourceTable === gSourceTable &&
+            existing.sourceRecordId === gRecordId &&
             Number.isFinite(gMs)
           ) {
             const eMs = Date.parse(existing.deletedAt || '');
@@ -1860,18 +1965,7 @@ export async function checkRestoreDependencies(entry: RecycleBinEntry): Promise<
 
   // Check primary conflict unless this is a multi-report batch (checks each report ID individually)
   if ((entry.moduleKey !== 'election_reports' || entry.isVirtualGlobalTrigger) && entry.sourceRecordId) {
-    const pkCol =
-      entry.sourceTable === 'agent_card_verifications'
-        ? 'token'
-        : entry.sourceTable === 'portal_settings'
-          ? 'key'
-          : entry.sourceTable === 'media_engagement'
-            ? 'media_id'
-            : entry.sourceTable === 'blocked_ips'
-              ? 'ip_address'
-              : entry.sourceTable === 'application_drafts'
-                ? 'draft_key'
-                : 'id';
+    const pkCol = getPkColumnForTable(entry.sourceTable);
     let exists = false;
     if (isSupabaseDbReady()) {
       exists = await rowExistsInSupabase(entry.sourceTable, pkCol, entry.sourceRecordId);
@@ -2061,7 +2155,63 @@ export async function checkRestoreDependencies(entry: RecycleBinEntry): Promise<
 
     const uniqueToken = String(pRow.unique_token || '').trim();
     const authEmail = String(pRow.auth_login_email || '').trim().toLowerCase();
-    if (!isSupabaseDbReady() && adapters.election?.hasAgent('', uniqueToken, authEmail)) {
+    if (pRow.status !== undefined) {
+      const statusCheck = normalizeAgentStatusStrict(pRow.status);
+      if (!statusCheck.ok) {
+        blockingIssues.push({
+          code: 'NOT_ELIGIBLE',
+          table: 'polling_unit_agents',
+          id: entry.sourceRecordId,
+          message: `Invalid agent status in backup snapshot: ${statusCheck.error}`,
+        });
+      }
+    }
+    if (pRow.id_card_status !== undefined && pRow.id_card_status !== null && String(pRow.id_card_status).trim() !== '') {
+      const idStatusCheck = normalizeIdCardStatusStrict(pRow.id_card_status);
+      if (!idStatusCheck.ok) {
+        blockingIssues.push({
+          code: 'NOT_ELIGIBLE',
+          table: 'polling_unit_agents',
+          id: entry.sourceRecordId,
+          message: `Invalid agent ID card status in backup snapshot: ${idStatusCheck.error}`,
+        });
+      }
+    }
+
+    if (isSupabaseDbReady()) {
+      if (uniqueToken) {
+        const tokenMatches = await fetchRawRowsByEq<Record<string, unknown>>(
+          'polling_unit_agents',
+          'unique_token',
+          uniqueToken,
+          'select=id'
+        );
+        if (tokenMatches.some((m) => String(m.id || '') !== entry.sourceRecordId)) {
+          blockingIssues.push({
+            code: 'DUPLICATE_UNIQUE',
+            table: 'polling_unit_agents',
+            id: uniqueToken,
+            message: `Conflict: an active agent already uses unique token "${uniqueToken}".`,
+          });
+        }
+      }
+      if (authEmail) {
+        const emailMatches = await fetchRawRowsByEq<Record<string, unknown>>(
+          'polling_unit_agents',
+          'auth_login_email',
+          authEmail,
+          'select=id'
+        );
+        if (emailMatches.some((m) => String(m.id || '') !== entry.sourceRecordId)) {
+          blockingIssues.push({
+            code: 'DUPLICATE_UNIQUE',
+            table: 'polling_unit_agents',
+            id: authEmail,
+            message: `Conflict: an active agent already uses login email "${authEmail}".`,
+          });
+        }
+      }
+    } else if (adapters.election?.hasAgent('', uniqueToken, authEmail)) {
       blockingIssues.push({
         code: 'DUPLICATE_UNIQUE',
         table: 'polling_unit_agents',
@@ -2165,16 +2315,123 @@ export async function checkRestoreDependencies(entry: RecycleBinEntry): Promise<
     }
   }
 
-  if (entry.sourceTable === 'agent_id_cards' && pRow.agent_id) {
+  if (entry.sourceTable === 'agent_id_cards' || entry.sourceTable === 'agent_card_verifications') {
     const agId = String(pRow.agent_id || '').trim();
-    const missing = await missingIdsInSupabaseOrSet('polling_unit_agents', [agId], adapters.election?.hasAgent);
-    if (missing.length > 0) {
+    const cardVerifStatus = pRow.verification_status !== undefined ? normalizeCardVerificationStatusStrict(pRow.verification_status) : null;
+    if (cardVerifStatus && !cardVerifStatus.ok) {
+      blockingIssues.push({
+        code: 'NOT_ELIGIBLE',
+        table: entry.sourceTable,
+        id: entry.sourceRecordId,
+        message: `Invalid verification status in ID card backup: ${cardVerifStatus.error}`,
+      });
+    }
+
+    if (!agId) {
       blockingIssues.push({
         code: 'MISSING_DEPENDENCY',
         table: 'polling_unit_agents',
-        id: agId,
-        message: `Missing parent Agent (${agId}). Restore the Election Agent before restoring their ID Card.`,
+        id: entry.sourceRecordId,
+        message: `Orphaned ${entry.sourceTable} record has no parent agent_id and cannot be restored as an authorized ID card.`,
       });
+    } else {
+      const parentRows = isSupabaseDbReady()
+        ? await fetchRawRowsByEq<Record<string, unknown>>('polling_unit_agents', 'id', agId)
+        : [];
+      const parentExists = isSupabaseDbReady()
+        ? parentRows.length > 0
+        : Boolean(adapters.election?.hasAgent(agId));
+      if (!parentExists) {
+        blockingIssues.push({
+          code: 'MISSING_DEPENDENCY',
+          table: 'polling_unit_agents',
+          id: agId,
+          message: `Missing parent Agent (${agId}). Restore the Election Agent before restoring their ID Card.`,
+        });
+      } else if (parentRows.length > 0) {
+        const parent = parentRows[0];
+        const parentStatus = String(parent.status || '').trim().toUpperCase();
+        const blockedAgentStatuses = new Set(['REJECTED', 'REVOKED', 'DEACTIVATED', 'ARCHIVED', 'SUSPENDED']);
+        if (blockedAgentStatuses.has(parentStatus)) {
+          blockingIssues.push({
+            code: 'NOT_ELIGIBLE',
+            table: entry.sourceTable,
+            id: entry.sourceRecordId,
+            message: `Cannot restore authorized ID card: parent Agent (${agId}) is currently "${parentStatus}". Reactivate the agent first.`,
+          });
+        }
+        const snapStatus = String(pRow.verification_status || '').trim().toUpperCase();
+        const parentCardStatus = String(parent.id_card_status || '').trim().toUpperCase();
+        if (snapStatus === 'APPROVED' && parentCardStatus !== 'APPROVED') {
+          blockingIssues.push({
+            code: 'NOT_ELIGIBLE',
+            table: entry.sourceTable,
+            id: entry.sourceRecordId,
+            message: `Unauthorized ID card restore blocked: snapshot claims APPROVED status while Agent (${agId}) has id_card_status="${parentCardStatus || 'NOT_ENROLLED'}".`,
+          });
+        }
+        const snapName = String(pRow.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const parentName = String(parent.full_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (snapName && parentName && snapName !== parentName) {
+          blockingIssues.push({
+            code: 'NOT_ELIGIBLE',
+            table: entry.sourceTable,
+            id: entry.sourceRecordId,
+            message: `Identity mismatch blocked: ID card holder "${pRow.full_name}" does not match canonical agent "${parent.full_name}" (${agId}).`,
+          });
+        }
+      }
+
+      if (isSupabaseDbReady() && entry.sourceTable === 'agent_id_cards') {
+        const existingCardsForAgent = await fetchRawRowsByEq<Record<string, unknown>>(
+          'agent_id_cards',
+          'agent_id',
+          agId,
+          'select=id,card_number'
+        );
+        if (existingCardsForAgent.some((c) => String(c.id || '') !== entry.sourceRecordId)) {
+          blockingIssues.push({
+            code: 'DUPLICATE_UNIQUE',
+            table: 'agent_id_cards',
+            id: agId,
+            message: `Conflict: Agent (${agId}) already has an active ID card (${String(existingCardsForAgent[0]?.card_number || existingCardsForAgent[0]?.id)}).`,
+          });
+        }
+        const cardNum = String(pRow.card_number || '').trim();
+        if (cardNum) {
+          const dupCardNum = await fetchRawRowsByEq<Record<string, unknown>>(
+            'agent_id_cards',
+            'card_number',
+            cardNum,
+            'select=id'
+          );
+          if (dupCardNum.some((c) => String(c.id || '') !== entry.sourceRecordId)) {
+            blockingIssues.push({
+              code: 'DUPLICATE_UNIQUE',
+              table: 'agent_id_cards',
+              id: cardNum,
+              message: `Conflict: card number "${cardNum}" is already assigned to another active ID card.`,
+            });
+          }
+        }
+        const qrTok = String(pRow.qr_verification_token || '').trim();
+        if (qrTok) {
+          const dupQr = await fetchRawRowsByEq<Record<string, unknown>>(
+            'agent_id_cards',
+            'qr_verification_token',
+            qrTok,
+            'select=id'
+          );
+          if (dupQr.some((c) => String(c.id || '') !== entry.sourceRecordId)) {
+            blockingIssues.push({
+              code: 'DUPLICATE_UNIQUE',
+              table: 'agent_id_cards',
+              id: qrTok,
+              message: `Conflict: QR verification token "${qrTok}" is already active on another ID card.`,
+            });
+          }
+        }
+      }
     }
   }
 
@@ -2206,7 +2463,8 @@ export async function checkRestoreDependencies(entry: RecycleBinEntry): Promise<
     }
   }
 
-  // Verify archived storage media integrity for any entry that recorded bytesArchived = true
+  // Verify archived storage media integrity for any entry that recorded bytesArchived = true,
+  // and clearly warn if a backup only holds database JSON without Storage binary bytes.
   for (const sRef of entry.storageBackups) {
     if (sRef.bytesArchived) {
       const buf = await readArchiveBufferForStorageRef(sRef);
@@ -2227,6 +2485,22 @@ export async function checkRestoreDependencies(entry: RecycleBinEntry): Promise<
             message: `Archived Storage binary SHA-256 mismatch for ${sRef.originalName || sRef.originalPath}.`,
           });
         }
+      }
+    } else if (sRef.originalPath) {
+      let liveBinaryStillPresent = false;
+      if (isSupabaseAdminConfigured() && sRef.originalBucket) {
+        const objCheck = await verifySupabaseObjectExists(sRef.originalBucket, sRef.originalPath).catch(
+          () => false
+        );
+        liveBinaryStillPresent = typeof objCheck === 'object' && objCheck !== null ? Boolean((objCheck as any).exists) : Boolean(objCheck);
+      }
+      if (!liveBinaryStillPresent) {
+        warnings.push({
+          code: 'ARCHIVE_UNAVAILABLE',
+          table: 'storage',
+          id: sRef.originalPath,
+          message: `Database JSON metadata is recoverable, but raw Storage bytes for "${sRef.originalName || sRef.originalPath}" were not archived separately (${sRef.originalBucket}/${sRef.originalPath}).`,
+        });
       }
     }
   }
@@ -2355,14 +2629,14 @@ export async function restoreRecycleBinEntry(params: {
   const restoredCounts: Record<string, number> = {};
   const warnings = preflight.warnings.map((w) => w.message);
 
-  // Fast-path: Global Trigger backup record (gdr_*) delegates atomically to SQL restore_deleted_record()
+  // Fast-path: Global Trigger backup record (gdr_*) delegates to SQL restore_global_deleted_record() / restore_deleted_record()
   if (entry.isVirtualGlobalTrigger && entry.globalTriggerBackupId) {
     const globalRestoreRes = await restoreGlobalDeletedRecordInSupabase({
       backupId: entry.globalTriggerBackupId,
       restoredBy: params.actor.email,
-      tableName: entry.sourceTable,
+      sourceTable: entry.sourceTable,
       recordId: entry.sourceRecordId,
-      deletedData: entry.primaryRowSnapshot,
+      rowData: entry.primaryRowSnapshot,
     });
     if (!globalRestoreRes.ok) {
       await appendRecycleBinAuditLog({
@@ -2434,7 +2708,7 @@ export async function restoreRecycleBinEntry(params: {
   //    so parent foreign keys (e.g. polling_unit_agents.id -> media_vault_assets.owner_agent_id) exist cleanly.
   if (isSupabaseDbReady()) {
     if (entry.moduleKey !== 'election_reports' && Object.keys(entry.primaryRowSnapshot).length > 0) {
-      const pkCol = entry.sourceTable === 'blocked_ips' ? 'ip_address' : entry.sourceTable === 'media_engagement' ? 'media_id' : 'id';
+      const pkCol = getPkColumnForTable(entry.sourceTable);
       // Guard optional created_by_admin_id FK if referencing a deleted admin
       const rowCopy = { ...entry.primaryRowSnapshot };
       if (rowCopy.created_by_admin_id) {
@@ -2444,7 +2718,7 @@ export async function restoreRecycleBinEntry(params: {
           warnings.push('Original created_by_admin_id no longer exists; restored safely with created_by_admin_id = null.');
         }
       }
-      await upsertRawRowsStrict(entry.sourceTable, rowCopy, pkCol);
+      await insertRawRowsIfMissing(entry.sourceTable, rowCopy, pkCol);
       restoredCounts[entry.sourceTable] = 1;
     }
 
@@ -2456,15 +2730,7 @@ export async function restoreRecycleBinEntry(params: {
           ? rel.rows.filter((r) => !storageBackedUploadIds.has(String(r.id || '')))
           : rel.rows;
       if (rowsToInsert.length === 0) continue;
-      const onConflict =
-        rel.onConflict ||
-        (rel.table === 'agent_card_verifications'
-          ? 'token'
-          : rel.table === 'application_drafts'
-            ? 'draft_key'
-            : rel.table === 'media_engagement'
-              ? 'media_id'
-              : 'id');
+      const onConflict = rel.onConflict || getPkColumnForTable(rel.table);
       await insertRawRowsIfMissing(rel.table, rowsToInsert, onConflict);
       restoredCounts[rel.table] = (restoredCounts[rel.table] || 0) + rowsToInsert.length;
     }
@@ -2618,6 +2884,46 @@ export async function restoreRecycleBinEntry(params: {
 
 // ==================== PERMANENT DELETION (CHIEF ADMIN ONLY) ====================
 
+async function verifyChiefAdminAuthorizationOnServer(actor: {
+  email: string;
+  role: string;
+}): Promise<{ authorized: boolean; reason?: string }> {
+  if (actor.role !== 'Chief Administrator') {
+    return {
+      authorized: false,
+      reason: `Non-Chief Administrator (${actor.role}) attempted permanent deletion.`,
+    };
+  }
+  const normalizedEmail = String(actor.email || '').trim().toLowerCase();
+  if (!normalizedEmail) {
+    return { authorized: false, reason: 'Authenticated actor email is missing.' };
+  }
+  if (isSupabaseDbReady()) {
+    try {
+      const dbUsers = await fetchRawRowsByEq<Record<string, unknown>>(
+        'admin_users',
+        'email',
+        normalizedEmail,
+        'select=id,email,admin_role,status'
+      );
+      if (dbUsers.length > 0) {
+        const dbUser = dbUsers[0];
+        const liveRole = String(dbUser.admin_role || dbUser.role || '').trim();
+        const liveStatus = String(dbUser.status || 'Active').trim();
+        if (liveRole !== 'Chief Administrator' || liveStatus === 'Inactive') {
+          return {
+            authorized: false,
+            reason: `Live database admin record for ${normalizedEmail} is not an active Chief Administrator.`,
+          };
+        }
+      }
+    } catch {
+      // If admin_users query fails transiently, fall back to session verification enforced by requireAdminAuth
+    }
+  }
+  return { authorized: true };
+}
+
 export async function permanentlyDeleteRecycleBinEntry(params: {
   entryId: string;
   actor: { email: string; role: string };
@@ -2626,19 +2932,20 @@ export async function permanentlyDeleteRecycleBinEntry(params: {
   confirmationPhrase: string;
   reason: string;
 }): Promise<PermanentDeleteResult> {
-  if (params.actor.role !== 'Chief Administrator') {
+  const rbacCheck = await verifyChiefAdminAuthorizationOnServer(params.actor);
+  if (!rbacCheck.authorized) {
     await appendRecycleBinAuditLog({
       entryId: params.entryId,
       action: 'PERMANENT_DELETE_BLOCKED_RBAC',
       actorEmail: params.actor.email,
       actorRole: params.actor.role,
       status: 'BLOCKED',
-      details: `Non-Chief Administrator (${params.actor.role}) attempted permanent deletion on entry ${params.entryId}.`,
+      details: rbacCheck.reason || `Non-Chief Administrator (${params.actor.role}) attempted permanent deletion on entry ${params.entryId}.`,
     });
     throw new RecycleBinError(
       403,
       'CHIEF_ADMIN_ONLY',
-      'Permanent deletion is strictly restricted to Chief Administrator.'
+      'Permanent deletion is strictly restricted to active Chief Administrators.'
     );
   }
 
@@ -2727,8 +3034,17 @@ export async function permanentlyDeleteRecycleBinEntry(params: {
   }
 
   const nowIso = new Date().toISOString();
+  const isGlobalTriggerPurge = Boolean(entry.isVirtualGlobalTrigger && entry.globalTriggerBackupId);
   const purgedEntry: RecycleBinEntry = {
     ...entry,
+    ...(isGlobalTriggerPurge
+      ? {
+          id: `rbin_gdr_${safeSegment(String(entry.globalTriggerBackupId))}`,
+          isVirtualGlobalTrigger: false,
+          legacyBackupTable: GLOBAL_DELETED_RECORDS_TABLE,
+          legacyBackupId: String(entry.globalTriggerBackupId),
+        }
+      : {}),
     restoreStatus: 'PERMANENTLY_DELETED',
     primaryRowSnapshot: {},
     relatedRecordsSnapshot: [],
@@ -2745,16 +3061,13 @@ export async function permanentlyDeleteRecycleBinEntry(params: {
     updatedAt: nowIso,
   };
 
-  if (entry.isVirtualGlobalTrigger && entry.globalTriggerBackupId) {
+  if (isGlobalTriggerPurge && entry.globalTriggerBackupId) {
     await updateGlobalDeletedRecordInSupabase(entry.globalTriggerBackupId, {
-      restore_status: 'PERMANENTLY_DELETED',
-      deleted_data: {},
-      permanently_deleted_at: nowIso,
-      permanently_deleted_by: params.actor.email,
+      status: 'permanently_deleted',
+      restored_by: params.actor.email,
     });
-  } else {
-    await saveUpdatedEntry(purgedEntry);
   }
+  await saveUpdatedEntry(purgedEntry);
   await storageBackend.flushPendingWrites();
 
   await appendRecycleBinAuditLog({
@@ -2767,7 +3080,11 @@ export async function permanentlyDeleteRecycleBinEntry(params: {
     sourceRecordId: purgedEntry.sourceRecordId,
     status: 'WARNING',
     details: `Permanently purged backup ${purgedEntry.id} (${purgedEntry.recordTitle}) from Recycle Bin; deletedArchiveObjects=${deletedArchiveObjects}; reason="${cleanReason}".`,
-    metadata: { deletedArchiveObjects, reason: cleanReason },
+    metadata: {
+      deletedArchiveObjects,
+      reason: cleanReason,
+      ...(isGlobalTriggerPurge ? { globalTriggerBackupId: entry.globalTriggerBackupId } : {}),
+    },
   });
 
   return {
@@ -2899,18 +3216,29 @@ export function mountRecycleBinRoutes(app: Express): void {
     async (req: AuthenticatedRequest, res) => {
       res.setHeader('Cache-Control', 'no-store');
       try {
+        if (
+          !req.adminUser ||
+          req.adminUser.status === 'Inactive' ||
+          req.adminUser.role !== 'Chief Administrator' ||
+          req.adminSession?.role !== 'Chief Administrator'
+        ) {
+          return res.status(403).json({
+            error: 'Permanent deletion is strictly restricted to active Chief Administrators.',
+            code: 'CHIEF_ADMIN_ONLY',
+          });
+        }
         const body = (req.body || {}) as Record<string, unknown>;
         const result = await permanentlyDeleteRecycleBinEntry({
           entryId: req.params.id,
-          actor: { email: req.adminSession!.email, role: req.adminSession!.role },
+          actor: { email: req.adminUser.email, role: req.adminUser.role },
           confirmPermanentDelete: body.confirmPermanentDelete === true,
           confirmBackupNoLongerNeeded: body.confirmBackupNoLongerNeeded === true,
           confirmationPhrase: String(body.confirmationPhrase || ''),
           reason: String(body.reason || ''),
         });
         authEngine.logEvent(
-          req.adminSession!.email,
-          req.adminSession!.role,
+          req.adminUser.email,
+          req.adminUser.role,
           'Recycle Bin Permanent Deletion',
           'WARNING',
           authEngine.getClientIp(req),

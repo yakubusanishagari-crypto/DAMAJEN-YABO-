@@ -408,6 +408,19 @@ describe('Global Database Recycle Bin, Backup & Restore System', () => {
           });
         }
 
+        if (table === 'recycle_bin_audit_logs') {
+          const preferHeader = headers.get('prefer') || '';
+          if (method !== 'POST' || preferHeader.includes('resolution=merge-duplicates')) {
+            return new Response(
+              JSON.stringify({
+                code: '42501',
+                message: 'recycle_bin_audit_logs is strictly append-only (INSERT only; no UPDATE/DELETE/UPSERT)',
+              }),
+              { status: 403 }
+            );
+          }
+        }
+
         if (method === 'POST' || method === 'PATCH') {
           const payload = init?.body ? JSON.parse(String(init.body)) : [];
           const incoming = Array.isArray(payload) ? payload : [payload];
