@@ -387,6 +387,12 @@ export interface PollingUnitRecord {
   code: string;
   status?: string;
   registeredVoters?: number;
+  latitude?: number | null;
+  longitude?: number | null;
+  coordinateVerified?: boolean;
+  coordinateVerifiedAt?: string | null;
+  coordinateVerifiedBy?: string | null;
+  coordinateSource?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }

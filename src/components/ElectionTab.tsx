@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
-import { X, Trash2, Printer, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, UserCheck, Ban, RotateCcw, Loader2, Edit3, Archive, Unlink, Power } from 'lucide-react';
+import { X, Trash2, Printer, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, UserCheck, Ban, RotateCcw, Loader2, Edit3, Archive, Unlink, Power, MapPin } from 'lucide-react';
 import { ElectionAnalyticsModule } from './admin/ElectionAnalyticsModule';
 import { ResultSheetEvidenceReview } from './admin/ResultSheetEvidenceReview';
 import { AgentIdCardManagement } from './admin/AgentIdCardManagement';
+import { PollingUnitInteractiveMap } from './PollingUnitInteractiveMap';
 import { ConstituencyLocationSelector, ConstituencyLocationValue } from './ConstituencyLocationSelector';
 import {
   OFFICIAL_LGAS_CATALOG,
@@ -94,7 +95,7 @@ export const ElectionTab: React.FC<Props> = ({
   const [purgeOrphansError, setPurgeOrphansError] = useState<string | null>(null);
 
   const [showCollationDocket, setShowCollationDocket] = useState(false);
-  const [subView, setSubView] = useState<'transmission' | 'id_cards' | 'inquiries' | 'analytics' | 'evidence_review'>('transmission');
+  const [subView, setSubView] = useState<'transmission' | 'id_cards' | 'inquiries' | 'analytics' | 'evidence_review' | 'pu_map'>('transmission');
 
   const [overviewSnapshot, setOverviewSnapshot] = useState<AdminElectionOverviewPayload | null>(null);
   const [overviewLoadError, setOverviewLoadError] = useState<string | null>(null);
@@ -1004,6 +1005,19 @@ export const ElectionTab: React.FC<Props> = ({
           <FileCheck className="w-4 h-4 text-emerald-500 shrink-0" />
           <span className="break-words">Form EC8A Evidence Review</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setSubView('pu_map')}
+          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
+            subView === 'pu_map'
+              ? 'bg-[#103C2E] text-white shadow-sm'
+              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+          }`}
+        >
+          <MapPin className="w-4 h-4 text-[#D4AF37] shrink-0" />
+          <span className="break-words">Polling Unit Map</span>
+        </button>
       </div>
 
       {subView === 'id_cards' ? (
@@ -1188,6 +1202,8 @@ export const ElectionTab: React.FC<Props> = ({
         <ElectionAnalyticsModule agents={agents} electionReports={electionReports} />
       ) : subView === 'evidence_review' ? (
         <ResultSheetEvidenceReview electionReports={electionReports} setElectionReports={setElectionReports} agents={agents} />
+      ) : subView === 'pu_map' ? (
+        <PollingUnitInteractiveMap mode="admin" canEditCoordinates={true} />
       ) : (
         <>
           {/* KPI Summary Cards */}

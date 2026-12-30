@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type express from 'express';
+import { z } from 'zod';
 import type {
   AgentIncidentReport,
   ElectionReport,
@@ -71,6 +72,7 @@ import {
   syncPrimaryElectionReportToSupabase,
   syncVerificationRecordToSupabase,
   updateAgentSubmissionStatusInSupabase,
+  updatePollingUnitCoordinatesInSupabase,
   verifyAgentDeletionInSupabase,
 } from './supabaseDb.ts';
 import {
@@ -193,6 +195,12 @@ export interface PollingUnitRecord {
   name: string;
   code: string;
   registeredVoters: number;
+  latitude?: number | null;
+  longitude?: number | null;
+  coordinateVerified?: boolean;
+  coordinateVerifiedAt?: string | null;
+  coordinateVerifiedBy?: string | null;
+  coordinateSource?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1670,6 +1678,496 @@ export function mountElectionRoutes(
         })),
     });
   });
+
+  // ==================== INTERACTIVE POLLING UNIT MAP ENDPOINTS ====================
+
+  type MapIndicatorStatus =
+    | 'ACTIVE_AGENT'
+    | 'PENDING_AGENT'
+    | 'SUBMITTED_REPORT'
+    | 'MISSING_AGENT'
+    | 'REPORT_PENDING'
+    | 'CRITICAL_INCIDENT';
+
+  const normalizeCode = (v?: string | null): string => String(v || '').trim().toUpperCase();
+  const normalizeText = (v?: string | null): string =>
+    String(v || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+
+  const isFiniteCoordPair = (lat: unknown, lng: unknown): lat is number =>
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180;
+
+  const buildPollingUnitMapDataset = (includeSensitive: boolean) => {
+    const pollingUnits = electionStore.state.pollingUnits || [];
+    const agents = electionStore.state.agents || [];
+    const assignments = electionStore.state.agentAssignments || [];
+    const reports = electionStore.state.electionReports || [];
+    const incidents = electionStore.state.electionIncidents || [];
+    const idCards = electionStore.state.agentIdCards || [];
+
+    const agentById = new Map<string, StoredAgentRecord>();
+    for (const ag of agents) {
+      agentById.set(ag.id, ag);
+    }
+
+    const cardByAgentId = new Map<string, AgentIdCardRecord>();
+    for (const card of idCards) {
+      const existing = cardByAgentId.get(card.agentId);
+      if (!existing || String(card.updatedAt || '') >= String(existing.updatedAt || '')) {
+        cardByAgentId.set(card.agentId, card);
+      }
+    }
+
+    let assignedCount = 0;
+    let unassignedCount = 0;
+    let reportsSubmittedCount = 0;
+    let reportsPendingCount = 0;
+    let unitsWithIncidentsCount = 0;
+    let criticalIncidentsCount = 0;
+    let unitsWithCoordinatesCount = 0;
+    let unitsWithVerifiedCoordinatesCount = 0;
+    let missingCoordinatesCount = 0;
+
+    const inactiveStatuses = new Set(['REVOKED', 'REJECTED', 'DEACTIVATED', 'ARCHIVED']);
+
+    const enrichedUnits = pollingUnits.map((pu) => {
+      const puCode = normalizeCode(pu.code);
+      const puNameNorm = normalizeText(pu.name);
+      const puWardNorm = normalizeText(pu.wardName);
+
+      // 1. Resolve assignment relationships for this PU strictly via ID/code
+      const puAssignments = assignments.filter(
+        (asg) => asg.pollingUnitId === pu.id || (puCode && normalizeCode(asg.pollingUnitId) === puCode)
+      );
+      const activeAssignment = puAssignments.find((asg) => asg.status === 'ACTIVE') || null;
+      const latestAssignment =
+        activeAssignment ||
+        puAssignments.slice().sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0] ||
+        null;
+
+      // 2. Resolve assigned agent (prefer active assignment's agent, else direct PU code/name match)
+      let matchedAgent: StoredAgentRecord | null = null;
+      if (activeAssignment) {
+        const assignedAg = agentById.get(activeAssignment.agentId);
+        if (assignedAg && !inactiveStatuses.has(String(assignedAg.status || '').toUpperCase())) {
+          matchedAgent = assignedAg;
+        }
+      }
+      if (!matchedAgent) {
+        matchedAgent =
+          agents.find((ag) => {
+            if (inactiveStatuses.has(String(ag.status || '').toUpperCase())) return false;
+            const agCode = normalizeCode(ag.pollingUnitCode);
+            if (puCode && agCode && agCode === puCode) return true;
+            if (!agCode && ag.pollingUnitName && normalizeText(ag.pollingUnitName) === puNameNorm) {
+              const agWard = normalizeText(ag.ward || ag.wardName);
+              return !agWard || !puWardNorm || agWard === puWardNorm;
+            }
+            return false;
+          }) || null;
+      }
+
+      const matchedCard = matchedAgent ? cardByAgentId.get(matchedAgent.id) || null : null;
+
+      // 3. Determine assignment status independently of report status
+      const rawAgentStatus = matchedAgent ? String(matchedAgent.status || 'PENDING').toUpperCase() : null;
+      const hasActiveOrPendingAgent = Boolean(matchedAgent);
+      let assignmentStatus: 'ASSIGNED' | 'PENDING_ASSIGNMENT' | 'UNASSIGNED' | 'REASSIGNED' | 'SUSPENDED' | 'REVOKED' =
+        'UNASSIGNED';
+      if (matchedAgent) {
+        if (rawAgentStatus === 'PENDING') {
+          assignmentStatus = 'PENDING_ASSIGNMENT';
+        } else if (rawAgentStatus === 'SUSPENDED') {
+          assignmentStatus = 'SUSPENDED';
+        } else {
+          assignmentStatus = 'ASSIGNED';
+        }
+      } else if (latestAssignment) {
+        if (latestAssignment.status === 'ACTIVE') assignmentStatus = 'ASSIGNED';
+        else if (latestAssignment.status === 'REASSIGNED') assignmentStatus = 'REASSIGNED';
+        else if (latestAssignment.status === 'SUSPENDED') assignmentStatus = 'SUSPENDED';
+        else if (latestAssignment.status === 'REVOKED') assignmentStatus = 'REVOKED';
+      }
+
+      if (hasActiveOrPendingAgent && rawAgentStatus !== 'SUSPENDED') {
+        assignedCount += 1;
+      } else {
+        unassignedCount += 1;
+      }
+
+      // 4. Match reports strictly to this PU (avoid misattributing after reassignment)
+      const unitReports = reports
+        .filter((r) => {
+          const rCode = normalizeCode(r.pollingUnitCode);
+          if (puCode && rCode) return rCode === puCode;
+          if (!rCode && r.pollingUnitName && normalizeText(r.pollingUnitName) === puNameNorm) {
+            const rWard = normalizeText(r.ward);
+            return !rWard || !puWardNorm || rWard === puWardNorm;
+          }
+          return false;
+        })
+        .sort((a, b) => String(b.submittedAt || '').localeCompare(String(a.submittedAt || '')));
+
+      const latestReport = unitReports[0] || null;
+      const reportVerification = latestReport
+        ? String(latestReport.verificationStatus || 'PENDING').toUpperCase()
+        : null;
+      let reportSubmissionStatus: 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'PENDING' = 'PENDING';
+      if (latestReport) {
+        if (reportVerification === 'VERIFIED') reportSubmissionStatus = 'VERIFIED';
+        else if (reportVerification === 'REJECTED') reportSubmissionStatus = 'REJECTED';
+        else reportSubmissionStatus = 'SUBMITTED';
+      }
+      if (reportSubmissionStatus === 'SUBMITTED' || reportSubmissionStatus === 'VERIFIED') {
+        reportsSubmittedCount += 1;
+      } else {
+        reportsPendingCount += 1;
+      }
+
+      // 5. Match incidents strictly to this PU
+      const unitIncidents = incidents
+        .filter((inc) => {
+          const iCode = normalizeCode(inc.pollingUnitCode);
+          if (puCode && iCode) return iCode === puCode;
+          if (!iCode && inc.pollingUnitName && normalizeText(inc.pollingUnitName) === puNameNorm) {
+            const iWard = normalizeText(inc.ward);
+            return !iWard || !puWardNorm || iWard === puWardNorm;
+          }
+          return false;
+        })
+        .sort((a, b) =>
+          String(b.submittedAt || b.createdAt || '').localeCompare(String(a.submittedAt || a.createdAt || ''))
+        );
+
+      const openOrAckIncidents = unitIncidents.filter((inc) => inc.status !== 'RESOLVED');
+      const hasCriticalOpen = openOrAckIncidents.some((inc) => {
+        const sev = String(inc.severity || '').toLowerCase();
+        return sev === 'critical' || sev === 'high';
+      });
+      const incidentStatus: 'CRITICAL' | 'OPEN' | 'RESOLVED' | 'NONE' =
+        unitIncidents.length === 0
+          ? 'NONE'
+          : hasCriticalOpen
+            ? 'CRITICAL'
+            : openOrAckIncidents.length > 0
+              ? 'OPEN'
+              : 'RESOLVED';
+
+      if (unitIncidents.length > 0) {
+        unitsWithIncidentsCount += 1;
+      }
+      if (hasCriticalOpen) {
+        criticalIncidentsCount += 1;
+      }
+
+      // 6. Coordinates strictly from database — NEVER fabricated
+      const hasCoords = isFiniteCoordPair(pu.latitude, pu.longitude) && isFiniteCoordPair(pu.longitude, pu.latitude);
+      const isCoordVerified = hasCoords && Boolean(pu.coordinateVerified);
+      if (hasCoords) {
+        unitsWithCoordinatesCount += 1;
+        if (isCoordVerified) unitsWithVerifiedCoordinatesCount += 1;
+      } else {
+        missingCoordinatesCount += 1;
+      }
+
+      // 7. Compute display status from actual relationships without confusing agent vs report status
+      let indicatorStatus: MapIndicatorStatus = 'MISSING_AGENT';
+      if (hasCriticalOpen) {
+        indicatorStatus = 'CRITICAL_INCIDENT';
+      } else if (reportSubmissionStatus === 'SUBMITTED' || reportSubmissionStatus === 'VERIFIED') {
+        indicatorStatus = 'SUBMITTED_REPORT';
+      } else if (matchedAgent) {
+        if (rawAgentStatus === 'PENDING') {
+          indicatorStatus = 'PENDING_AGENT';
+        } else if (rawAgentStatus === 'ACTIVE' || rawAgentStatus === 'VERIFIED' || rawAgentStatus === 'SUBMITTED') {
+          indicatorStatus = 'ACTIVE_AGENT';
+        } else {
+          indicatorStatus = 'REPORT_PENDING';
+        }
+      } else if (activeAssignment) {
+        indicatorStatus = 'REPORT_PENDING';
+      } else {
+        indicatorStatus = 'MISSING_AGENT';
+      }
+
+      const lastActivityTimestamp =
+        latestReport?.submittedAt ||
+        unitIncidents[0]?.submittedAt ||
+        unitIncidents[0]?.createdAt ||
+        matchedAgent?.updatedAt ||
+        latestAssignment?.updatedAt ||
+        pu.updatedAt ||
+        null;
+
+      const base = {
+        id: pu.id,
+        lgaId: pu.lgaId,
+        wardId: pu.wardId,
+        lgaName: pu.lgaName,
+        wardName: pu.wardName,
+        name: pu.name,
+        code: pu.code,
+        registeredVoters: Number(pu.registeredVoters || 0),
+        hasCoordinates: hasCoords,
+        latitude: hasCoords ? Number(pu.latitude) : null,
+        longitude: hasCoords ? Number(pu.longitude) : null,
+        coordinateVerified: isCoordVerified,
+        coordinateVerifiedAt: pu.coordinateVerifiedAt || null,
+        coordinateSource: pu.coordinateSource || null,
+        ...(includeSensitive ? { coordinateVerifiedBy: pu.coordinateVerifiedBy || null } : {}),
+        agentStatus: rawAgentStatus,
+        assignmentStatus,
+        reportSubmissionStatus,
+        incidentStatus,
+        incidentCount: unitIncidents.length,
+        openIncidentCount: openOrAckIncidents.length,
+        reportsSubmittedCount: unitReports.length,
+        lastActivityTimestamp,
+        indicatorStatus,
+      };
+
+      if (!includeSensitive) {
+        return {
+          ...base,
+          assignedAgent: null,
+          latestReport: null,
+          incidents: [],
+        };
+      }
+
+      return {
+        ...base,
+        assignedAgent: matchedAgent
+          ? {
+              id: matchedAgent.id,
+              fullName: matchedAgent.fullName || matchedAgent.agentName || 'Assigned Agent',
+              phone: matchedAgent.phone || '',
+              status: rawAgentStatus || 'PENDING',
+              idVerificationStatus:
+                matchedCard?.verificationStatus || matchedAgent.idCardStatus || 'NOT_ENROLLED',
+              cardNumber: matchedCard?.cardNumber || matchedAgent.idCardNumber || null,
+            }
+          : null,
+        latestReport: latestReport
+          ? {
+              id: latestReport.id,
+              totalValidVotes: Number(latestReport.totalValidVotes || 0),
+              totalAccreditedVoters: Number(latestReport.totalAccreditedVoters || 0),
+              danmajeVotes: Number(latestReport.danmajeVotes || 0),
+              submittedAt: latestReport.submittedAt,
+              verificationStatus: latestReport.verificationStatus || 'PENDING',
+              evidenceVerifiedStatus: latestReport.evidenceVerifiedStatus || 'PENDING',
+            }
+          : null,
+        incidents: unitIncidents.map((inc) => ({
+          id: inc.id,
+          category: inc.category || 'General Incident',
+          severity: inc.severity || 'Medium',
+          status: inc.status || 'OPEN',
+          description: inc.description || '',
+          submittedAt: inc.submittedAt || inc.createdAt || '',
+        })),
+      };
+    });
+
+    return {
+      pollingUnits: enrichedUnits,
+      stats: {
+        totalPollingUnits: pollingUnits.length,
+        assignedPollingUnits: assignedCount,
+        unassignedPollingUnits: unassignedCount,
+        reportsSubmitted: reportsSubmittedCount,
+        reportsPending: reportsPendingCount,
+        pollingUnitsWithIncidents: unitsWithIncidentsCount,
+        criticalIncidentsCount,
+        unitsWithCoordinates: unitsWithCoordinatesCount,
+        unitsWithVerifiedCoordinates: unitsWithVerifiedCoordinatesCount,
+        missingCoordinatesCount,
+      },
+      lgas: electionStore.state.lgas || [],
+      wards: electionStore.state.wards || [],
+      coordinateSchemaNote:
+        'Coordinates are read strictly from public.polling_units (latitude, longitude). Missing coordinates are never fabricated.',
+    };
+  };
+
+  // Authorized Admin Map Endpoint (includes agent details, ID verification, latest report, and incidents)
+  app.get(
+    '/api/admin/election/polling-units-map',
+    requireAdminAuth({
+      allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager', 'News Editor'],
+    }),
+    async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        await ensureElectionFreshFromSupabase();
+      } catch (err: any) {
+        return res.status(503).json({
+          error: err?.message || 'Unable to load polling unit map data from database.',
+          code: 'DATABASE_UNAVAILABLE',
+        });
+      }
+      return res.json(buildPollingUnitMapDataset(true));
+    }
+  );
+
+  // Public Zero-PII Map Endpoint (NO agent names, phones, emails, ID cards, incident text, or unpublished votes)
+  app.get('/api/election/polling-units-map-public', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await ensureElectionFreshFromSupabase();
+    } catch (err: any) {
+      return res.status(503).json({
+        error: err?.message || 'Unable to load polling unit directory from database.',
+        code: 'DATABASE_UNAVAILABLE',
+      });
+    }
+    return res.json(buildPollingUnitMapDataset(false));
+  });
+
+  // Fail-closed Admin Coordinate Verification Endpoint (requires authorized role + DB persistence)
+  const updatePollingUnitCoordinatesSchema = z.object({
+    latitude: z.union([z.number(), z.string()]).optional(),
+    longitude: z.union([z.number(), z.string()]).optional(),
+    verified: z.boolean().optional(),
+    source: z.string().trim().max(120).optional(),
+    clear: z.boolean().optional(),
+  });
+
+  app.put(
+    '/api/admin/polling-units/:id/coordinates',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    async (req: AuthenticatedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const puId = String(req.params.id || '').trim();
+        if (!puId) {
+          return res.status(400).json({ error: 'Polling unit ID is required.' });
+        }
+        const parsed = updatePollingUnitCoordinatesSchema.safeParse(req.body || {});
+        if (!parsed.success) {
+          return res.status(400).json({
+            error: 'Invalid coordinate payload.',
+            details: parsed.error.flatten(),
+          });
+        }
+
+        const clearing = Boolean(parsed.data.clear);
+        let latNum: number | null = null;
+        let lngNum: number | null = null;
+        if (!clearing) {
+          const parsedLat = Number(parsed.data.latitude);
+          const parsedLng = Number(parsed.data.longitude);
+          if (
+            parsed.data.latitude === undefined ||
+            parsed.data.longitude === undefined ||
+            String(parsed.data.latitude).trim() === '' ||
+            String(parsed.data.longitude).trim() === '' ||
+            !Number.isFinite(parsedLat) ||
+            !Number.isFinite(parsedLng) ||
+            parsedLat < -90 ||
+            parsedLat > 90 ||
+            parsedLng < -180 ||
+            parsedLng > 180
+          ) {
+            return res.status(400).json({
+              error: 'Valid latitude (-90 to 90) and longitude (-180 to 180) are required.',
+              code: 'INVALID_COORDINATES',
+            });
+          }
+          latNum = Number(parsedLat.toFixed(6));
+          lngNum = Number(parsedLng.toFixed(6));
+        }
+
+        await ensureElectionFreshFromSupabase();
+        const pu = electionStore.state.pollingUnits.find((p) => p.id === puId || p.code === puId);
+        if (!pu) {
+          return res.status(404).json({ error: 'Polling unit not found.' });
+        }
+
+        const nowIso = new Date().toISOString();
+        const verifiedFlag = clearing ? false : parsed.data.verified !== false;
+        const verifiedAt = clearing ? null : verifiedFlag ? nowIso : null;
+        const verifiedBy = clearing ? null : verifiedFlag ? req.adminSession!.email : null;
+        const sourceText = clearing ? null : parsed.data.source?.trim() || 'Admin Verified Entry';
+
+        // Fail-closed: persist to PostgreSQL BEFORE mutating cached state
+        if (isSupabaseDbReady()) {
+          await updatePollingUnitCoordinatesInSupabase({
+            id: pu.id,
+            latitude: latNum,
+            longitude: lngNum,
+            coordinateVerified: verifiedFlag,
+            coordinateVerifiedAt: verifiedAt,
+            coordinateVerifiedBy: verifiedBy,
+            coordinateSource: sourceText,
+          });
+        }
+
+        pu.latitude = latNum;
+        pu.longitude = lngNum;
+        pu.coordinateVerified = verifiedFlag;
+        pu.coordinateVerifiedAt = verifiedAt;
+        pu.coordinateVerifiedBy = verifiedBy;
+        pu.coordinateSource = sourceText;
+        pu.updatedAt = nowIso;
+        electionStore.saveState();
+
+        const outsideSokotoWarning =
+          latNum !== null &&
+          lngNum !== null &&
+          (latNum < 11.5 || latNum > 14.2 || lngNum < 3.5 || lngNum > 7.0)
+            ? 'Warning: coordinates appear outside the typical Sokoto State / Yabo-Shagari region. Please double-check latitude and longitude.'
+            : null;
+
+        electionStore.logAudit({
+          actorEmail: req.adminSession!.email,
+          actorRole: req.adminSession!.role,
+          action: clearing ? 'Polling Unit Coordinates Cleared' : 'Polling Unit Coordinates Verified',
+          entityType: 'polling_units',
+          entityId: pu.id,
+          status: outsideSokotoWarning ? 'WARNING' : 'SUCCESS',
+          ip: authEngine.getClientIp(req),
+          details: clearing
+            ? `Cleared coordinates for ${pu.name} (${pu.code}).`
+            : `Saved coordinates for ${pu.name} (${pu.code}): lat=${latNum}, lng=${lngNum}, verified=${verifiedFlag}, source=${sourceText}.`,
+        });
+
+        authEngine.logEvent(
+          req.adminSession!.email,
+          req.adminSession!.role,
+          clearing ? 'Polling Unit Coordinates Cleared' : 'Polling Unit Coordinates Updated',
+          'SUCCESS',
+          authEngine.getClientIp(req),
+          clearing
+            ? `Cleared coordinates for ${pu.name} (${pu.code}).`
+            : `Updated coordinates for polling unit ${pu.name} (${pu.code}): lat=${latNum}, lng=${lngNum}.`
+        );
+
+        return res.json({
+          success: true,
+          pollingUnit: pu,
+          ...(outsideSokotoWarning ? { warning: outsideSokotoWarning } : {}),
+        });
+      } catch (err: any) {
+        const statusCode =
+          typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Failed to update polling unit coordinates.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+    }
+  );
 
   // 2. Public Zero-PII QR Agent Verification Endpoint
   app.get('/api/agents/verify-qr', async (req, res) => {

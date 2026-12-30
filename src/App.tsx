@@ -38,6 +38,9 @@ const ConstituencyGISMap = lazy(() =>
 const ParliamentaryGazetteExporter = lazy(() =>
   import('./components/ParliamentaryGazetteExporter').then((m) => ({ default: m.ParliamentaryGazetteExporter }))
 );
+const PollingUnitInteractiveMap = lazy(() =>
+  import('./components/PollingUnitInteractiveMap').then((m) => ({ default: m.PollingUnitInteractiveMap }))
+);
 
 export interface ConstituencyStats {
   projectsCount: string;
@@ -78,6 +81,15 @@ function resolveTabFromLocation(loc: Location): string {
   ) {
     return 'agent-portal';
   }
+  if (
+    params.get('tab') === 'pu-map' ||
+    pathLower === '/pu-map' ||
+    pathLower === '/pu-map/' ||
+    pathLower === '/polling-units-map' ||
+    pathLower === '/polling-units-map/'
+  ) {
+    return 'pu-map';
+  }
   return 'home';
 }
 
@@ -116,13 +128,23 @@ export default function App() {
       }
       return;
     }
+    if (nextTab === 'pu-map') {
+      const target = '/pu-map';
+      if (window.location.pathname !== target || window.location.search) {
+        window.history.pushState({ tab: nextTab }, '', target);
+      }
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
-    const isOnAgentUrl =
+    const isOnSpecialUrl =
       window.location.pathname.toLowerCase().includes('agent') ||
+      window.location.pathname.toLowerCase() === '/pu-map' ||
+      window.location.pathname.toLowerCase() === '/polling-units-map' ||
       params.get('portal') === 'agent' ||
       params.get('register') === 'agent' ||
-      params.get('agent') === 'true';
-    if (isOnAgentUrl) {
+      params.get('agent') === 'true' ||
+      params.get('tab') === 'pu-map';
+    if (isOnSpecialUrl) {
       window.history.pushState({ tab: nextTab }, '', '/');
     }
   }, []);
@@ -344,6 +366,13 @@ export default function App() {
           <Suspense fallback={<div className="py-12 text-center text-sm text-stone-500">Loading Constituency GIS Map...</div>}>
             <ConstituencyGISMap projects={projects} currentLang={currentLang} />
           </Suspense>
+        )}
+        {currentTab === 'pu-map' && (
+          <ErrorBoundary>
+            <Suspense fallback={<div className="py-12 text-center text-sm text-stone-500">Loading Interactive Polling Unit Map...</div>}>
+              <PollingUnitInteractiveMap mode="public" canEditCoordinates={false} currentLang={currentLang} translations={translations} />
+            </Suspense>
+          </ErrorBoundary>
         )}
         {currentTab === 'townhall' && (
           <TownHallWidget currentLang={currentLang} />

@@ -3837,18 +3837,37 @@ export async function loadElectionStateFromSupabase(): Promise<
       createdAt: cleanText(r.created_at),
       updatedAt: cleanText(r.updated_at),
     })),
-    pollingUnits: puRows.map((r): PollingUnitRecord => ({
-      id: cleanText(r.id),
-      lgaId: cleanText(r.lga_id),
-      wardId: cleanText(r.ward_id),
-      lgaName: cleanText(r.lga_name),
-      wardName: cleanText(r.ward_name),
-      name: cleanText(r.name),
-      code: cleanText(r.code),
-      registeredVoters: Number(r.registered_voters || 0),
-      createdAt: cleanText(r.created_at),
-      updatedAt: cleanText(r.updated_at),
-    })),
+    pollingUnits: puRows.map((r): PollingUnitRecord => {
+      const rawLat = r.latitude;
+      const rawLng = r.longitude;
+      const parsedLat = rawLat !== null && rawLat !== undefined && rawLat !== '' ? Number(rawLat) : NaN;
+      const parsedLng = rawLng !== null && rawLng !== undefined && rawLng !== '' ? Number(rawLng) : NaN;
+      const validPair =
+        Number.isFinite(parsedLat) &&
+        Number.isFinite(parsedLng) &&
+        parsedLat >= -90 &&
+        parsedLat <= 90 &&
+        parsedLng >= -180 &&
+        parsedLng <= 180;
+      return {
+        id: cleanText(r.id),
+        lgaId: cleanText(r.lga_id),
+        wardId: cleanText(r.ward_id),
+        lgaName: cleanText(r.lga_name),
+        wardName: cleanText(r.ward_name),
+        name: cleanText(r.name),
+        code: cleanText(r.code),
+        registeredVoters: Number(r.registered_voters || 0),
+        latitude: validPair ? parsedLat : null,
+        longitude: validPair ? parsedLng : null,
+        coordinateVerified: validPair && Boolean(r.coordinate_verified),
+        coordinateVerifiedAt: r.coordinate_verified_at ? cleanText(r.coordinate_verified_at) : null,
+        coordinateVerifiedBy: r.coordinate_verified_by ? cleanText(r.coordinate_verified_by) : null,
+        coordinateSource: r.coordinate_source ? cleanText(r.coordinate_source) : null,
+        createdAt: cleanText(r.created_at),
+        updatedAt: cleanText(r.updated_at),
+      };
+    }),
     agents: agentRows.map(mapRowToAgent),
     agentAssignments: assignmentRows.map((r): AgentAssignmentRecord => ({
       id: cleanText(r.id),
@@ -4193,3 +4212,77 @@ export async function insertRawRowsStrict(
   await supabaseInsertStrict(table, rows);
 }
 
+export async function updatePollingUnitCoordinatesInSupabase(params: {
+  id: string;
+  latitude: number | null;
+  longitude: number | null;
+  coordinateVerified: boolean;
+  coordinateVerifiedAt: string | null;
+  coordinateVerifiedBy: string | null;
+  coordinateSource: string | null;
+}): Promise<{ persisted: boolean; updatedRow?: Record<string, unknown> }> {
+  if (!isSupabaseDbReady()) {
+    return { persisted: false };
+  }
+  try {
+    const updated = await supabasePatchEq<Record<string, unknown>>(
+      'polling_units',
+      'id',
+      params.id,
+      {
+        latitude: params.latitude,
+        longitude: params.longitude,
+        coordinate_verified: params.coordinateVerified,
+        coordinate_verified_at: params.coordinateVerifiedAt,
+        coordinate_verified_by: params.coordinateVerifiedBy,
+        coordinate_source: params.coordinateSource,
+      }
+    );
+    if (updated.length === 0) {
+      throw new SupabaseOperationError({
+        table: 'polling_units',
+        operation: 'UPDATE',
+        status: 404,
+        code: 'POLLING_UNIT_NOT_FOUND',
+        pgMessage: `Polling unit "${params.id}" was not found in public.polling_units.`,
+      });
+    }
+    return { persisted: true, updatedRow: updated[0] };
+  } catch (err) {
+    if (err instanceof SupabaseOperationError) {
+      const msg = `${err.code || ''} ${err.pgMessage || ''} ${err.message || ''}`.toLowerCase();
+      if (
+        err.code === '42703' ||
+        err.code === 'PGRST204' ||
+        (msg.includes('column') && (msg.includes('latitude') || msg.includes('longitude') || msg.includes('coordinate_')))
+      ) {
+        throw new SupabaseOperationError({
+          table: 'polling_units',
+          operation: 'UPDATE',
+          status: 409,
+          code: 'COORDINATE_COLUMNS_MISSING',
+          pgMessage:
+            'Coordinate columns are not yet present in public.polling_units. Apply supabase/migrations/0018_polling_units_coordinates.sql before saving coordinates.',
+        });
+      }
+      throw err;
+    }
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const lower = rawMsg.toLowerCase();
+    if (
+      lower.includes('42703') ||
+      lower.includes('pgrst204') ||
+      (lower.includes('column') && (lower.includes('latitude') || lower.includes('longitude') || lower.includes('coordinate_')))
+    ) {
+      throw new SupabaseOperationError({
+        table: 'polling_units',
+        operation: 'UPDATE',
+        status: 409,
+        code: 'COORDINATE_COLUMNS_MISSING',
+        pgMessage:
+          'Coordinate columns are not yet present in public.polling_units. Apply supabase/migrations/0018_polling_units_coordinates.sql before saving coordinates.',
+      });
+    }
+    throw err;
+  }
+}

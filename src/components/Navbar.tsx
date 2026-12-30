@@ -51,6 +51,7 @@ export const Navbar: React.FC<Props> = ({
 
   const expertNavItems = [
     { id: 'gis-map', label: 'GIS Constituency Map' },
+    { id: 'pu-map', label: 'Interactive Polling Unit Map' },
     { id: 'townhall', label: 'Town Hall & Civic Debates' },
     { id: 'petitions', label: 'Petition & Ticket Tracker' },
     { id: 'gazette', label: 'Parliamentary Gazette Exporter' },
@@ -125,7 +126,7 @@ export const Navbar: React.FC<Props> = ({
             <button
               onClick={() => setExpertDropdownOpen(!expertDropdownOpen)}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-bold tracking-wider uppercase transition flex items-center gap-1 cursor-pointer ${
-                ['gis-map', 'townhall', 'petitions', 'gazette'].includes(currentTab)
+                ['gis-map', 'pu-map', 'townhall', 'petitions', 'gazette'].includes(currentTab)
                   ? 'bg-emerald-600 text-white font-extrabold shadow-sm'
                   : 'text-white/90 hover:bg-white/10 hover:text-white'
               }`}
