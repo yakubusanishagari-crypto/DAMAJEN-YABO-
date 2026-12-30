@@ -391,7 +391,6 @@ export interface PollingUnitRecord {
   longitude?: number | null;
   coordinateVerified?: boolean;
   coordinateVerifiedAt?: string | null;
-  coordinateVerifiedBy?: string | null;
   coordinateSource?: string | null;
   createdAt?: string;
   updatedAt?: string;

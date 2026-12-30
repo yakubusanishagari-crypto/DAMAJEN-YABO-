@@ -11,6 +11,14 @@ import type {
   PollingUnitAgentLink,
 } from '../src/types.ts';
 import {
+  classifyCoordinateWorkflowStatus,
+  computeGpsCoverageStats,
+  generatePollingUnitsCsv,
+  isOutsideSokotoRegion,
+  parseAndValidateCoordinateCsv,
+  validateCoordinatePair,
+} from '../src/utils/gpsCoordinates.ts';
+import {
   authEngine,
   decryptAdminSecret,
   encryptAdminSecret,
@@ -199,7 +207,6 @@ export interface PollingUnitRecord {
   longitude?: number | null;
   coordinateVerified?: boolean;
   coordinateVerifiedAt?: string | null;
-  coordinateVerifiedBy?: string | null;
   coordinateSource?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -1908,6 +1915,12 @@ export function mountElectionRoutes(
         pu.updatedAt ||
         null;
 
+      const coordinateWorkflowStatus = classifyCoordinateWorkflowStatus(
+        pu.latitude,
+        pu.longitude,
+        pu.coordinateVerified
+      );
+
       const base = {
         id: pu.id,
         lgaId: pu.lgaId,
@@ -1917,13 +1930,18 @@ export function mountElectionRoutes(
         name: pu.name,
         code: pu.code,
         registeredVoters: Number(pu.registeredVoters || 0),
-        hasCoordinates: hasCoords,
-        latitude: hasCoords ? Number(pu.latitude) : null,
-        longitude: hasCoords ? Number(pu.longitude) : null,
+        // Public API strictly exposes ONLY verified coordinates; unverified coordinates stay admin-only.
+        hasCoordinates: includeSensitive ? hasCoords : isCoordVerified,
+        latitude: (includeSensitive ? hasCoords : isCoordVerified) ? Number(pu.latitude) : null,
+        longitude: (includeSensitive ? hasCoords : isCoordVerified) ? Number(pu.longitude) : null,
         coordinateVerified: isCoordVerified,
-        coordinateVerifiedAt: pu.coordinateVerifiedAt || null,
-        coordinateSource: pu.coordinateSource || null,
-        ...(includeSensitive ? { coordinateVerifiedBy: pu.coordinateVerifiedBy || null } : {}),
+        coordinateVerifiedAt: isCoordVerified ? pu.coordinateVerifiedAt || null : null,
+        coordinateSource: (includeSensitive ? hasCoords : isCoordVerified) ? pu.coordinateSource || null : null,
+        coordinateWorkflowStatus: includeSensitive
+          ? coordinateWorkflowStatus
+          : isCoordVerified
+            ? 'VERIFIED'
+            : 'NO_COORDINATES',
         agentStatus: rawAgentStatus,
         assignmentStatus,
         reportSubmissionStatus,
@@ -1979,6 +1997,14 @@ export function mountElectionRoutes(
       };
     });
 
+    const pendingVerificationCount = Math.max(0, unitsWithCoordinatesCount - unitsWithVerifiedCoordinatesCount);
+    const coordinateCoveragePercent =
+      pollingUnits.length > 0 ? Number(((unitsWithCoordinatesCount / pollingUnits.length) * 100).toFixed(1)) : 0;
+    const verificationCompletionPercent =
+      pollingUnits.length > 0
+        ? Number(((unitsWithVerifiedCoordinatesCount / pollingUnits.length) * 100).toFixed(1))
+        : 0;
+
     return {
       pollingUnits: enrichedUnits,
       stats: {
@@ -1991,12 +2017,15 @@ export function mountElectionRoutes(
         criticalIncidentsCount,
         unitsWithCoordinates: unitsWithCoordinatesCount,
         unitsWithVerifiedCoordinates: unitsWithVerifiedCoordinatesCount,
+        pendingVerificationCount,
         missingCoordinatesCount,
+        coordinateCoveragePercent,
+        verificationCompletionPercent,
       },
       lgas: electionStore.state.lgas || [],
       wards: electionStore.state.wards || [],
       coordinateSchemaNote:
-        'Coordinates are read strictly from public.polling_units (latitude, longitude). Missing coordinates are never fabricated.',
+        'Coordinates are read strictly from existing public.polling_units columns (latitude, longitude, coordinate_verified, coordinate_verified_at, coordinate_source). Unverified coordinates are never exposed on the public map API.',
     };
   };
 
@@ -2034,10 +2063,11 @@ export function mountElectionRoutes(
     return res.json(buildPollingUnitMapDataset(false));
   });
 
-  // Fail-closed Admin Coordinate Verification Endpoint (requires authorized role + DB persistence)
+  // Fail-closed Admin Coordinate Enrollment & Verification Endpoint (controlled workflow: NO_COORDINATES -> COORDINATES_SUBMITTED -> VERIFIED)
   const updatePollingUnitCoordinatesSchema = z.object({
-    latitude: z.union([z.number(), z.string()]).optional(),
-    longitude: z.union([z.number(), z.string()]).optional(),
+    action: z.enum(['SAVE_UNVERIFIED', 'VERIFY', 'REVOKE_VERIFICATION', 'CLEAR']).optional(),
+    latitude: z.union([z.number(), z.string(), z.null()]).optional(),
+    longitude: z.union([z.number(), z.string(), z.null()]).optional(),
     verified: z.boolean().optional(),
     source: z.string().trim().max(120).optional(),
     clear: z.boolean().optional(),
@@ -2061,46 +2091,112 @@ export function mountElectionRoutes(
           });
         }
 
-        const clearing = Boolean(parsed.data.clear);
-        let latNum: number | null = null;
-        let lngNum: number | null = null;
-        if (!clearing) {
-          const parsedLat = Number(parsed.data.latitude);
-          const parsedLng = Number(parsed.data.longitude);
-          if (
-            parsed.data.latitude === undefined ||
-            parsed.data.longitude === undefined ||
-            String(parsed.data.latitude).trim() === '' ||
-            String(parsed.data.longitude).trim() === '' ||
-            !Number.isFinite(parsedLat) ||
-            !Number.isFinite(parsedLng) ||
-            parsedLat < -90 ||
-            parsedLat > 90 ||
-            parsedLng < -180 ||
-            parsedLng > 180
-          ) {
-            return res.status(400).json({
-              error: 'Valid latitude (-90 to 90) and longitude (-180 to 180) are required.',
-              code: 'INVALID_COORDINATES',
-            });
-          }
-          latNum = Number(parsedLat.toFixed(6));
-          lngNum = Number(parsedLng.toFixed(6));
-        }
-
         await ensureElectionFreshFromSupabase();
         const pu = electionStore.state.pollingUnits.find((p) => p.id === puId || p.code === puId);
         if (!pu) {
           return res.status(404).json({ error: 'Polling unit not found.' });
         }
 
-        const nowIso = new Date().toISOString();
-        const verifiedFlag = clearing ? false : parsed.data.verified !== false;
-        const verifiedAt = clearing ? null : verifiedFlag ? nowIso : null;
-        const verifiedBy = clearing ? null : verifiedFlag ? req.adminSession!.email : null;
-        const sourceText = clearing ? null : parsed.data.source?.trim() || 'Admin Verified Entry';
+        const previousSnapshot = {
+          latitude: pu.latitude ?? null,
+          longitude: pu.longitude ?? null,
+          coordinateVerified: Boolean(pu.coordinateVerified),
+          coordinateVerifiedAt: pu.coordinateVerifiedAt ?? null,
+          coordinateSource: pu.coordinateSource ?? null,
+        };
 
-        // Fail-closed: persist to PostgreSQL BEFORE mutating cached state
+        const effectiveAction = parsed.data.clear
+          ? 'CLEAR'
+          : parsed.data.action
+            ? parsed.data.action
+            : parsed.data.verified === false
+              ? 'SAVE_UNVERIFIED'
+              : 'LEGACY_SAVE_VERIFIED';
+
+        const nowIso = new Date().toISOString();
+        let latNum: number | null = null;
+        let lngNum: number | null = null;
+        let verifiedFlag = false;
+        let verifiedAt: string | null = null;
+        let sourceText: string | null = null;
+        let auditActionLabel = 'Polling Unit Coordinates Updated';
+
+        const hasBodyLat = parsed.data.latitude !== undefined;
+        const hasBodyLng = parsed.data.longitude !== undefined;
+
+        if (effectiveAction === 'CLEAR') {
+          latNum = null;
+          lngNum = null;
+          verifiedFlag = false;
+          verifiedAt = null;
+          sourceText = null;
+          auditActionLabel = 'Polling Unit Coordinates Cleared';
+        } else if (effectiveAction === 'REVOKE_VERIFICATION') {
+          const checkSourceLat = hasBodyLat ? parsed.data.latitude : pu.latitude;
+          const checkSourceLng = hasBodyLng ? parsed.data.longitude : pu.longitude;
+          const check = validateCoordinatePair(checkSourceLat, checkSourceLng);
+          if (!check.valid || check.latitude === null || check.longitude === null) {
+            return res.status(400).json({
+              error: check.error || 'Polling unit has no valid coordinates to revoke verification for.',
+              code: 'INVALID_COORDINATES',
+            });
+          }
+          latNum = check.latitude;
+          lngNum = check.longitude;
+          verifiedFlag = false;
+          verifiedAt = null;
+          sourceText = parsed.data.source?.trim() || pu.coordinateSource || 'Manual Admin Entry';
+          auditActionLabel = 'Polling Unit Coordinate Verification Revoked';
+        } else if (effectiveAction === 'VERIFY') {
+          const checkSourceLat = hasBodyLat || hasBodyLng ? parsed.data.latitude : pu.latitude;
+          const checkSourceLng = hasBodyLat || hasBodyLng ? parsed.data.longitude : pu.longitude;
+          const check = validateCoordinatePair(checkSourceLat, checkSourceLng);
+          if (!check.valid || check.latitude === null || check.longitude === null) {
+            return res.status(400).json({
+              error: check.error || 'Verified coordinates require both valid latitude and longitude values.',
+              code: 'INVALID_COORDINATES',
+            });
+          }
+          latNum = check.latitude;
+          lngNum = check.longitude;
+          verifiedFlag = true;
+          verifiedAt = nowIso;
+          sourceText = parsed.data.source?.trim() || pu.coordinateSource || 'Admin Verified Entry';
+          auditActionLabel = 'Polling Unit Coordinates Verified';
+        } else if (effectiveAction === 'SAVE_UNVERIFIED') {
+          const check = validateCoordinatePair(parsed.data.latitude, parsed.data.longitude);
+          if (!check.valid || check.latitude === null || check.longitude === null) {
+            return res.status(400).json({
+              error: check.error || 'Valid latitude (-90 to 90) and longitude (-180 to 180) are required.',
+              code: 'INVALID_COORDINATES',
+            });
+          }
+          latNum = check.latitude;
+          lngNum = check.longitude;
+          verifiedFlag = false;
+          verifiedAt = null;
+          sourceText = parsed.data.source?.trim() || 'Manual Admin Entry';
+          auditActionLabel = 'Polling Unit Coordinates Submitted (Unverified)';
+        } else {
+          const check = validateCoordinatePair(parsed.data.latitude, parsed.data.longitude);
+          if (!check.valid || check.latitude === null || check.longitude === null) {
+            return res.status(400).json({
+              error: check.error || 'Valid latitude (-90 to 90) and longitude (-180 to 180) are required.',
+              code: 'INVALID_COORDINATES',
+            });
+          }
+          latNum = check.latitude;
+          lngNum = check.longitude;
+          verifiedFlag = parsed.data.verified !== false;
+          verifiedAt = verifiedFlag ? nowIso : null;
+          sourceText = parsed.data.source?.trim() || 'Admin Verified Entry';
+          auditActionLabel = verifiedFlag
+            ? 'Polling Unit Coordinates Verified'
+            : 'Polling Unit Coordinates Submitted (Unverified)';
+        }
+
+        // Fail-closed: persist to PostgreSQL BEFORE mutating cached state.
+        // Administrator identity is recorded strictly in server-side audit logs, NEVER in public.polling_units.
         if (isSupabaseDbReady()) {
           await updatePollingUnitCoordinatesInSupabase({
             id: pu.id,
@@ -2108,7 +2204,6 @@ export function mountElectionRoutes(
             longitude: lngNum,
             coordinateVerified: verifiedFlag,
             coordinateVerifiedAt: verifiedAt,
-            coordinateVerifiedBy: verifiedBy,
             coordinateSource: sourceText,
           });
         }
@@ -2117,45 +2212,54 @@ export function mountElectionRoutes(
         pu.longitude = lngNum;
         pu.coordinateVerified = verifiedFlag;
         pu.coordinateVerifiedAt = verifiedAt;
-        pu.coordinateVerifiedBy = verifiedBy;
         pu.coordinateSource = sourceText;
         pu.updatedAt = nowIso;
         electionStore.saveState();
 
         const outsideSokotoWarning =
-          latNum !== null &&
-          lngNum !== null &&
-          (latNum < 11.5 || latNum > 14.2 || lngNum < 3.5 || lngNum > 7.0)
+          latNum !== null && lngNum !== null && isOutsideSokotoRegion(latNum, lngNum)
             ? 'Warning: coordinates appear outside the typical Sokoto State / Yabo-Shagari region. Please double-check latitude and longitude.'
             : null;
+
+        const prevStr =
+          previousSnapshot.latitude !== null && previousSnapshot.longitude !== null
+            ? `${previousSnapshot.latitude}, ${previousSnapshot.longitude} (verified=${previousSnapshot.coordinateVerified})`
+            : 'none';
+        const nextStr =
+          latNum !== null && lngNum !== null
+            ? `${latNum}, ${lngNum} (verified=${verifiedFlag})`
+            : 'none';
 
         electionStore.logAudit({
           actorEmail: req.adminSession!.email,
           actorRole: req.adminSession!.role,
-          action: clearing ? 'Polling Unit Coordinates Cleared' : 'Polling Unit Coordinates Verified',
+          action: auditActionLabel,
           entityType: 'polling_units',
           entityId: pu.id,
           status: outsideSokotoWarning ? 'WARNING' : 'SUCCESS',
           ip: authEngine.getClientIp(req),
-          details: clearing
-            ? `Cleared coordinates for ${pu.name} (${pu.code}).`
-            : `Saved coordinates for ${pu.name} (${pu.code}): lat=${latNum}, lng=${lngNum}, verified=${verifiedFlag}, source=${sourceText}.`,
+          details: `PU ${pu.name} (${pu.code}) | action=${effectiveAction} | prev=${prevStr} | next=${nextStr} | source=${sourceText || 'none'} | ts=${nowIso}`,
         });
 
         authEngine.logEvent(
           req.adminSession!.email,
           req.adminSession!.role,
-          clearing ? 'Polling Unit Coordinates Cleared' : 'Polling Unit Coordinates Updated',
+          auditActionLabel,
           'SUCCESS',
           authEngine.getClientIp(req),
-          clearing
-            ? `Cleared coordinates for ${pu.name} (${pu.code}).`
-            : `Updated coordinates for polling unit ${pu.name} (${pu.code}): lat=${latNum}, lng=${lngNum}.`
+          `PU ${pu.name} (${pu.code}) | prev=${prevStr} | next=${nextStr} | source=${sourceText || 'none'}`
         );
 
         return res.json({
           success: true,
-          pollingUnit: pu,
+          pollingUnit: {
+            ...pu,
+            coordinateWorkflowStatus: classifyCoordinateWorkflowStatus(
+              pu.latitude,
+              pu.longitude,
+              pu.coordinateVerified
+            ),
+          },
           ...(outsideSokotoWarning ? { warning: outsideSokotoWarning } : {}),
         });
       } catch (err: any) {
@@ -2164,6 +2268,275 @@ export function mountElectionRoutes(
         return res.status(statusCode).json({
           error: err instanceof Error ? err.message : 'Failed to update polling unit coordinates.',
           ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+    }
+  );
+
+  // Admin Bulk CSV Export for Field GPS Collection
+  app.get(
+    '/api/admin/election/polling-units/coordinates/export-csv',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager', 'News Editor'] }),
+    async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        await ensureElectionFreshFromSupabase();
+        const lgaId = typeof req.query.lgaId === 'string' ? req.query.lgaId.trim() : '';
+        const wardId = typeof req.query.wardId === 'string' ? req.query.wardId.trim() : '';
+        const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+
+        const filtered = (electionStore.state.pollingUnits || []).filter((pu) => {
+          if (lgaId && lgaId !== 'All' && pu.lgaId !== lgaId && pu.lgaName.toLowerCase() !== lgaId.toLowerCase()) {
+            return false;
+          }
+          if (wardId && wardId !== 'All' && pu.wardId !== wardId && pu.wardName.toLowerCase() !== wardId.toLowerCase()) {
+            return false;
+          }
+          if (statusFilter && statusFilter !== 'ALL') {
+            const st = classifyCoordinateWorkflowStatus(pu.latitude ?? null, pu.longitude ?? null, pu.coordinateVerified);
+            if (st !== statusFilter) return false;
+          }
+          return true;
+        });
+
+        const csv = generatePollingUnitsCsv(
+          filtered.map((pu) => ({
+            id: pu.id,
+            code: pu.code,
+            lgaName: pu.lgaName,
+            wardName: pu.wardName,
+            name: pu.name,
+            latitude: pu.latitude ?? null,
+            longitude: pu.longitude ?? null,
+            coordinateVerified: Boolean(pu.coordinateVerified),
+            coordinateSource: pu.coordinateSource ?? null,
+          }))
+        );
+
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="polling-units-gps-collection.csv"');
+        return res.send(csv);
+      } catch (err: any) {
+        return res.status(503).json({
+          error: err instanceof Error ? err.message : 'Unable to export polling units CSV.',
+        });
+      }
+    }
+  );
+
+  const csvImportBodySchema = z.object({
+    csv: z.string().min(1, 'CSV content is required.').max(2_000_000, 'CSV payload is too large.'),
+    defaultSource: z.string().trim().max(120).optional(),
+    confirmOverwriteVerified: z.boolean().optional(),
+  });
+
+  // Admin Bulk CSV Import Preview (read-only validation, zero DB writes)
+  app.post(
+    '/api/admin/election/polling-units/coordinates/import-preview',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const parsed = csvImportBodySchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid CSV preview request.',
+        });
+      }
+      try {
+        await ensureElectionFreshFromSupabase();
+        const refs = (electionStore.state.pollingUnits || []).map((pu) => ({
+          id: pu.id,
+          code: pu.code,
+          lgaName: pu.lgaName,
+          wardName: pu.wardName,
+          name: pu.name,
+          latitude: pu.latitude ?? null,
+          longitude: pu.longitude ?? null,
+          coordinateVerified: Boolean(pu.coordinateVerified),
+          coordinateSource: pu.coordinateSource ?? null,
+        }));
+        const preview = parseAndValidateCoordinateCsv(
+          parsed.data.csv,
+          refs,
+          parsed.data.defaultSource || 'CSV Field Import'
+        );
+        return res.json(preview);
+      } catch (err: any) {
+        return res.status(503).json({
+          error: err instanceof Error ? err.message : 'Unable to validate CSV against database.',
+        });
+      }
+    }
+  );
+
+  // Admin Bulk CSV Import Commit (ALWAYS imports as UNVERIFIED; blocks overwriting verified coords without explicit confirmation)
+  app.post(
+    '/api/admin/election/polling-units/coordinates/import-confirm',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager'] }),
+    async (req: AuthenticatedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const parsed = csvImportBodySchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return res.status(400).json({
+          error: parsed.error.issues[0]?.message || 'Invalid CSV import request.',
+        });
+      }
+      try {
+        await ensureElectionFreshFromSupabase();
+        const pollingUnits = electionStore.state.pollingUnits || [];
+        const refs = pollingUnits.map((pu) => ({
+          id: pu.id,
+          code: pu.code,
+          lgaName: pu.lgaName,
+          wardName: pu.wardName,
+          name: pu.name,
+          latitude: pu.latitude ?? null,
+          longitude: pu.longitude ?? null,
+          coordinateVerified: Boolean(pu.coordinateVerified),
+          coordinateSource: pu.coordinateSource ?? null,
+        }));
+
+        const preview = parseAndValidateCoordinateCsv(
+          parsed.data.csv,
+          refs,
+          parsed.data.defaultSource || 'CSV Field Import'
+        );
+
+        if (preview.errors.length > 0 && preview.validRows.length === 0) {
+          return res.status(400).json({
+            error: 'No valid rows found in CSV import.',
+            code: 'CSV_VALIDATION_FAILED',
+            preview,
+          });
+        }
+
+        if (preview.overwriteVerifiedCount > 0 && parsed.data.confirmOverwriteVerified !== true) {
+          return res.status(409).json({
+            error: `${preview.overwriteVerifiedCount} row(s) would overwrite existing verified coordinates. Explicit administrator confirmation is required.`,
+            code: 'OVERWRITE_VERIFIED_CONFIRMATION_REQUIRED',
+            preview,
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        const importedIds: string[] = [];
+        const failedRows: Array<{ pollingUnitId: string; code: string; reason: string }> = [];
+
+        for (const item of preview.validRows) {
+          const pu = pollingUnits.find((p) => p.id === item.pollingUnitId);
+          if (!pu) {
+            failedRows.push({
+              pollingUnitId: item.pollingUnitId,
+              code: item.code,
+              reason: 'Polling unit record disappeared before save.',
+            });
+            continue;
+          }
+          try {
+            // Imported coordinates are ALWAYS saved as UNVERIFIED (coordinate_verified = false, coordinate_verified_at = null).
+            if (isSupabaseDbReady()) {
+              await updatePollingUnitCoordinatesInSupabase({
+                id: pu.id,
+                latitude: item.newLatitude,
+                longitude: item.newLongitude,
+                coordinateVerified: false,
+                coordinateVerifiedAt: null,
+                coordinateSource: item.coordinateSource,
+              });
+            }
+            const prevStr =
+              pu.latitude !== null && pu.latitude !== undefined && pu.longitude !== null && pu.longitude !== undefined
+                ? `${pu.latitude}, ${pu.longitude} (verified=${Boolean(pu.coordinateVerified)})`
+                : 'none';
+            pu.latitude = item.newLatitude;
+            pu.longitude = item.newLongitude;
+            pu.coordinateVerified = false;
+            pu.coordinateVerifiedAt = null;
+            pu.coordinateSource = item.coordinateSource;
+            pu.updatedAt = nowIso;
+            importedIds.push(pu.id);
+
+            electionStore.logAudit({
+              actorEmail: req.adminSession!.email,
+              actorRole: req.adminSession!.role,
+              action: item.overwritesVerified
+                ? 'Polling Unit Coordinates Overwritten via CSV (Unverified)'
+                : 'Polling Unit Coordinates Imported via CSV (Unverified)',
+              entityType: 'polling_units',
+              entityId: pu.id,
+              status: item.regionWarning ? 'WARNING' : 'SUCCESS',
+              ip: authEngine.getClientIp(req),
+              details: `PU ${pu.name} (${pu.code}) | prev=${prevStr} | next=${item.newLatitude}, ${item.newLongitude} (verified=false) | source=${item.coordinateSource} | ts=${nowIso}`,
+            });
+          } catch (rowErr: any) {
+            if (rowErr?.code === 'COORDINATE_COLUMNS_MISSING') {
+              return res.status(409).json({
+                error: rowErr.message,
+                code: 'COORDINATE_COLUMNS_MISSING',
+              });
+            }
+            failedRows.push({
+              pollingUnitId: pu.id,
+              code: pu.code,
+              reason: rowErr instanceof Error ? rowErr.message : 'Database update failed.',
+            });
+          }
+        }
+
+        if (importedIds.length > 0) {
+          electionStore.saveState();
+          authEngine.logEvent(
+            req.adminSession!.email,
+            req.adminSession!.role,
+            'Polling Unit GPS CSV Import',
+            failedRows.length > 0 || preview.errors.length > 0 ? 'WARNING' : 'SUCCESS',
+            authEngine.getClientIp(req),
+            `Imported ${importedIds.length} coordinate row(s) as UNVERIFIED (${preview.errors.length} rejected, ${failedRows.length} failed, overwriteConfirmed=${Boolean(parsed.data.confirmOverwriteVerified)}).`
+          );
+        }
+
+        return res.json({
+          success: true,
+          importedCount: importedIds.length,
+          importedIds,
+          rejectedCount: preview.errors.length,
+          errors: preview.errors,
+          failedRows,
+          overwriteVerifiedCount: preview.overwriteVerifiedCount,
+          stats: computeGpsCoverageStats(
+            pollingUnits.map((pu) => ({
+              latitude: pu.latitude ?? null,
+              longitude: pu.longitude ?? null,
+              coordinateVerified: Boolean(pu.coordinateVerified),
+            }))
+          ),
+        });
+      } catch (err: any) {
+        const statusCode =
+          typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'CSV import failed.',
+          ...(err?.code ? { code: err.code } : {}),
+        });
+      }
+    }
+  );
+
+  // Admin-only Coordinate Audit Log Endpoint
+  app.get(
+    '/api/admin/election/polling-units/coordinates/audit',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Projects Manager', 'News Editor'] }),
+    async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        await ensureElectionFreshFromSupabase();
+        const logs = (electionStore.state.auditLogs || [])
+          .filter((entry) => entry.entityType === 'polling_units')
+          .slice(0, 100);
+        return res.json({ auditLogs: logs });
+      } catch (err: any) {
+        return res.status(503).json({
+          error: err instanceof Error ? err.message : 'Unable to load coordinate audit logs.',
         });
       }
     }

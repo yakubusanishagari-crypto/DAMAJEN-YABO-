@@ -25,7 +25,6 @@ ALTER TABLE public.polling_units
   ADD COLUMN IF NOT EXISTS longitude double precision,
   ADD COLUMN IF NOT EXISTS coordinate_verified boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS coordinate_verified_at timestamptz,
-  ADD COLUMN IF NOT EXISTS coordinate_verified_by text,
   ADD COLUMN IF NOT EXISTS coordinate_source text;
 
 DO $$
@@ -62,17 +61,27 @@ BEGIN
       ADD CONSTRAINT chk_polling_units_coordinate_pair
       CHECK ((latitude IS NULL AND longitude IS NULL) OR (latitude IS NOT NULL AND longitude IS NOT NULL));
   END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'chk_polling_units_verified_requires_coords'
+      AND conrelid = 'public.polling_units'::regclass
+  ) THEN
+    ALTER TABLE public.polling_units
+      ADD CONSTRAINT chk_polling_units_verified_requires_coords
+      CHECK (NOT coordinate_verified OR (latitude IS NOT NULL AND longitude IS NOT NULL));
+  END IF;
 END $$;
 
 CREATE INDEX IF NOT EXISTS idx_polling_units_verified_coords
   ON public.polling_units (lga_id, ward_id)
-  WHERE latitude IS NOT NULL AND longitude IS NOT NULL;
+  WHERE coordinate_verified = true AND latitude IS NOT NULL AND longitude IS NOT NULL;
 
 COMMENT ON COLUMN public.polling_units.latitude IS 'Verified WGS84 latitude (-90 to 90). NULL when unverified/missing.';
 COMMENT ON COLUMN public.polling_units.longitude IS 'Verified WGS84 longitude (-180 to 180). NULL when unverified/missing.';
 COMMENT ON COLUMN public.polling_units.coordinate_verified IS 'True only after authorized admin verification of physical polling unit coordinates.';
 COMMENT ON COLUMN public.polling_units.coordinate_verified_at IS 'Timestamp when coordinates were last verified.';
-COMMENT ON COLUMN public.polling_units.coordinate_verified_by IS 'Administrator email that last verified the coordinates.';
 COMMENT ON COLUMN public.polling_units.coordinate_source IS 'Optional verification source (e.g. Field GPS, INEC Gazetteer, Survey).';
 
 COMMIT;

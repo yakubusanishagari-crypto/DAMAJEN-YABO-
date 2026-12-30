@@ -3861,8 +3861,7 @@ export async function loadElectionStateFromSupabase(): Promise<
         latitude: validPair ? parsedLat : null,
         longitude: validPair ? parsedLng : null,
         coordinateVerified: validPair && Boolean(r.coordinate_verified),
-        coordinateVerifiedAt: r.coordinate_verified_at ? cleanText(r.coordinate_verified_at) : null,
-        coordinateVerifiedBy: r.coordinate_verified_by ? cleanText(r.coordinate_verified_by) : null,
+        coordinateVerifiedAt: validPair && Boolean(r.coordinate_verified) && r.coordinate_verified_at ? cleanText(r.coordinate_verified_at) : null,
         coordinateSource: r.coordinate_source ? cleanText(r.coordinate_source) : null,
         createdAt: cleanText(r.created_at),
         updatedAt: cleanText(r.updated_at),
@@ -4218,9 +4217,31 @@ export async function updatePollingUnitCoordinatesInSupabase(params: {
   longitude: number | null;
   coordinateVerified: boolean;
   coordinateVerifiedAt: string | null;
-  coordinateVerifiedBy: string | null;
   coordinateSource: string | null;
 }): Promise<{ persisted: boolean; updatedRow?: Record<string, unknown> }> {
+  const hasPair =
+    params.latitude !== null &&
+    params.longitude !== null &&
+    Number.isFinite(params.latitude) &&
+    Number.isFinite(params.longitude);
+  if (params.coordinateVerified && !hasPair) {
+    throw new SupabaseOperationError({
+      table: 'polling_units',
+      operation: 'UPDATE',
+      status: 400,
+      code: 'INVALID_COORDINATES',
+      pgMessage: 'Verified coordinates require both valid latitude and longitude values.',
+    });
+  }
+  if ((params.latitude === null) !== (params.longitude === null)) {
+    throw new SupabaseOperationError({
+      table: 'polling_units',
+      operation: 'UPDATE',
+      status: 400,
+      code: 'INVALID_COORDINATES',
+      pgMessage: 'Latitude and longitude must both be provided or both be null.',
+    });
+  }
   if (!isSupabaseDbReady()) {
     return { persisted: false };
   }
@@ -4233,8 +4254,7 @@ export async function updatePollingUnitCoordinatesInSupabase(params: {
         latitude: params.latitude,
         longitude: params.longitude,
         coordinate_verified: params.coordinateVerified,
-        coordinate_verified_at: params.coordinateVerifiedAt,
-        coordinate_verified_by: params.coordinateVerifiedBy,
+        coordinate_verified_at: params.coordinateVerified ? params.coordinateVerifiedAt : null,
         coordinate_source: params.coordinateSource,
       }
     );

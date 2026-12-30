@@ -1,12 +1,12 @@
 {
   "adm-chief-1": {
     "enabled": false,
-    "encryptedSecret": null,
-    "pendingEncryptedSecret": null,
-    "enabledAt": null,
-    "lastVerifiedStep": null,
     "resetAt": "2026-12-30T07:43:38.517Z",
+    "enabledAt": null,
     "keySource": null,
-    "updatedAt": "2026-12-30T07:43:38.517Z"
+    "updatedAt": "2026-12-30T07:43:38.517Z",
+    "encryptedSecret": null,
+    "lastVerifiedStep": null,
+    "pendingEncryptedSecret": null
   }
 }

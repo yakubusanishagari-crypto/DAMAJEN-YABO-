@@ -46,7 +46,6 @@ export interface PollingUnitMapItem {
   longitude: number | null;
   coordinateVerified: boolean;
   coordinateVerifiedAt: string | null;
-  coordinateVerifiedBy?: string | null;
   coordinateSource: string | null;
   agentStatus: string | null;
   assignmentStatus: 'ASSIGNED' | 'PENDING_ASSIGNMENT' | 'UNASSIGNED' | 'REASSIGNED' | 'SUSPENDED' | 'REVOKED';
@@ -94,7 +93,10 @@ interface MapStats {
   criticalIncidentsCount: number;
   unitsWithCoordinates: number;
   unitsWithVerifiedCoordinates: number;
+  pendingVerificationCount?: number;
   missingCoordinatesCount: number;
+  coordinateCoveragePercent?: number;
+  verificationCompletionPercent?: number;
 }
 
 interface MapDataResponse {
@@ -108,6 +110,7 @@ interface MapDataResponse {
 interface Props {
   mode?: 'admin' | 'public';
   canEditCoordinates?: boolean;
+  onOpenGpsEnrollment?: () => void;
   currentLang?: string;
   translations?: Record<string, unknown>;
 }
@@ -230,9 +233,22 @@ function formatTimestamp(ts: string | null | undefined): string {
   return d.toLocaleString();
 }
 
+function isPlottableVerifiedUnit(
+  pu: PollingUnitMapItem
+): pu is PollingUnitMapItem & { latitude: number; longitude: number; coordinateVerified: true } {
+  return (
+    pu.coordinateVerified === true &&
+    typeof pu.latitude === 'number' &&
+    typeof pu.longitude === 'number' &&
+    Number.isFinite(pu.latitude) &&
+    Number.isFinite(pu.longitude)
+  );
+}
+
 export const PollingUnitInteractiveMap: React.FC<Props> = ({
   mode = 'public',
   canEditCoordinates,
+  onOpenGpsEnrollment,
 }) => {
   const isAdminMode = mode === 'admin';
   const allowCoordEdit = isAdminMode && canEditCoordinates !== false;
@@ -386,8 +402,16 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
     isAdminMode,
   ]);
 
-  const mappedUnits = useMemo(() => filteredUnits.filter((pu) => pu.hasCoordinates), [filteredUnits]);
-  const missingCoordUnits = useMemo(() => filteredUnits.filter((pu) => !pu.hasCoordinates), [filteredUnits]);
+  const mappedUnits = useMemo(() => filteredUnits.filter(isPlottableVerifiedUnit), [filteredUnits]);
+  const missingCoordUnits = useMemo(
+    () => filteredUnits.filter((pu) => !isPlottableVerifiedUnit(pu)),
+    [filteredUnits]
+  );
+  const unverifiedCoordCount = useMemo(
+    () => missingCoordUnits.filter((pu) => pu.hasCoordinates && !pu.coordinateVerified).length,
+    [missingCoordUnits]
+  );
+  const missingOnlyCoordCount = missingCoordUnits.length - unverifiedCoordCount;
 
   const legendCounts = useMemo(() => {
     const counts: Record<MapIndicatorStatus, number> = {
@@ -467,8 +491,8 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
     const buckets: ClusterBucket[] = [];
 
     for (const pu of units) {
-      if (pu.latitude === null || pu.longitude === null) continue;
-      const pt = map.latLngToLayerPoint([pu.latitude, pu.longitude]);
+      if (!isPlottableVerifiedUnit(pu)) continue;
+      const pt = map.latLngToLayerPoint([pu.latitude as number, pu.longitude as number]);
 
       if (!disableClustering && pu.id !== activeId) {
         let matched: ClusterBucket | null = null;
@@ -519,11 +543,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
               <span style="padding:2px 7px;border-radius:4px;background:${meta.color};color:#fff;font-size:10px;font-weight:700;">${escapeHtml(meta.label)}</span>
               <span style="padding:2px 7px;border-radius:4px;background:#f5f5f4;color:#44403c;font-size:10px;font-weight:700;border:1px solid #d6d3d1;">Report: ${escapeHtml(pu.reportSubmissionStatus)}</span>
             </div>
-            ${
-              pu.coordinateVerified
-                ? `<div style="margin-top:6px;font-size:10px;color:#059669;font-weight:700;">Verified Coordinates</div>`
-                : `<div style="margin-top:6px;font-size:10px;color:#b45309;font-weight:700;">Unverified Coordinates</div>`
-            }
+            <div style="margin-top:6px;font-size:10px;color:#059669;font-weight:700;">Verified Coordinates</div>
           </div>
         `;
 
@@ -659,7 +679,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
     renderClusteredMarkers();
 
     const boundsCoords: Array<[number, number]> = mappedUnits
-      .filter((pu) => pu.latitude !== null && pu.longitude !== null)
+      .filter(isPlottableVerifiedUnit)
       .map((pu) => [pu.latitude as number, pu.longitude as number]);
 
     if (boundsCoords.length > 0 && !hasFittedInitialBoundsRef.current) {
@@ -676,7 +696,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
       return;
     }
     const pts: Array<[number, number]> = mappedUnits
-      .filter((pu) => pu.latitude !== null && pu.longitude !== null)
+      .filter(isPlottableVerifiedUnit)
       .map((pu) => [pu.latitude as number, pu.longitude as number]);
     if (pts.length > 0) {
       map.fitBounds(L.latLngBounds(pts), { padding: [42, 42], maxZoom: 15 });
@@ -689,10 +709,10 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
     setCoordError(null);
     setCoordSuccess(null);
     setCoordWarning(null);
-    if (pu.hasCoordinates && pu.latitude !== null && pu.longitude !== null) {
+    if (isPlottableVerifiedUnit(pu)) {
       const map = mapInstanceRef.current;
       if (map) {
-        map.flyTo([pu.latitude, pu.longitude], Math.max(map.getZoom(), 15), { duration: 0.6 });
+        map.flyTo([pu.latitude as number, pu.longitude as number], Math.max(map.getZoom(), 15), { duration: 0.6 });
         if (popupTimerRef.current !== null) {
           window.clearTimeout(popupTimerRef.current);
         }
@@ -720,6 +740,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            action: inputVerified ? 'VERIFY' : 'SAVE_UNVERIFIED',
             latitude: inputLat.trim(),
             longitude: inputLng.trim(),
             verified: inputVerified,
@@ -860,6 +881,16 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-100 bg-emerald-950/60 border border-emerald-600/40 px-2.5 py-1 rounded-md">
                 <Lock className="w-3 h-3 text-[#C6A15B]" /> Zero-PII Public Mode
               </span>
+            )}
+            {isAdminMode && onOpenGpsEnrollment && (
+              <button
+                type="button"
+                onClick={onOpenGpsEnrollment}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C6A15B] hover:bg-[#b59049] text-[#09291F] text-xs font-extrabold cursor-pointer transition"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                GPS Enrollment
+              </button>
             )}
             <button
               type="button"
@@ -1094,7 +1125,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
             );
           })}
           <span className="ml-auto text-[11px] font-mono text-stone-500">
-            Mapped: <strong className="text-emerald-800">{mappedUnits.length}</strong> / Missing GIS:{' '}
+            Plotted (Verified): <strong className="text-emerald-800">{mappedUnits.length}</strong> / Unplotted:{' '}
             <strong className="text-amber-700">{missingCoordUnits.length}</strong>
           </span>
         </div>
@@ -1155,16 +1186,17 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
                         No verified coordinates available to plot for the current filter
                       </div>
                       <p className="text-stone-600 leading-relaxed">
-                        {missingCoordUnits.length} polling unit(s) currently lack verified latitude and longitude
-                        in <span className="font-mono font-semibold">public.polling_units</span>. Coordinates are
-                        never fabricated or placed at arbitrary locations.
+                        {missingOnlyCoordCount} polling unit(s) are missing coordinates
+                        {unverifiedCoordCount > 0 ? ` and ${unverifiedCoordCount} have unverified coordinates` : ''} in{' '}
+                        <span className="font-mono font-semibold">public.polling_units</span>. Only verified latitude
+                        and longitude pairs are plotted; coordinates are never fabricated.
                       </p>
                       <button
                         type="button"
                         onClick={() => setListMode('missing')}
                         className="text-[#103C2E] font-bold underline cursor-pointer pt-0.5"
                       >
-                        Inspect missing-coordinate list ({missingCoordUnits.length})
+                        Inspect missing / unverified list ({missingCoordUnits.length})
                       </button>
                     </div>
                   </div>
@@ -1484,7 +1516,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
                       <div className="flex justify-between text-[11px] text-stone-500">
                         <span>Status:</span>
                         <span className={selectedUnit.coordinateVerified ? 'text-emerald-700 font-bold' : 'text-amber-700 font-semibold'}>
-                          {selectedUnit.coordinateVerified ? 'Verified' : 'Unverified'}
+                          {selectedUnit.coordinateVerified ? 'Verified (Plotted)' : 'Unverified (Not plotted)'}
                           {selectedUnit.coordinateSource ? ` · ${selectedUnit.coordinateSource}` : ''}
                         </span>
                       </div>
@@ -1532,7 +1564,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
                 listMode === 'mapped' ? 'bg-emerald-700 text-white' : 'bg-white border border-stone-300 text-stone-700'
               }`}
             >
-              Mapped ({mappedUnits.length})
+              Verified / Mapped ({mappedUnits.length})
             </button>
             <button
               type="button"
@@ -1541,7 +1573,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
                 listMode === 'missing' ? 'bg-amber-600 text-white' : 'bg-white border border-stone-300 text-stone-700'
               }`}
             >
-              Missing Coordinates ({missingCoordUnits.length})
+              Missing / Unverified ({missingCoordUnits.length})
             </button>
           </div>
         </div>
@@ -1614,7 +1646,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
                         {pu.hasCoordinates ? (
                           <span className={pu.coordinateVerified ? 'text-emerald-700 font-bold' : 'text-amber-700'}>
                             {pu.latitude?.toFixed(4)}, {pu.longitude?.toFixed(4)}
-                            {pu.coordinateVerified ? ' ✓' : ''}
+                            {pu.coordinateVerified ? ' ✓' : ' (Unverified)'}
                           </span>
                         ) : (
                           <span className="font-sans text-amber-700 font-semibold">Missing</span>

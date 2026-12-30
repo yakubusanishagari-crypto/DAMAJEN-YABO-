@@ -97,7 +97,6 @@ describe('Interactive Polling Unit Map — DB Relationships, Security, Zero-PII 
         longitude: 5.012345,
         coordinate_verified: true,
         coordinate_verified_at: now,
-        coordinate_verified_by: 'yakubusanishagari@gmail.com',
         coordinate_source: 'Field GPS',
         created_at: now,
         updated_at: now,
@@ -405,6 +404,9 @@ describe('Interactive Polling Unit Map — DB Relationships, Security, Zero-PII 
     assert.equal(pubRaw.includes('08030001111'), false);
     assert.equal(pubRaw.includes('Sensitive security incident'), false);
     assert.equal(pubRaw.includes('DY-2026-0001'), false);
+    assert.equal(pubRaw.includes('yakubusanishagari@gmail.com'), false);
+    assert.equal(pubRaw.includes('coordinate_verified_by'), false);
+    assert.equal(pubRaw.includes('coordinateVerifiedBy'), false);
 
     // 3. Stats calculated strictly from the 5 database polling units (never hardcoded 262)
     assert.equal(pubJson.stats.totalPollingUnits, 5);
@@ -459,6 +461,13 @@ describe('Interactive Polling Unit Map — DB Relationships, Security, Zero-PII 
     assert.equal(pu5.incidentStatus, 'CRITICAL');
     assert.equal(pu5.indicatorStatus, 'CRITICAL_INCIDENT');
     assert.equal(pu5.incidents[0].severity, 'Critical');
+    assert.equal(pu5.hasCoordinates, true);
+    assert.equal(pu5.coordinateVerified, false);
+
+    // Ensure admin map response never contains coordinate_verified_by / coordinateVerifiedBy
+    const adminRaw = JSON.stringify(adminJson);
+    assert.equal(adminRaw.includes('coordinate_verified_by'), false);
+    assert.equal(adminRaw.includes('coordinateVerifiedBy'), false);
   });
 
   test('Coordinate updates enforce RBAC, validation, fail-closed missing-column error, and verified persistence', async () => {
@@ -477,6 +486,21 @@ describe('Interactive Polling Unit Map — DB Relationships, Security, Zero-PII 
       body: JSON.stringify({ latitude: 95, longitude: 200 }),
     });
     assert.equal(badCoord.status, 400);
+
+    // 2b. Verified coordinates with missing/null latitude or longitude rejected
+    const nullLatVerified = await fetch(`${baseUrl}/api/admin/polling-units/pu-2/coordinates`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chiefToken}` },
+      body: JSON.stringify({ latitude: null, longitude: 5.0211, verified: true }),
+    });
+    assert.equal(nullLatVerified.status, 400);
+
+    const missingLngVerified = await fetch(`${baseUrl}/api/admin/polling-units/pu-2/coordinates`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chiefToken}` },
+      body: JSON.stringify({ latitude: 12.7155, verified: true }),
+    });
+    assert.equal(missingLngVerified.status, 400);
 
     // 3. Missing DB coordinate columns fail closed with 409 COORDINATE_COLUMNS_MISSING
     simulateMissingCoordinateColumns = true;
@@ -510,7 +534,9 @@ describe('Interactive Polling Unit Map — DB Relationships, Security, Zero-PII 
     assert.equal(pu2Db.latitude, 12.7155);
     assert.equal(pu2Db.longitude, 5.0211);
     assert.equal(pu2Db.coordinate_verified, true);
-    assert.equal(pu2Db.coordinate_verified_by, 'yakubusanishagari@gmail.com');
+    assert.equal('coordinate_verified_by' in pu2Db, false);
+    assert.equal('coordinateVerifiedBy' in saveJson.pollingUnit, false);
+    assert.equal('coordinate_verified_by' in saveJson.pollingUnit, false);
 
     // 5. Clear coordinates resets back to null cleanly
     const clearRes = await fetch(`${baseUrl}/api/admin/polling-units/pu-2/coordinates`, {
@@ -530,6 +556,8 @@ describe('Interactive Polling Unit Map — DB Relationships, Security, Zero-PII 
     assert.match(sql, /ADD COLUMN IF NOT EXISTS latitude/i);
     assert.match(sql, /ADD COLUMN IF NOT EXISTS longitude/i);
     assert.match(sql, /ADD COLUMN IF NOT EXISTS coordinate_verified/i);
+    assert.match(sql, /chk_polling_units_verified_requires_coords/i);
+    assert.equal(/coordinate_verified_by/i.test(sql), false);
     assert.equal(/\b(DROP\s+TABLE|DELETE\s+FROM|TRUNCATE\s+TABLE|ON\s+DELETE\s+CASCADE)\b/i.test(sql), false);
   });
 });
