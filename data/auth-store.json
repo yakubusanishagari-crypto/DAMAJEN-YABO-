@@ -61,6 +61,116 @@
   ],
   "auditLogs": [
     {
+      "id": "aud-1798616618584-1328b9",
+      "timestamp": "2026-12-30T07:43:38.584Z",
+      "email": "system-hydration",
+      "role": "System",
+      "action": "TOTP 2FA Disabled Globally",
+      "status": "WARNING",
+      "ip": "server",
+      "details": "Disabled 1 active/pending Google Authenticator record(s) in storage; standard email/password login remains enforced."
+    },
+    {
+      "id": "aud-1798616601175-733d44",
+      "timestamp": "2026-12-30T07:43:21.175+00:00",
+      "email": "system@scheduler",
+      "role": "System",
+      "action": "Scheduled Backup Integrity Check",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Verified 107 snapshot(s): 1 passed, 106 failed."
+    },
+    {
+      "id": "aud-1798616203976-6b6a17",
+      "timestamp": "2026-12-30T07:36:43.976+00:00",
+      "email": "system@scheduler",
+      "role": "System",
+      "action": "Scheduled Backup Integrity Check",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Verified 107 snapshot(s): 1 passed, 106 failed."
+    },
+    {
+      "id": "aud-1798616023250-86b12b",
+      "timestamp": "2026-12-30T07:33:43.25+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "TOTP Decryption Diagnostic",
+      "status": "WARNING",
+      "ip": "102.91.101.69",
+      "details": "Authenticator key could not be decrypted with the current server encryption key. If this enrollment used an earlier key, set TOTP_ENCRYPTION_KEY_PREVIOUS to restore it; otherwise sign in with a single-use recovery code and re-enroll 2FA."
+    },
+    {
+      "id": "aud-1798615993252-2ec7ab",
+      "timestamp": "2026-12-30T07:33:13.252+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "TOTP Challenge Issued",
+      "status": "SUCCESS",
+      "ip": "102.91.101.69",
+      "details": "Password verified; awaiting 6-digit authenticator confirmation."
+    },
+    {
+      "id": "aud-1798615806689-c2118d",
+      "timestamp": "2026-12-30T07:30:06.689+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "TOTP Decryption Diagnostic",
+      "status": "WARNING",
+      "ip": "102.91.101.69",
+      "details": "Authenticator key could not be decrypted with the current server encryption key. If this enrollment used an earlier key, set TOTP_ENCRYPTION_KEY_PREVIOUS to restore it; otherwise sign in with a single-use recovery code and re-enroll 2FA."
+    },
+    {
+      "id": "aud-1798615779448-b6b063",
+      "timestamp": "2026-12-30T07:29:39.448+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "TOTP Challenge Issued",
+      "status": "SUCCESS",
+      "ip": "102.91.101.69",
+      "details": "Password verified; awaiting 6-digit authenticator confirmation."
+    },
+    {
+      "id": "aud-1798615458844-f14482",
+      "timestamp": "2026-12-30T07:24:18.844+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "TOTP Decryption Diagnostic",
+      "status": "WARNING",
+      "ip": "102.91.93.39",
+      "details": "TOTP encryption key is not configured. Set a persistent server-side TOTP_ENCRYPTION_KEY (or SESSION_SECRET) in your environment variables and redeploy. No random fallback key is generated."
+    },
+    {
+      "id": "aud-1798615446665-a53d30",
+      "timestamp": "2026-12-30T07:24:06.665+00:00",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "TOTP Challenge Issued",
+      "status": "SUCCESS",
+      "ip": "102.91.93.39",
+      "details": "Password verified; awaiting 6-digit authenticator confirmation."
+    },
+    {
+      "id": "aud-1798614861598-99a686",
+      "timestamp": "2026-12-30T07:14:21.598+00:00",
+      "email": "system@scheduler",
+      "role": "System",
+      "action": "Scheduled Backup Integrity Check",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Verified 107 snapshot(s): 1 passed, 106 failed."
+    },
+    {
+      "id": "aud-1798607841386-1c9eab",
+      "timestamp": "2026-12-30T05:17:21.386+00:00",
+      "email": "system@scheduler",
+      "role": "System",
+      "action": "Scheduled Backup Integrity Check",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Verified 106 snapshot(s): 1 passed, 105 failed."
+    },
+    {
       "id": "aud-1798607613735-05c1f4",
       "timestamp": "2026-12-30T05:13:33.735+00:00",
       "email": "system@scheduler",
@@ -2449,120 +2559,10 @@
       "status": "WARNING",
       "ip": "127.0.0.1",
       "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798402741444-60d33f",
-      "timestamp": "2026-12-27T20:19:01.444+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798401139369-bd6317",
-      "timestamp": "2026-12-27T19:52:19.369+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798401106946-8e90db",
-      "timestamp": "2026-12-27T19:51:46.946+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798400569054-5d9ba0",
-      "timestamp": "2026-12-27T19:42:49.054+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798400539206-ac7695",
-      "timestamp": "2026-12-27T19:42:19.206+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798400261774-e6ad8d",
-      "timestamp": "2026-12-27T19:37:41.774+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798398182585-4ad88a",
-      "timestamp": "2026-12-27T19:03:02.585+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798398087252-8e8ae4",
-      "timestamp": "2026-12-27T19:01:27.252+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798397993662-b7f0b2",
-      "timestamp": "2026-12-27T18:59:53.662+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798394834654-408451",
-      "timestamp": "2026-12-27T18:07:14.654+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
-    },
-    {
-      "id": "aud-1798394547710-0c07c3",
-      "timestamp": "2026-12-27T18:02:27.71+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 96 snapshot(s): 1 passed, 95 failed."
     }
   ],
   "bootstrapClaimed": true,
-  "sessionSecret": "e6d6a7f2a801481340a1349fe176489c979fea54e665794a28ad5aa8aed32473",
+  "sessionSecret": "185b93c1cb4bbbc84c97a9a44889ffa9cb03477366dd9fffc426b9a0ff7aca3a",
   "sessions": [],
   "revokedSessionIds": [
     "3a0c3a91a0ca0ce5e7935599c745de952e45d2d47bf1d69e06f3d301c757219f",
