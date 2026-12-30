@@ -18,10 +18,10 @@ const TOTP_DIGITS = 6;
 const TOTP_PORTAL_SETTING_KEY = 'admin_totp_state';
 
 /**
- * Portal-wide flag controlling Google Authenticator (TOTP) 2FA enforcement.
- * Disabled per administrator request; standard email/password login remains enforced.
+ * Portal-wide flag controlling Google Authenticator (TOTP) 2FA availability.
+ * Set to false so authorized administrators can enroll, verify, and manage 2FA.
  */
-export const TOTP_2FA_DISABLED_GLOBALLY = true;
+export const TOTP_2FA_DISABLED_GLOBALLY = false;
 
 export interface StoredAdminTotpRecord {
   enabled: boolean;

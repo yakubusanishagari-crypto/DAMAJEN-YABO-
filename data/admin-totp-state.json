@@ -1,12 +1,16 @@
 {
-  "adm-chief-1": {
-    "enabled": false,
-    "resetAt": "2026-12-30T07:43:38.517Z",
-    "enabledAt": null,
-    "keySource": null,
-    "updatedAt": "2026-12-30T07:43:38.517Z",
-    "encryptedSecret": null,
-    "lastVerifiedStep": null,
-    "pendingEncryptedSecret": null
+  "usr-1": {
+    "enabled": true,
+    "encryptedSecret": "gcm:v2:2adea8ca0af68aacd3b4fcb7:cea68c018dc303632b1873268b5761b4:1c0baf696bbf46a5c2bc1fe1bfd5afb876827cef700dc64976ae3f21763bb55e",
+    "pendingEncryptedSecret": null,
+    "pendingKeySource": null,
+    "pendingKeyFingerprint": null,
+    "pendingCreatedAt": null,
+    "enabledAt": "2026-12-30T19:11:13.746Z",
+    "lastVerifiedStep": 59955262,
+    "resetAt": null,
+    "keySource": "TOTP_ENCRYPTION_KEY",
+    "keyFingerprint": "e2fac5fc9f02",
+    "updatedAt": "2026-12-30T19:11:13.746Z"
   }
 }

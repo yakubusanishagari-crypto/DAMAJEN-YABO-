@@ -3,12 +3,14 @@ import {
   AlertCircle, MapPin, Send, Shield, ArrowRight, Award,
   Lock, KeyRound, ArrowLeft, RefreshCw, CheckCircle2,
   Home, UserCheck, CreditCard, Camera, FolderCheck, AlertTriangle,
-  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, UserPlus, Eye, EyeOff, Mail, Loader2
+  History, ShieldCheck, Bell, LifeBuoy, MessageSquare, Clock, XCircle, LogOut, UserPlus, Eye, EyeOff, Mail, Loader2,
+  Navigation as NavigationIcon
 } from 'lucide-react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
 import { Language, Translations } from '../utils/i18n';
 import { AgentAnalyticsView } from './AgentAnalyticsView';
 import { AgentDigitalIdCard } from './agent/AgentDigitalIdCard';
+import { AgentPollingUnitGpsView } from './agent/AgentPollingUnitGpsView';
 import { ResultSheetCameraCapture } from './agent/ResultSheetCameraCapture';
 import { ProtectedImage } from './ProtectedImage';
 import { ConstituencyLocationSelector, ConstituencyLocationValue } from './ConstituencyLocationSelector';
@@ -190,6 +192,30 @@ export const AgentElectionPortal: React.FC<Props> = ({
     if (!lga || !ward || !pu) return null;
     return { lga, ward, pu };
   }, [catalogLoading, catalogError, masterCatalog, regLocation]);
+
+  const pollingUnits = useMemo(() => {
+    return (masterCatalog?.pollingUnits || []).map((pu) => ({
+      id: pu.id,
+      code: pu.code,
+      name: pu.name,
+      lgaName: pu.lgaName,
+      wardName: pu.wardName,
+      latitude: (pu as any).latitude ?? null,
+      longitude: (pu as any).longitude ?? null,
+      coordinateVerified: Boolean((pu as any).coordinateVerified),
+      coordinateVerifiedAt: (pu as any).coordinateVerifiedAt ?? null,
+      coordinateSource: (pu as any).coordinateSource ?? null,
+    }));
+  }, [masterCatalog]);
+
+  const activeAssignment = useMemo(() => {
+    if (!verifiedAgentLink) return null;
+    return {
+      pollingUnitId: (verifiedAgentLink as any).pollingUnitId,
+      lgaId: (verifiedAgentLink as any).lgaId,
+      wardId: (verifiedAgentLink as any).wardId,
+    };
+  }, [verifiedAgentLink]);
 
   const syncPortalData = useCallback(async (showFeedback = false) => {
     const catalog = await loadMasterCatalog();
@@ -1498,22 +1524,26 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                       {[
                         { id: 'id_card', label: 'ID Card & Enroll', Icon: CreditCard, accent: 'bg-emerald-50 text-[#103C2E] border-emerald-200' },
+                        { id: 'pu_gps', label: 'PU GPS', Icon: NavigationIcon, accent: 'bg-emerald-50 text-emerald-900 border-emerald-300' },
                         { id: 'report', label: 'Submit Votes', Icon: Send, accent: 'bg-white text-[#103C2E] border-stone-200' },
                         { id: 'camera', label: 'Capture EC8A', Icon: Camera, accent: 'bg-amber-50 text-amber-900 border-amber-200' },
                         { id: 'incident', label: 'Log Incident', Icon: AlertTriangle, accent: 'bg-white text-[#103C2E] border-stone-200' },
                         { id: 'history', label: 'My History', Icon: History, accent: 'bg-white text-[#103C2E] border-stone-200' },
                         { id: 'notifications', label: 'Admin Replies', Icon: Bell, accent: 'bg-white text-[#103C2E] border-stone-200' }
-                      ].map(action => (
-                        <button
-                          key={action.id}
-                          type="button"
-                          onClick={() => setAgentTab(action.id)}
-                          className={`${action.accent} border rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-center hover:border-[#103C2E] transition cursor-pointer shadow-xs`}
-                        >
-                          <action.Icon className="w-5 h-5" />
-                          <span className="font-bold text-[11px] uppercase tracking-wide">{action.label}</span>
-                        </button>
-                      ))}
+                      ].map(action => {
+                        const ActionIcon = action.Icon;
+                        return (
+                          <button
+                            key={action.id}
+                            type="button"
+                            onClick={() => setAgentTab(action.id)}
+                            className={`${action.accent} border rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-center hover:border-[#103C2E] transition cursor-pointer shadow-xs`}
+                          >
+                            <ActionIcon className="w-5 h-5" />
+                            <span className="font-bold text-[11px] uppercase tracking-wide">{action.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
 
                     {/* Live Admin Responses & Situation Room Feed */}
@@ -1695,6 +1725,14 @@ export const AgentElectionPortal: React.FC<Props> = ({
                   </div>
                 )}
 
+                {agentTab === 'pu_gps' && (
+                  <AgentPollingUnitGpsView
+                    agent={{ ...verifiedAgentLink, status: verifiedAgentLink.status || 'ACTIVE' }}
+                    assignment={activeAssignment}
+                    pollingUnits={pollingUnits}
+                    onRefreshSession={syncPortalData}
+                  />
+                )}
                 {agentTab === 'assignment' && (
                   <div className="bg-white p-4 sm:p-6 rounded-2xl border border-stone-200 space-y-4 text-xs shadow-sm">
                     <div className="border-b border-stone-200 pb-4">
@@ -1726,6 +1764,16 @@ export const AgentElectionPortal: React.FC<Props> = ({
                         <span className="text-[10px] font-bold uppercase text-emerald-800 block">Federal Constituency</span>
                         <strong className="text-sm text-[#103C2E]">Yabo / Shagari Federal Constituency, Sokoto State • Hon. Umar Yusuf Yabo</strong>
                       </div>
+                    </div>
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setAgentTab('pu_gps')}
+                        className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer shadow transition"
+                      >
+                        <NavigationIcon className="w-4 h-4 text-[#D4AF37]" />
+                        <span>Capture & Submit Polling Unit GPS Coordinates</span>
+                      </button>
                     </div>
                   </div>
                 )}
@@ -2416,6 +2464,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
               { id: 'profile', label: 'Profile', Icon: UserCheck },
               { id: 'id_card', label: 'ID Card', Icon: CreditCard, dot: verifiedAgentLink.idCardStatus },
               { id: 'assignment', label: 'PU Unit', Icon: MapPin },
+              { id: 'pu_gps', label: 'PU GPS', Icon: NavigationIcon },
               { id: 'report', label: 'Report', Icon: Send },
               { id: 'camera', label: 'EC8A Cam', Icon: Camera },
               { id: 'documents', label: 'Docs', Icon: FolderCheck },
@@ -2427,7 +2476,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
               { id: 'security', label: 'Security', Icon: Lock }
             ].map(item => {
               const isActive = agentTab === item.id;
-              const NavIcon = item.Icon;
+              const NavIconComponent = item.Icon;
               return (
                 <button
                   key={item.id}
@@ -2442,7 +2491,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       : 'text-stone-600 hover:bg-stone-100 hover:text-[#103C2E]'
                   }`}
                 >
-                  <NavIcon className={`w-4 h-4 ${isActive ? 'text-[#D4AF37]' : ''}`} />
+                  <NavIconComponent className={`w-4 h-4 ${isActive ? 'text-[#D4AF37]' : ''}`} />
                   <span className="text-[10px] font-bold tracking-tight whitespace-nowrap">{item.label}</span>
                   {item.badge !== undefined && item.badge > 0 && (
                     <span className="absolute top-1 right-2 bg-rose-600 text-white text-[9px] font-black px-1 rounded-full leading-tight tabular-nums">

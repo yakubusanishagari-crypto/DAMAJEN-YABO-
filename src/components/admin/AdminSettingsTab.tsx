@@ -985,8 +985,8 @@ export const AdminSettingsTab: React.FC<Props> = ({
           <div className="bg-white rounded-2xl shadow-sm border border-stone-200 p-4 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-stone-100 pb-4">
               <div>
-                <h4 className="font-bold text-[#103C2E] text-base uppercase">Session &amp; Password Security</h4>
-                <p className="text-xs text-stone-500">Live server-verified session parameters, credential rotation, and recovery codes.</p>
+                <h4 className="font-bold text-[#103C2E] text-base uppercase">Session, Two-Factor Auth &amp; Password Security</h4>
+                <p className="text-xs text-stone-500">Live server-verified session parameters, credential rotation, Two-Factor Authentication (TOTP), and recovery codes.</p>
               </div>
               {adminRole === 'Chief Administrator' && (
                 <button
@@ -994,7 +994,7 @@ export const AdminSettingsTab: React.FC<Props> = ({
                   className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs uppercase shadow flex items-center gap-2 cursor-pointer transition"
                 >
                   <Shield className="w-4 h-4 text-emerald-300" />
-                  <span>LAUNCH CYBERSECURITY SUITE</span>
+                  <span>SET UP 2FA &amp; CYBERSECURITY SUITE</span>
                 </button>
               )}
             </div>

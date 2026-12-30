@@ -2273,6 +2273,150 @@ export function mountElectionRoutes(
     }
   );
 
+  // Agent GPS Coordinate Submission Endpoint (Restricted to authorized ACTIVE agents assigned to the polling unit)
+  const agentGpsSubmitSchema = z.object({
+    latitude: z.union([z.number(), z.string()]),
+    longitude: z.union([z.number(), z.string()]),
+    source: z.string().trim().max(120).optional(),
+    accuracyMeters: z.number().optional(),
+  });
+
+  app.put(
+    '/api/agents/polling-units/:id/gps',
+    requireAgentAuth,
+    async (req: express.Request, res: express.Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const agentReq = req as AgentReq;
+        const agent = agentReq.agentRecord!;
+        if (agent.status !== 'ACTIVE' && agent.status !== 'VERIFIED' && agent.status !== 'SUBMITTED') {
+          return res.status(403).json({
+            error: 'Only active or verified agents can submit polling unit GPS coordinates.',
+            code: 'AGENT_NOT_ACTIVE',
+          });
+        }
+
+        const puId = String(req.params.id || '').trim();
+        if (!puId) {
+          return res.status(400).json({ error: 'Polling unit ID is required.' });
+        }
+
+        await ensureElectionFreshFromSupabase();
+        const pu = electionStore.state.pollingUnits.find((p) => p.id === puId || p.code === puId);
+        if (!pu) {
+          return res.status(404).json({ error: 'Polling unit not found.' });
+        }
+
+        // Verify assignment ownership: agent must have an active assignment to this polling unit (or match agent's registered ward/LGA/PU)
+        const effectiveToken = agent.token || agent.uniqueToken;
+        const assigned = electionStore.state.agentAssignments.find(
+          (asg) => asg.agentId === agent.id && asg.status === 'ACTIVE' && asg.pollingUnitId === pu.id
+        );
+        const matchesAgentLocation =
+          agent.pollingUnitCode === pu.code ||
+          agent.pollingUnitName === pu.name ||
+          (agent.ward && pu.wardName && agent.ward.toLowerCase() === pu.wardName.toLowerCase());
+
+        if (!assigned && !matchesAgentLocation) {
+          return res.status(403).json({
+            error: 'Access denied. You are not assigned to this polling unit.',
+            code: 'POLLING_UNIT_NOT_ASSIGNED',
+          });
+        }
+
+        const parsed = agentGpsSubmitSchema.safeParse(req.body || {});
+        if (!parsed.success) {
+          return res.status(400).json({
+            error: 'Invalid GPS coordinate payload.',
+            details: parsed.error.flatten(),
+          });
+        }
+
+        const check = validateCoordinatePair(parsed.data.latitude, parsed.data.longitude);
+        if (!check.valid || check.latitude === null || check.longitude === null) {
+          return res.status(400).json({
+            error: check.error || 'Valid latitude (-90 to 90) and longitude (-180 to 180) are required.',
+            code: 'INVALID_COORDINATES',
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        const sourceText = (
+          parsed.data.source?.trim() ||
+          `Agent GPS Submission (${agent.fullName || agent.agentName || 'Assigned Agent'})`
+        ).slice(0, 120);
+
+        const previousSnapshot = {
+          latitude: pu.latitude ?? null,
+          longitude: pu.longitude ?? null,
+          coordinateVerified: Boolean(pu.coordinateVerified),
+          coordinateSource: pu.coordinateSource ?? null,
+        };
+
+        // Agents can ONLY submit unverified coordinates (coordinate_verified = false).
+        // If the PU is already verified, agents cannot overwrite verified coordinates unless rejected/recapture is requested.
+        if (pu.coordinateVerified) {
+          return res.status(403).json({
+            error: 'This polling unit coordinate has already been verified by Admin and cannot be overwritten by agent submission.',
+            code: 'COORDINATES_ALREADY_VERIFIED',
+          });
+        }
+
+        if (isSupabaseDbReady()) {
+          await updatePollingUnitCoordinatesInSupabase({
+            id: pu.id,
+            latitude: check.latitude,
+            longitude: check.longitude,
+            coordinateVerified: false,
+            coordinateVerifiedAt: null,
+            coordinateSource: sourceText,
+          });
+        }
+
+        pu.latitude = check.latitude;
+        pu.longitude = check.longitude;
+        pu.coordinateVerified = false;
+        pu.coordinateVerifiedAt = null;
+        pu.coordinateSource = sourceText;
+        pu.updatedAt = nowIso;
+        electionStore.saveState();
+
+        const outsideSokotoWarning = isOutsideSokotoRegion(check.latitude, check.longitude)
+          ? 'Warning: captured coordinates appear outside the typical Sokoto State / Yabo-Shagari region.'
+          : null;
+
+        const detailMsg = `Agent ${agent.fullName || agent.agentName} (${agent.id}) submitted GPS for PU ${pu.name} (${pu.code}): lat=${check.latitude}, lng=${check.longitude}, accuracy=${parsed.data.accuracyMeters ?? 'unknown'}m, source=${sourceText}.`;
+
+        electionStore.logAudit({
+          actorEmail: agent.authLoginEmail || agent.phone || agent.id,
+          actorRole: 'Polling Unit Agent',
+          action: 'Agent GPS Coordinate Submission',
+          entityType: 'polling_units',
+          entityId: pu.id,
+          status: outsideSokotoWarning ? 'WARNING' : 'SUCCESS',
+          ip: authEngine.getClientIp(req),
+          details: detailMsg,
+        });
+
+        return res.json({
+          success: true,
+          message: 'GPS coordinates submitted successfully and queued for Admin review.',
+          pollingUnit: {
+            ...pu,
+            coordinateWorkflowStatus: 'COORDINATES_SUBMITTED',
+          },
+          ...(outsideSokotoWarning ? { warning: outsideSokotoWarning } : {}),
+        });
+      } catch (err: any) {
+        const statusCode =
+          typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+        return res.status(statusCode).json({
+          error: err instanceof Error ? err.message : 'Failed to submit polling unit GPS coordinates.',
+        });
+      }
+    }
+  );
+
   // Admin Bulk CSV Export for Field GPS Collection
   app.get(
     '/api/admin/election/polling-units/coordinates/export-csv',

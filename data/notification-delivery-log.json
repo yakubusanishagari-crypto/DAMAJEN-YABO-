@@ -1,5 +1,29 @@
 [
   {
+    "id": "eml_myaigcwy_4d9adf",
+    "event": "SECURITY_ALERT",
+    "channel": "EMAIL",
+    "recipient": "yakubusanishagari@gmail.com",
+    "subject": "[Security Alert] Chief Admin 2FA Reset via Recovery Code",
+    "status": "SKIPPED_UNCONFIGURED",
+    "provider": "none",
+    "summary": "yakubusanishagari@gmail.com (5 recovery code(s) remaining)",
+    "error": "Email provider is not configured. Missing environment variable(s): SMTP_HOST (or RESEND_API_KEY), EMAIL_FROM.",
+    "createdAt": "2026-12-30T19:11:07.618Z"
+  },
+  {
+    "id": "eml_myaie3fc_674eaa",
+    "event": "BACKUP_INTEGRITY_FAILED",
+    "channel": "EMAIL",
+    "recipient": "none",
+    "subject": "[Security Alert] Backup Integrity Check Failed (108)",
+    "status": "SKIPPED_UNCONFIGURED",
+    "provider": "smtp",
+    "summary": "Backup integrity check detected 108 failed snapshot(s)",
+    "error": "No valid recipient email address configured.",
+    "createdAt": "2026-12-30T19:09:22.008Z"
+  },
+  {
     "id": "eml_my93ijg8_7b0d71",
     "event": "BACKUP_INTEGRITY_FAILED",
     "channel": "EMAIL",
