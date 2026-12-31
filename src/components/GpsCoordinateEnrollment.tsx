@@ -78,6 +78,8 @@ type ConfirmAction =
   | { type: 'VERIFY' }
   | { type: 'REVOKE_VERIFICATION' }
   | { type: 'OVERWRITE_VERIFIED_SAVE' }
+  | { type: 'REJECT' }
+  | { type: 'REQUEST_RECAPTURE' }
   | { type: 'CLEAR' };
 
 const DEFAULT_CENTER: [number, number] = [12.68, 4.97];
@@ -183,6 +185,7 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [actionWarning, setActionWarning] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   // Active workspace panel tab
   const [workspaceTab, setWorkspaceTab] = useState<'enroll' | 'review_map' | 'bulk_csv' | 'audit'>('enroll');
@@ -337,6 +340,7 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
     setActionSuccess(null);
     setActionWarning(null);
     setConfirmAction(null);
+    setRejectReason('');
   }, []);
 
   // Live validation of draft coordinates
@@ -564,9 +568,15 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
   };
 
   const executeCoordinateAction = async (
-    action: 'SAVE_UNVERIFIED' | 'VERIFY' | 'REVOKE_VERIFICATION' | 'CLEAR'
+    action: 'SAVE_UNVERIFIED' | 'VERIFY' | 'REVOKE_VERIFICATION' | 'CLEAR' | 'REJECT' | 'REQUEST_RECAPTURE'
   ) => {
     if (!selectedUnit || !canEdit) return;
+    if (action === 'REJECT' || action === 'REQUEST_RECAPTURE') {
+      if (!rejectReason.trim()) {
+        setActionError('Please enter a clear reason for the assigned agent before confirming.');
+        return;
+      }
+    }
     setSaving(true);
     setActionError(null);
     setActionSuccess(null);
@@ -574,7 +584,9 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
     setConfirmAction(null);
     try {
       let body: Record<string, unknown>;
-      if (action === 'CLEAR') {
+      if (action === 'REJECT' || action === 'REQUEST_RECAPTURE') {
+        body = { action, reason: rejectReason.trim() };
+      } else if (action === 'CLEAR') {
         body = { action: 'CLEAR' };
       } else if (action === 'REVOKE_VERIFICATION') {
         body = { action: 'REVOKE_VERIFICATION' };
@@ -619,9 +631,14 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
         SAVE_UNVERIFIED: 'Coordinates saved as unverified and queued for admin review.',
         VERIFY: 'Coordinates verified. This polling unit is now eligible for the public map.',
         REVOKE_VERIFICATION: 'Verification revoked. Coordinates were preserved for admin review and removed from the public map.',
+        REJECT: 'GPS submission rejected and assigned agent notified with your reason.',
+        REQUEST_RECAPTURE: 'Recapture requested. Unverified coordinates were cleared and the assigned agent notified.',
         CLEAR: 'Coordinates cleared back to NO_COORDINATES.',
       };
       setActionSuccess(messages[action]);
+      if (action === 'REJECT' || action === 'REQUEST_RECAPTURE') {
+        setRejectReason('');
+      }
       if (json.warning) setActionWarning(json.warning);
 
       await loadData();
@@ -1288,6 +1305,8 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
                     {confirmAction.type === 'VERIFY' && 'Confirm Coordinate Verification'}
                     {confirmAction.type === 'REVOKE_VERIFICATION' && 'Confirm Verification Revocation'}
                     {confirmAction.type === 'OVERWRITE_VERIFIED_SAVE' && 'Confirm Overwriting Verified Coordinates'}
+                    {confirmAction.type === 'REJECT' && 'Reject Agent GPS Submission'}
+                    {confirmAction.type === 'REQUEST_RECAPTURE' && 'Request GPS Recapture from Agent'}
                     {confirmAction.type === 'CLEAR' && 'Confirm Clearing Coordinates'}
                   </div>
                   <p className="text-stone-700 leading-relaxed">
@@ -1297,9 +1316,31 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
                       `Remove ${selectedUnit.name} (${selectedUnit.code}) from the public map? Its coordinates will be retained for admin review.`}
                     {confirmAction.type === 'OVERWRITE_VERIFIED_SAVE' &&
                       `This unit already has verified coordinates. Saving new unverified coordinates will unpublish it from the public map until re-verified.`}
+                    {confirmAction.type === 'REJECT' &&
+                      `Reject the submitted coordinates for ${selectedUnit.name} (${selectedUnit.code})? The unverified coordinates will be cleared and the assigned agent will see your reason in their dashboard.`}
+                    {confirmAction.type === 'REQUEST_RECAPTURE' &&
+                      `Require the assigned agent at ${selectedUnit.name} (${selectedUnit.code}) to recapture GPS on-site? Current unverified coordinates will be cleared until resubmitted.`}
                     {confirmAction.type === 'CLEAR' &&
                       `Clear all coordinates for ${selectedUnit.name} (${selectedUnit.code}) and reset it to NO_COORDINATES?`}
                   </p>
+                  {(confirmAction.type === 'REJECT' || confirmAction.type === 'REQUEST_RECAPTURE') && (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="admin-gps-reject-reason"
+                        className="block text-[10px] font-bold uppercase tracking-wider text-stone-700"
+                      >
+                        Reason for Agent *
+                      </label>
+                      <textarea
+                        id="admin-gps-reject-reason"
+                        rows={2}
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        placeholder="e.g. Captured 300m away from polling unit entrance or low GPS accuracy; please recapture at the polling booth."
+                        className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -1311,14 +1352,21 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
                           void executeCoordinateAction(confirmAction.type);
                         }
                       }}
-                      className="px-4 py-2 rounded-xl bg-[#103C2E] text-white font-bold cursor-pointer disabled:opacity-50"
+                      className={`px-4 py-2 rounded-xl text-white font-bold cursor-pointer disabled:opacity-50 ${
+                        confirmAction.type === 'REJECT'
+                          ? 'bg-rose-700 hover:bg-rose-800'
+                          : 'bg-[#103C2E] hover:bg-[#09291F]'
+                      }`}
                     >
                       {saving ? 'Processing...' : 'Confirm'}
                     </button>
                     <button
                       type="button"
                       disabled={saving}
-                      onClick={() => setConfirmAction(null)}
+                      onClick={() => {
+                        setConfirmAction(null);
+                        setActionError(null);
+                      }}
                       className="px-4 py-2 rounded-xl bg-white border border-stone-300 text-stone-700 font-bold cursor-pointer"
                     >
                       Cancel
@@ -1350,6 +1398,32 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
                 >
                   <Shield className="w-3.5 h-3.5" /> Verify Coordinates
                 </button>
+                {selectedUnitStatus === 'COORDINATES_SUBMITTED' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!canEdit || saving}
+                      onClick={() => {
+                        setActionError(null);
+                        setConfirmAction({ type: 'REQUEST_RECAPTURE' });
+                      }}
+                      className="px-3.5 py-2.5 rounded-xl bg-white border border-amber-400 text-amber-900 hover:bg-amber-50 disabled:opacity-45 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Request Recapture
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canEdit || saving}
+                      onClick={() => {
+                        setActionError(null);
+                        setConfirmAction({ type: 'REJECT' });
+                      }}
+                      className="px-3.5 py-2.5 rounded-xl bg-white border border-rose-400 text-rose-800 hover:bg-rose-50 disabled:opacity-45 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" /> Reject GPS
+                    </button>
+                  </>
+                )}
                 {selectedUnit?.coordinateVerified && (
                   <button
                     type="button"

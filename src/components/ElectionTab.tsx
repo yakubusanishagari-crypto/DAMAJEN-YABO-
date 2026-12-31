@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { PollingUnitAgentLink, ElectionReport, AgentIncidentReport } from '../types';
-import { X, Trash2, Printer, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, UserCheck, Ban, RotateCcw, Loader2, Edit3, Archive, Unlink, Power, MapPin, Navigation } from 'lucide-react';
+import { X, Trash2, Printer, Download, CheckCircle2, ShieldCheck, BarChart3, CheckSquare, FileCheck, CreditCard, MessageSquare, Reply, RefreshCw, AlertTriangle, Send, Shield, UserCheck, Ban, RotateCcw, Loader2, Edit3, Archive, Unlink, Power, MapPin, Navigation } from 'lucide-react';
+import { generateElectionCollationCertificatePdf, triggerPdfDownload } from '../utils/clientPdfGenerator';
 import { ElectionAnalyticsModule } from './admin/ElectionAnalyticsModule';
 import { ResultSheetEvidenceReview } from './admin/ResultSheetEvidenceReview';
 import { AgentIdCardManagement } from './admin/AgentIdCardManagement';
@@ -96,6 +97,7 @@ export const ElectionTab: React.FC<Props> = ({
   const [purgeOrphansError, setPurgeOrphansError] = useState<string | null>(null);
 
   const [showCollationDocket, setShowCollationDocket] = useState(false);
+  const [downloadingCollationPdf, setDownloadingCollationPdf] = useState(false);
   const [subView, setSubView] = useState<'transmission' | 'id_cards' | 'inquiries' | 'analytics' | 'evidence_review' | 'pu_map' | 'gps_enrollment'>('transmission');
 
   const [overviewSnapshot, setOverviewSnapshot] = useState<AdminElectionOverviewPayload | null>(null);
@@ -2120,27 +2122,95 @@ export const ElectionTab: React.FC<Props> = ({
 
       {/* OFFICIAL CERTIFIED ELECTION COLLATION CERTIFICATE & FORM EC8A DOCKET FULL-SCREEN VIEW */}
       {showCollationDocket && (
-        <div className="fixed inset-0 z-50 bg-stone-100 flex flex-col w-full h-full overflow-hidden print:static print:h-auto print:bg-white print:overflow-visible">
+        <div className="fixed inset-0 z-50 bg-[#EBE6DF] flex flex-col w-full h-full overflow-hidden print:static print:h-auto print:bg-white print:overflow-visible">
+          <style dangerouslySetInnerHTML={{ __html: `
+            @page { size: A4 portrait; margin: 10mm; }
+            @media print {
+              * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                color-adjust: exact !important;
+              }
+              body * { visibility: hidden; }
+              #printable-election-docket, #printable-election-docket * { visibility: visible; }
+              #printable-election-docket {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                margin: 0;
+                padding: 8mm;
+                box-shadow: none !important;
+                background: white !important;
+              }
+            }
+          `}} />
+
           {/* Full-Screen Top Controls (Hidden in Print) */}
-          <div className="shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40 print:hidden">
+          <div className="shrink-0 bg-[#09291F] text-white px-4 sm:px-8 py-3.5 border-b border-[#C6A15B]/50 print:hidden">
             <div className="max-w-5xl mx-auto w-full flex justify-between items-center gap-4">
-              <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-white flex items-center gap-2 truncate">
-                <ShieldCheck className="w-4 h-4 text-[#C6A15B] shrink-0" />
-                <span className="truncate">OFFICIAL ELECTION COLLATION CERTIFICATE & FORM EC8A SUMMARY</span>
+              <span className="text-xs sm:text-sm font-bold tracking-wide text-white flex items-center gap-2 truncate">
+                <ShieldCheck className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                <span className="truncate">Official Election Collation Certificate &amp; Form EC8A Summary</span>
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  disabled={downloadingCollationPdf}
+                  onClick={async () => {
+                    setDownloadingCollationPdf(true);
+                    try {
+                      const pdfBytes = await generateElectionCollationCertificatePdf({
+                        generatedAt: new Date().toLocaleString(),
+                        crestSrc: '/official_logo.png',
+                        totalCollated: deduplicatedReports.length,
+                        totalAssigned,
+                        totalRegisteredVoters,
+                        totalAccreditedVoters,
+                        totalValidVotes: totalValid,
+                        danmajeVotes: totalDanmajeVotes,
+                        opponentVotes: totalOpponentVotes,
+                        netMargin,
+                        reports: deduplicatedReports.map((rep) => ({
+                          pollingUnitCode: rep.pollingUnitCode,
+                          pollingUnitName: rep.pollingUnitName,
+                          ward: rep.ward,
+                          localGovernment: rep.localGovernment,
+                          agentName: rep.agentName,
+                          phone: rep.phone,
+                          accredited: rep.totalAccreditedVoters,
+                          registered: rep.totalRegisteredVoters || 0,
+                          danmajeVotes: rep.danmajeVotes,
+                          opponentVotes: rep.opponentVotes,
+                          remarks: [rep.inquiryDetails, rep.notes].filter(Boolean).join(' · ') || 'No irregularities',
+                        })),
+                      });
+                      triggerPdfDownload(
+                        pdfBytes,
+                        `Election_Collation_Certificate_${new Date().toISOString().slice(0, 10)}.pdf`
+                      );
+                    } finally {
+                      setDownloadingCollationPdf(false);
+                    }
+                  }}
+                  className="bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] px-3.5 py-2 rounded-lg text-xs font-extrabold uppercase flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap disabled:opacity-60"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{downloadingCollationPdf ? 'Generating PDF...' : 'Download Collation PDF'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => window.print()}
-                  className="bg-[#C6A15B] hover:bg-[#B38F46] text-[#103C2E] px-4 py-2 rounded-xl text-xs font-black uppercase flex items-center gap-1.5 shadow cursor-pointer transition whitespace-nowrap"
+                  className="bg-emerald-700 hover:bg-emerald-600 text-white px-3.5 py-2 rounded-lg text-xs font-bold uppercase flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap"
                 >
                   <Printer className="w-4 h-4" />
-                  <span>PRINT OFFICIAL DOCKET</span>
+                  <span>Print Official Docket</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowCollationDocket(false)}
-                  className="p-2 bg-white/10 hover:bg-rose-700 rounded-xl text-white cursor-pointer transition"
+                  className="p-2 bg-white/10 hover:bg-rose-700 rounded-lg text-white cursor-pointer transition"
+                  aria-label="Close Collation Certificate"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2148,184 +2218,186 @@ export const ElectionTab: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 print:p-0 print:overflow-visible">
-            <div className="max-w-4xl mx-auto w-full bg-white rounded-2xl p-4 sm:p-7 space-y-5 shadow-sm border-2 border-[#103C2E] print:border-none print:shadow-none print:p-4">
+          <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-6 print:p-0 print:overflow-visible">
+            <div className="max-w-4xl mx-auto w-full bg-white p-2 sm:p-3 shadow-xl border-2 border-[#09291F] print:border-none print:shadow-none print:p-0">
               {/* PRINTABLE DOCKET CANVAS */}
-              <div id="printable-election-docket" className="space-y-6 text-[#103C2E]">
-              
-              {/* Header with National Coat of Arms & Constituency Info */}
-              <div className="text-center space-y-2 border-b-2 border-[#103C2E] pb-5">
-                <div className="w-16 h-16 rounded-full border-2 border-[#D4AF37] p-1 mx-auto bg-[#09291F] overflow-hidden">
-                  <img src="/official_logo.png" alt="Official Seal" className="w-full h-full object-contain" />
-                </div>
-                <span className="text-[10px] font-black uppercase tracking-widest text-stone-600 block">
-                  FEDERAL REPUBLIC OF NIGERIA • 10TH NATIONAL ASSEMBLY
-                </span>
-                <h2 className="font-['Manrope'] font-black text-2xl text-[#103C2E] uppercase tracking-wide">
-                  OFFICIAL CONSTITUENCY ELECTION COLLATION CERTIFICATE
-                </h2>
-                <p className="text-xs font-bold text-stone-700 uppercase">
-                  YABO / SHAGARI FEDERAL CONSTITUENCY • SOKOTO STATE
-                </p>
-                <p className="text-[11px] text-stone-500">
-                  Certified Collation of Accredited Polling Unit Agents Transmission Dossiers (Form EC8A Series)
-                </p>
-              </div>
+              <div id="printable-election-docket" className="border border-[#C6A15B] bg-[#FFFDF9] p-5 sm:p-8 space-y-6 text-[#1C1917] relative">
+                <span aria-hidden="true" className="pointer-events-none absolute top-2 left-2 w-4 h-4 border-t-2 border-l-2 border-[#09291F]" />
+                <span aria-hidden="true" className="pointer-events-none absolute top-2 right-2 w-4 h-4 border-t-2 border-r-2 border-[#09291F]" />
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2 w-4 h-4 border-b-2 border-l-2 border-[#09291F]" />
+                <span aria-hidden="true" className="pointer-events-none absolute bottom-2 right-2 w-4 h-4 border-b-2 border-r-2 border-[#09291F]" />
 
-              {/* Collation Summary Metrics Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-stone-50 p-4 rounded-2xl border border-stone-300">
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-stone-500 block">Total Polling Units Collated</span>
-                  <strong className="text-lg font-black text-[#103C2E]">{deduplicatedReports.length} of {totalAssigned}</strong>
-                </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-stone-500 block">Total Registered Voters</span>
-                  <strong className="text-lg font-black text-[#103C2E]">{totalRegisteredVoters.toLocaleString()}</strong>
-                </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-stone-500 block">Total Accredited Voters</span>
-                  <strong className="text-lg font-black text-emerald-800">{totalAccreditedVoters.toLocaleString()}</strong>
-                </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-stone-500 block">Total Valid Ballots Cast</span>
-                  <strong className="text-lg font-black text-[#103C2E]">{totalValid.toLocaleString()}</strong>
-                </div>
-              </div>
-
-              {/* Certified Candidate Tallies */}
-              <div className="bg-[#103C2E] text-white p-5 rounded-2xl flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-[#D4AF37] block">Leading Candidate:</span>
-                  <h4 className="text-lg font-black tracking-wide">
-                    HON. UMAR YUSUF (DANMAJE YABO)
-                  </h4>
-                  <span className="text-xs text-emerald-300 font-bold">
-                    Total Votes Cast: {totalDanmajeVotes.toLocaleString()}
+                {/* Header with National Coat of Arms & Constituency Info */}
+                <div className="text-center space-y-2 border-b-2 border-[#09291F] pb-5">
+                  <div className="w-16 h-16 rounded-full border-2 border-[#D4AF37] p-1 mx-auto bg-[#09291F] overflow-hidden">
+                    <img src="/official_logo.png" alt="Official Seal" className="w-full h-full object-contain rounded-full" />
+                  </div>
+                  <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#103C2E] block pt-1">
+                    Federal Republic of Nigeria · 10th National Assembly
                   </span>
+                  <h2 className="font-serif font-bold text-xl sm:text-2xl text-[#09291F]">
+                    Official Constituency Election Collation Certificate
+                  </h2>
+                  <p className="text-xs font-bold text-[#8C6D2B] uppercase tracking-wider">
+                    Yabo / Shagari Federal Constituency · Sokoto State
+                  </p>
+                  <p className="text-xs font-serif italic text-stone-600">
+                    Certified Collation of Accredited Polling Unit Agents Transmission Dossiers (Form EC8A Series)
+                  </p>
                 </div>
 
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-stone-300 block">Main Opponent:</span>
-                  <h4 className="text-base font-bold text-stone-200">
-                    OPPOSITION CANDIDATE
+                {/* Collation Summary Metrics Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="bg-[#FAF9F5] border border-stone-200 border-t-[3px] border-t-[#103C2E] p-3.5">
+                    <span className="text-[10px] uppercase font-bold text-stone-500 block">Polling Units Collated</span>
+                    <strong className="text-lg font-mono tabular-nums font-extrabold text-[#09291F]">{deduplicatedReports.length} of {totalAssigned}</strong>
+                  </div>
+                  <div className="bg-[#FAF9F5] border border-stone-200 border-t-[3px] border-t-[#103C2E] p-3.5">
+                    <span className="text-[10px] uppercase font-bold text-stone-500 block">Registered Voters</span>
+                    <strong className="text-lg font-mono tabular-nums font-extrabold text-[#09291F]">{totalRegisteredVoters.toLocaleString()}</strong>
+                  </div>
+                  <div className="bg-[#FAF9F5] border border-stone-200 border-t-[3px] border-t-[#103C2E] p-3.5">
+                    <span className="text-[10px] uppercase font-bold text-stone-500 block">Accredited Voters</span>
+                    <strong className="text-lg font-mono tabular-nums font-extrabold text-emerald-800">{totalAccreditedVoters.toLocaleString()}</strong>
+                  </div>
+                  <div className="bg-[#FAF9F5] border border-stone-200 border-t-[3px] border-t-[#C6A15B] p-3.5">
+                    <span className="text-[10px] uppercase font-bold text-stone-500 block">Valid Ballots Cast</span>
+                    <strong className="text-lg font-mono tabular-nums font-extrabold text-[#09291F]">{totalValid.toLocaleString()}</strong>
+                  </div>
+                </div>
+
+                {/* Certified Candidate Tallies */}
+                <div className="bg-[#09291F] text-white p-5 border border-[#D4AF37] flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-[#D4AF37] tracking-wider block">Leading Candidate</span>
+                    <h4 className="text-base sm:text-lg font-serif font-bold tracking-wide">
+                      Hon. Umar Yusuf (Danmaje Yabo)
+                    </h4>
+                    <span className="text-xs font-mono tabular-nums text-emerald-300 font-bold">
+                      Total Votes Cast: {totalDanmajeVotes.toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-stone-300 tracking-wider block">Main Opponent</span>
+                    <h4 className="text-sm sm:text-base font-bold text-stone-200">
+                      Opposition Candidate
+                    </h4>
+                    <span className="text-xs font-mono tabular-nums text-rose-300 font-bold">
+                      Total Votes Cast: {totalOpponentVotes.toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div className="bg-[#103C2E] px-4 py-2.5 border border-[#D4AF37]">
+                    <span className="text-[10px] uppercase font-bold text-[#D4AF37] tracking-wider block">Certified Lead Margin</span>
+                    <strong className="text-xl font-mono tabular-nums font-extrabold text-white">
+                      {netMargin >= 0 ? `+${netMargin.toLocaleString()}` : netMargin.toLocaleString()} Votes
+                    </strong>
+                  </div>
+                </div>
+
+                {/* Detailed Breakdown of Every Single Polling Unit Report */}
+                <div className="space-y-2">
+                  <h4 className="text-xs font-extrabold uppercase text-[#09291F] tracking-[0.12em] border-b border-[#C6A15B]/60 pb-1">
+                    Comprehensive Polling Unit Tally &amp; Inquiries Breakdown
                   </h4>
-                  <span className="text-xs text-rose-300 font-bold">
-                    Total Votes Cast: {totalOpponentVotes.toLocaleString()}
-                  </span>
-                </div>
 
-                <div className="bg-white/10 px-4 py-2 rounded-xl border border-white/20">
-                  <span className="text-[10px] uppercase font-bold text-[#D4AF37] block">Certified Lead Margin:</span>
-                  <strong className="text-xl font-black text-[#D4AF37]">
-                    {netMargin >= 0 ? `+${netMargin.toLocaleString()}` : netMargin.toLocaleString()} Votes
-                  </strong>
-                </div>
-              </div>
-
-              {/* Detailed Breakdown of Every Single Polling Unit Report */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-black uppercase text-[#103C2E] tracking-wider border-b border-stone-200 pb-1">
-                  Comprehensive Polling Unit Tally & Inquiries Breakdown
-                </h4>
-                
-                <div className="overflow-x-auto w-full">
-                  <table className="w-full min-w-[680px] text-left text-[11px] border-collapse border border-stone-300">
-                    <thead>
-                      <tr className="bg-stone-100 text-stone-700 font-black uppercase border-b border-stone-300">
-                        <th className="p-2 border-r border-stone-300">PU Code & Name</th>
-                        <th className="p-2 border-r border-stone-300">Ward / LGA</th>
-                        <th className="p-2 border-r border-stone-300">Agent</th>
-                        <th className="p-2 text-center border-r border-stone-300">Reg / Acc</th>
-                        <th className="p-2 text-center border-r border-stone-300">Danmaje</th>
-                        <th className="p-2 text-center border-r border-stone-300">Opponent</th>
-                        <th className="p-2 text-center border-r border-stone-300">Margin</th>
-                        <th className="p-2">Agent Inquiries & Incident Remarks</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-200">
-                      {deduplicatedReports.map((rep) => {
-                        const diff = rep.danmajeVotes - rep.opponentVotes;
-                        return (
-                          <tr key={rep.id} className="hover:bg-stone-50">
-                            <td className="p-2 font-mono font-bold border-r border-stone-200">
-                              {rep.pollingUnitCode}
-                              <span className="block font-sans font-normal text-[10px] text-stone-600">{rep.pollingUnitName}</span>
-                            </td>
-                            <td className="p-2 border-r border-stone-200">
-                              {rep.ward}
-                              <span className="block text-[10px] text-stone-500">{rep.localGovernment}</span>
-                            </td>
-                            <td className="p-2 border-r border-stone-200">
-                              <span className="font-bold">{rep.agentName}</span>
-                              <span className="block text-[10px] font-mono text-stone-500">{rep.phone}</span>
-                            </td>
-                            <td className="p-2 text-center border-r border-stone-200 font-mono">
-                              {rep.totalAccreditedVoters} / {rep.totalRegisteredVoters || 'N/A'}
-                            </td>
-                            <td className="p-2 text-center font-bold text-emerald-800 border-r border-stone-200">
-                              {rep.danmajeVotes}
-                              <span className="text-[9px] text-stone-400 block font-normal">[{rep.danmajePartyName || 'APC'}]</span>
-                            </td>
-                            <td className="p-2 text-center font-bold text-rose-800 border-r border-stone-200">
-                              {rep.opponentVotes}
-                              <span className="text-[9px] text-stone-400 block font-normal">[{rep.opponentPartyName || 'PDP'}]</span>
-                            </td>
-                            <td className="p-2 text-center font-black border-r border-stone-200">
-                              {diff >= 0 ? `+${diff}` : diff}
-                            </td>
-                            <td className="p-2 text-[10px] text-stone-700 max-w-xs">
-                              {rep.inquiryDetails && <div className="font-bold text-amber-900">Inquiry: {rep.inquiryDetails}</div>}
-                              {rep.notes && <div>Remarks: {rep.notes}</div>}
-                              {!rep.inquiryDetails && !rep.notes && <span className="text-stone-400 italic">No irregularities</span>}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Official Attestation & Signatures */}
-              <div className="pt-6 border-t-2 border-[#103C2E] space-y-4">
-                <p className="text-[11px] text-stone-600 leading-relaxed italic text-center">
-                  "I hereby solemnly declare and certify that this document is a comprehensive, authentic, and deduplicated 
-                  electoral collation report containing every vote count, agent inquiry, and incident log transmitted from 
-                  the designated Polling Units in Yabo and Shagari Federal Constituency."
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 text-center text-xs">
-                  <div className="space-y-1">
-                    <div className="border-b border-stone-800 pb-8 font-serif italic text-stone-400">
-                      Sign: ___________________
-                    </div>
-                    <strong className="block font-bold text-stone-400">__________________________</strong>
-                    <span className="text-[10px] text-stone-500 uppercase">Chief Constituency Collation Officer</span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="border-b border-stone-800 pb-8 font-serif italic text-stone-400">
-                      Sign: ___________________
-                    </div>
-                    <strong className="block font-bold text-stone-400">__________________________</strong>
-                    <span className="text-[10px] text-stone-500 uppercase">Legal &amp; Collation Agent Representative</span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="border-b border-stone-800 pb-8 font-serif italic text-stone-400">
-                      Sign: ___________________
-                    </div>
-                    <strong className="block font-bold">HON. (DR.) UMAR YUSUF (DANMAJE)</strong>
-                    <span className="text-[10px] text-stone-500 uppercase">Member, House of Representatives</span>
+                  <div className="overflow-x-auto w-full border border-stone-200">
+                    <table className="w-full min-w-[680px] text-left text-[11px] border-collapse">
+                      <thead>
+                        <tr className="bg-[#09291F] text-[#D4AF37] font-bold uppercase text-[10px] tracking-wider">
+                          <th className="p-2.5 border-r border-emerald-900/50">PU Code &amp; Name</th>
+                          <th className="p-2.5 border-r border-emerald-900/50">Ward / LGA</th>
+                          <th className="p-2.5 border-r border-emerald-900/50">Agent</th>
+                          <th className="p-2.5 text-center border-r border-emerald-900/50">Acc / Reg</th>
+                          <th className="p-2.5 text-right border-r border-emerald-900/50">Danmaje</th>
+                          <th className="p-2.5 text-right border-r border-emerald-900/50">Opponent</th>
+                          <th className="p-2.5 text-right border-r border-emerald-900/50">Margin</th>
+                          <th className="p-2.5">Agent Inquiries &amp; Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-200">
+                        {deduplicatedReports.map((rep, idx) => {
+                          const diff = rep.danmajeVotes - rep.opponentVotes;
+                          return (
+                            <tr key={rep.id} className={idx % 2 === 0 ? 'bg-[#FAF9F5]' : 'bg-white'}>
+                              <td className="p-2 font-mono font-bold border-r border-stone-200">
+                                {rep.pollingUnitCode}
+                                <span className="block font-sans font-normal text-[10px] text-stone-600">{rep.pollingUnitName}</span>
+                              </td>
+                              <td className="p-2 border-r border-stone-200">
+                                {rep.ward}
+                                <span className="block text-[10px] text-stone-500">{rep.localGovernment}</span>
+                              </td>
+                              <td className="p-2 border-r border-stone-200">
+                                <span className="font-bold">{rep.agentName}</span>
+                                <span className="block text-[10px] font-mono text-stone-500">{rep.phone}</span>
+                              </td>
+                              <td className="p-2 text-center border-r border-stone-200 font-mono tabular-nums">
+                                {rep.totalAccreditedVoters} / {rep.totalRegisteredVoters || 'N/A'}
+                              </td>
+                              <td className="p-2 text-right font-mono tabular-nums font-bold text-emerald-800 border-r border-stone-200">
+                                {rep.danmajeVotes}
+                                <span className="text-[9px] text-stone-400 block font-sans font-normal">[{rep.danmajePartyName || 'APC'}]</span>
+                              </td>
+                              <td className="p-2 text-right font-mono tabular-nums font-bold text-rose-800 border-r border-stone-200">
+                                {rep.opponentVotes}
+                                <span className="text-[9px] text-stone-400 block font-sans font-normal">[{rep.opponentPartyName || 'PDP'}]</span>
+                              </td>
+                              <td className="p-2 text-right font-mono tabular-nums font-black border-r border-stone-200">
+                                {diff >= 0 ? `+${diff}` : diff}
+                              </td>
+                              <td className="p-2 text-[10px] text-stone-700 max-w-xs">
+                                {rep.inquiryDetails && <div className="font-bold text-amber-900">Inquiry: {rep.inquiryDetails}</div>}
+                                {rep.notes && <div>Remarks: {rep.notes}</div>}
+                                {!rep.inquiryDetails && !rep.notes && <span className="text-stone-400 italic">No irregularities</span>}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
 
-                <div className="text-center pt-4 text-[10px] text-stone-400 font-mono">
-                  Official Security Seal • Timestamp: {new Date().toLocaleString()} • Form EC8A Central Dossier Series
-                </div>
-              </div>
+                {/* Official Attestation & Signatures */}
+                <div className="pt-6 border-t-2 border-[#09291F] space-y-5">
+                  <p className="text-xs font-serif italic text-stone-700 leading-relaxed text-center max-w-2xl mx-auto">
+                    &ldquo;I hereby solemnly declare and certify that this document is a comprehensive, authentic, and deduplicated electoral collation report containing every vote count, agent inquiry, and incident log transmitted from the designated Polling Units in Yabo and Shagari Federal Constituency.&rdquo;
+                  </p>
 
-            </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-4 text-center text-xs">
+                    <div className="space-y-1">
+                      <div className="border-b border-[#09291F] pb-7 font-serif italic text-stone-400">
+                        Sign: ___________________
+                      </div>
+                      <strong className="block font-bold text-[#09291F]">Chief Constituency Collation Officer</strong>
+                      <span className="text-[10px] text-stone-500 uppercase tracking-wider">Collation Secretariat</span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="border-b border-[#09291F] pb-7 font-serif italic text-stone-400">
+                        Sign: ___________________
+                      </div>
+                      <strong className="block font-bold text-[#09291F]">Legal &amp; Collation Representative</strong>
+                      <span className="text-[10px] text-stone-500 uppercase tracking-wider">Accredited Agent Witness</span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="border-b border-[#09291F] pb-7 font-serif italic text-stone-400">
+                        Sign: ___________________
+                      </div>
+                      <strong className="block font-bold text-[#09291F]">HON. (DR.) UMAR YUSUF YABO</strong>
+                      <span className="text-[10px] text-stone-500 uppercase tracking-wider">Member, House of Representatives</span>
+                    </div>
+                  </div>
+
+                  <div className="text-center pt-3 text-[10px] text-stone-500 font-mono tabular-nums border-t border-stone-200">
+                    Official Security Seal · Timestamp: {new Date().toLocaleString()} · Form EC8A Central Dossier Series
+                  </div>
+                </div>
+
+              </div>
             </div>
           </div>
         </div>

@@ -16,6 +16,7 @@ import { ProtectedImage } from './ProtectedImage';
 import { ConstituencyLocationSelector, ConstituencyLocationValue } from './ConstituencyLocationSelector';
 import {
   AgentNotificationItem,
+  AssignedPollingUnitGpsItem,
   ElectionMasterCatalog,
   SecondarySyncFailure,
   confirmAgentPasswordResetApi,
@@ -46,17 +47,29 @@ function sanitizeCredentialInput(raw: string): string {
     .trim();
 }
 
-function parseRecoveryTokenFromHash(): string {
-  if (typeof window === 'undefined') return '';
-  const hash = window.location.hash.replace(/^#/, '');
-  if (!hash) return '';
-  const params = new URLSearchParams(hash);
-  const type = params.get('type');
-  const accessToken = params.get('access_token') || '';
-  if (type === 'recovery' && accessToken.length >= 10) {
-    return accessToken;
+function parseRecoveryStateFromLocation(): { token: string; errorMessage: string } {
+  if (typeof window === 'undefined') return { token: '', errorMessage: '' };
+  const searchParams = new URLSearchParams(window.location.search);
+  const queryResetToken = (searchParams.get('reset_token') || '').trim();
+  if (queryResetToken.length >= 10) {
+    return { token: queryResetToken, errorMessage: '' };
   }
-  return '';
+  const hash = window.location.hash.replace(/^#/, '');
+  const hashParams = new URLSearchParams(hash);
+  const type = hashParams.get('type');
+  const accessToken = (hashParams.get('access_token') || '').trim();
+  if (type === 'recovery' && accessToken.length >= 10) {
+    return { token: accessToken, errorMessage: '' };
+  }
+  const errDesc = (hashParams.get('error_description') || searchParams.get('error_description') || '').trim();
+  const errCode = (hashParams.get('error_code') || searchParams.get('error_code') || '').trim();
+  if (errDesc || errCode === 'otp_expired') {
+    return {
+      token: '',
+      errorMessage: errDesc || 'Your password reset link has expired or is invalid. Please request a new reset link below.',
+    };
+  }
+  return { token: '', errorMessage: '' };
 }
 
 export const AgentElectionPortal: React.FC<Props> = ({ 
@@ -71,12 +84,14 @@ export const AgentElectionPortal: React.FC<Props> = ({
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'recovery'>(() => {
-    if (parseRecoveryTokenFromHash()) return 'recovery';
+    const rec = parseRecoveryStateFromLocation();
+    if (rec.token) return 'recovery';
+    if (rec.errorMessage) return 'forgot';
     return initialMode;
   });
   const [authInfoMessage, setAuthInfoMessage] = useState('');
   const [forgotIdentifier, setForgotIdentifier] = useState('');
-  const [recoveryAccessToken, setRecoveryAccessToken] = useState(() => parseRecoveryTokenFromHash());
+  const [recoveryAccessToken, setRecoveryAccessToken] = useState(() => parseRecoveryStateFromLocation().token);
   const [newPasswordInput, setNewPasswordInput] = useState('');
   const [confirmNewPasswordInput, setConfirmNewPasswordInput] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -85,6 +100,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
   const [error, setError] = useState('');
   const [loginAccountPreserved, setLoginAccountPreserved] = useState(false);
   const [verifiedAgentLink, setVerifiedAgentLink] = useState<PollingUnitAgentLink | null>(null);
+  const [assignedGpsUnits, setAssignedGpsUnits] = useState<AssignedPollingUnitGpsItem[]>([]);
   const [masterCatalog, setMasterCatalog] = useState<ElectionMasterCatalog | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -144,7 +160,15 @@ export const AgentElectionPortal: React.FC<Props> = ({
   const [retryingSecondarySync, setRetryingSecondarySync] = useState(false);
   const [submittingReport, setSubmittingReport] = useState(false);
   const [submittingIncident, setSubmittingIncident] = useState(false);
-  const [agentTab, setAgentTab] = useState<string>('dashboard');
+  const [agentTab, setAgentTab] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'dashboard';
+    const searchTab = new URLSearchParams(window.location.search).get('tab')?.trim().toLowerCase();
+    const hash = window.location.hash.replace(/^#/, '').trim().toLowerCase();
+    if (searchTab === 'pu_gps' || searchTab === 'gps' || hash === 'pu-gps' || hash === 'pu_gps' || hash === 'gps') {
+      return 'pu_gps';
+    }
+    return 'dashboard';
+  });
   const [electionReports, setElectionReports] = useState<ElectionReport[]>([]);
   const [incidents, setIncidents] = useState<AgentIncidentReport[]>([]);
   const [serverNotifications, setServerNotifications] = useState<AgentNotificationItem[]>([]);
@@ -193,30 +217,6 @@ export const AgentElectionPortal: React.FC<Props> = ({
     return { lga, ward, pu };
   }, [catalogLoading, catalogError, masterCatalog, regLocation]);
 
-  const pollingUnits = useMemo(() => {
-    return (masterCatalog?.pollingUnits || []).map((pu) => ({
-      id: pu.id,
-      code: pu.code,
-      name: pu.name,
-      lgaName: pu.lgaName,
-      wardName: pu.wardName,
-      latitude: (pu as any).latitude ?? null,
-      longitude: (pu as any).longitude ?? null,
-      coordinateVerified: Boolean((pu as any).coordinateVerified),
-      coordinateVerifiedAt: (pu as any).coordinateVerifiedAt ?? null,
-      coordinateSource: (pu as any).coordinateSource ?? null,
-    }));
-  }, [masterCatalog]);
-
-  const activeAssignment = useMemo(() => {
-    if (!verifiedAgentLink) return null;
-    return {
-      pollingUnitId: (verifiedAgentLink as any).pollingUnitId,
-      lgaId: (verifiedAgentLink as any).lgaId,
-      wardId: (verifiedAgentLink as any).wardId,
-    };
-  }, [verifiedAgentLink]);
-
   const syncPortalData = useCallback(async (showFeedback = false) => {
     const catalog = await loadMasterCatalog();
     if (!catalog && showFeedback) {
@@ -226,6 +226,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
     try {
       const session = await fetchAgentSessionApi();
       setVerifiedAgentLink(session.agent);
+      setAssignedGpsUnits(session.assignedPollingUnits || []);
       setElectionReports(session.reports || []);
       setIncidents(session.incidents || []);
       setServerNotifications(session.notifications || []);
@@ -241,10 +242,15 @@ export const AgentElectionPortal: React.FC<Props> = ({
   }, [loadMasterCatalog]);
 
   useEffect(() => {
-    const hashToken = parseRecoveryTokenFromHash();
-    if (hashToken) {
-      setRecoveryAccessToken(hashToken);
+    const rec = parseRecoveryStateFromLocation();
+    if (rec.token) {
+      setVerifiedAgentLink(null);
+      setRecoveryAccessToken(rec.token);
       setAuthMode('recovery');
+    } else if (rec.errorMessage) {
+      setVerifiedAgentLink(null);
+      setError(rec.errorMessage);
+      setAuthMode('forgot');
     } else {
       setAuthMode(initialMode);
     }
@@ -252,7 +258,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
     void loadMasterCatalog();
 
-    if (hashToken) {
+    if (rec.token || rec.errorMessage) {
       return;
     }
 
@@ -260,6 +266,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
     void fetchAgentSessionApi()
       .then((session) => {
         setVerifiedAgentLink(session.agent);
+        setAssignedGpsUnits(session.assignedPollingUnits || []);
         setElectionReports(session.reports || []);
         setIncidents(session.incidents || []);
         setServerNotifications(session.notifications || []);
@@ -314,6 +321,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
     try {
       const session = await loginAgentApi(rawIdentifier, rawPassword);
       setVerifiedAgentLink(session.agent);
+      setAssignedGpsUnits(session.assignedPollingUnits || []);
       setElectionReports(session.reports || []);
       setIncidents(session.incidents || []);
       setServerNotifications(session.notifications || []);
@@ -395,6 +403,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
         phone: cleanPhone,
       });
       setVerifiedAgentLink(session.agent);
+      setAssignedGpsUnits(session.assignedPollingUnits || []);
       setElectionReports(session.reports || []);
       setIncidents(session.incidents || []);
       setServerNotifications(session.notifications || []);
@@ -459,8 +468,15 @@ export const AgentElectionPortal: React.FC<Props> = ({
       setRecoveryAccessToken('');
       setNewPasswordInput('');
       setConfirmNewPasswordInput('');
-      if (window.location.hash) {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      try {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('reset_token');
+        cleanUrl.hash = '';
+        window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search);
+      } catch {
+        if (window.location.hash) {
+          window.history.replaceState(null, '', window.location.pathname);
+        }
       }
       setAuthMode('login');
       setAuthInfoMessage(res.message || 'Password updated successfully. You can now sign in with your new password.');
@@ -608,6 +624,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
   const handleAgentSignOut = async () => {
     await logoutAgentApi();
     setVerifiedAgentLink(null);
+    setAssignedGpsUnits([]);
     setElectionReports([]);
     setIncidents([]);
     setServerNotifications([]);
@@ -644,6 +661,25 @@ export const AgentElectionPortal: React.FC<Props> = ({
     count += agentIncidents.filter(i => i.adminResponse).length;
     return count;
   }, [verifiedAgentLink, serverNotifications, agentReports, agentIncidents]);
+
+  const gpsSummary = useMemo(() => {
+    if (assignedGpsUnits.length === 0) {
+      return { label: 'Awaiting PU Assignment', tone: 'text-stone-600' };
+    }
+    const recapture = assignedGpsUnits.filter(u => u.gpsStatus === 'RECAPTURE_REQUIRED').length;
+    const rejected = assignedGpsUnits.filter(u => u.gpsStatus === 'REJECTED').length;
+    const pending = assignedGpsUnits.filter(u => u.gpsStatus === 'PENDING_ADMIN_REVIEW').length;
+    const verified = assignedGpsUnits.filter(u => u.gpsStatus === 'VERIFIED').length;
+    if (recapture > 0) return { label: 'Recapture Required', tone: 'text-amber-700' };
+    if (rejected > 0) return { label: 'GPS Rejected', tone: 'text-rose-700' };
+    if (verified === assignedGpsUnits.length) {
+      return { label: assignedGpsUnits.length > 1 ? `Verified (${verified}/${assignedGpsUnits.length})` : 'GPS Verified', tone: 'text-emerald-700' };
+    }
+    if (pending > 0) {
+      return { label: assignedGpsUnits.length > 1 ? `Pending Review (${pending})` : 'Pending Admin Review', tone: 'text-amber-700' };
+    }
+    return { label: 'Not Submitted', tone: 'text-amber-700' };
+  }, [assignedGpsUnits]);
 
   const handleReturnHome = async () => {
     if (embedded && onBackToHome) {
@@ -1274,17 +1310,30 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     <span>{loading ? 'UPDATING PASSWORD...' : 'UPDATE PASSWORD'}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError('');
-                      setAuthMode('login');
-                    }}
-                    className="w-full text-xs font-bold text-stone-600 hover:text-[#103C2E] py-2 cursor-pointer inline-flex items-center justify-center gap-1.5"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Back to Agent Login</span>
-                  </button>
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setAuthInfoMessage('');
+                        setAuthMode('forgot');
+                      }}
+                      className="text-xs font-bold text-emerald-800 hover:text-[#103C2E] hover:underline py-1 cursor-pointer"
+                    >
+                      Request a new reset link
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setAuthMode('login');
+                      }}
+                      className="text-xs font-bold text-stone-600 hover:text-[#103C2E] py-1 cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back to Agent Login</span>
+                    </button>
+                  </div>
                 </form>
               )}
             </div>
@@ -1411,6 +1460,46 @@ export const AgentElectionPortal: React.FC<Props> = ({
                 </div>
               )}
 
+              {/* Visible Top Workspace Tab Strip (prevents GPS tab from being hidden in bottom overflow) */}
+              <div className="bg-white rounded-2xl border border-stone-200 p-2 shadow-xs print:hidden">
+                <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Agent Workspace Modules">
+                  {[
+                    { id: 'dashboard', label: 'Command Home', Icon: Home },
+                    { id: 'pu_gps', label: 'Polling Unit GPS', Icon: NavigationIcon },
+                    { id: 'id_card', label: 'ID Card', Icon: CreditCard },
+                    { id: 'report', label: 'Submit Votes', Icon: Send },
+                    { id: 'camera', label: 'EC8A Camera', Icon: Camera },
+                    { id: 'assignment', label: 'Assigned PU', Icon: MapPin },
+                    { id: 'incident', label: 'Incident Log', Icon: AlertTriangle },
+                    { id: 'history', label: 'History', Icon: History },
+                    { id: 'notifications', label: adminResponsesCount > 0 ? `Alerts (${adminResponsesCount})` : 'Alerts', Icon: Bell },
+                    { id: 'profile', label: 'Profile', Icon: UserCheck },
+                  ].map((tab) => {
+                    const isSelected = agentTab === tab.id;
+                    const TabIcon = tab.Icon;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        onClick={() => setAgentTab(tab.id)}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#103C2E] text-white border-[#103C2E] shadow-xs'
+                            : tab.id === 'pu_gps'
+                            ? 'bg-emerald-50 text-[#103C2E] border-emerald-300 hover:bg-emerald-100'
+                            : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100 hover:text-[#103C2E]'
+                        }`}
+                      >
+                        <TabIcon className={`w-3.5 h-3.5 ${isSelected ? 'text-[#D4AF37]' : ''}`} />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Tab Contents */}
               <>
                 {agentTab === 'id_card' && (
@@ -1481,12 +1570,20 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
                     {/* 4-Metric Readiness Strip */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                      <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-1">
+                      <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-1.5">
                         <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">Assigned Polling Unit</span>
                         <strong className="text-sm font-black text-[#103C2E] block truncate">{verifiedAgentLink.pollingUnitName}</strong>
                         <span className="text-[11px] text-stone-600 block tabular-nums">
                           {verifiedAgentLink.ward || verifiedAgentLink.wardName} • {verifiedAgentLink.pollingUnitCode}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => setAgentTab('pu_gps')}
+                          className={`inline-flex items-center gap-1 text-[11px] font-bold hover:underline cursor-pointer ${gpsSummary.tone}`}
+                        >
+                          <NavigationIcon className="w-3 h-3" />
+                          <span>PU GPS: {gpsSummary.label}</span>
+                        </button>
                       </div>
 
                       <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs space-y-1">
@@ -1520,16 +1617,17 @@ export const AgentElectionPortal: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    {/* Quick Action Launcher Grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    {/* Quick Action Launcher Grid (Balanced 2x4 Desktop / 4x2 Mobile) */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {[
-                        { id: 'id_card', label: 'ID Card & Enroll', Icon: CreditCard, accent: 'bg-emerald-50 text-[#103C2E] border-emerald-200' },
-                        { id: 'pu_gps', label: 'PU GPS', Icon: NavigationIcon, accent: 'bg-emerald-50 text-emerald-900 border-emerald-300' },
-                        { id: 'report', label: 'Submit Votes', Icon: Send, accent: 'bg-white text-[#103C2E] border-stone-200' },
-                        { id: 'camera', label: 'Capture EC8A', Icon: Camera, accent: 'bg-amber-50 text-amber-900 border-amber-200' },
-                        { id: 'incident', label: 'Log Incident', Icon: AlertTriangle, accent: 'bg-white text-[#103C2E] border-stone-200' },
-                        { id: 'history', label: 'My History', Icon: History, accent: 'bg-white text-[#103C2E] border-stone-200' },
-                        { id: 'notifications', label: 'Admin Replies', Icon: Bell, accent: 'bg-white text-[#103C2E] border-stone-200' }
+                        { id: 'id_card', label: 'ID Card & Enroll', sub: 'Credentials & badge', Icon: CreditCard, accent: 'bg-emerald-50 text-[#103C2E] border-emerald-200' },
+                        { id: 'pu_gps', label: 'Polling Unit GPS', sub: gpsSummary.label, Icon: NavigationIcon, accent: 'bg-emerald-50 text-[#103C2E] border-emerald-400' },
+                        { id: 'report', label: 'Submit Votes', sub: 'Form EC8A figures', Icon: Send, accent: 'bg-white text-[#103C2E] border-stone-200' },
+                        { id: 'camera', label: 'Capture EC8A', sub: 'Verified sheet photo', Icon: Camera, accent: 'bg-amber-50 text-amber-900 border-amber-200' },
+                        { id: 'assignment', label: 'Assigned PU Info', sub: 'Jurisdiction details', Icon: MapPin, accent: 'bg-white text-[#103C2E] border-stone-200' },
+                        { id: 'incident', label: 'Log Incident', sub: 'Report field issues', Icon: AlertTriangle, accent: 'bg-white text-[#103C2E] border-stone-200' },
+                        { id: 'history', label: 'My History', sub: 'Submitted records', Icon: History, accent: 'bg-white text-[#103C2E] border-stone-200' },
+                        { id: 'notifications', label: 'Admin Replies', sub: 'Command updates', Icon: Bell, accent: 'bg-white text-[#103C2E] border-stone-200' }
                       ].map(action => {
                         const ActionIcon = action.Icon;
                         return (
@@ -1537,10 +1635,11 @@ export const AgentElectionPortal: React.FC<Props> = ({
                             key={action.id}
                             type="button"
                             onClick={() => setAgentTab(action.id)}
-                            className={`${action.accent} border rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-center hover:border-[#103C2E] transition cursor-pointer shadow-xs`}
+                            className={`${action.accent} border rounded-2xl p-4 min-h-[88px] flex flex-col items-center justify-center gap-1.5 text-center hover:border-[#103C2E] transition cursor-pointer shadow-xs`}
                           >
                             <ActionIcon className="w-5 h-5" />
                             <span className="font-bold text-[11px] uppercase tracking-wide">{action.label}</span>
+                            <span className="text-[10px] opacity-80 leading-tight">{action.sub}</span>
                           </button>
                         );
                       })}
@@ -1727,10 +1826,13 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
                 {agentTab === 'pu_gps' && (
                   <AgentPollingUnitGpsView
-                    agent={{ ...verifiedAgentLink, status: verifiedAgentLink.status || 'ACTIVE' }}
-                    assignment={activeAssignment}
-                    pollingUnits={pollingUnits}
-                    onRefreshSession={syncPortalData}
+                    agent={{
+                      ...verifiedAgentLink,
+                      status: verifiedAgentLink.status || 'ACTIVE',
+                      isActive: verifiedAgentLink.isActive,
+                    }}
+                    assignedUnits={assignedGpsUnits}
+                    onRefreshSession={() => syncPortalData(false)}
                   />
                 )}
                 {agentTab === 'assignment' && (
@@ -2461,12 +2563,12 @@ export const AgentElectionPortal: React.FC<Props> = ({
           <div className="max-w-5xl mx-auto px-2 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
             {[
               { id: 'dashboard', label: 'Home', Icon: Home },
-              { id: 'profile', label: 'Profile', Icon: UserCheck },
-              { id: 'id_card', label: 'ID Card', Icon: CreditCard, dot: verifiedAgentLink.idCardStatus },
-              { id: 'assignment', label: 'PU Unit', Icon: MapPin },
               { id: 'pu_gps', label: 'PU GPS', Icon: NavigationIcon },
+              { id: 'id_card', label: 'ID Card', Icon: CreditCard, dot: verifiedAgentLink.idCardStatus },
               { id: 'report', label: 'Report', Icon: Send },
               { id: 'camera', label: 'EC8A Cam', Icon: Camera },
+              { id: 'assignment', label: 'PU Unit', Icon: MapPin },
+              { id: 'profile', label: 'Profile', Icon: UserCheck },
               { id: 'documents', label: 'Docs', Icon: FolderCheck },
               { id: 'incident', label: 'Incident', Icon: AlertTriangle },
               { id: 'history', label: 'History', Icon: History },

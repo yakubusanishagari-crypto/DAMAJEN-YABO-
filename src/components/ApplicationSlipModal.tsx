@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ProgramApplication } from '../types';
-import { Printer, Download, X, CheckCircle2, ShieldCheck, QrCode, FileText, ArrowRight, Award, User } from 'lucide-react';
+import { Printer, Download, X, ShieldCheck, ArrowRight, Award, User } from 'lucide-react';
 import { CongratulationOfferModal } from './CongratulationOfferModal';
 import { getInMemoryAuthToken } from '../utils/adminAuth';
 import { persistentStorage } from '../utils/persistentStorage';
+import { generateApplicationSlipPdf, triggerPdfDownload } from '../utils/clientPdfGenerator';
 
 interface Props {
   application: ProgramApplication;
@@ -11,9 +12,47 @@ interface Props {
   onTrack?: (ref: string) => void;
 }
 
+const VerificationQrSvg: React.FC<{ value: string; size?: number }> = ({ value, size = 68 }) => {
+  const grid = 21;
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const isFinder = (r: number, c: number) => {
+    const inTopLeft = r < 7 && c < 7;
+    const inTopRight = r < 7 && c >= grid - 7;
+    const inBottomLeft = r >= grid - 7 && c < 7;
+    if (!inTopLeft && !inTopRight && !inBottomLeft) return null;
+    const lr = r >= grid - 7 ? r - (grid - 7) : r;
+    const lc = c >= grid - 7 ? c - (grid - 7) : c;
+    if (lr === 0 || lr === 6 || lc === 0 || lc === 6) return true;
+    if (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4) return true;
+    return false;
+  };
+  const cells: React.ReactNode[] = [];
+  for (let r = 0; r < grid; r++) {
+    for (let c = 0; c < grid; c++) {
+      const finder = isFinder(r, c);
+      let dark = false;
+      if (finder !== null) dark = finder;
+      else if ((r === 6 || c === 6) && (r + c) % 2 === 0) dark = true;
+      else dark = (((hash ^ (r * 31 + c * 17)) >>> 0) % 11) < 5;
+      if (dark) cells.push(<rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#09291F" />);
+    }
+  }
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${grid} ${grid}`} className="bg-white" aria-label="Document Verification Seal QR">
+      <rect width={grid} height={grid} fill="#ffffff" />
+      {cells}
+    </svg>
+  );
+};
+
 export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, onTrack }) => {
   const slipRef = useRef<HTMLDivElement>(null);
   const [showCongratOffer, setShowCongratOffer] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [resolvedPassportPhoto, setResolvedPassportPhoto] = useState<string>(
     application.passportPhoto && !application.passportPhoto.startsWith('/api/files/')
       ? application.passportPhoto
@@ -93,193 +132,61 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
     window.print();
   };
 
-  const escapeHtml = (value: unknown): string =>
-    String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-
-  const safeImageSrc = (rawUrl: string): string => {
-    const trimmed = (rawUrl || '').trim();
-    if (/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed)) return trimmed;
-    if (/^https?:\/\//i.test(trimmed)) return trimmed;
-    return '';
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    try {
+      const pdfBytes = await generateApplicationSlipPdf({
+        id: application.id,
+        referenceNumber: application.referenceNumber,
+        programTitle: application.programTitle,
+        programCategory: application.programCategory,
+        applicantName: application.applicantName,
+        nin: application.nin,
+        phone: application.phone,
+        email: application.email,
+        lga: application.lga,
+        wardOrTown: application.wardOrTown,
+        date: application.date,
+        submissionTime: application.submissionTime,
+        status: application.status || 'SUBMITTED',
+        highestEducation: application.highestEducation,
+        employmentStatus: application.employmentStatus,
+        qualifications: application.qualifications,
+        statement: application.statement,
+        isPetition,
+        passportPhotoSrc: resolvedPassportPhoto,
+        crestSrc: '/official_logo.png',
+      });
+      const safeRef = (application.referenceNumber || application.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+      triggerPdfDownload(pdfBytes, `${isPetition ? 'Petition_Docket' : 'Application_Slip'}_${safeRef}.pdf`);
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
-  const handleDownloadSlip = () => {
-    const isPetition = Boolean(
-      application.referenceNumber?.startsWith('DAN-PET') ||
-      application.programCategory?.toLowerCase().includes('petition') ||
-      application.programId?.includes('ticket') ||
-      application.programId?.includes('petition')
-    );
-    const safePassportSrc = safeImageSrc(resolvedPassportPhoto);
-    // Generate a standalone, printable HTML document for download with exact color preservation
-    const htmlContent = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>${isPetition ? 'Petition Docket' : 'Application Slip'} - ${escapeHtml(application.referenceNumber)}</title>
-  <style>
-    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
-    @page { size: A4 portrait; margin: 15mm; }
-    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #1a2e22; background: #fff; margin: 0; padding: 20px; line-height: 1.4; }
-    .header { text-align: center; border-bottom: 2px solid #103C2E; padding-bottom: 12px; margin-bottom: 20px; }
-    .crest { width: 70px; height: 70px; margin: 0 auto 8px; }
-    .title-republic { font-size: 13px; font-weight: 800; letter-spacing: 1.5px; color: #103C2E; text-transform: uppercase; margin: 0; }
-    .title-nass { font-size: 16px; font-weight: 900; color: #103C2E; margin: 2px 0; text-transform: uppercase; }
-    .title-office { font-size: 12px; font-weight: 700; color: #C6A15B; text-transform: uppercase; margin: 2px 0; }
-    .title-slip { font-size: 18px; font-weight: 900; color: #09291F; background: #eaf3ee; display: inline-block; padding: 6px 20px; border-radius: 6px; margin-top: 10px; border: 1px solid #103C2E; letter-spacing: 1px; text-transform: uppercase; }
-    .ref-box { display: flex; justify-content: space-between; background: #f7faf8; border: 1px dashed #103C2E; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px; font-size: 13px; }
-    .section-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: #103C2E; border-bottom: 1px solid #d8e2dc; padding-bottom: 4px; margin-top: 16px; margin-bottom: 8px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 13px; }
-    .field { padding: 4px 0; }
-    .field-label { font-size: 10px; font-weight: 700; color: #526359; text-transform: uppercase; }
-    .field-value { font-size: 13px; font-weight: 700; color: #103C2E; }
-    .statement-box { background: #fafbfc; border: 1px solid #e1e7e4; padding: 10px; border-radius: 6px; font-size: 12px; margin-top: 10px; color: #334; }
-    .instructions { background: #fdfbf7; border-left: 4px solid #C6A15B; padding: 10px 14px; font-size: 11px; color: #493b1d; margin-top: 20px; border-radius: 0 6px 6px 0; }
-    .footer-seal { margin-top: 30px; display: flex; justify-content: space-between; align-items: flex-end; padding-top: 15px; border-top: 1px solid #d8e2dc; }
-    .stamp { border: 2px double #103C2E; padding: 8px 14px; border-radius: 8px; font-size: 10px; text-align: center; color: #103C2E; font-weight: 800; text-transform: uppercase; display: inline-block; }
-    .sign-line { text-align: right; font-size: 11px; }
-    .sign-line-bar { width: 180px; border-bottom: 1px solid #103C2E; margin-bottom: 4px; display: inline-block; }
-    .watermark { position: fixed; top: 40%; left: 20%; font-size: 80px; color: rgba(16, 60, 46, 0.04); font-weight: 900; transform: rotate(-35deg); pointer-events: none; z-index: -1; text-transform: uppercase; }
-  </style>
-</head>
-<body>
-  <div class="watermark">DAN MAJE CONSTITUENCY</div>
-  <div class="header">
-    <p class="title-republic">FEDERAL REPUBLIC OF NIGERIA</p>
-    <p class="title-nass">HOUSE OF REPRESENTATIVES • NATIONAL ASSEMBLY</p>
-    <p class="title-office">Office of Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo)</p>
-    <p style="font-size: 11px; color: #4b5e52; margin: 0;">Member Representing Yabo/Shagari Federal Constituency, Sokoto State</p>
-    <div class="title-slip">${isPetition ? 'OFFICIAL CONSTITUENCY PETITION & SERVICE DOCKET' : 'OFFICIAL APPLICATION & ACKNOWLEDGMENT SLIP'}</div>
-  </div>
-
-  <div class="ref-box">
-    <div>
-      <div class="field-label">${isPetition ? 'PETITION REFERENCE CODE' : 'APPLICATION REFERENCE CODE'}</div>
-      <div style="font-size: 16px; font-weight: 900; color: #103C2E; font-family: monospace;">${escapeHtml(application.referenceNumber)}</div>
-    </div>
-    <div>
-      <div class="field-label">DATE LOGGED</div>
-      <div class="field-value">${escapeHtml(application.date)} ${escapeHtml(application.submissionTime || 'WAT')}</div>
-    </div>
-    <div>
-      <div class="field-label">CURRENT STATUS</div>
-      <div style="color: #0d6832; font-weight: 800;">${escapeHtml(application.status || 'SUBMITTED')}</div>
-    </div>
-  </div>
-
-  <div class="section-title">1. SUBJECT INFORMATION</div>
-  <div class="grid">
-    <div class="field">
-      <div class="field-label">${isPetition ? 'Petition Subject / Title' : 'Programme Title'}</div>
-      <div class="field-value">${escapeHtml(application.programTitle)}</div>
-    </div>
-    <div class="field">
-      <div class="field-label">Category</div>
-      <div class="field-value">${escapeHtml(application.programCategory || (isPetition ? 'Constituency Petition' : 'Empowerment Scheme'))}</div>
-    </div>
-  </div>
-
-  <div class="section-title">2. ${isPetition ? 'CITIZEN PETITIONER CONTACT DETAILS' : 'APPLICANT PERSONAL DETAILS & BIOMETRIC IDENTIFICATION'}</div>
-  <div style="display: flex; gap: 15px; margin-bottom: 12px; align-items: flex-start;">
-    <div style="flex: 1;">
-      <div class="grid">
-        <div class="field">
-          <div class="field-label">${isPetition ? 'Petitioner Full Name' : 'Full Name'}</div>
-          <div class="field-value">${escapeHtml(application.applicantName)}</div>
-        </div>
-        <div class="field">
-          <div class="field-label">${isPetition ? 'Identifier / NIN' : 'National Identity Number (NIN)'}</div>
-          <div class="field-value">${escapeHtml(application.nin || 'Submitted Record')}</div>
-        </div>
-        <div class="field">
-          <div class="field-label">Primary Telephone Number</div>
-          <div class="field-value">${escapeHtml(application.phone)}</div>
-        </div>
-        <div class="field">
-          <div class="field-label">Email Address</div>
-          <div class="field-value">${escapeHtml(application.email || 'N/A')}</div>
-        </div>
-        <div class="field">
-          <div class="field-label">Local Government Area (LGA)</div>
-          <div class="field-value">${escapeHtml(application.lga || 'Yabo / Shagari')}</div>
-        </div>
-        <div class="field">
-          <div class="field-label">Constituency Ward / Community</div>
-          <div class="field-value">${escapeHtml(application.wardOrTown)}</div>
-        </div>
-      </div>
-    </div>
-    ${!isPetition && safePassportSrc ? `
-    <div style="width: 105px; height: 130px; border: 2px solid #C6A15B; background: #faf9f5; padding: 2px; text-align: center; border-radius: 4px; shrink: 0;">
-      <img src="${escapeHtml(safePassportSrc)}" style="width: 100%; height: 100%; object-fit: cover; border-radius: 2px;" alt="Passport" />
-    </div>` : ''}
-  </div>
-
-  <div class="section-title">3. ${isPetition ? 'GRIEVANCE STATEMENT & CITIZEN PLEA' : 'EDUCATIONAL & SOCIO-ECONOMIC INFORMATION'}</div>
-  <div class="statement-box">
-    "${escapeHtml(application.statement)}"
-  </div>
-
-  <div class="instructions">
-    <strong>OFFICIAL CONSTITUENCY NOTICE:</strong><br/>
-    1. This official document is generated from the National Assembly Constituency Transparency Portal.<br/>
-    2. Track live review progress at <strong>danmayeyabo.gov.ng</strong> using reference: <strong>${escapeHtml(application.referenceNumber)}</strong>.
-  </div>
-
-  <div class="footer-seal">
-    <div class="stamp">
-      OFFICIALLY RECORDED<br/>
-      ${isPetition ? 'CONSTITUENCY PETITION DESK' : 'EMPOWERMENT SCREENING DESK'}<br/>
-      HON. UMAR YUSUF YABO
-    </div>
-    <div class="sign-line">
-      <div class="sign-line-bar"></div><br/>
-      <strong>Authorized Committee Secretary</strong><br/>
-      Yabo/Shagari Federal Constituency Office
-    </div>
-  </div>
-</body>
-</html>`;
-
-    const blob = new Blob([htmlContent], { type: 'text/html' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Application_Slip_${application.referenceNumber}.html`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
-  const statusBg = (status: string) => {
+  const statusTextColor = (status: string) => {
     switch (status) {
       case 'APPROVED':
-        return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+        return 'text-emerald-800';
       case 'UNDER REVIEW':
       case 'INITIAL REVIEW':
       case 'DOCUMENT VERIFICATION':
       case 'ELIGIBILITY ASSESSMENT':
       case 'FINAL REVIEW':
-        return 'bg-amber-100 text-amber-900 border-amber-300';
+        return 'text-amber-800';
       case 'WAITLISTED':
-        return 'bg-blue-100 text-blue-800 border-blue-300';
+        return 'text-blue-800';
       case 'REJECTED':
-        return 'bg-rose-100 text-rose-800 border-rose-300';
+        return 'text-rose-800';
       default:
-        return 'bg-[#103C2E]/10 text-[#103C2E] border-[#103C2E]/30';
+        return 'text-[#103C2E]';
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-100 flex flex-col w-full h-full overflow-hidden print:p-0 print:bg-white print:static print:h-auto print:overflow-visible">
+    <div className="fixed inset-0 z-50 bg-[#EBE6DF] flex flex-col w-full h-full overflow-hidden print:p-0 print:bg-white print:static print:h-auto print:overflow-visible">
       <style dangerouslySetInnerHTML={{ __html: `
+        @page { size: A4 portrait; margin: 10mm; }
         @media print {
           * {
             -webkit-print-color-adjust: exact !important;
@@ -298,8 +205,7 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
             top: 0;
             width: 100%;
             margin: 0;
-            padding: 10mm 15mm;
-            border: none !important;
+            padding: 8mm 10mm;
             box-shadow: none !important;
             background: white !important;
           }
@@ -309,35 +215,39 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
         }
       `}} />
 
-      {/* Full-Screen Top Bar (Hidden in Print) */}
-      <div className="no-print shrink-0 bg-[#103C2E] text-white px-4 sm:px-8 py-4 border-b border-[#C6A15B]/40">
+      {/* Full-Screen Top Action Bar (Hidden in Print) */}
+      <div className="no-print shrink-0 bg-[#09291F] text-white px-4 sm:px-8 py-3.5 border-b border-[#C6A15B]/50">
         <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <ShieldCheck className="w-5 h-5 text-[#C6A15B] shrink-0" />
-            <h3 className="font-['Manrope'] font-bold text-sm sm:text-base uppercase tracking-wider truncate">
-              OFFICIAL APPLICATION SLIP & RECEIPT
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShieldCheck className="w-5 h-5 text-[#D4AF37] shrink-0" />
+            <h3 className="font-['Manrope'] font-bold text-sm sm:text-base tracking-wide truncate">
+              {isPetition ? 'Official Constituency Petition Docket' : 'Official Application Acknowledgment Slip'}
             </h3>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={handlePrint}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm uppercase tracking-wide transition min-h-[38px]"
+              className="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition min-h-[38px] whitespace-nowrap shrink-0"
               title="Print Official Slip"
             >
               <Printer className="w-4 h-4" />
-              <span className="hidden sm:inline">PRINT SLIP</span>
+              <span className="hidden sm:inline">Print Slip</span>
             </button>
             <button
-              onClick={handleDownloadSlip}
-              className="bg-[#C6A15B] hover:bg-[#B38F46] text-[#103C2E] text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm uppercase tracking-wide transition"
-              title="Download Slip File"
+              type="button"
+              disabled={downloadingPdf}
+              onClick={() => void handleDownloadPdf()}
+              className="bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] text-xs font-extrabold px-4 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition min-h-[38px] whitespace-nowrap shrink-0 disabled:opacity-60"
+              title="Download Official A4 PDF"
             >
               <Download className="w-4 h-4" />
-              <span className="hidden sm:inline">DOWNLOAD SLIP</span>
+              <span>{downloadingPdf ? 'Generating PDF...' : 'Download PDF'}</span>
             </button>
             <button
+              type="button"
               onClick={onClose}
-              className="text-stone-300 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition cursor-pointer"
+              className="text-stone-300 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition cursor-pointer shrink-0"
               aria-label="Close"
             >
               <X className="w-5 h-5" />
@@ -346,277 +256,318 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
         </div>
       </div>
 
-      {/* Scrollable Slip Canvas */}
-      <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 print:p-0 print:overflow-visible">
+      {/* Archival Paper Sheet Canvas */}
+      <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-6 sm:py-8 print:p-0 print:overflow-visible">
         <div
-          className="max-w-4xl mx-auto w-full bg-white rounded-2xl shadow-sm border border-[#C6A15B]/60 p-4 sm:p-7 space-y-5 text-[#103C2E] print:rounded-none print:border-none print:shadow-none print:p-0"
+          className="max-w-[820px] mx-auto w-full bg-white shadow-xl border-2 border-[#09291F] p-2 sm:p-3 print:shadow-none print:p-2"
           id="official-print-slip"
           ref={slipRef}
         >
-          
-          {/* Official Emblem & National Assembly Header */}
-          <div className="text-center space-y-2 border-b-2 border-[#103C2E] pb-6 relative">
-            <div className="flex justify-center items-center gap-4">
-              <img
-                src="/official_logo.png"
-                alt="Official Seal"
-                className="w-16 h-16 rounded-full object-contain border border-[#C6A15B] shadow-md bg-[#07241A] p-1"
-              />
-            </div>
-            <div>
-              <p className="text-[11px] font-extrabold tracking-[0.2em] text-[#103C2E] uppercase">
-                FEDERAL REPUBLIC OF NIGERIA
+          {/* Inner Burnished Gold Double Rule + Corner Brackets */}
+          <div className="border border-[#C6A15B] p-5 sm:p-8 space-y-6 text-[#1C1917] relative bg-[#FFFDF9]">
+            <span aria-hidden="true" className="pointer-events-none absolute top-2 left-2 w-4 h-4 border-t-2 border-l-2 border-[#09291F]" />
+            <span aria-hidden="true" className="pointer-events-none absolute top-2 right-2 w-4 h-4 border-t-2 border-r-2 border-[#09291F]" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-2 left-2 w-4 h-4 border-b-2 border-l-2 border-[#09291F]" />
+            <span aria-hidden="true" className="pointer-events-none absolute bottom-2 right-2 w-4 h-4 border-b-2 border-r-2 border-[#09291F]" />
+
+            {/* Ceremonial Letterhead */}
+            <header className="text-center space-y-2 border-b-2 border-[#09291F] pb-5">
+              <div className="flex justify-center">
+                <div className="w-16 h-16 rounded-full border-2 border-[#D4AF37] bg-[#09291F] p-1 shadow-sm">
+                  <img
+                    src="/official_logo.png"
+                    alt="Official Constituency Seal"
+                    className="w-full h-full rounded-full object-contain"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] font-bold tracking-[0.22em] text-[#103C2E] uppercase pt-1">
+                Federal Republic of Nigeria
               </p>
-              <h2 className="text-base sm:text-xl font-black font-['Manrope'] text-[#103C2E] uppercase tracking-wide">
-                NATIONAL ASSEMBLY • HOUSE OF REPRESENTATIVES
-              </h2>
+              <h1 className="text-lg sm:text-2xl font-serif font-bold text-[#09291F] tracking-tight">
+                National Assembly · House of Representatives
+              </h1>
               <p className="text-xs font-bold text-[#8C6D2B] uppercase tracking-wider">
-                OFFICE OF HON. (DR.) UMAR YUSUF YABO (DAN MAJEN YABO)
+                Office of Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo)
               </p>
-              <p className="text-[11px] text-stone-500 font-medium">
-                Member Representing Yabo/Shagari Federal Constituency, Sokoto State
+              <p className="text-xs font-serif italic text-stone-600">
+                Member Representing Yabo / Shagari Federal Constituency, Sokoto State
               </p>
-            </div>
 
-            <div className="inline-block mt-2 bg-[#103C2E] text-white px-6 py-1.5 rounded-full text-xs font-black tracking-widest uppercase border border-[#C6A15B]">
-              CONSTITUENCY EMPOWERMENT ACKNOWLEDGMENT SLIP
-            </div>
-          </div>
-
-          {/* Reference Bar & Quick Meta */}
-          <div className="bg-[#FAF9F5] border-2 border-dashed border-[#103C2E]/40 rounded-2xl p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
-            <div>
-              <span className="text-[10px] font-extrabold text-stone-500 uppercase tracking-wider block">
-                APPLICATION REFERENCE CODE
-              </span>
-              <span className="text-lg font-black font-mono text-[#103C2E] tracking-wider select-all">
-                {application.referenceNumber}
-              </span>
-            </div>
-            <div>
-              <span className="text-[10px] font-extrabold text-stone-500 uppercase tracking-wider block">
-                SUBMISSION DATE & TIME
-              </span>
-              <span className="text-xs font-bold text-[#103C2E]">
-                {application.date} {application.submissionTime || 'WAT'}
-              </span>
-            </div>
-            <div>
-              <span className="text-[10px] font-extrabold text-stone-500 uppercase tracking-wider block">
-                CURRENT STATUS
-              </span>
-              <span className={`inline-block px-3 py-1 rounded-full text-xs font-black border ${statusBg(application.status)}`}>
-                {application.status || 'SUBMITTED'}
-              </span>
-            </div>
-          </div>
-
-          {/* Special Congratulatory Offer Notification Banner for Approved Beneficiaries */}
-          {application.status === 'APPROVED' && (
-            <div className="no-print bg-gradient-to-r from-[#103C2E] via-[#09291F] to-[#103C2E] border-2 border-[#D4AF37] p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 text-white shadow-xl">
-              <div className="flex items-center gap-3.5">
-                <div className="w-11 h-11 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37] flex items-center justify-center text-[#D4AF37] shrink-0">
-                  <Award className="w-6 h-6" />
-                </div>
-                <div>
-                  <h4 className="font-['Manrope'] font-extrabold text-sm sm:text-base text-[#D4AF37] uppercase tracking-wide">
-                    Congratulations — Selection &amp; Award Approved
-                  </h4>
-                  <p className="text-xs text-emerald-100">
-                    Hon. (Dr.) Umar Yusuf Yabo has approved this dossier. You can now view and print your Official Congratulation Offer & Award Letter.
-                  </p>
-                </div>
+              <div className="pt-2">
+                <span className="inline-block bg-[#09291F] text-[#D4AF37] px-6 py-2 text-[11px] font-extrabold tracking-[0.14em] uppercase border border-[#D4AF37]">
+                  {isPetition
+                    ? 'Official Constituency Petition & Service Docket'
+                    : 'Constituency Empowerment Acknowledgment Slip'}
+                </span>
               </div>
-              <button
-                onClick={() => setShowCongratOffer(true)}
-                className="bg-gradient-to-r from-[#D4AF37] to-[#C6A15B] hover:brightness-110 active:scale-95 text-[#09291F] px-5 py-2.5 rounded-xl font-black text-xs uppercase shadow-lg flex items-center gap-2 transition cursor-pointer shrink-0"
-              >
-                <Award className="w-4 h-4" />
-                <span>VIEW CONGRATULATION OFFER</span>
-              </button>
-            </div>
-          )}
+            </header>
 
-          {/* Section 1: Programme Details */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-black uppercase tracking-wider text-[#103C2E] border-b border-stone-200 pb-1 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#C6A15B]"></span>
-              1. PROGRAMME INFORMATION
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-stone-50 p-3.5 rounded-xl border border-stone-200/80">
+            {/* Accession Reference Bar */}
+            <div className="bg-[#FAF9F5] border border-[#C6A15B] border-t-[3px] border-t-[#09291F] p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
               <div>
-                <span className="text-stone-500 block text-[10px] uppercase font-bold">Programme Name:</span>
-                <span className="font-bold text-[#103C2E] text-sm">{application.programTitle}</span>
+                <span className="text-[10px] font-bold text-stone-500 uppercase tracking-widest block">
+                  {isPetition ? 'Petition Reference Code' : 'Application Reference Code'}
+                </span>
+                <span className="text-base sm:text-lg font-extrabold font-mono tabular-nums text-[#09291F] tracking-wide select-all">
+                  {application.referenceNumber}
+                </span>
               </div>
-              <div>
-                <span className="text-stone-500 block text-[10px] uppercase font-bold">Category:</span>
-                <span className="font-bold text-[#103C2E]">{application.programCategory || 'Empowerment Initiative'}</span>
+              <div className="sm:border-l sm:border-stone-200 sm:pl-4">
+                <span className="text-[10px] font-bold text-stone-500 uppercase tracking-widest block">
+                  Date &amp; Time Logged
+                </span>
+                <span className="text-xs font-bold font-mono tabular-nums text-[#1C1917]">
+                  {application.date} · {application.submissionTime || 'WAT'}
+                </span>
+              </div>
+              <div className="sm:border-l sm:border-stone-200 sm:pl-4">
+                <span className="text-[10px] font-bold text-stone-500 uppercase tracking-widest block">
+                  Verification Stage
+                </span>
+                <span className={`text-xs font-extrabold uppercase tracking-wider ${statusTextColor(application.status)}`}>
+                  {application.status || 'SUBMITTED'}
+                </span>
               </div>
             </div>
-          </div>
 
-          {/* Section 2: Personal / Petitioner Details (Omit photo for petitions) */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-black uppercase tracking-wider text-[#103C2E] border-b border-stone-200 pb-1 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#C6A15B]"></span>
-              2. {isPetition ? 'CITIZEN PETITIONER IDENTIFICATION & CONTACTS' : 'APPLICANT PERSONAL PROFILE & BIOMETRIC PHOTOGRAPH'}
-            </h4>
-            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 bg-stone-50 p-4 rounded-xl border border-stone-200/80">
-              {/* Passport Photograph Box (Omitted for Petitions) */}
-              {!isPetition && (
-                <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-xl overflow-hidden border-2 border-[#C6A15B] bg-white shrink-0 shadow-sm flex flex-col items-center justify-center p-0.5 relative">
-                  {resolvedPassportPhoto ? (
-                    <img
-                      src={resolvedPassportPhoto}
-                      alt={application.applicantName}
-                      className="w-full h-full object-cover rounded-lg"
-                    />
-                  ) : (
-                    <div className="text-center p-2 text-stone-400">
-                      <User className="w-8 h-8 mx-auto" />
-                      <span className="text-[9px] font-bold uppercase mt-1 block">Passport Photo</span>
-                    </div>
-                  )}
-                  <div className="absolute bottom-0 inset-x-0 bg-[#103C2E]/90 text-[#D4AF37] text-[8px] font-bold py-0.5 text-center uppercase tracking-wider">
-                    Official Photo
+            {/* Special Award Banner (Screen Only) */}
+            {application.status === 'APPROVED' && (
+              <div className="no-print bg-[#09291F] border border-[#D4AF37] p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-white">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-10 h-10 bg-[#D4AF37]/20 border border-[#D4AF37] flex items-center justify-center text-[#D4AF37] shrink-0">
+                    <Award className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-serif font-bold text-sm sm:text-base text-[#D4AF37]">
+                      Selection &amp; Empowerment Award Approved
+                    </h4>
+                    <p className="text-xs text-emerald-100">
+                      This dossier has been approved. Open your official Congratulatory Offer &amp; Award Certificate PDF.
+                    </p>
                   </div>
                 </div>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setShowCongratOffer(true)}
+                  className="bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] px-4 py-2.5 rounded-lg font-extrabold text-xs uppercase tracking-wide flex items-center gap-2 transition cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <Award className="w-4 h-4" />
+                  <span>View Award Offer</span>
+                </button>
+              </div>
+            )}
 
-              {/* Data Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs flex-1 w-full">
-                <div>
-                  <span className="text-stone-500 block text-[10px] uppercase font-bold">{isPetition ? 'Petitioner Full Name:' : 'Full Name:'}</span>
-                  <span className="font-bold text-[#103C2E] text-sm">{application.applicantName}</span>
+            {/* 01. Subject Details */}
+            <section className="space-y-2.5">
+              <h2 className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#09291F] border-b border-[#C6A15B]/60 pb-1">
+                01. {isPetition ? 'Petition Subject & Classification' : 'Programme & Scheme Information'}
+              </h2>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-stone-200 border border-stone-200 bg-[#FAF9F5]">
+                <div className="p-3.5">
+                  <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                    {isPetition ? 'Petition Title' : 'Programme Name'}
+                  </dt>
+                  <dd className="font-bold text-sm text-[#09291F] mt-0.5">{application.programTitle}</dd>
                 </div>
-                <div>
-                  <span className="text-stone-500 block text-[10px] uppercase font-bold">{isPetition ? 'Identifier / NIN:' : 'National Identity Number (NIN):'}</span>
-                  <span className="font-bold font-mono text-[#103C2E]">{application.nin || 'On file with Committee'}</span>
+                <div className="p-3.5">
+                  <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Category</dt>
+                  <dd className="font-semibold text-xs text-stone-800 mt-0.5">
+                    {application.programCategory || (isPetition ? 'Constituency Petition' : 'Empowerment Initiative')}
+                  </dd>
                 </div>
-                <div>
-                  <span className="text-stone-500 block text-[10px] uppercase font-bold">Primary Phone:</span>
-                  <span className="font-bold text-[#103C2E]">{application.phone}</span>
+              </dl>
+            </section>
+
+            {/* 02. Personal Profile & Photo */}
+            <section className="space-y-2.5">
+              <h2 className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#09291F] border-b border-[#C6A15B]/60 pb-1">
+                02. {isPetition ? 'Citizen Petitioner Identification & Contacts' : 'Applicant Profile & Biometric Photograph'}
+              </h2>
+              <div className="flex flex-col sm:flex-row items-center sm:items-stretch gap-5 border border-stone-200 bg-[#FAF9F5] p-4">
+                {!isPetition && (
+                  <div className="w-24 h-28 sm:w-28 sm:h-32 border-2 border-[#C6A15B] bg-white shrink-0 flex flex-col items-center justify-between overflow-hidden">
+                    <div className="flex-1 w-full flex items-center justify-center overflow-hidden">
+                      {resolvedPassportPhoto ? (
+                        <img
+                          src={resolvedPassportPhoto}
+                          alt={application.applicantName}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="text-center p-2 text-stone-400">
+                          <User className="w-8 h-8 mx-auto" />
+                          <span className="text-[9px] font-bold uppercase mt-1 block">Passport</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="w-full bg-[#09291F] text-[#D4AF37] text-[8px] font-bold py-0.5 text-center uppercase tracking-widest">
+                      Biometric ID
+                    </div>
+                  </div>
+                )}
+
+                <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 text-xs flex-1 w-full">
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                      {isPetition ? 'Petitioner Full Name' : 'Applicant Full Name'}
+                    </dt>
+                    <dd className="font-bold text-sm text-[#09291F] mt-0.5">{application.applicantName}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                      {isPetition ? 'Identifier / NIN' : 'National Identity Number'}
+                    </dt>
+                    <dd className="font-bold font-mono tabular-nums text-[#09291F] mt-0.5">
+                      {application.nin || 'On file with Committee'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Primary Telephone</dt>
+                    <dd className="font-bold font-mono tabular-nums text-[#1C1917] mt-0.5">{application.phone}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Email Address</dt>
+                    <dd className="font-medium text-stone-800 mt-0.5 break-all">{application.email || 'None Provided'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Local Government Area</dt>
+                    <dd className="font-bold text-[#09291F] mt-0.5">{application.lga || 'Yabo / Shagari'}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Ward / Community</dt>
+                    <dd className="font-bold text-[#09291F] mt-0.5">{application.wardOrTown}</dd>
+                  </div>
+                </dl>
+              </div>
+            </section>
+
+            {/* 03. Educational & Socio-economic */}
+            <section className="space-y-2.5">
+              <h2 className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#09291F] border-b border-[#C6A15B]/60 pb-1">
+                03. {isPetition ? 'Classification & Filing Notes' : 'Educational & Socio-Economic Background'}
+              </h2>
+              <dl className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-stone-200 border border-stone-200 bg-[#FAF9F5] text-xs">
+                <div className="p-3.5">
+                  <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Highest Qualification</dt>
+                  <dd className="font-bold text-[#09291F] mt-0.5">{application.highestEducation || 'Verified on Screening'}</dd>
                 </div>
-                <div>
-                  <span className="text-stone-500 block text-[10px] uppercase font-bold">Email Address:</span>
-                  <span className="font-bold text-[#103C2E]">{application.email || 'None Provided'}</span>
+                <div className="p-3.5">
+                  <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Employment Status</dt>
+                  <dd className="font-bold text-[#09291F] mt-0.5">{application.employmentStatus || 'Artisan / Constituent'}</dd>
                 </div>
-                <div>
-                  <span className="text-stone-500 block text-[10px] uppercase font-bold">Local Government Area:</span>
-                  <span className="font-bold text-[#103C2E]">{application.lga || 'Yabo / Shagari'}</span>
+                <div className="p-3.5">
+                  <dt className="text-[10px] font-bold uppercase tracking-wider text-stone-500">Trade / Qualifications</dt>
+                  <dd className="font-bold text-[#09291F] mt-0.5 truncate">{application.qualifications || 'General Track'}</dd>
                 </div>
-                <div>
-                  <span className="text-stone-500 block text-[10px] uppercase font-bold">Ward / Community:</span>
-                  <span className="font-bold text-[#103C2E]">{application.wardOrTown}</span>
+              </dl>
+            </section>
+
+            {/* 04. Statement */}
+            <section className="space-y-2.5">
+              <h2 className="text-xs font-extrabold uppercase tracking-[0.12em] text-[#09291F] border-b border-[#C6A15B]/60 pb-1">
+                04. {isPetition ? 'Grievance Statement & Citizen Plea' : 'Statement of Intent & Community Impact'}
+              </h2>
+              <blockquote className="bg-[#F5F2EA] border border-stone-200 px-5 py-4 text-sm font-serif italic text-stone-800 leading-relaxed">
+                &ldquo;{application.statement}&rdquo;
+              </blockquote>
+            </section>
+
+            {/* Instructions */}
+            <div className="bg-[#EBF4EF] border border-[#C6A15B]/70 p-4 space-y-1.5 text-xs text-stone-800">
+              <strong className="font-extrabold uppercase tracking-wider text-[#09291F] block text-[11px]">
+                Verification Instructions &amp; Collection Notice
+              </strong>
+              <ol className="list-decimal list-inside space-y-1 text-xs leading-relaxed">
+                <li>Retain this official acknowledgment slip for screening identification at the Constituency Liaison Office.</li>
+                <li>Verification committee officers review dossiers sequentially and notify shortlisted constituents via email.</li>
+                <li>When invited for screening, present this slip alongside your original NIN slip and Local Government Indigene Certificate.</li>
+                <li>
+                  Track live progress at <strong>danmayeyabo.gov.ng</strong> using reference{' '}
+                  <strong className="font-mono text-[#09291F]">{application.referenceNumber}</strong>.
+                </li>
+              </ol>
+            </div>
+
+            {/* Footer Seal + QR + Signatory */}
+            <footer className="pt-5 border-t border-stone-300 flex flex-col sm:flex-row justify-between items-center sm:items-end gap-5">
+              <div className="flex items-center gap-3.5">
+                <div className="p-1.5 bg-white border border-[#C6A15B] shrink-0">
+                  <VerificationQrSvg value={`REF:${application.referenceNumber}|ID:${application.id}`} size={58} />
+                </div>
+                <div className="border border-[#09291F] bg-[#FAF9F5] px-3.5 py-2 space-y-0.5">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#09291F] block">
+                    Official Registration Seal
+                  </span>
+                  <span className="text-[10px] font-bold text-[#8C6D2B] uppercase block">
+                    {isPetition ? 'Constituency Petition Desk' : 'Empowerment Screening Desk'}
+                  </span>
+                  <span className="text-[9px] text-stone-500 font-mono tabular-nums block">
+                    Checksum: {application.id.toUpperCase().slice(0, 8)}-{application.referenceNumber.replace(/[^A-Z0-9]/g, '').slice(-8)}
+                  </span>
                 </div>
               </div>
-            </div>
-          </div>
 
-          {/* Section 3: Educational & Socio-economic */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-black uppercase tracking-wider text-[#103C2E] border-b border-stone-200 pb-1 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#C6A15B]"></span>
-              3. EDUCATIONAL & SOCIO-ECONOMIC BACKGROUND
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-stone-50 p-3.5 rounded-xl border border-stone-200/80">
-              <div>
-                <span className="text-stone-500 block text-[10px] uppercase font-bold">Highest Qualification:</span>
-                <span className="font-bold text-[#103C2E]">{application.highestEducation || 'Verified on Screening'}</span>
+              <div className="text-center sm:text-right space-y-1">
+                <div className="w-52 border-b border-[#09291F] mx-auto sm:ml-auto mb-1.5"></div>
+                <p className="text-xs font-bold text-[#09291F]">Screening Committee Secretary</p>
+                <p className="text-[11px] font-serif italic text-stone-600">
+                  Yabo / Shagari Constituency Empowerment Board
+                </p>
               </div>
-              <div>
-                <span className="text-stone-500 block text-[10px] uppercase font-bold">Employment Status:</span>
-                <span className="font-bold text-[#103C2E]">{application.employmentStatus || 'Artisan / Candidate'}</span>
-              </div>
-              <div>
-                <span className="text-stone-500 block text-[10px] uppercase font-bold">Qualifications / Trade:</span>
-                <span className="font-bold text-[#103C2E] truncate block">{application.qualifications}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 4: Personal Statement */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-black uppercase tracking-wider text-[#103C2E] border-b border-stone-200 pb-1 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#C6A15B]"></span>
-              4. STATEMENT OF INTENT & COMMUNITY IMPACT
-            </h4>
-            <div className="bg-stone-50 p-3.5 rounded-xl border border-stone-200/80 text-xs italic text-stone-700 leading-relaxed">
-              "{application.statement}"
-            </div>
-          </div>
-
-          {/* Verification Instructions Box */}
-          <div className="bg-[#FAF9F5] border border-[#C6A15B]/50 p-4 rounded-xl space-y-1.5 text-xs text-stone-700">
-            <span className="font-extrabold uppercase text-[#103C2E] block">
-              VERIFICATION INSTRUCTIONS & NEXT STEPS
-            </span>
-            <ul className="list-disc list-inside space-y-1 text-[11px] font-light">
-              <li>Keep this printed acknowledgment slip safe for official identification.</li>
-              <li>Verification desk officers will review submitted records and notify shortlisted beneficiaries via email.</li>
-              <li>When invited, bring this slip alongside your original NIN slip and Local Government Indigene Certificate.</li>
-              <li>Track live updates at <strong>danmayeyabo.gov.ng</strong> using reference: <strong className="font-mono text-[#103C2E]">{application.referenceNumber}</strong>.</li>
-            </ul>
-          </div>
-
-          {/* Official Seals and Signature Line */}
-          <div className="pt-4 flex flex-col sm:flex-row justify-between items-center sm:items-end gap-6 border-t border-stone-200 text-center sm:text-left">
-            <div className="space-y-1">
-              <div className="border-2 border-dashed border-[#103C2E] rounded-xl px-4 py-2 bg-stone-50 inline-block text-[10px] font-black uppercase tracking-wider text-[#103C2E]">
-                OFFICIAL SCREENING REGISTRATION SEAL<br />
-                CONSTITUENCY LIAISON DESK • VERIFIED RECORD
-              </div>
-              <p className="text-[9px] text-stone-400 font-mono">
-                SECURITY CHECKSUM: {application.id.toUpperCase()}-{application.referenceNumber.replace(/[^A-Z0-9]/g, '')}
-              </p>
-            </div>
-
-            <div className="text-right space-y-1">
-              <div className="w-48 border-b-2 border-stone-800 mx-auto sm:ml-auto"></div>
-              <p className="text-xs font-bold text-[#103C2E]">Screening Committee Secretary</p>
-              <p className="text-[10px] text-stone-500">Yabo/Shagari Constituency Empowerment Board</p>
-            </div>
+            </footer>
           </div>
         </div>
       </div>
 
-      {/* Full-Screen Bottom Actions (Hidden in Print) */}
-      <div className="no-print shrink-0 bg-white px-4 sm:px-8 py-4 border-t border-stone-200">
+      {/* Bottom Action Bar */}
+      <div className="no-print shrink-0 bg-white px-4 sm:px-8 py-3.5 border-t border-stone-200">
         <div className="max-w-5xl mx-auto w-full flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-stone-600">
-            Reference code: <strong className="font-mono text-[#103C2E]">{application.referenceNumber}</strong>
+            Reference Code: <strong className="font-mono tabular-nums text-[#09291F]">{application.referenceNumber}</strong>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {onTrack && (
               <button
+                type="button"
                 onClick={() => {
                   onClose();
                   onTrack(application.referenceNumber);
                 }}
-                className="bg-[#103C2E] text-white hover:bg-[#09291F] px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shadow-sm uppercase tracking-wide min-h-[40px]"
+                className="bg-[#09291F] text-white hover:bg-[#103C2E] px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition min-h-[38px] whitespace-nowrap"
               >
-                <span>TRACK APPLICATION STAGES</span>
-                <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
+                <span>Track Application</span>
+                <ArrowRight className="w-4 h-4 text-[#D4AF37]" />
               </button>
             )}
             <button
+              type="button"
               onClick={handlePrint}
-              className="bg-emerald-600 text-white hover:bg-emerald-500 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shadow-sm uppercase tracking-wide min-h-[40px]"
+              className="bg-emerald-700 text-white hover:bg-emerald-600 px-4 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition min-h-[38px] whitespace-nowrap"
             >
               <Printer className="w-4 h-4" />
-              <span>PRINT SLIP</span>
+              <span>Print Slip</span>
             </button>
             <button
-              onClick={onClose}
-              className="bg-stone-200 text-stone-700 hover:bg-stone-300 px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition uppercase tracking-wide min-h-[40px]"
+              type="button"
+              disabled={downloadingPdf}
+              onClick={() => void handleDownloadPdf()}
+              className="bg-[#D4AF37] text-[#09291F] hover:bg-[#C6A15B] px-4 py-2 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer transition min-h-[38px] whitespace-nowrap disabled:opacity-60"
             >
-              CLOSE
+              <Download className="w-4 h-4" />
+              <span>{downloadingPdf ? 'Generating PDF...' : 'Download PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="bg-stone-200 text-stone-800 hover:bg-stone-300 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition min-h-[38px]"
+            >
+              Close
             </button>
           </div>
         </div>
       </div>
 
-      {/* Congratulation Offer Modal */}
       {showCongratOffer && (
         <CongratulationOfferModal
           application={application}

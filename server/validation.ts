@@ -778,9 +778,14 @@ export const agentForgotPasswordSchema = z.object({
 
 export const agentResetPasswordConfirmSchema = z
   .object({
-    accessToken: z.string().trim().min(10, 'Valid recovery token is required.').max(4096),
+    resetToken: z.string().trim().min(10, 'Valid reset token is required.').max(4096).optional(),
+    accessToken: z.string().trim().min(10, 'Valid recovery token is required.').max(4096).optional(),
     newPassword: z.string().trim().min(6, 'New password must be at least 6 characters.').max(128),
     confirmPassword: z.string().trim().max(128).optional(),
+  })
+  .refine((d) => Boolean((d.resetToken && d.resetToken.length >= 10) || (d.accessToken && d.accessToken.length >= 10)), {
+    message: 'Valid password reset link token is required.',
+    path: ['resetToken'],
   })
   .refine((d) => d.confirmPassword === undefined || d.confirmPassword === d.newPassword, {
     message: 'Passwords do not match.',

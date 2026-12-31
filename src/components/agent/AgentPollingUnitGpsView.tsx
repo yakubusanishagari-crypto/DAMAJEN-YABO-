@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -7,18 +7,21 @@ import {
   Shield,
   Check,
   AlertTriangle,
-  RefreshCw,
   MapPin,
-  X,
   Clock,
   CheckCircle2,
+  XCircle,
+  RefreshCw,
 } from 'lucide-react';
-import { agentFetch } from '../../utils/electionApi';
+import {
+  fetchAgentAssignedGpsApi,
+  submitAgentGpsApi,
+  type AgentGpsWorkflowStatus,
+  type AssignedPollingUnitGpsItem,
+} from '../../utils/electionApi';
 import {
   captureDeviceGps,
-  classifyCoordinateWorkflowStatus,
   isOutsideSokotoRegion,
-  type CoordinateWorkflowStatus,
   type GpsAccuracyLevel,
   type GpsCaptureReading,
 } from '../../utils/gpsCoordinates';
@@ -31,54 +34,113 @@ interface AgentPollingUnitGpsProps {
     pollingUnitCode?: string;
     pollingUnitName?: string;
     ward?: string;
+    wardName?: string;
     localGovernment?: string;
     status: string;
+    isActive?: boolean;
   };
-  assignment: {
-    pollingUnitId?: string;
-    lgaId?: string;
-    wardId?: string;
-  } | null;
-  pollingUnits: Array<{
-    id: string;
-    code: string;
-    name: string;
-    lgaName: string;
-    wardName: string;
-    latitude: number | null;
-    longitude: number | null;
-    coordinateVerified: boolean;
-    coordinateVerifiedAt: string | null;
-    coordinateSource: string | null;
-  }>;
-  onRefreshSession: () => Promise<void>;
+  assignedUnits: AssignedPollingUnitGpsItem[];
+  onRefreshSession: (showFeedback?: boolean) => Promise<void>;
+}
+
+type UiGpsStatus = AgentGpsWorkflowStatus | 'GPS_CAPTURED';
+
+interface CaptureDraft {
+  reading: GpsCaptureReading;
+  accuracyLevel: GpsAccuracyLevel;
+  accuracyWarning: string | null;
+  regionWarning: string | null;
+  captureSource: string;
 }
 
 const DEFAULT_CENTER: [number, number] = [12.68, 4.97];
 
+function escapeHtml(raw: string | number | null | undefined): string {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatDateTime(ts: string | null | undefined): string {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return ts;
+  return d.toLocaleString();
+}
+
+function getStatusMeta(status: UiGpsStatus): {
+  label: string;
+  textClass: string;
+  surfaceClass: string;
+  icon: 'verified' | 'pending' | 'captured' | 'rejected' | 'recapture' | 'none';
+} {
+  switch (status) {
+    case 'VERIFIED':
+      return {
+        label: 'VERIFIED',
+        textClass: 'text-emerald-800',
+        surfaceClass: 'bg-emerald-50 border-emerald-300',
+        icon: 'verified',
+      };
+    case 'GPS_CAPTURED':
+      return {
+        label: 'GPS CAPTURED',
+        textClass: 'text-sky-900',
+        surfaceClass: 'bg-sky-50 border-sky-300',
+        icon: 'captured',
+      };
+    case 'PENDING_ADMIN_REVIEW':
+      return {
+        label: 'PENDING ADMIN REVIEW',
+        textClass: 'text-amber-900',
+        surfaceClass: 'bg-amber-50 border-amber-300',
+        icon: 'pending',
+      };
+    case 'REJECTED':
+      return {
+        label: 'REJECTED',
+        textClass: 'text-rose-800',
+        surfaceClass: 'bg-rose-50 border-rose-300',
+        icon: 'rejected',
+      };
+    case 'RECAPTURE_REQUIRED':
+      return {
+        label: 'RECAPTURE REQUIRED',
+        textClass: 'text-rose-900',
+        surfaceClass: 'bg-rose-50 border-rose-300',
+        icon: 'recapture',
+      };
+    default:
+      return {
+        label: 'NOT SUBMITTED',
+        textClass: 'text-stone-700',
+        surfaceClass: 'bg-stone-100 border-stone-300',
+        icon: 'none',
+      };
+  }
+}
+
 export const AgentPollingUnitGpsView: React.FC<AgentPollingUnitGpsProps> = ({
   agent,
-  assignment,
-  pollingUnits,
+  assignedUnits: initialAssignedUnits,
   onRefreshSession,
 }) => {
-  // Find assigned polling unit record from database cache
-  const assignedUnit = pollingUnits.find((pu) => {
-    if (assignment?.pollingUnitId && pu.id === assignment.pollingUnitId) return true;
-    if (agent.pollingUnitCode && pu.code === agent.pollingUnitCode) return true;
-    if (agent.pollingUnitName && pu.name.toLowerCase() === agent.pollingUnitName.toLowerCase()) return true;
-    return false;
-  }) || pollingUnits[0] || null;
+  const [liveAssignedUnits, setLiveAssignedUnits] = useState<AssignedPollingUnitGpsItem[]>(initialAssignedUnits);
+  const [loadingUnits, setLoadingUnits] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedUnitId, setSelectedUnitId] = useState<string>(() => initialAssignedUnits[0]?.pollingUnitId || '');
 
-  const [capturing, setCapturing] = useState(false);
-  const [reading, setReading] = useState<GpsCaptureReading | null>(null);
-  const [accuracyLevel, setAccuracyLevel] = useState<GpsAccuracyLevel | null>(null);
-  const [gpsWarning, setGpsWarning] = useState<string | null>(null);
-  const [gpsError, setGpsError] = useState<string | null>(null);
+  // Per-unit captured GPS readings (keyed strictly by pollingUnitId so multi-unit captures stay isolated)
+  const [draftsByUnit, setDraftsByUnit] = useState<Record<string, CaptureDraft | undefined>>({});
+  const [capturingUnitId, setCapturingUnitId] = useState<string | null>(null);
+  const [gpsErrorsByUnit, setGpsErrorsByUnit] = useState<Record<string, string | undefined>>({});
 
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
+  const [submittingUnitId, setSubmittingUnitId] = useState<string | null>(null);
+  const [submitErrorsByUnit, setSubmitErrorsByUnit] = useState<Record<string, string | undefined>>({});
+  const [submitSuccessByUnit, setSubmitSuccessByUnit] = useState<Record<string, string | undefined>>({});
 
   // Leaflet map preview ref
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -93,19 +155,54 @@ export const AgentPollingUnitGpsView: React.FC<AgentPollingUnitGpsProps> = ({
     (import.meta.env.VITE_MAP_TILE_ATTRIBUTION as string | undefined)?.trim() ||
     '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
 
-  // Compute status
-  const currentWorkflowStatus: CoordinateWorkflowStatus = assignedUnit
-    ? classifyCoordinateWorkflowStatus(
-        assignedUnit.latitude,
-        assignedUnit.longitude,
-        assignedUnit.coordinateVerified
-      )
-    : 'NO_COORDINATES';
+  const isAuthorizedAgent =
+    agent.isActive !== false &&
+    (agent.status === 'ACTIVE' || agent.status === 'VERIFIED' || agent.status === 'SUBMITTED');
 
-  // Initialize Map
+  useEffect(() => {
+    setLiveAssignedUnits(initialAssignedUnits);
+  }, [initialAssignedUnits]);
+
+  const refreshAssignedGps = async () => {
+    setLoadingUnits(true);
+    setLoadError(null);
+    try {
+      const data = await fetchAgentAssignedGpsApi();
+      setLiveAssignedUnits(Array.isArray(data.assignedPollingUnits) ? data.assignedPollingUnits : []);
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to refresh assigned polling unit GPS status.');
+    } finally {
+      setLoadingUnits(false);
+    }
+  };
+
+  useEffect(() => {
+    void refreshAssignedGps();
+  }, [agent.id]);
+
+  const assignedUnits = liveAssignedUnits;
+
+  useEffect(() => {
+    if (assignedUnits.length === 0) {
+      if (selectedUnitId) setSelectedUnitId('');
+      return;
+    }
+    if (!selectedUnitId || !assignedUnits.some((u) => u.pollingUnitId === selectedUnitId)) {
+      setSelectedUnitId(assignedUnits[0].pollingUnitId);
+    }
+  }, [assignedUnits, selectedUnitId]);
+
+  const selectedUnit = useMemo(() => {
+    if (assignedUnits.length === 0) return null;
+    return assignedUnits.find((u) => u.pollingUnitId === selectedUnitId) || assignedUnits[0];
+  }, [assignedUnits, selectedUnitId]);
+
+  const selectedDraft = selectedUnit ? draftsByUnit[selectedUnit.pollingUnitId] : undefined;
+
+  // Initialize Leaflet Map cleanly when an assigned unit exists
   useEffect(() => {
     const container = mapContainerRef.current;
-    if (!container || mapInstanceRef.current) return;
+    if (!container || !selectedUnit || mapInstanceRef.current) return;
 
     let map: L.Map;
     try {
@@ -114,9 +211,11 @@ export const AgentPollingUnitGpsView: React.FC<AgentPollingUnitGpsProps> = ({
         zoom: 13,
         zoomControl: true,
         scrollWheelZoom: true,
+        preferCanvas: true,
       });
       const tl = L.tileLayer(tileUrl, { attribution: tileAttribution, maxZoom: 19, minZoom: 6 });
       tl.on('tileerror', () => setTileWarn(true));
+      tl.on('tileload', () => setTileWarn(false));
       tl.addTo(map);
       layerGroupRef.current = L.layerGroup().addTo(map);
       mapInstanceRef.current = map;
@@ -132,7 +231,7 @@ export const AgentPollingUnitGpsView: React.FC<AgentPollingUnitGpsProps> = ({
           // ignore
         }
       }
-    }, 150);
+    }, 180);
 
     return () => {
       window.clearTimeout(timer);
@@ -144,33 +243,40 @@ export const AgentPollingUnitGpsView: React.FC<AgentPollingUnitGpsProps> = ({
       mapInstanceRef.current = null;
       layerGroupRef.current = null;
     };
-  }, [tileUrl, tileAttribution]);
+  }, [selectedUnit?.pollingUnitId, tileUrl, tileAttribution]);
 
-  // Update map marker when reading or assigned unit coordinates change
+  // Sync map marker whenever selected unit or captured reading updates
   useEffect(() => {
     const map = mapInstanceRef.current;
     const layer = layerGroupRef.current;
-    if (!map || !layer) return;
+    if (!map || !layer || !selectedUnit) return;
     layer.clearLayers();
 
-    const lat = reading ? reading.latitude : assignedUnit?.latitude;
-    const lng = reading ? reading.longitude : assignedUnit?.longitude;
+    const lat = selectedDraft ? selectedDraft.reading.latitude : selectedUnit.latitude;
+    const lng = selectedDraft ? selectedDraft.reading.longitude : selectedUnit.longitude;
 
-    if (lat !== null && lat !== undefined && lng !== null && lng !== undefined && Number.isFinite(lat) && Number.isFinite(lng)) {
+    if (
+      lat !== null &&
+      lat !== undefined &&
+      lng !== null &&
+      lng !== undefined &&
+      Number.isFinite(lat) &&
+      Number.isFinite(lng)
+    ) {
       const latLng: [number, number] = [lat, lng];
-      const isVerified = assignedUnit?.coordinateVerified === true;
+      const isVerified = !selectedDraft && selectedUnit.coordinateVerified;
 
-      if (reading && Number.isFinite(reading.accuracy) && reading.accuracy > 0) {
+      if (selectedDraft && Number.isFinite(selectedDraft.reading.accuracy) && selectedDraft.reading.accuracy > 0) {
         L.circle(latLng, {
-          radius: reading.accuracy,
-          color: accuracyLevel === 'good' ? '#059669' : '#D97706',
-          fillColor: accuracyLevel === 'good' ? '#10B981' : '#F59E0B',
+          radius: selectedDraft.reading.accuracy,
+          color: selectedDraft.accuracyLevel === 'good' ? '#059669' : '#D97706',
+          fillColor: selectedDraft.accuracyLevel === 'good' ? '#10B981' : '#F59E0B',
           fillOpacity: 0.18,
           weight: 2,
         }).addTo(layer);
       }
 
-      const markerColor = isVerified ? '#059669' : reading ? '#D97706' : '#103C2E';
+      const markerColor = isVerified ? '#059669' : selectedDraft ? '#0284C7' : '#D97706';
       const marker = L.marker(latLng, {
         icon: L.divIcon({
           html: `<div style="width:30px;height:30px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35));">
@@ -184,253 +290,457 @@ export const AgentPollingUnitGpsView: React.FC<AgentPollingUnitGpsProps> = ({
           iconAnchor: [15, 15],
         }),
       });
+      marker.bindPopup(
+        `<div style="font-family:Plus Jakarta Sans,system-ui,sans-serif;font-size:12px;min-width:170px;">
+          <div style="font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;color:#103C2E;">${escapeHtml(selectedUnit.code)}</div>
+          <div style="font-weight:800;color:#103C2E;">${escapeHtml(selectedUnit.name)}</div>
+          <div style="font-family:JetBrains Mono,monospace;font-size:11px;margin-top:3px;">${lat}, ${lng}</div>
+        </div>`
+      );
       marker.addTo(layer);
       map.setView(latLng, 16);
+    } else {
+      map.setView(DEFAULT_CENTER, 10);
     }
-  }, [reading, accuracyLevel, assignedUnit]);
+    try {
+      map.invalidateSize();
+    } catch {
+      // ignore
+    }
+  }, [selectedUnit, selectedDraft]);
 
-  const handleCaptureGps = async () => {
-    setCapturing(true);
-    setGpsError(null);
-    setGpsWarning(null);
-    setSubmitError(null);
-    setSubmitSuccess(null);
+  const handleCaptureGps = async (unit: AssignedPollingUnitGpsItem) => {
+    const unitId = unit.pollingUnitId;
+    setSelectedUnitId(unitId);
+    setCapturingUnitId(unitId);
+    setGpsErrorsByUnit((prev) => ({ ...prev, [unitId]: undefined }));
+    setSubmitErrorsByUnit((prev) => ({ ...prev, [unitId]: undefined }));
+    setSubmitSuccessByUnit((prev) => ({ ...prev, [unitId]: undefined }));
+
     try {
       const result = await captureDeviceGps();
       if (!result.ok) {
-        setGpsError(result.error.message);
+        setGpsErrorsByUnit((prev) => ({ ...prev, [unitId]: result.error.message }));
         return;
       }
-      setReading(result.reading);
-      setAccuracyLevel(result.accuracyLevel);
-      setGpsWarning(result.warning);
+
+      const regionWarn = isOutsideSokotoRegion(result.reading.latitude, result.reading.longitude)
+        ? 'Captured location appears outside the Sokoto State / Yabo-Shagari bounds. Confirm you are standing at the polling unit before submitting.'
+        : null;
+
+      setDraftsByUnit((prev) => ({
+        ...prev,
+        [unitId]: {
+          reading: result.reading,
+          accuracyLevel: result.accuracyLevel,
+          accuracyWarning: result.warning,
+          regionWarning: regionWarn,
+          captureSource: 'Browser Geolocation (High Accuracy)',
+        },
+      }));
     } finally {
-      setCapturing(false);
+      setCapturingUnitId(null);
     }
   };
 
-  const handleSubmitGps = async () => {
-    if (!assignedUnit || !reading) return;
-    setSubmitting(true);
-    setSubmitError(null);
-    setSubmitSuccess(null);
+  const handleSubmitGps = async (unit: AssignedPollingUnitGpsItem) => {
+    const unitId = unit.pollingUnitId;
+    const draft = draftsByUnit[unitId];
+    if (!draft) return;
+
+    setSubmittingUnitId(unitId);
+    setSubmitErrorsByUnit((prev) => ({ ...prev, [unitId]: undefined }));
+    setSubmitSuccessByUnit((prev) => ({ ...prev, [unitId]: undefined }));
+
     try {
-      const res = await agentFetch(`/api/agents/polling-units/${encodeURIComponent(assignedUnit.id)}/gps`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          latitude: reading.latitude,
-          longitude: reading.longitude,
-          accuracyMeters: reading.accuracy,
-          source: `Device GPS (${agent.fullName || agent.agentName || 'Agent'})`,
-        }),
+      const agentDisplay = agent.fullName || agent.agentName || 'Assigned Agent';
+      const json = await submitAgentGpsApi(unitId, {
+        latitude: draft.reading.latitude,
+        longitude: draft.reading.longitude,
+        accuracyMeters: draft.reading.accuracy,
+        capturedAt: draft.reading.timestamp,
+        source: `Device GPS - Agent (${agentDisplay}, ±${Math.round(draft.reading.accuracy)}m)`.slice(0, 120),
       });
-      const json = (await res.json()) as { success?: boolean; error?: string; warning?: string };
-      if (!res.ok) {
-        throw new Error(json.error || `GPS submission failed (HTTP ${res.status}).`);
-      }
-      setSubmitSuccess('GPS coordinates submitted successfully! Queued for Admin review.');
-      if (json.warning) setGpsWarning(json.warning);
-      await onRefreshSession();
+
+      setDraftsByUnit((prev) => {
+        const copy = { ...prev };
+        delete copy[unitId];
+        return copy;
+      });
+      setSubmitSuccessByUnit((prev) => ({
+        ...prev,
+        [unitId]: json.message || 'GPS coordinates submitted for Admin verification.',
+      }));
+      await refreshAssignedGps();
+      await onRefreshSession(false);
     } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : 'Failed to submit GPS coordinates.');
+      setSubmitErrorsByUnit((prev) => ({
+        ...prev,
+        [unitId]: err instanceof Error ? err.message : 'Failed to submit GPS coordinates.',
+      }));
     } finally {
-      setSubmitting(false);
+      setSubmittingUnitId(null);
     }
   };
+
+  const mapLat = selectedDraft ? selectedDraft.reading.latitude : selectedUnit?.latitude ?? null;
+  const mapLng = selectedDraft ? selectedDraft.reading.longitude : selectedUnit?.longitude ?? null;
+  const hasPreviewPoint =
+    mapLat !== null && mapLng !== null && Number.isFinite(mapLat) && Number.isFinite(mapLng);
 
   return (
-    <div className="space-y-4 max-w-4xl mx-auto pb-10">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-5 sm:p-6 shadow-lg border border-emerald-500/30 space-y-3">
-        <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-200 bg-emerald-950/70 px-3 py-1 rounded-md border border-emerald-500/30">
-          <Navigation className="w-3.5 h-3.5 text-[#C6A15B]" />
-          Agent Field GPS Module
+    <div className="space-y-5 max-w-5xl mx-auto pb-8">
+      {/* Module Header */}
+      <div className="bg-[#103C2E] text-white rounded-3xl p-5 sm:p-6 shadow-md border border-[#C6A15B]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
+            <Navigation className="w-4 h-4 shrink-0" />
+            <span>Field GIS Verification Module</span>
+          </div>
+          <h2 className="text-xl sm:text-2xl font-extrabold font-['Manrope'] text-white">
+            My Assigned Polling Unit GPS
+          </h2>
+          <p className="text-xs text-emerald-100 leading-relaxed max-w-2xl">
+            Visit your assigned polling unit physically, click capture to obtain your device&apos;s high-accuracy GPS coordinates, inspect the map pin, and submit to Central Admin for review.
+          </p>
         </div>
-        <h2 className="text-xl sm:text-2xl font-extrabold font-['Manrope'] text-white">
-          Assigned Polling Unit GPS Capture
-        </h2>
-        <p className="text-xs text-stone-200 leading-relaxed max-w-2xl">
-          Visit your assigned polling unit physically, stand at the entrance, and capture your precise device GPS coordinates
-          to submit to Central Admin for review and verification.
-        </p>
+        <button
+          type="button"
+          disabled={loadingUnits}
+          onClick={() => void refreshAssignedGps()}
+          className="bg-white/10 hover:bg-white/20 disabled:opacity-50 text-white border border-white/25 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 min-h-[44px]"
+        >
+          <RefreshCw className={`w-4 h-4 ${loadingUnits ? 'animate-spin' : ''}`} />
+          <span>Refresh Status</span>
+        </button>
       </div>
 
-      {!assignedUnit ? (
-        <div className="bg-white rounded-3xl p-8 border border-stone-200 text-center space-y-3">
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold flex items-center justify-between gap-3">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshAssignedGps()}
+            className="px-3 py-1.5 rounded-lg bg-rose-700 text-white font-bold cursor-pointer whitespace-nowrap"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!isAuthorizedAgent ? (
+        <div className="bg-amber-50 rounded-3xl p-6 sm:p-8 border border-amber-300 text-center space-y-3">
+          <AlertTriangle className="w-9 h-9 text-amber-700 mx-auto" />
+          <h3 className="font-['Manrope'] font-extrabold text-base text-[#103C2E]">
+            Active Agent Accreditation Required for GPS Submission
+          </h3>
+          <p className="text-xs text-amber-950 max-w-lg mx-auto leading-relaxed">
+            Your agent account status is currently <strong>{agent.status}</strong>. Once Central Command approves your accreditation and assigns your polling unit, your GPS capture controls will unlock automatically.
+          </p>
+        </div>
+      ) : assignedUnits.length === 0 ? (
+        <div className="bg-white rounded-3xl p-8 border border-stone-200 text-center space-y-3 shadow-xs">
           <AlertTriangle className="w-9 h-9 text-amber-600 mx-auto" />
-          <h3 className="font-bold text-sm text-[#103C2E]">No Polling Unit Assignment Found</h3>
-          <p className="text-xs text-stone-600">
-            You do not currently have an active polling unit assignment linked to your agent account. Please contact your LGA coordinator.
+          <h3 className="font-['Manrope'] font-extrabold text-base text-[#103C2E]">
+            No Assigned Polling Unit Linked
+          </h3>
+          <p className="text-xs text-stone-600 max-w-md mx-auto leading-relaxed">
+            No active polling unit assignment was found for your account in the database. Agents cannot select or submit unassigned polling units. Contact Central Command if you need an assignment update.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Column: Assignment Details & GPS Capture Controls */}
+          {/* Left Column: Every Assigned Polling Unit Rendered Separately */}
           <div className="lg:col-span-6 space-y-4">
-            <div className="bg-white rounded-3xl p-5 border border-stone-200 shadow-sm space-y-3.5">
-              <div className="flex items-start justify-between gap-2 border-b border-stone-200 pb-3">
-                <div>
-                  <span className="font-mono font-bold text-[11px] bg-[#103C2E] text-white px-2 py-0.5 rounded">
-                    {assignedUnit.code}
-                  </span>
-                  <h3 className="font-['Manrope'] font-extrabold text-base text-[#103C2E] mt-2">
-                    {assignedUnit.name}
-                  </h3>
-                  <p className="text-xs font-semibold text-stone-500 uppercase mt-0.5">
-                    {assignedUnit.lgaName} LGA &bull; {assignedUnit.wardName}
-                  </p>
-                </div>
-                <div>
-                  {currentWorkflowStatus === 'VERIFIED' ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-bold uppercase inline-flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Verified
-                    </span>
-                  ) : currentWorkflowStatus === 'COORDINATES_SUBMITTED' ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-[10px] font-bold uppercase">
-                      Pending Admin Review
-                    </span>
+            {assignedUnits.length > 1 && (
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl px-4 py-3 text-xs text-[#103C2E] flex items-center justify-between gap-2">
+                <span className="font-bold">Assigned Polling Units: {assignedUnits.length}</span>
+                <span className="text-[11px] text-stone-600">Select a card to preview on map</span>
+              </div>
+            )}
+
+            {assignedUnits.map((unit) => {
+              const unitId = unit.pollingUnitId;
+              const draft = draftsByUnit[unitId];
+              const gpsError = gpsErrorsByUnit[unitId];
+              const submitError = submitErrorsByUnit[unitId];
+              const submitSuccess = submitSuccessByUnit[unitId];
+              const isSelected = selectedUnit?.pollingUnitId === unitId;
+
+              const effectiveStatus: UiGpsStatus = draft ? 'GPS_CAPTURED' : unit.gpsStatus;
+              const statusMeta = getStatusMeta(effectiveStatus);
+              const canCaptureNow = !unit.coordinateVerified;
+
+              return (
+                <div
+                  key={unitId}
+                  onClick={() => setSelectedUnitId(unitId)}
+                  className={`bg-white rounded-3xl p-5 border shadow-xs space-y-4 transition cursor-pointer ${
+                    isSelected ? 'border-[#103C2E] ring-1 ring-[#103C2E]/20' : 'border-stone-200 hover:border-stone-300'
+                  }`}
+                >
+                  {/* Polling Unit Header + Clean Metadata */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-200 pb-3.5">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-stone-600">
+                        <span className="font-mono font-bold text-[#103C2E] tabular-nums">{unit.code}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{unit.lgaName} LGA</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{unit.wardName} Ward</span>
+                      </div>
+                      <h3 className="font-['Manrope'] font-extrabold text-base text-[#103C2E]">
+                        {unit.name}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-600">
+                        <span>Assignment: <strong className="text-emerald-800">{unit.assignmentStatus}</strong></span>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`px-3 py-1.5 rounded-lg border text-[11px] font-extrabold uppercase tracking-wide inline-flex items-center gap-1.5 shrink-0 ${statusMeta.surfaceClass} ${statusMeta.textClass}`}
+                    >
+                      {statusMeta.icon === 'verified' && <CheckCircle2 className="w-3.5 h-3.5" />}
+                      {statusMeta.icon === 'rejected' && <XCircle className="w-3.5 h-3.5" />}
+                      {statusMeta.icon === 'recapture' && <AlertTriangle className="w-3.5 h-3.5" />}
+                      {statusMeta.icon === 'pending' && <Clock className="w-3.5 h-3.5" />}
+                      {statusMeta.icon === 'captured' && <Crosshair className="w-3.5 h-3.5" />}
+                      <span>{statusMeta.label}</span>
+                    </div>
+                  </div>
+
+                  {/* Rejection / Recapture Banner */}
+                  {(unit.gpsStatus === 'REJECTED' || unit.gpsStatus === 'RECAPTURE_REQUIRED') && (
+                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1">
+                      <div className="font-extrabold flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+                        <span>
+                          {unit.gpsStatus === 'RECAPTURE_REQUIRED'
+                            ? 'Admin Requested GPS Recapture'
+                            : 'Admin Rejected Previous GPS Submission'}
+                        </span>
+                      </div>
+                      <p className="leading-relaxed">
+                        <strong>Reason:</strong> {unit.rejectionReason || 'Please stand directly at the polling unit and capture a new GPS reading.'}
+                      </p>
+                      {unit.reviewedAt && (
+                        <div className="text-[11px] text-rose-700">Reviewed: {formatDateTime(unit.reviewedAt)}</div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Database Record Summary */}
+                  <div className="bg-stone-50 rounded-2xl p-3.5 text-xs space-y-1.5 border border-stone-200">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-stone-500">Submitted Coordinates:</span>
+                      <span className={`font-mono font-bold tabular-nums ${unit.latitude !== null ? 'text-[#103C2E]' : 'text-stone-500'}`}>
+                        {unit.latitude !== null && unit.longitude !== null
+                          ? `${unit.latitude}, ${unit.longitude}`
+                          : 'Not yet recorded'}
+                      </span>
+                    </div>
+                    {unit.coordinateSource && (
+                      <div className="flex justify-between gap-2 text-[11px]">
+                        <span className="text-stone-500">Capture Source:</span>
+                        <span className="font-medium text-stone-700 text-right">{unit.coordinateSource}</span>
+                      </div>
+                    )}
+                    {unit.accuracyMeters !== null && (
+                      <div className="flex justify-between gap-2 text-[11px]">
+                        <span className="text-stone-500">Recorded Accuracy:</span>
+                        <span className="font-mono font-bold text-stone-700 tabular-nums">±{unit.accuracyMeters}m</span>
+                      </div>
+                    )}
+                    {unit.lastSubmittedAt && (
+                      <div className="flex justify-between gap-2 text-[11px]">
+                        <span className="text-stone-500">Submitted At:</span>
+                        <span className="font-medium text-stone-700 tabular-nums">{formatDateTime(unit.lastSubmittedAt)}</span>
+                      </div>
+                    )}
+                    {unit.coordinateVerifiedAt && (
+                      <div className="flex justify-between gap-2 text-[11px]">
+                        <span className="text-stone-500">Verified At:</span>
+                        <span className="font-medium text-emerald-800 tabular-nums">{formatDateTime(unit.coordinateVerifiedAt)}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Verified State vs Capture Actions */}
+                  {unit.coordinateVerified ? (
+                    <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold flex items-center gap-2">
+                      <Shield className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span>Coordinates for this polling unit have been verified by Admin and are locked on the map.</span>
+                    </div>
                   ) : (
-                    <span className="px-2.5 py-1 rounded-lg bg-stone-100 border border-stone-300 text-stone-700 text-[10px] font-bold uppercase">
-                      Not Submitted
-                    </span>
+                    <div className="space-y-3">
+                      {unit.gpsStatus === 'PENDING_ADMIN_REVIEW' && !draft && (
+                        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                          Coordinates are already submitted and awaiting Admin verification. Only recapture if you need to replace an inaccurate reading.
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={!canCaptureNow || capturingUnitId === unitId || submittingUnitId === unitId}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleCaptureGps(unit);
+                        }}
+                        className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer shadow transition"
+                      >
+                        <Crosshair className={`w-4 h-4 shrink-0 ${capturingUnitId === unitId ? 'animate-spin' : ''}`} />
+                        <span className="whitespace-nowrap">
+                          {capturingUnitId === unitId
+                            ? 'Acquiring High-Accuracy GPS...'
+                            : draft || unit.gpsStatus === 'PENDING_ADMIN_REVIEW'
+                              ? 'Recapture Current GPS Location'
+                              : 'Capture Current GPS Location'}
+                        </span>
+                      </button>
+
+                      {gpsError && (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
+                          {gpsError}
+                        </div>
+                      )}
+
+                      {draft && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="bg-sky-50/70 border border-sky-300 rounded-2xl p-4 text-xs space-y-3"
+                        >
+                          <div className="font-extrabold text-[#103C2E] flex items-center gap-1.5 uppercase tracking-wide">
+                            <Check className="w-4 h-4 text-sky-700 shrink-0" />
+                            <span>Review and Submit GPS Coordinates</span>
+                          </div>
+
+                          <div className="text-[11px] text-stone-700 space-y-0.5 bg-white p-3 rounded-xl border border-sky-200">
+                            <div className="font-bold text-[#103C2E]">
+                              {unit.name} ({unit.code})
+                            </div>
+                            <div className="text-stone-500">
+                              {unit.lgaName} LGA · {unit.wardName} Ward
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 text-xs font-mono bg-white p-3 rounded-xl border border-sky-200 tabular-nums">
+                            <div>
+                              <span className="text-stone-400 text-[10px] uppercase block font-sans">Latitude</span>
+                              <span className="font-bold text-[#103C2E]">{draft.reading.latitude}</span>
+                            </div>
+                            <div>
+                              <span className="text-stone-400 text-[10px] uppercase block font-sans">Longitude</span>
+                              <span className="font-bold text-[#103C2E]">{draft.reading.longitude}</span>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5 text-[11px] bg-white p-3 rounded-xl border border-sky-200">
+                            <div className="flex justify-between gap-2">
+                              <span className="text-stone-500">GPS Accuracy:</span>
+                              <span
+                                className={`font-mono font-bold tabular-nums ${
+                                  draft.accuracyLevel === 'good'
+                                    ? 'text-emerald-700'
+                                    : draft.accuracyLevel === 'fair'
+                                      ? 'text-amber-700'
+                                      : 'text-rose-700'
+                                }`}
+                              >
+                                ±{draft.reading.accuracy} metres ({draft.accuracyLevel.toUpperCase()})
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-stone-500">Capture Timestamp:</span>
+                              <span className="font-medium text-stone-700 tabular-nums">
+                                {formatDateTime(draft.reading.timestamp)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-stone-500">Capture Source:</span>
+                              <span className="font-medium text-stone-700">{draft.captureSource}</span>
+                            </div>
+                          </div>
+
+                          {(draft.accuracyWarning || draft.regionWarning) && (
+                            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] space-y-1">
+                              {draft.accuracyWarning && <div>{draft.accuracyWarning}</div>}
+                              {draft.regionWarning && <div>{draft.regionWarning}</div>}
+                            </div>
+                          )}
+
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <button
+                              type="button"
+                              disabled={submittingUnitId === unitId}
+                              onClick={() => void handleSubmitGps(unit)}
+                              className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer shadow transition"
+                            >
+                              {submittingUnitId === unitId ? 'Submitting to Admin...' : 'Submit GPS for Review'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={capturingUnitId === unitId || submittingUnitId === unitId}
+                              onClick={() => void handleCaptureGps(unit)}
+                              className="min-h-[44px] py-2.5 px-4 rounded-xl bg-white border border-stone-300 hover:bg-stone-100 text-[#103C2E] text-xs font-bold uppercase cursor-pointer whitespace-nowrap"
+                            >
+                              Retry Capture
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {submitError && (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
+                          {submitError}
+                        </div>
+                      )}
+                      {submitSuccess && (
+                        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          <span>{submitSuccess}</span>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
-              </div>
-
-              {/* Stored / Current Status Info */}
-              <div className="bg-stone-50 rounded-2xl p-3 text-xs space-y-1.5 border border-stone-200">
-                <div className="flex justify-between font-mono">
-                  <span className="text-stone-500 font-sans">Current Coordinates:</span>
-                  <span className={assignedUnit.latitude !== null ? 'text-emerald-800 font-bold' : 'text-stone-600'}>
-                    {assignedUnit.latitude !== null && assignedUnit.longitude !== null
-                      ? `${assignedUnit.latitude}, ${assignedUnit.longitude}`
-                      : 'None stored yet'}
-                  </span>
-                </div>
-                {assignedUnit.coordinateSource && (
-                  <div className="flex justify-between text-[11px] text-stone-500">
-                    <span>Source:</span>
-                    <span className="font-medium text-stone-700">{assignedUnit.coordinateSource}</span>
-                  </div>
-                )}
-                {assignedUnit.coordinateVerifiedAt && (
-                  <div className="flex justify-between text-[11px] text-stone-500">
-                    <span>Verified At:</span>
-                    <span className="font-medium text-stone-700">
-                      {new Date(assignedUnit.coordinateVerifiedAt).toLocaleString()}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Capture Action */}
-              <div className="space-y-3 pt-1">
-                {assignedUnit.coordinateVerified ? (
-                  <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold flex items-center gap-2">
-                    <Shield className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <span>Coordinates for this polling unit have been officially verified by Admin.</span>
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={capturing || submitting}
-                      onClick={() => void handleCaptureGps()}
-                      className="w-full py-3 rounded-xl bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer shadow transition"
-                    >
-                      <Crosshair className={`w-4 h-4 ${capturing ? 'animate-spin' : ''}`} />
-                      {capturing ? 'Acquiring GPS Signal...' : reading ? 'Recapture Current GPS Location' : 'Capture Current GPS Location'}
-                    </button>
-
-                    {gpsError && (
-                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
-                        {gpsError}
-                      </div>
-                    )}
-
-                    {reading && (
-                      <div className="bg-amber-50/80 border border-amber-300 rounded-2xl p-3.5 text-xs space-y-2.5">
-                        <div className="font-extrabold text-amber-950 flex items-center gap-1.5">
-                          <Check className="w-4 h-4 text-amber-700" /> Captured GPS Reading Ready for Review
-                        </div>
-                        <div className="grid grid-cols-2 gap-2 text-[11px] font-mono bg-white p-2.5 rounded-xl border border-amber-200">
-                          <div>
-                            <span className="text-stone-400 block font-sans">Latitude</span>
-                            <span className="font-bold text-[#103C2E]">{reading.latitude}</span>
-                          </div>
-                          <div>
-                            <span className="text-stone-400 block font-sans">Longitude</span>
-                            <span className="font-bold text-[#103C2E]">{reading.longitude}</span>
-                          </div>
-                        </div>
-                        <div className="flex justify-between items-center text-[11px]">
-                          <span className="text-stone-600">GPS Accuracy:</span>
-                          <span
-                            className={`font-mono font-bold ${
-                              accuracyLevel === 'good'
-                                ? 'text-emerald-700'
-                                : accuracyLevel === 'fair'
-                                  ? 'text-amber-700'
-                                  : 'text-rose-700'
-                            }`}
-                          >
-                            ±{reading.accuracy}m ({accuracyLevel})
-                          </span>
-                        </div>
-
-                        {gpsWarning && (
-                          <div className="p-2.5 rounded-xl bg-amber-100/80 text-amber-900 text-[11px] font-medium">
-                            {gpsWarning}
-                          </div>
-                        )}
-
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          onClick={() => void handleSubmitGps()}
-                          className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shadow transition"
-                        >
-                          {submitting ? 'Submitting to Admin...' : 'Review & Submit GPS Coordinates'}
-                        </button>
-                      </div>
-                    )}
-
-                    {submitError && (
-                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
-                        {submitError}
-                      </div>
-                    )}
-                    {submitSuccess && (
-                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>{submitSuccess}</span>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
+              );
+            })}
           </div>
 
-          {/* Right Column: Live Map Preview */}
-          <div className="lg:col-span-6 space-y-4">
-            <div className="bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden">
-              <div className="px-4 py-3 border-b border-stone-200 bg-stone-50 text-xs font-bold text-[#103C2E] flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-[#C6A15B]" />
-                Live GPS Location Preview
+          {/* Right Column: Interactive Map Preview for Selected Polling Unit */}
+          <div className="lg:col-span-6 space-y-4 lg:sticky lg:top-4">
+            <div className="bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden">
+              <div className="px-4 py-3 border-b border-stone-200 bg-stone-50 flex items-center justify-between gap-2 text-xs font-bold text-[#103C2E]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <MapPin className="w-4 h-4 text-[#C6A15B] shrink-0" />
+                  <span className="truncate">
+                    {selectedUnit ? `${selectedUnit.name} (${selectedUnit.code})` : 'GPS Map Preview'}
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono text-stone-500 whitespace-nowrap shrink-0">
+                  High Accuracy
+                </span>
               </div>
-              <div className="relative h-[380px] w-full bg-stone-100">
+              <div className="relative h-[400px] w-full bg-stone-100">
                 <div ref={mapContainerRef} className="w-full h-full z-10" />
                 {tileWarn && (
                   <div className="pointer-events-none absolute top-3 right-3 z-20 bg-amber-50/95 border border-amber-300 rounded-xl px-3 py-1.5 text-[11px] text-amber-900">
-                    Tile server unavailable; pin preview active.
+                    Map tiles temporarily unavailable; GPS pin remains active.
+                  </div>
+                )}
+                {!hasPreviewPoint && (
+                  <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-center">
+                    <div className="bg-white/95 border border-stone-300 rounded-2xl px-4 py-2.5 text-xs text-stone-700 text-center shadow">
+                      Click <strong>Capture Current GPS Location</strong> at this polling unit to preview its exact pin on the map.
+                    </div>
                   </div>
                 )}
               </div>
-              <div className="px-4 py-2.5 bg-stone-50 border-t border-stone-200 text-[11px] text-stone-500 flex justify-between">
-                <span>Accuracy circle indicates device GPS tolerance</span>
-                <span className="font-mono">High Accuracy Mode</span>
+              <div className="px-4 py-2.5 bg-stone-50 border-t border-stone-200 text-[11px] text-stone-500 flex flex-wrap justify-between gap-2">
+                <span>On-click Geolocation only (no background tracking)</span>
+                <span className="font-mono tabular-nums">
+                  {hasPreviewPoint ? `${mapLat}, ${mapLng}` : 'Awaiting GPS capture'}
+                </span>
               </div>
             </div>
           </div>

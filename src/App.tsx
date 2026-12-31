@@ -49,11 +49,16 @@ export interface ConstituencyStats {
   wardsCount: string;
 }
 
-function isRecoveryHash(hash: string): boolean {
+function isRecoveryLocation(loc: Location): boolean {
+  const searchParams = new URLSearchParams(loc.search);
+  const resetToken = searchParams.get('reset_token') || '';
+  if (resetToken.trim().length >= 10) return true;
+  const hash = loc.hash;
   const hashParams = new URLSearchParams(hash.replace(/^#/, ''));
   return (
     hashParams.get('type') === 'recovery' ||
-    Boolean(hashParams.get('access_token') && hash.includes('recovery'))
+    Boolean(hashParams.get('access_token') && hash.includes('recovery')) ||
+    Boolean(searchParams.get('error_code') === 'otp_expired' || hashParams.get('error_code') === 'otp_expired')
   );
 }
 
@@ -71,7 +76,7 @@ function resolveTabFromLocation(loc: Location): string {
     }
   }
   if (
-    isRecoveryHash(loc.hash) ||
+    isRecoveryLocation(loc) ||
     params.get('portal') === 'agent' ||
     params.get('agent') === 'true' ||
     pathLower === '/agentportal' ||
@@ -104,7 +109,7 @@ export default function App() {
     return null;
   });
 
-  const isInitialRecoveryRoute = isRecoveryHash(window.location.hash);
+  const isInitialRecoveryRoute = isRecoveryLocation(window.location);
 
   const [currentTab, setCurrentTab] = useState(() => resolveTabFromLocation(window.location));
   const [currentLang, setCurrentLang] = useState<Language>('en');

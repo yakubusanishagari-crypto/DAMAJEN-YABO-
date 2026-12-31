@@ -31,7 +31,7 @@ import {
   type AuthenticatedRequest,
 } from './auth.ts';
 import { buildAgentIdCardPdf, buildElectionAnalyticsPdf } from './pdfGenerator.ts';
-import { dispatchEmailNotification } from './notifications.ts';
+import { dispatchEmailNotification, getEffectiveEmailProvider } from './notifications.ts';
 import { storageBackend } from './storageBackend.ts';
 import {
   extractSupabaseFailureDetail,
@@ -597,6 +597,33 @@ function normalizeCredentialInput(raw: string): string {
     .trim();
 }
 
+function resolveSafePortalOrigin(req: express.Request): string {
+  const envUrl = (process.env.APP_URL || '').trim();
+  if (/^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?(?:\/|$)/i.test(envUrl)) {
+    try {
+      return new URL(envUrl).origin;
+    } catch {
+      // fall through
+    }
+  }
+  const prodHost = (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').trim();
+  const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+  const rawHost = forwardedHost || String(req.get('host') || '').trim() || prodHost;
+  const proto = isAgentHttpsRequest(req) ? 'https' : 'http';
+  if (/^[a-z0-9.-]+(?::\d{1,5})?$/i.test(rawHost) && !rawHost.includes('..')) {
+    return `${proto}://${rawHost}`;
+  }
+  if (/^[a-z0-9.-]+(?::\d{1,5})?$/i.test(prodHost) && !prodHost.includes('..')) {
+    return `https://${prodHost}`;
+  }
+  return 'http://localhost:3000';
+}
+
+function computeAgentPasswordFingerprint(agent: StoredAgentRecord): string {
+  const basis = `${agent.passwordHash || ''}|${agent.passwordSalt || ''}|${agent.passwordUpdatedAt || ''}|${agent.updatedAt || agent.createdAt || ''}`;
+  return crypto.createHash('sha256').update(basis).digest('hex').slice(0, 24);
+}
+
 export class ElectionBackendStore {
   public state: ElectionDatabaseState;
   private pendingSupabaseSyncs: Promise<void>[] = [];
@@ -1006,8 +1033,16 @@ export class ElectionBackendStore {
 
     // 1. Check signed stateless token (survives Vercel cold starts without ephemeral memory)
     if (rawToken.startsWith('s1.')) {
-      const claims = verifyStatelessPayload<{ v?: number; sid?: string; aid?: string; tok?: string; iat?: number; exp?: number }>(rawToken);
-      if (!claims || !claims.sid || !claims.aid || !claims.exp || claims.exp <= now || revoked.has(claims.sid)) {
+      const claims = verifyStatelessPayload<{ purpose?: string; v?: number; sid?: string; aid?: string; tok?: string; iat?: number; exp?: number }>(rawToken);
+      if (
+        !claims ||
+        claims.purpose === 'agent_pw_reset' ||
+        !claims.sid ||
+        !claims.aid ||
+        !claims.exp ||
+        claims.exp <= now ||
+        revoked.has(claims.sid)
+      ) {
         return { session: null, agent: null, source: null };
       }
       const agent =
@@ -1015,6 +1050,10 @@ export class ElectionBackendStore {
         (claims.tok ? this.state.agents.find((a) => a.token === claims.tok || a.uniqueToken === claims.tok) : undefined) ||
         null;
       if (!agent) return { session: null, agent: null, source: null };
+      const pwUpdatedMs = agent.passwordUpdatedAt ? Date.parse(agent.passwordUpdatedAt) : 0;
+      if (Number.isFinite(pwUpdatedMs) && pwUpdatedMs > 0 && (!claims.iat || claims.iat < pwUpdatedMs)) {
+        return { session: null, agent: null, source: null };
+      }
 
       let existingSession = this.state.agentSessions.find((s) => s.id === claims.sid);
       if (!existingSession) {
@@ -1045,6 +1084,10 @@ export class ElectionBackendStore {
 
     const agent = this.state.agents.find((a) => a.id === session.agentId) || null;
     if (!agent) return { session: null, agent: null, source: null };
+    const pwUpdatedMs = agent.passwordUpdatedAt ? Date.parse(agent.passwordUpdatedAt) : 0;
+    if (Number.isFinite(pwUpdatedMs) && pwUpdatedMs > 0 && session.createdAt < pwUpdatedMs) {
+      return { session: null, agent: null, source: null };
+    }
 
     session.lastActivityAt = now;
     return { session, agent, source };
@@ -1671,7 +1714,22 @@ export function mountElectionRoutes(
       candidates: electionStore.state.candidates,
       lgas: electionStore.state.lgas,
       wards: electionStore.state.wards,
-      pollingUnits: electionStore.state.pollingUnits,
+      pollingUnits: (electionStore.state.pollingUnits || []).map((pu) => {
+        const hasValidCoords =
+          typeof pu.latitude === 'number' &&
+          typeof pu.longitude === 'number' &&
+          Number.isFinite(pu.latitude) &&
+          Number.isFinite(pu.longitude);
+        const isVerified = Boolean(pu.coordinateVerified) && hasValidCoords;
+        return {
+          ...pu,
+          latitude: isVerified ? pu.latitude : null,
+          longitude: isVerified ? pu.longitude : null,
+          coordinateVerified: isVerified,
+          coordinateVerifiedAt: isVerified ? pu.coordinateVerifiedAt || null : null,
+          coordinateSource: isVerified ? pu.coordinateSource || null : null,
+        };
+      }),
       assignedUnits: electionStore.state.agents
         .filter((a) => a.status !== 'REVOKED' && a.status !== 'SUSPENDED' && a.status !== 'REJECTED')
         .map((a) => ({
@@ -1712,6 +1770,162 @@ export function mountElectionRoutes(
     lat <= 90 &&
     lng >= -180 &&
     lng <= 180;
+
+  type AgentGpsSubmissionStatus =
+    | 'NOT_SUBMITTED'
+    | 'PENDING_ADMIN_REVIEW'
+    | 'VERIFIED'
+    | 'REJECTED'
+    | 'RECAPTURE_REQUIRED';
+
+  const resolveAgentActiveAssignments = (agent: StoredAgentRecord): AgentAssignmentRecord[] => {
+    return (electionStore.state.agentAssignments || []).filter(
+      (asg) => asg.agentId === agent.id && asg.status === 'ACTIVE'
+    );
+  };
+
+  const resolveAgentAssignedGpsUnits = (agent: StoredAgentRecord) => {
+    const pollingUnits = electionStore.state.pollingUnits || [];
+    const activeAssignments = resolveAgentActiveAssignments(agent);
+    const effectiveToken = agent.token || agent.uniqueToken;
+    const isAuthorizedAgent =
+      agent.isActive !== false &&
+      (agent.status === 'ACTIVE' || agent.status === 'VERIFIED' || agent.status === 'SUBMITTED');
+
+    const matchedPairs: Array<{ pu: PollingUnitRecord; assignment: AgentAssignmentRecord | null }> = [];
+    const seenPuIds = new Set<string>();
+
+    for (const asg of activeAssignments) {
+      const pu = pollingUnits.find(
+        (p) => p.id === asg.pollingUnitId || (asg.pollingUnitId && normalizeCode(p.code) === normalizeCode(asg.pollingUnitId))
+      );
+      if (pu && !seenPuIds.has(pu.id)) {
+        seenPuIds.add(pu.id);
+        matchedPairs.push({ pu, assignment: asg });
+      }
+    }
+
+    // Legacy fallback ONLY when an authorized agent has no agent_assignments rows yet:
+    // match ONLY their exact assigned polling unit (never ward-wide).
+    if (matchedPairs.length === 0 && isAuthorizedAgent) {
+      const agentPuCode = normalizeCode(agent.pollingUnitCode);
+      const agentPuName = normalizeText(agent.pollingUnitName);
+      const agentWard = normalizeText(agent.ward || agent.wardName);
+      const fallbackPu = pollingUnits.find((p) => {
+        if (agentPuCode && normalizeCode(p.code) === agentPuCode) return true;
+        if (agentPuName && normalizeText(p.name) === agentPuName) {
+          return !agentWard || normalizeText(p.wardName) === agentWard;
+        }
+        return false;
+      });
+      if (fallbackPu && !seenPuIds.has(fallbackPu.id)) {
+        seenPuIds.add(fallbackPu.id);
+        matchedPairs.push({ pu: fallbackPu, assignment: null });
+      }
+    }
+
+    const notifications = (electionStore.state.notifications || [])
+      .filter(
+        (n) =>
+          n.recipientRole === 'AGENT' &&
+          (n.recipientId === agent.id || (effectiveToken && n.recipientId === effectiveToken)) &&
+          (n.category === 'GPS_REJECTED' || n.category === 'GPS_RECAPTURE_REQUIRED')
+      )
+      .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
+
+    return matchedPairs.map(({ pu, assignment }) => {
+      const hasCoords = isFiniteCoordPair(pu.latitude, pu.longitude);
+      const isVerified = hasCoords && Boolean(pu.coordinateVerified);
+
+      const puLogs = (electionStore.state.auditLogs || [])
+        .filter((entry) => entry.entityType === 'polling_units' && entry.entityId === pu.id)
+        .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
+      const latestSubmitLog = puLogs.find((e) => e.action === 'Agent GPS Coordinate Submission') || null;
+      const latestReviewRejectLog =
+        puLogs.find(
+          (e) =>
+            e.action === 'Polling Unit GPS Rejected' ||
+            e.action === 'Polling Unit GPS Recapture Requested'
+        ) || null;
+
+      const matchedNotif =
+        notifications.find(
+          (n) =>
+            n.message.includes(pu.code) ||
+            n.message.includes(pu.name) ||
+            n.message.includes(pu.id)
+        ) || null;
+
+      let accuracyMeters: number | null = null;
+      if (latestSubmitLog?.details) {
+        const accMatch = latestSubmitLog.details.match(/accuracy=([\d.]+)m/i);
+        if (accMatch) {
+          const parsedAcc = Number(accMatch[1]);
+          if (Number.isFinite(parsedAcc)) accuracyMeters = parsedAcc;
+        }
+      }
+
+      let rejectionReason: string | null = null;
+      const extractReason = (text?: string | null) => {
+        if (!text) return null;
+        const m = text.match(/reason=([^|]+)/i);
+        return m ? m[1].trim() : null;
+      };
+
+      const submitTs = latestSubmitLog ? Date.parse(latestSubmitLog.createdAt || '') : 0;
+      const rejectTs = latestReviewRejectLog ? Date.parse(latestReviewRejectLog.createdAt || '') : 0;
+      const notifTs = matchedNotif ? Date.parse(matchedNotif.createdAt || '') : 0;
+      const hasNewerRejectOrRecapture =
+        !hasCoords &&
+        ((latestReviewRejectLog !== null && rejectTs >= submitTs) ||
+          (matchedNotif !== null && notifTs >= submitTs));
+
+      let gpsStatus: AgentGpsSubmissionStatus;
+      if (isVerified) {
+        gpsStatus = 'VERIFIED';
+      } else if (hasCoords) {
+        gpsStatus = 'PENDING_ADMIN_REVIEW';
+      } else if (hasNewerRejectOrRecapture) {
+        const useAuditAction =
+          latestReviewRejectLog !== null && (matchedNotif === null || rejectTs >= notifTs);
+        const isRecapture = useAuditAction
+          ? latestReviewRejectLog!.action === 'Polling Unit GPS Recapture Requested'
+          : matchedNotif?.category === 'GPS_RECAPTURE_REQUIRED';
+        gpsStatus = isRecapture ? 'RECAPTURE_REQUIRED' : 'REJECTED';
+        rejectionReason = useAuditAction
+          ? extractReason(latestReviewRejectLog?.details) ||
+            matchedNotif?.message ||
+            'Admin requested updated GPS coordinates from the polling unit.'
+          : matchedNotif?.message ||
+            extractReason(latestReviewRejectLog?.details) ||
+            'Admin requested updated GPS coordinates from the polling unit.';
+      } else {
+        gpsStatus = 'NOT_SUBMITTED';
+      }
+
+      return {
+        pollingUnitId: pu.id,
+        code: pu.code,
+        name: pu.name,
+        lgaId: pu.lgaId,
+        lgaName: pu.lgaName,
+        wardId: pu.wardId,
+        wardName: pu.wardName,
+        assignmentId: assignment?.id || null,
+        assignmentStatus: assignment?.status || (isAuthorizedAgent ? 'ACTIVE' : String(agent.status || 'PENDING')),
+        gpsStatus,
+        latitude: hasCoords ? Number(pu.latitude) : null,
+        longitude: hasCoords ? Number(pu.longitude) : null,
+        coordinateVerified: isVerified,
+        coordinateVerifiedAt: isVerified ? pu.coordinateVerifiedAt || null : null,
+        coordinateSource: hasCoords ? pu.coordinateSource || null : null,
+        lastSubmittedAt: latestSubmitLog?.createdAt || (hasCoords ? pu.updatedAt || null : null),
+        accuracyMeters,
+        rejectionReason,
+        reviewedAt: latestReviewRejectLog?.createdAt || (isVerified ? pu.coordinateVerifiedAt || null : null),
+      };
+    });
+  };
 
   const buildPollingUnitMapDataset = (includeSensitive: boolean) => {
     const pollingUnits = electionStore.state.pollingUnits || [];
@@ -2065,11 +2279,14 @@ export function mountElectionRoutes(
 
   // Fail-closed Admin Coordinate Enrollment & Verification Endpoint (controlled workflow: NO_COORDINATES -> COORDINATES_SUBMITTED -> VERIFIED)
   const updatePollingUnitCoordinatesSchema = z.object({
-    action: z.enum(['SAVE_UNVERIFIED', 'VERIFY', 'REVOKE_VERIFICATION', 'CLEAR']).optional(),
+    action: z
+      .enum(['SAVE_UNVERIFIED', 'VERIFY', 'REVOKE_VERIFICATION', 'CLEAR', 'REJECT', 'REQUEST_RECAPTURE'])
+      .optional(),
     latitude: z.union([z.number(), z.string(), z.null()]).optional(),
     longitude: z.union([z.number(), z.string(), z.null()]).optional(),
     verified: z.boolean().optional(),
     source: z.string().trim().max(120).optional(),
+    reason: z.string().trim().max(400).optional(),
     clear: z.boolean().optional(),
   });
 
@@ -2120,11 +2337,28 @@ export function mountElectionRoutes(
         let verifiedAt: string | null = null;
         let sourceText: string | null = null;
         let auditActionLabel = 'Polling Unit Coordinates Updated';
+        const rejectReasonText = (parsed.data.reason || '').replace(/\|/g, '/').trim();
 
         const hasBodyLat = parsed.data.latitude !== undefined;
         const hasBodyLng = parsed.data.longitude !== undefined;
 
-        if (effectiveAction === 'CLEAR') {
+        if (effectiveAction === 'REJECT' || effectiveAction === 'REQUEST_RECAPTURE') {
+          if (!rejectReasonText) {
+            return res.status(400).json({
+              error: 'A clear reason is required when rejecting GPS coordinates or requesting recapture.',
+              code: 'REASON_REQUIRED',
+            });
+          }
+          latNum = null;
+          lngNum = null;
+          verifiedFlag = false;
+          verifiedAt = null;
+          sourceText = null;
+          auditActionLabel =
+            effectiveAction === 'REQUEST_RECAPTURE'
+              ? 'Polling Unit GPS Recapture Requested'
+              : 'Polling Unit GPS Rejected';
+        } else if (effectiveAction === 'CLEAR') {
           latNum = null;
           lngNum = null;
           verifiedFlag = false;
@@ -2216,6 +2450,40 @@ export function mountElectionRoutes(
         pu.updatedAt = nowIso;
         electionStore.saveState();
 
+        // Notify assigned agent(s) on rejection or recapture request so the reason shows cleanly in Agent Dashboard
+        if (effectiveAction === 'REJECT' || effectiveAction === 'REQUEST_RECAPTURE') {
+          const puCodeNorm = normalizeCode(pu.code);
+          const assignedAgentIds = new Set(
+            (electionStore.state.agentAssignments || [])
+              .filter(
+                (asg) =>
+                  asg.status === 'ACTIVE' &&
+                  (asg.pollingUnitId === pu.id || (puCodeNorm && normalizeCode(asg.pollingUnitId) === puCodeNorm))
+              )
+              .map((asg) => asg.agentId)
+          );
+          for (const ag of electionStore.state.agents || []) {
+            if (
+              ag.isActive !== false &&
+              (ag.status === 'ACTIVE' || ag.status === 'VERIFIED' || ag.status === 'SUBMITTED') &&
+              (assignedAgentIds.has(ag.id) || (puCodeNorm && normalizeCode(ag.pollingUnitCode) === puCodeNorm))
+            ) {
+              electionStore.pushNotification({
+                recipientId: ag.id,
+                recipientRole: 'AGENT',
+                title:
+                  effectiveAction === 'REQUEST_RECAPTURE'
+                    ? `GPS Recapture Required — ${pu.name}`
+                    : `GPS Submission Rejected — ${pu.name}`,
+                message: `Polling Unit ${pu.name} (${pu.code}): ${rejectReasonText}`,
+                category: effectiveAction === 'REQUEST_RECAPTURE' ? 'GPS_RECAPTURE_REQUIRED' : 'GPS_REJECTED',
+              });
+            }
+          }
+          await electionStore.flushSupabaseSyncs();
+          await storageBackend.flushPendingWrites();
+        }
+
         const outsideSokotoWarning =
           latNum !== null && lngNum !== null && isOutsideSokotoRegion(latNum, lngNum)
             ? 'Warning: coordinates appear outside the typical Sokoto State / Yabo-Shagari region. Please double-check latitude and longitude.'
@@ -2236,9 +2504,9 @@ export function mountElectionRoutes(
           action: auditActionLabel,
           entityType: 'polling_units',
           entityId: pu.id,
-          status: outsideSokotoWarning ? 'WARNING' : 'SUCCESS',
+          status: outsideSokotoWarning || effectiveAction === 'REJECT' || effectiveAction === 'REQUEST_RECAPTURE' ? 'WARNING' : 'SUCCESS',
           ip: authEngine.getClientIp(req),
-          details: `PU ${pu.name} (${pu.code}) | action=${effectiveAction} | prev=${prevStr} | next=${nextStr} | source=${sourceText || 'none'} | ts=${nowIso}`,
+          details: `PU ${pu.name} (${pu.code}) | action=${effectiveAction} | prev=${prevStr} | next=${nextStr} | source=${sourceText || 'none'}${rejectReasonText ? ` | reason=${rejectReasonText}` : ''} | ts=${nowIso}`,
         });
 
         authEngine.logEvent(
@@ -2273,12 +2541,30 @@ export function mountElectionRoutes(
     }
   );
 
+  // Agent Assigned Polling Unit GPS Status Endpoint
+  app.get('/api/agents/polling-units/gps', requireAgentAuth, async (req: express.Request, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const agent = (req as AgentReq).agentRecord!;
+    const isAuthorized =
+      agent.isActive !== false &&
+      (agent.status === 'ACTIVE' || agent.status === 'VERIFIED' || agent.status === 'SUBMITTED');
+    const activeAssignments = resolveAgentActiveAssignments(agent);
+    const assignedPollingUnits = resolveAgentAssignedGpsUnits(agent);
+    return res.json({
+      agentStatus: agent.status || 'ACTIVE',
+      canSubmitGps: isAuthorized,
+      assignments: activeAssignments,
+      assignedPollingUnits,
+    });
+  });
+
   // Agent GPS Coordinate Submission Endpoint (Restricted to authorized ACTIVE agents assigned to the polling unit)
   const agentGpsSubmitSchema = z.object({
     latitude: z.union([z.number(), z.string()]),
     longitude: z.union([z.number(), z.string()]),
     source: z.string().trim().max(120).optional(),
-    accuracyMeters: z.number().optional(),
+    accuracyMeters: z.number().finite().min(0).optional(),
+    capturedAt: z.string().trim().max(64).optional(),
   });
 
   app.put(
@@ -2289,9 +2575,12 @@ export function mountElectionRoutes(
       try {
         const agentReq = req as AgentReq;
         const agent = agentReq.agentRecord!;
-        if (agent.status !== 'ACTIVE' && agent.status !== 'VERIFIED' && agent.status !== 'SUBMITTED') {
+        if (
+          agent.isActive === false ||
+          (agent.status !== 'ACTIVE' && agent.status !== 'VERIFIED' && agent.status !== 'SUBMITTED')
+        ) {
           return res.status(403).json({
-            error: 'Only active or verified agents can submit polling unit GPS coordinates.',
+            error: 'Only authorized active agents can submit polling unit GPS coordinates.',
             code: 'AGENT_NOT_ACTIVE',
           });
         }
@@ -2307,17 +2596,10 @@ export function mountElectionRoutes(
           return res.status(404).json({ error: 'Polling unit not found.' });
         }
 
-        // Verify assignment ownership: agent must have an active assignment to this polling unit (or match agent's registered ward/LGA/PU)
-        const effectiveToken = agent.token || agent.uniqueToken;
-        const assigned = electionStore.state.agentAssignments.find(
-          (asg) => asg.agentId === agent.id && asg.status === 'ACTIVE' && asg.pollingUnitId === pu.id
-        );
-        const matchesAgentLocation =
-          agent.pollingUnitCode === pu.code ||
-          agent.pollingUnitName === pu.name ||
-          (agent.ward && pu.wardName && agent.ward.toLowerCase() === pu.wardName.toLowerCase());
-
-        if (!assigned && !matchesAgentLocation) {
+        // Strict ownership check: agent can ONLY submit for their own assigned polling unit(s) (never unassigned PUs or entire wards)
+        const assignedList = resolveAgentAssignedGpsUnits(agent);
+        const isAssignedToPu = assignedList.some((item) => item.pollingUnitId === pu.id);
+        if (!isAssignedToPu) {
           return res.status(403).json({
             error: 'Access denied. You are not assigned to this polling unit.',
             code: 'POLLING_UNIT_NOT_ASSIGNED',
@@ -2340,27 +2622,27 @@ export function mountElectionRoutes(
           });
         }
 
-        const nowIso = new Date().toISOString();
-        const sourceText = (
-          parsed.data.source?.trim() ||
-          `Agent GPS Submission (${agent.fullName || agent.agentName || 'Assigned Agent'})`
-        ).slice(0, 120);
-
-        const previousSnapshot = {
-          latitude: pu.latitude ?? null,
-          longitude: pu.longitude ?? null,
-          coordinateVerified: Boolean(pu.coordinateVerified),
-          coordinateSource: pu.coordinateSource ?? null,
-        };
-
-        // Agents can ONLY submit unverified coordinates (coordinate_verified = false).
-        // If the PU is already verified, agents cannot overwrite verified coordinates unless rejected/recapture is requested.
+        // Prevent agents from verifying or overwriting Admin-verified coordinates
         if (pu.coordinateVerified) {
           return res.status(403).json({
             error: 'This polling unit coordinate has already been verified by Admin and cannot be overwritten by agent submission.',
             code: 'COORDINATES_ALREADY_VERIFIED',
           });
         }
+
+        const nowIso = new Date().toISOString();
+        const capturedIso =
+          parsed.data.capturedAt && !Number.isNaN(Date.parse(parsed.data.capturedAt))
+            ? new Date(parsed.data.capturedAt).toISOString()
+            : nowIso;
+        const accLabel =
+          typeof parsed.data.accuracyMeters === 'number' && Number.isFinite(parsed.data.accuracyMeters)
+            ? `±${Math.round(parsed.data.accuracyMeters)}m`
+            : null;
+        const sourceText = (
+          parsed.data.source?.trim() ||
+          `Device GPS - Agent (${agent.fullName || agent.agentName || 'Assigned Agent'}${accLabel ? `, ${accLabel}` : ''})`
+        ).slice(0, 120);
 
         if (isSupabaseDbReady()) {
           await updatePollingUnitCoordinatesInSupabase({
@@ -2385,10 +2667,10 @@ export function mountElectionRoutes(
           ? 'Warning: captured coordinates appear outside the typical Sokoto State / Yabo-Shagari region.'
           : null;
 
-        const detailMsg = `Agent ${agent.fullName || agent.agentName} (${agent.id}) submitted GPS for PU ${pu.name} (${pu.code}): lat=${check.latitude}, lng=${check.longitude}, accuracy=${parsed.data.accuracyMeters ?? 'unknown'}m, source=${sourceText}.`;
+        const detailMsg = `Agent ${agent.fullName || agent.agentName} (${agent.id}) submitted GPS for PU ${pu.name} (${pu.code}) | lat=${check.latitude} | lng=${check.longitude} | accuracy=${parsed.data.accuracyMeters ?? 'unknown'}m | capturedAt=${capturedIso} | source=${sourceText}`;
 
         electionStore.logAudit({
-          actorEmail: agent.authLoginEmail || agent.phone || agent.id,
+          actorEmail: agent.username || agent.authLoginEmail || agent.phone || agent.id,
           actorRole: 'Polling Unit Agent',
           action: 'Agent GPS Coordinate Submission',
           entityType: 'polling_units',
@@ -2398,6 +2680,19 @@ export function mountElectionRoutes(
           details: detailMsg,
         });
 
+        electionStore.pushNotification({
+          recipientId: 'admin',
+          recipientRole: 'ADMIN',
+          title: `Agent GPS Submitted — ${pu.name}`,
+          message: `${agent.fullName || agent.agentName} submitted GPS (${check.latitude}, ${check.longitude}${accLabel ? `, ${accLabel}` : ''}) for ${pu.name} (${pu.code}). Pending Admin verification.`,
+          category: 'AGENT_GPS_SUBMISSION',
+        });
+
+        await electionStore.flushSupabaseSyncs();
+        await storageBackend.flushPendingWrites();
+
+        const refreshedUnit = resolveAgentAssignedGpsUnits(agent).find((item) => item.pollingUnitId === pu.id) || null;
+
         return res.json({
           success: true,
           message: 'GPS coordinates submitted successfully and queued for Admin review.',
@@ -2405,6 +2700,7 @@ export function mountElectionRoutes(
             ...pu,
             coordinateWorkflowStatus: 'COORDINATES_SUBMITTED',
           },
+          assignedPollingUnit: refreshedUnit,
           ...(outsideSokotoWarning ? { warning: outsideSokotoWarning } : {}),
         });
       } catch (err: any) {
@@ -3235,15 +3531,16 @@ export function mountElectionRoutes(
     const notifications = electionStore.state.notifications.filter(
       (n) => n.recipientRole === 'AGENT' && (n.recipientId === matched.id || n.recipientId === effectiveToken)
     );
-    const activeAssignment =
-      electionStore.state.agentAssignments.find(
-        (asg) => asg.agentId === matched.id && asg.status === 'ACTIVE'
-      ) || null;
+    const activeAssignments = resolveAgentActiveAssignments(matched);
+    const activeAssignment = activeAssignments[0] || null;
+    const assignedPollingUnits = resolveAgentAssignedGpsUnits(matched);
 
     return res.json({
       agentToken: sessionToken,
       agent: electionStore.sanitizeAgentForClient(matched),
       assignment: activeAssignment,
+      assignments: activeAssignments,
+      assignedPollingUnits,
       supabaseSession,
       reports,
       incidents,
@@ -3251,7 +3548,7 @@ export function mountElectionRoutes(
     });
   });
 
-  // 4b. Agent Forgot Password (resolves username or email -> real recovery email via Supabase Auth)
+  // 4b. Agent Forgot Password (sends single-use reset link to registered email via Portal Email / Supabase Auth)
   app.post('/api/agents/forgot-password', async (req, res) => {
     const ip = authEngine.getClientIp(req);
     const rate = authEngine.checkRateLimit(ip, 'agent-forgot', 10, 15 * 60 * 1000);
@@ -3267,17 +3564,93 @@ export function mountElectionRoutes(
     }
 
     await ensureElectionFreshFromSupabase().catch(() => undefined);
-    const identifier = parsed.data.identifier.trim().toLowerCase();
-    const matched = electionStore.state.agents.find(
-      (a) =>
-        (a.username || '').trim().toLowerCase() === identifier ||
-        (a.email || '').trim().toLowerCase() === identifier
-    );
-    const targetEmail = (matched?.email || (identifier.includes('@') ? identifier : '')).trim().toLowerCase();
+    if (storageBackend.isRemoteEnabled()) {
+      await storageBackend.refreshStateNow('election-store.json').catch(() => false);
+    }
 
-    if (targetEmail && isSupabaseConfigured() && !targetEmail.endsWith('.local')) {
-      const origin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
-      await supabaseSendPasswordRecoveryEmail(targetEmail, `${origin}/agentportal`);
+    const identifier = normalizeCredentialInput(parsed.data.identifier).toLowerCase();
+    let matched =
+      electionStore.state.agents.find((a) => (a.username || '').trim().toLowerCase() === identifier) || null;
+    if (!matched && identifier.includes('@')) {
+      matched =
+        electionStore.state.agents.find(
+          (a) =>
+            (a.email || '').trim().toLowerCase() === identifier ||
+            (a.authLoginEmail || '').trim().toLowerCase() === identifier
+        ) || null;
+    }
+
+    const rawCandidateEmail = matched
+      ? (matched.email || matched.authLoginEmail || '').trim().toLowerCase()
+      : '';
+    const hasDeliverableEmail =
+      Boolean(rawCandidateEmail) &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawCandidateEmail) &&
+      !rawCandidateEmail.endsWith('.local');
+
+    const isAccountBlocked =
+      !matched ||
+      matched.isActive === false ||
+      matched.status === 'REVOKED' ||
+      matched.status === 'REJECTED' ||
+      matched.status === 'DEACTIVATED' ||
+      matched.status === 'ARCHIVED';
+
+    if (matched && !isAccountBlocked && hasDeliverableEmail) {
+      const origin = resolveSafePortalOrigin(req);
+      let deliveredVia = 'none';
+
+      const resetToken = signStatelessPayload({
+        purpose: 'agent_pw_reset',
+        v: 1,
+        aid: matched.id,
+        email: rawCandidateEmail,
+        pwFp: computeAgentPasswordFingerprint(matched),
+        iat: Date.now(),
+        exp: Date.now() + 30 * 60 * 1000,
+      });
+      const resetUrl = `${origin}/agentportal?reset_token=${encodeURIComponent(resetToken)}`;
+
+      if (getEffectiveEmailProvider()) {
+        const delivery = await dispatchEmailNotification({
+          event: 'AGENT_PASSWORD_RESET',
+          subject: 'Password Reset Link — Danmaje Yabo Election Agent Portal',
+          heading: 'Reset Your Election Agent Password',
+          intro: `We received a request to reset the password for your Election Agent account (@${matched.username || matched.token || 'agent'}). Click the button below to choose a new password. This link expires in 30 minutes and can only be used once.`,
+          summary: `Password reset link sent to registered email for agent @${matched.username || matched.id}.`,
+          details: [
+            { label: 'Agent Name', value: matched.fullName || matched.agentName || 'Polling Unit Agent' },
+            { label: 'Username', value: matched.username ? `@${matched.username}` : 'N/A' },
+            { label: 'Validity', value: '30 minutes (Single-use link)' },
+          ],
+          recipientEmails: [rawCandidateEmail],
+          includeAdmins: false,
+          ctaLabel: 'Reset My Password',
+          ctaUrl: resetUrl,
+          severity: 'info',
+        });
+        if (delivery.status === 'SENT') {
+          deliveredVia = delivery.provider || 'portal-email';
+        }
+      }
+
+      if (deliveredVia === 'none' && isSupabaseConfigured()) {
+        const supaSent = await supabaseSendPasswordRecoveryEmail(rawCandidateEmail, `${origin}/agentportal`);
+        if (supaSent) {
+          deliveredVia = 'supabase-auth';
+        }
+      }
+
+      electionStore.logAudit({
+        actorEmail: rawCandidateEmail,
+        actorRole: 'Agent',
+        action: 'Agent Password Reset Requested',
+        entityType: 'agent',
+        entityId: matched.id,
+        status: deliveredVia !== 'none' ? 'SUCCESS' : 'WARNING',
+        ip,
+        details: `delivery=${deliveredVia} | username=${matched.username || 'none'}`,
+      });
     }
 
     return res.json({
@@ -3286,42 +3659,159 @@ export function mountElectionRoutes(
     });
   });
 
-  // 4c. Agent Confirm Password Reset (from Supabase recovery link access token)
+  // 4c. Agent Confirm Password Reset (supports signed portal ?reset_token= link AND Supabase recovery #access_token=)
   app.post('/api/agents/reset-password', async (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'agent-reset-confirm', 15, 15 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Too many password reset attempts. Try again in ${rate.retryAfterSeconds} seconds.`,
+      });
+    }
+
     const parsed = agentResetPasswordConfirmSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: formatZodError(parsed.error) });
     }
 
-    const user = await supabaseGetAuthUserByAccessToken(parsed.data.accessToken);
-    if (!user) {
-      return res.status(401).json({ error: 'Invalid or expired password recovery link. Please request a new reset link.' });
-    }
-
-    const updated = await supabaseUpdateUserPasswordByToken(parsed.data.accessToken, parsed.data.newPassword);
-    if (!updated) {
-      return res.status(502).json({ error: 'Unable to update password right now. Please try again.' });
-    }
-
     await ensureElectionFreshFromSupabase().catch(() => undefined);
-    const idx = electionStore.state.agents.findIndex(
-      (a) =>
-        a.ownerUid === user.id ||
-        (a.authLoginEmail || '').trim().toLowerCase() === user.email ||
-        (a.email || '').trim().toLowerCase() === user.email
-    );
-    if (idx >= 0) {
+    if (storageBackend.isRemoteEnabled()) {
+      await storageBackend.refreshStateNow('election-store.json').catch(() => false);
+    }
+
+    const rawResetToken = (parsed.data.resetToken || parsed.data.accessToken || '').trim();
+    let updatedIdx = -1;
+
+    if (rawResetToken.startsWith('s1.')) {
+      const claims = verifyStatelessPayload<{
+        purpose?: string;
+        v?: number;
+        aid?: string;
+        email?: string;
+        pwFp?: string;
+        exp?: number;
+      }>(rawResetToken);
+
+      if (
+        !claims ||
+        claims.purpose !== 'agent_pw_reset' ||
+        claims.v !== 1 ||
+        !claims.aid ||
+        !claims.email ||
+        !claims.pwFp ||
+        typeof claims.exp !== 'number' ||
+        claims.exp <= Date.now()
+      ) {
+        return res.status(401).json({
+          error: 'Invalid or expired password reset link. Please request a new reset link.',
+          code: 'INVALID_OR_EXPIRED_RESET_LINK',
+        });
+      }
+
+      const idx = electionStore.state.agents.findIndex((a) => a.id === claims.aid);
+      const agent = idx >= 0 ? electionStore.state.agents[idx] : null;
+      const agentEmail = (agent?.email || agent?.authLoginEmail || '').trim().toLowerCase();
+      const isBlocked =
+        !agent ||
+        agent.isActive === false ||
+        agent.status === 'REVOKED' ||
+        agent.status === 'REJECTED' ||
+        agent.status === 'DEACTIVATED' ||
+        agent.status === 'ARCHIVED';
+
+      if (
+        !agent ||
+        isBlocked ||
+        agentEmail !== claims.email.trim().toLowerCase() ||
+        computeAgentPasswordFingerprint(agent) !== claims.pwFp
+      ) {
+        return res.status(401).json({
+          error: 'This password reset link has already been used or is no longer valid. Please request a new reset link.',
+          code: 'RESET_LINK_ALREADY_USED',
+        });
+      }
+
       const salt = crypto.randomBytes(16).toString('hex');
-      electionStore.state.agents[idx] = {
-        ...electionStore.state.agents[idx],
+      const nowIso = new Date().toISOString();
+      const updatedAgent: StoredAgentRecord = {
+        ...agent,
         password: '',
         passwordSalt: salt,
         passwordHash: hashPassword(parsed.data.newPassword, salt),
-        passwordUpdatedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        passwordUpdatedAt: nowIso,
+        updatedAt: nowIso,
       };
+      electionStore.state.agents[idx] = updatedAgent;
+      for (const ses of electionStore.state.agentSessions.filter((s) => s.agentId === updatedAgent.id)) {
+        electionStore.revokeAgentSession(ses.id, ses.expiresAt);
+      }
       electionStore.saveState();
-      await syncAgentToSupabase(electionStore.state.agents[idx]).catch(() => undefined);
+
+      if (isSupabaseDbReady()) {
+        await syncAgentToSupabase(updatedAgent);
+        await electionStore.flushSupabaseSyncs();
+      }
+      if (isSupabaseAdminConfigured() && agentEmail && !agentEmail.endsWith('.local')) {
+        await supabaseAdminEnsureAuthUser({
+          email: agentEmail,
+          password: parsed.data.newPassword,
+          fullName: updatedAgent.fullName || updatedAgent.agentName,
+          role: 'ELECTION_AGENT',
+        }).catch(() => undefined);
+      }
+      updatedIdx = idx;
+    } else {
+      const user = await supabaseGetAuthUserByAccessToken(rawResetToken);
+      if (!user) {
+        return res.status(401).json({ error: 'Invalid or expired password recovery link. Please request a new reset link.' });
+      }
+
+      const updated = await supabaseUpdateUserPasswordByToken(rawResetToken, parsed.data.newPassword);
+      if (!updated) {
+        return res.status(502).json({ error: 'Unable to update password right now. Please try again.' });
+      }
+
+      const idx = electionStore.state.agents.findIndex(
+        (a) =>
+          a.ownerUid === user.id ||
+          (a.authLoginEmail || '').trim().toLowerCase() === user.email ||
+          (a.email || '').trim().toLowerCase() === user.email
+      );
+      if (idx >= 0) {
+        const salt = crypto.randomBytes(16).toString('hex');
+        const nowIso = new Date().toISOString();
+        const updatedAgent: StoredAgentRecord = {
+          ...electionStore.state.agents[idx],
+          password: '',
+          passwordSalt: salt,
+          passwordHash: hashPassword(parsed.data.newPassword, salt),
+          passwordUpdatedAt: nowIso,
+          updatedAt: nowIso,
+        };
+        electionStore.state.agents[idx] = updatedAgent;
+        for (const ses of electionStore.state.agentSessions.filter((s) => s.agentId === updatedAgent.id)) {
+          electionStore.revokeAgentSession(ses.id, ses.expiresAt);
+        }
+        electionStore.saveState();
+        await syncAgentToSupabase(updatedAgent).catch(() => undefined);
+        updatedIdx = idx;
+      }
+    }
+
+    if (updatedIdx >= 0) {
+      const target = electionStore.state.agents[updatedIdx];
+      electionStore.logAudit({
+        actorEmail: target.email || target.username || target.id,
+        actorRole: 'Agent',
+        action: 'Agent Password Reset Completed',
+        entityType: 'agent',
+        entityId: target.id,
+        status: 'SUCCESS',
+        ip,
+        details: `Password updated via reset link for agent @${target.username || target.id}`,
+      });
+      await electionStore.flushSupabaseSyncs();
+      await storageBackend.flushPendingWrites();
     }
 
     return res.json({
@@ -3360,13 +3850,14 @@ export function mountElectionRoutes(
     const notifications = electionStore.state.notifications.filter(
       (n) => n.recipientRole === 'AGENT' && (n.recipientId === agent.id || n.recipientId === effectiveToken)
     );
-    const activeAssignment =
-      electionStore.state.agentAssignments.find(
-        (asg) => asg.agentId === agent.id && asg.status === 'ACTIVE'
-      ) || null;
+    const activeAssignments = resolveAgentActiveAssignments(agent);
+    const activeAssignment = activeAssignments[0] || null;
+    const assignedPollingUnits = resolveAgentAssignedGpsUnits(agent);
     return res.json({
       agent: electionStore.sanitizeAgentForClient(agent),
       assignment: activeAssignment,
+      assignments: activeAssignments,
+      assignedPollingUnits,
       reports,
       incidents,
       notifications,
@@ -8107,6 +8598,15 @@ export function mountElectionRoutes(
   app.get('/api/admin/election/export/pdf', requireAdminAuth(), async (req: AuthenticatedRequest, res) => {
     await ensureElectionFreshFromSupabase().catch(() => undefined);
     const summary = electionStore.computeAnalyticsSummary();
+    let officialCrestBuffer: Buffer | undefined;
+    try {
+      const crestPath = path.join(process.cwd(), 'public', 'official_logo.png');
+      if (fs.existsSync(crestPath)) {
+        officialCrestBuffer = fs.readFileSync(crestPath);
+      }
+    } catch {
+      // Optional crest fallback
+    }
     const pdf = buildElectionAnalyticsPdf({
       generatedAt: new Date().toLocaleString(),
       electionTitle: electionStore.state.elections[0]?.title || 'Yabo / Shagari Federal Constituency Election',
@@ -8125,6 +8625,7 @@ export function mountElectionRoutes(
       danmajeVotes: summary.danmajeVotes,
       opponentVotes: summary.opponentVotes,
       otherVotes: summary.otherVotes,
+      officialCrestBuffer,
       reports: summary.deduplicatedReports.map((r) => ({
         pollingUnitName: r.pollingUnitName,
         pollingUnitCode: r.pollingUnitCode,

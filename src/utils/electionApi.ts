@@ -44,6 +44,11 @@ export interface ElectionMasterCatalog {
     name: string;
     code: string;
     registeredVoters: number;
+    latitude?: number | null;
+    longitude?: number | null;
+    coordinateVerified?: boolean;
+    coordinateVerifiedAt?: string | null;
+    coordinateSource?: string | null;
   }>;
   assignedUnits?: Array<{
     id: string;
@@ -54,6 +59,35 @@ export interface ElectionMasterCatalog {
     localGovernment: string;
     status: string;
   }>;
+}
+
+export type AgentGpsWorkflowStatus =
+  | 'NOT_SUBMITTED'
+  | 'PENDING_ADMIN_REVIEW'
+  | 'VERIFIED'
+  | 'REJECTED'
+  | 'RECAPTURE_REQUIRED';
+
+export interface AssignedPollingUnitGpsItem {
+  pollingUnitId: string;
+  code: string;
+  name: string;
+  lgaId: string;
+  lgaName: string;
+  wardId: string;
+  wardName: string;
+  assignmentId: string | null;
+  assignmentStatus: string;
+  gpsStatus: AgentGpsWorkflowStatus;
+  latitude: number | null;
+  longitude: number | null;
+  coordinateVerified: boolean;
+  coordinateVerifiedAt: string | null;
+  coordinateSource: string | null;
+  lastSubmittedAt: string | null;
+  accuracyMeters: number | null;
+  rejectionReason: string | null;
+  reviewedAt: string | null;
 }
 
 export interface AgentNotificationItem {
@@ -75,6 +109,8 @@ export interface AgentSessionPayload {
   message?: string;
   agent: PollingUnitAgentLink;
   assignment?: Record<string, any> | null;
+  assignments?: Array<Record<string, any>>;
+  assignedPollingUnits?: AssignedPollingUnitGpsItem[];
   reports: ElectionReport[];
   incidents: AgentIncidentReport[];
   notifications: AgentNotificationItem[];
@@ -277,15 +313,18 @@ export async function requestAgentPasswordResetApi(identifier: string): Promise<
 }
 
 export async function confirmAgentPasswordResetApi(
-  accessToken: string,
+  token: string,
   newPassword: string,
   confirmPassword?: string
 ): Promise<{ success: boolean; message: string }> {
+  const payload = token.startsWith('s1.')
+    ? { resetToken: token, newPassword, confirmPassword }
+    : { accessToken: token, newPassword, confirmPassword };
   const res = await fetch('/api/agents/reset-password', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
-    body: JSON.stringify({ accessToken, newPassword, confirmPassword }),
+    body: JSON.stringify(payload),
   });
   return parseJsonOrThrow<{ success: boolean; message: string }>(res);
 }
@@ -640,6 +679,39 @@ export async function markAgentNotificationReadApi(notificationId: string): Prom
     method: 'POST',
   });
   return parseJsonOrThrow<AgentNotificationItem>(res);
+}
+
+export async function fetchAgentAssignedGpsApi(): Promise<{
+  agentStatus: string;
+  canSubmitGps: boolean;
+  assignments: Array<Record<string, any>>;
+  assignedPollingUnits: AssignedPollingUnitGpsItem[];
+}> {
+  const res = await agentFetch('/api/agents/polling-units/gps', { cache: 'no-store' });
+  return parseJsonOrThrow(res);
+}
+
+export async function submitAgentGpsApi(
+  pollingUnitId: string,
+  payload: {
+    latitude: number;
+    longitude: number;
+    accuracyMeters?: number;
+    capturedAt?: string;
+    source?: string;
+  }
+): Promise<{
+  success: boolean;
+  message: string;
+  warning?: string;
+  pollingUnit: Record<string, unknown>;
+  assignedPollingUnit?: AssignedPollingUnitGpsItem | null;
+}> {
+  const res = await agentFetch(`/api/agents/polling-units/${encodeURIComponent(pollingUnitId)}/gps`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow(res);
 }
 
 // ==================== ADMIN ELECTION API FUNCTIONS ====================

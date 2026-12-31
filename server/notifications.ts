@@ -24,6 +24,7 @@ export type NotificationEventType =
   | 'TOWNHALL_SUBMITTED'
   | 'SECURITY_ALERT'
   | 'BACKUP_INTEGRITY_FAILED'
+  | 'AGENT_PASSWORD_RESET'
   | 'TEST_EMAIL';
 
 export interface EmailNotificationToggles {
@@ -876,6 +877,7 @@ function isEventEnabled(event: NotificationEventType, toggles: EmailNotification
     case 'SECURITY_ALERT':
     case 'BACKUP_INTEGRITY_FAILED':
       return toggles.notifyOnSecurityAlerts;
+    case 'AGENT_PASSWORD_RESET':
     case 'TEST_EMAIL':
       return true;
     default:

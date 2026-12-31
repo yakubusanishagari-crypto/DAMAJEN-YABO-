@@ -152,6 +152,11 @@ describe('GPS Coordinate Enrollment & Verification System — Complete Acceptanc
     mockTables.set('election_reports', []);
     mockTables.set('election_incidents', []);
 
+    const mockAuthUsers = new Map<
+      string,
+      { id: string; email: string; password: string; user_metadata: Record<string, unknown> }
+    >();
+
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (!urlStr.startsWith(MOCK_SUPABASE_ORIGIN)) {
@@ -159,6 +164,65 @@ describe('GPS Coordinate Enrollment & Verification System — Complete Acceptanc
       }
       const parsed = new URL(urlStr);
       const method = (init?.method || 'GET').toUpperCase();
+
+      if (parsed.pathname === '/auth/v1/admin/users' && method === 'GET') {
+        const filter = (parsed.searchParams.get('filter') || '').trim().toLowerCase();
+        const users = Array.from(mockAuthUsers.values())
+          .filter((u) => !filter || u.email.toLowerCase().includes(filter))
+          .map((u) => ({ id: u.id, email: u.email, user_metadata: u.user_metadata }));
+        return new Response(JSON.stringify({ users }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (parsed.pathname === '/auth/v1/admin/users' && method === 'POST') {
+        const payload = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        const email = String(payload.email || '').trim().toLowerCase();
+        const id = `auth_gps_${mockAuthUsers.size + 1}`;
+        mockAuthUsers.set(email, {
+          id,
+          email,
+          password: String(payload.password || ''),
+          user_metadata: (payload.user_metadata as Record<string, unknown>) || {},
+        });
+        return new Response(JSON.stringify({ id, email, user_metadata: payload.user_metadata || {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (parsed.pathname.startsWith('/auth/v1/admin/users/') && method === 'PUT') {
+        const targetId = decodeURIComponent(parsed.pathname.slice('/auth/v1/admin/users/'.length));
+        const payload = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        const found = Array.from(mockAuthUsers.values()).find((u) => u.id === targetId);
+        if (!found) {
+          return new Response(JSON.stringify({ error: 'User not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (typeof payload.password === 'string') found.password = payload.password;
+        if (payload.user_metadata && typeof payload.user_metadata === 'object') {
+          found.user_metadata = { ...found.user_metadata, ...(payload.user_metadata as Record<string, unknown>) };
+        }
+        return new Response(JSON.stringify({ id: found.id, email: found.email, user_metadata: found.user_metadata }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (parsed.pathname === '/auth/v1/token' && method === 'POST') {
+        const payload = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        const email = String(payload.email || '').trim().toLowerCase();
+        const found = mockAuthUsers.get(email);
+        if (!found || found.password !== payload.password) {
+          return new Response(JSON.stringify({ error: 'Invalid credentials' }), {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            access_token: `supa_jwt_${found.id}`,
+            refresh_token: `supa_ref_${found.id}`,
+            expires_in: 3600,
+            user: { id: found.id, email: found.email, user_metadata: found.user_metadata },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
 
       if (parsed.pathname.startsWith('/rest/v1/rpc/')) {
         return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -605,5 +669,277 @@ describe('GPS Coordinate Enrollment & Verification System — Complete Acceptanc
     assert.equal(stats.unitsWithoutCoordinates, 1);
     assert.equal(stats.coordinateCoveragePercent, 66.7);
     assert.equal(stats.verificationCompletionPercent, 33.3);
+  });
+
+  test('17. Agent Dashboard GPS capture, assignment isolation, public hiding, Admin Reject/Recapture, and multi-PU assignment work end-to-end', async () => {
+    // Unauthenticated requests to Agent GPS endpoints must be blocked
+    const unauthGet = await fetch(`${baseUrl}/api/agents/polling-units/gps`);
+    assert.equal(unauthGet.status, 401);
+    const unauthPut = await fetch(`${baseUrl}/api/agents/polling-units/pu-a/gps`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ latitude: 12.71, longitude: 5.01 }),
+    });
+    assert.equal(unauthPut.status, 401);
+
+    // Clear pu-a and pu-b first so workflow starts clean on pu-a / pu-b
+    await fetch(`${baseUrl}/api/admin/polling-units/pu-a/coordinates`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chiefToken}` },
+      body: JSON.stringify({ action: 'CLEAR' }),
+    });
+    await fetch(`${baseUrl}/api/admin/polling-units/pu-b/coordinates`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chiefToken}` },
+      body: JSON.stringify({ action: 'CLEAR' }),
+    });
+
+    // Register a field agent for pu-a (starts as PENDING)
+    const agentPassword = 'AgentGpsPass#2026!';
+    const regRes = await fetch(`${baseUrl}/api/agents/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Bello Toranka',
+        username: 'bello.toranka.gps',
+        email: 'bello.toranka.gps@example.com',
+        gender: 'Male',
+        phone: '+2348061234567',
+        lgaId: 'lga-yabo',
+        localGovernment: 'Yabo',
+        wardId: 'ward-yabo-toranka',
+        ward: 'Toranka',
+        pollingUnitId: 'pu-a',
+        pollingUnitName: 'Toranka Primary School',
+        pollingUnitCode: '33-23-04-001',
+        partyName: 'APC',
+        designation: 'Polling Unit Agent',
+        password: agentPassword,
+        confirmPassword: agentPassword,
+        residentialAddress: 'Toranka Town, Yabo LGA',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const regJson = (await regRes.json()) as {
+      agent: { id: string; status: string };
+      agentToken: string;
+    };
+    const pendingToken = regJson.agentToken;
+    assert.equal(regJson.agent.status, 'PENDING');
+
+    // PENDING agent sees canSubmitGps=false and is blocked 403 from submitting
+    const pendingGpsRes = await fetch(`${baseUrl}/api/agents/polling-units/gps`, {
+      headers: { 'X-Agent-Session': pendingToken },
+    });
+    assert.equal(pendingGpsRes.status, 200);
+    const pendingGpsJson = (await pendingGpsRes.json()) as Record<string, any>;
+    assert.equal(pendingGpsJson.canSubmitGps, false);
+    assert.equal(pendingGpsJson.assignedPollingUnits.length, 0);
+
+    const pendingSubmitRes = await fetch(`${baseUrl}/api/agents/polling-units/pu-a/gps`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Session': pendingToken },
+      body: JSON.stringify({ latitude: 12.710555, longitude: 5.018888, accuracyMeters: 14 }),
+    });
+    assert.equal(pendingSubmitRes.status, 403);
+    assert.equal(((await pendingSubmitRes.json()) as { code: string }).code, 'AGENT_NOT_ACTIVE');
+
+    // Admin approves agent -> ACTIVE and assigns pu-a
+    const approveRes = await fetch(`${baseUrl}/api/admin/agents/${encodeURIComponent(regJson.agent.id)}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chiefToken}` },
+      body: JSON.stringify({
+        decision: 'APPROVE',
+        lgaId: 'lga-yabo',
+        localGovernment: 'Yabo',
+        wardId: 'ward-yabo-toranka',
+        ward: 'Toranka',
+        pollingUnitId: 'pu-a',
+        pollingUnitName: 'Toranka Primary School',
+        pollingUnitCode: '33-23-04-001',
+        notes: 'Approved for GPS capture test',
+      }),
+    });
+    assert.equal(approveRes.status, 200);
+
+    // Agent logs in and checks session + dedicated GPS endpoint
+    const loginRes = await fetch(`${baseUrl}/api/agents/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'bello.toranka.gps', password: agentPassword }),
+    });
+    assert.equal(loginRes.status, 200);
+    const loginJson = (await loginRes.json()) as {
+      agentToken: string;
+      assignedPollingUnits: Array<Record<string, any>>;
+    };
+    const agentToken = loginJson.agentToken;
+    assert.equal(loginJson.assignedPollingUnits.length, 1);
+    assert.equal(loginJson.assignedPollingUnits[0].pollingUnitId, 'pu-a');
+    assert.equal(loginJson.assignedPollingUnits[0].gpsStatus, 'NOT_SUBMITTED');
+
+    // Agent MUST be blocked (403) from submitting to another polling unit even in the same ward (pu-b)
+    const siblingPuAttempt = await fetch(`${baseUrl}/api/agents/polling-units/pu-b/gps`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Session': agentToken },
+      body: JSON.stringify({ latitude: 12.7201, longitude: 5.0202, accuracyMeters: 12 }),
+    });
+    assert.equal(siblingPuAttempt.status, 403);
+    assert.equal(((await siblingPuAttempt.json()) as { code: string }).code, 'POLLING_UNIT_NOT_ASSIGNED');
+
+    // Agent submits valid GPS coordinates for assigned pu-a
+    const capturedAt = '2026-12-30T10:15:00.000Z';
+    const agentSubmitRes = await fetch(`${baseUrl}/api/agents/polling-units/pu-a/gps`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Session': agentToken },
+      body: JSON.stringify({
+        latitude: 12.710555,
+        longitude: 5.018888,
+        accuracyMeters: 14,
+        capturedAt,
+        source: 'Device GPS (Field Agent)',
+      }),
+    });
+    assert.equal(agentSubmitRes.status, 200);
+    const agentSubmitJson = (await agentSubmitRes.json()) as Record<string, any>;
+    assert.equal(agentSubmitJson.pollingUnit.coordinateVerified, false);
+    assert.equal(agentSubmitJson.pollingUnit.latitude, 12.710555);
+    assert.equal(agentSubmitJson.pollingUnit.longitude, 5.018888);
+    assert.equal(agentSubmitJson.assignedPollingUnit.gpsStatus, 'PENDING_ADMIN_REVIEW');
+    assert.equal(agentSubmitJson.assignedPollingUnit.accuracyMeters, 14);
+
+    // Public master & public map MUST NOT expose unverified agent-submitted coordinates
+    const masterAfterAgent = (await (await fetch(`${baseUrl}/api/election/master`)).json()) as {
+      pollingUnits: Array<Record<string, any>>;
+    };
+    const masterPuA = masterAfterAgent.pollingUnits.find((u) => u.id === 'pu-a')!;
+    assert.equal(masterPuA.latitude, null);
+    assert.equal(masterPuA.longitude, null);
+    assert.equal(masterPuA.coordinateVerified, false);
+
+    const publicMapAfterAgent = (await (await fetch(`${baseUrl}/api/election/polling-units-map-public`)).json()) as {
+      pollingUnits: Array<Record<string, any>>;
+    };
+    const publicPuA = publicMapAfterAgent.pollingUnits.find((u) => u.id === 'pu-a')!;
+    assert.equal(publicPuA.latitude, null);
+    assert.equal(publicPuA.longitude, null);
+    assert.equal(publicPuA.coordinateVerified, false);
+
+    // Admin REQUEST_RECAPTURE requires a reason
+    const recaptureMissingReason = await fetch(`${baseUrl}/api/admin/polling-units/pu-a/coordinates`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chiefToken}` },
+      body: JSON.stringify({ action: 'REQUEST_RECAPTURE', reason: '' }),
+    });
+    assert.equal(recaptureMissingReason.status, 400);
+
+    // Admin requests recapture with clear reason -> resets coordinates and notifies agent
+    const recaptureReason = 'Captured outside school gate; recapture inside primary school courtyard.';
+    const recaptureRes = await fetch(`${baseUrl}/api/admin/polling-units/pu-a/coordinates`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chiefToken}` },
+      body: JSON.stringify({ action: 'REQUEST_RECAPTURE', reason: recaptureReason }),
+    });
+    assert.equal(recaptureRes.status, 200);
+    const recaptureJson = (await recaptureRes.json()) as Record<string, any>;
+    assert.equal(recaptureJson.pollingUnit.latitude, null);
+    assert.equal(recaptureJson.pollingUnit.longitude, null);
+    assert.equal(recaptureJson.pollingUnit.coordinateWorkflowStatus, 'NO_COORDINATES');
+
+    // Agent sees RECAPTURE_REQUIRED + admin reason on GPS endpoint
+    const gpsAfterRecapture = (await (
+      await fetch(`${baseUrl}/api/agents/polling-units/gps`, {
+        headers: { 'X-Agent-Session': agentToken },
+      })
+    ).json()) as { assignedPollingUnits: Array<Record<string, any>> };
+    assert.equal(gpsAfterRecapture.assignedPollingUnits[0].gpsStatus, 'RECAPTURE_REQUIRED');
+    assert.equal(gpsAfterRecapture.assignedPollingUnits[0].rejectionReason, recaptureReason);
+
+    // Agent recaptures & resubmits; Admin tests REJECT with reason; Agent resubmits again
+    const resubmit1 = await fetch(`${baseUrl}/api/agents/polling-units/pu-a/gps`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Session': agentToken },
+      body: JSON.stringify({ latitude: 12.711111, longitude: 5.019111, accuracyMeters: 22 }),
+    });
+    assert.equal(resubmit1.status, 200);
+
+    const rejectReason = 'Accuracy too poor; please retry closer to booth.';
+    const rejectRes = await fetch(`${baseUrl}/api/admin/polling-units/pu-a/coordinates`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chiefToken}` },
+      body: JSON.stringify({ action: 'REJECT', reason: rejectReason }),
+    });
+    assert.equal(rejectRes.status, 200);
+
+    const gpsAfterReject = (await (
+      await fetch(`${baseUrl}/api/agents/polling-units/gps`, {
+        headers: { 'X-Agent-Session': agentToken },
+      })
+    ).json()) as { assignedPollingUnits: Array<Record<string, any>> };
+    assert.equal(gpsAfterReject.assignedPollingUnits[0].gpsStatus, 'REJECTED');
+    assert.equal(gpsAfterReject.assignedPollingUnits[0].rejectionReason, rejectReason);
+
+    // Agent submits final high-accuracy reading and Admin VERIFYs it
+    const resubmit2 = await fetch(`${baseUrl}/api/agents/polling-units/pu-a/gps`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Session': agentToken },
+      body: JSON.stringify({ latitude: 12.711444, longitude: 5.019444, accuracyMeters: 6 }),
+    });
+    assert.equal(resubmit2.status, 200);
+
+    const verifyFinal = await fetch(`${baseUrl}/api/admin/polling-units/pu-a/coordinates`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chiefToken}` },
+      body: JSON.stringify({ action: 'VERIFY' }),
+    });
+    assert.equal(verifyFinal.status, 200);
+
+    // Once verified, agent cannot overwrite verified coordinates
+    const overwriteAttempt = await fetch(`${baseUrl}/api/agents/polling-units/pu-a/gps`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Session': agentToken },
+      body: JSON.stringify({ latitude: 12.719, longitude: 5.021, accuracyMeters: 8 }),
+    });
+    assert.equal(overwriteAttempt.status, 403);
+    assert.equal(((await overwriteAttempt.json()) as { code: string }).code, 'COORDINATES_ALREADY_VERIFIED');
+
+    // Multi-PU assignment: assigning a second PU to the agent exposes both units independently
+    const secondAssign = {
+      id: 'assign-multi-pu-b',
+      agentId: regJson.agent.id,
+      electionId: electionStore.state.elections[0]?.id || 'el-default',
+      lgaId: 'lga-yabo',
+      wardId: 'ward-yabo-toranka',
+      pollingUnitId: 'pu-b',
+      assignedBy: 'yakubusanishagari@gmail.com',
+      assignedAt: '2026-12-30T11:00:00.000Z',
+      createdAt: '2026-12-30T11:00:00.000Z',
+      updatedAt: '2026-12-30T11:00:00.000Z',
+      status: 'ACTIVE' as const,
+    };
+    electionStore.state.agentAssignments.push(secondAssign);
+    mockTables.get('agent_assignments')!.push({
+      id: secondAssign.id,
+      agent_id: secondAssign.agentId,
+      election_id: secondAssign.electionId,
+      lga_id: secondAssign.lgaId,
+      ward_id: secondAssign.wardId,
+      polling_unit_id: secondAssign.pollingUnitId,
+      assigned_by: secondAssign.assignedBy,
+      assigned_at: secondAssign.assignedAt,
+      status: secondAssign.status,
+      created_at: secondAssign.assignedAt,
+      updated_at: secondAssign.assignedAt,
+    });
+    const multiUnitRes = (await (
+      await fetch(`${baseUrl}/api/agents/polling-units/gps`, {
+        headers: { 'X-Agent-Session': agentToken },
+      })
+    ).json()) as { assignedPollingUnits: Array<Record<string, any>> };
+    assert.equal(multiUnitRes.assignedPollingUnits.length, 2);
+    const puAEntry = multiUnitRes.assignedPollingUnits.find((u) => u.pollingUnitId === 'pu-a')!;
+    const puBEntry = multiUnitRes.assignedPollingUnits.find((u) => u.pollingUnitId === 'pu-b')!;
+    assert.equal(puAEntry.gpsStatus, 'VERIFIED');
+    assert.equal(puBEntry.gpsStatus, 'NOT_SUBMITTED');
   });
 });
