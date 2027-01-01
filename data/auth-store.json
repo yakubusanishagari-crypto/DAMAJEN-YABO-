@@ -61,6 +61,16 @@
   ],
   "auditLogs": [
     {
+      "id": "aud-1798815147069-01e4e8",
+      "timestamp": "2027-01-01T14:52:27.069Z",
+      "email": "system@scheduler",
+      "role": "System",
+      "action": "Scheduled Backup Integrity Check",
+      "status": "WARNING",
+      "ip": "127.0.0.1",
+      "details": "Verified 118 snapshot(s): 1 passed, 117 failed."
+    },
+    {
       "id": "aud-1798813096330-fe4146",
       "timestamp": "2027-01-01T14:18:16.330Z",
       "email": "yakubusanishagari@gmail.com",
@@ -252,61 +262,8 @@
     }
   ],
   "bootstrapClaimed": true,
-  "sessionSecret": "84bde51f8acc150737eea0b3618492dec5e5acf938bf4295d74956af1b11a6c9",
-  "sessions": [
-    {
-      "id": "ecb252a74c9e95fd019650d293e06da28990a40061d8ec17af818664d2969e88",
-      "userId": "usr-1798813063918",
-      "email": "manager.cleanup.test@danmajeyabo.gov.ng",
-      "role": "Content Manager",
-      "scope": "FULL_ACCESS",
-      "rememberMe": false,
-      "createdAt": 1798813064442,
-      "lastActivityAt": 1798813064501,
-      "expiresAt": 1798841864442,
-      "idleTimeoutMs": 1800000,
-      "ip": "::ffff:127.0.0.1"
-    },
-    {
-      "id": "0b4b87c8c9faa89101b6eaa83e491a15e51e92283375e60e34b186034d525bda",
-      "userId": "usr-1798813090741",
-      "email": "mgr-totp-test@danmajeyabo.gov.ng",
-      "role": "Content Manager",
-      "scope": "FULL_ACCESS",
-      "rememberMe": false,
-      "createdAt": 1798813091328,
-      "lastActivityAt": 1798813091531,
-      "expiresAt": 1798841891328,
-      "idleTimeoutMs": 1800000,
-      "ip": "::ffff:127.0.0.1"
-    },
-    {
-      "id": "1001d6f7feb527bb51a7c4caeec910047c19fd9b8afd9cfff5d575ab800a8799",
-      "userId": "usr-1",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "scope": "FULL_ACCESS",
-      "rememberMe": false,
-      "createdAt": 1798813095315,
-      "lastActivityAt": 1798813095461,
-      "expiresAt": 1798841895315,
-      "idleTimeoutMs": 1800000,
-      "ip": "127.0.0.1"
-    },
-    {
-      "id": "f8ab4aa5ecbfcb506769ca12937e252c7ebc6982b4fb105c577412b8a1264e2b",
-      "userId": "usr-1",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "scope": "FULL_ACCESS",
-      "rememberMe": false,
-      "createdAt": 1798813095535,
-      "lastActivityAt": 1798813096328,
-      "expiresAt": 1798841895535,
-      "idleTimeoutMs": 1800000,
-      "ip": "127.0.0.1"
-    }
-  ],
+  "sessionSecret": "91dc1f23a5ba4a4307ecd33f180c91b9dd5b780d936c4daf19ae79e7d7ce90c0",
+  "sessions": [],
   "revokedSessionIds": [
     "3a0c3a91a0ca0ce5e7935599c745de952e45d2d47bf1d69e06f3d301c757219f",
     "776e1386bb1598d47a6fc9355b6600ece64267b56aac71b901a260fa29a5d6b8",

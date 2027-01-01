@@ -604,6 +604,8 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
       map = L.map(container, {
         center: DEFAULT_MAP_CENTER,
         zoom: DEFAULT_MAP_ZOOM,
+        minZoom: 5,
+        maxZoom: 19,
         zoomControl: false,
         scrollWheelZoom: true,
         preferCanvas: true,
