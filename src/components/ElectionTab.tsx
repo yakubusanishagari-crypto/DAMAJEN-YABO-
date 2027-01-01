@@ -886,7 +886,7 @@ export const ElectionTab: React.FC<Props> = ({
         </div>
       )}
 
-      {(overviewSnapshot?.notifications || []).length > 0 && (
+      {(overviewSnapshot?.notifications || []).length > 0 && subView !== 'pu_map' && (
         <div className="bg-white rounded-2xl border border-stone-200 p-4 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-extrabold uppercase tracking-wider text-[#103C2E]">
@@ -899,7 +899,9 @@ export const ElectionTab: React.FC<Props> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {(overviewSnapshot?.notifications || []).slice(0, 3).map((note) => {
               const targetView =
-                note.category === 'ID_CARD_ENROLLMENT' || note.category === 'AGENT_REGISTRATION'
+                note.category === 'AGENT_GPS_SUBMISSION'
+                  ? 'pu_map'
+                  : note.category === 'ID_CARD_ENROLLMENT' || note.category === 'AGENT_REGISTRATION'
                   ? 'id_cards'
                   : note.category === 'EC8A_UPLOAD'
                   ? 'evidence_review'
@@ -927,19 +929,19 @@ export const ElectionTab: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Subview Toggle Bar */}
-      <div className="grid grid-cols-1 xs:grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2 border-b border-stone-200 pb-3 w-full min-w-0">
+      {/* Subview Toggle Bar — Compact horizontally scrollable on mobile to keep GIS map above the fold */}
+      <div className="flex flex-nowrap overflow-x-auto sm:flex-wrap items-center gap-2 border-b border-stone-200 pb-2.5 w-full min-w-0">
         <button
           type="button"
           onClick={() => setSubView('transmission')}
-          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
+          className={`shrink-0 whitespace-nowrap px-3 sm:px-4 min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs tracking-wide transition cursor-pointer flex items-center gap-2 ${
             subView === 'transmission'
               ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
           <CheckSquare className="w-4 h-4 shrink-0" />
-          <span className="break-words">Agent Registration Applications</span>
+          <span>Agent Applications</span>
           {pendingAgentCount > 0 && (
             <span className="bg-amber-400 text-[#09291F] px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums shrink-0">
               {pendingAgentCount}
@@ -950,14 +952,14 @@ export const ElectionTab: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => { void syncFromServer(false); setSubView('id_cards'); }}
-          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
+          className={`shrink-0 whitespace-nowrap px-3 sm:px-4 min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs tracking-wide transition cursor-pointer flex items-center gap-2 ${
             subView === 'id_cards'
               ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
           <CreditCard className="w-4 h-4 text-[#D4AF37] shrink-0" />
-          <span className="break-words">ID Card Enrollments &amp; Registry</span>
+          <span>ID Cards</span>
           {pendingIdCardCount > 0 && (
             <span className="bg-amber-400 text-[#09291F] px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums shrink-0">
               {pendingIdCardCount}
@@ -968,14 +970,14 @@ export const ElectionTab: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => { void syncFromServer(false); setSubView('inquiries'); }}
-          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
+          className={`shrink-0 whitespace-nowrap px-3 sm:px-4 min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs tracking-wide transition cursor-pointer flex items-center gap-2 ${
             subView === 'inquiries'
               ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
           <MessageSquare className="w-4 h-4 text-emerald-500 shrink-0" />
-          <span className="break-words">Inquiries &amp; Incident Logs</span>
+          <span>Incidents &amp; Inquiries</span>
           {openIncidentsCount > 0 && (
             <span className="bg-rose-500 text-white px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums shrink-0">
               {openIncidentsCount}
@@ -986,53 +988,53 @@ export const ElectionTab: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => setSubView('analytics')}
-          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
+          className={`shrink-0 whitespace-nowrap px-3 sm:px-4 min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs tracking-wide transition cursor-pointer flex items-center gap-2 ${
             subView === 'analytics'
               ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
           <BarChart3 className="w-4 h-4 text-[#D4AF37] shrink-0" />
-          <span className="break-words">Election Analytics</span>
+          <span>Analytics</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSubView('evidence_review')}
-          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
+          className={`shrink-0 whitespace-nowrap px-3 sm:px-4 min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs tracking-wide transition cursor-pointer flex items-center gap-2 ${
             subView === 'evidence_review'
               ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
           <FileCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-          <span className="break-words">Form EC8A Evidence Review</span>
+          <span>EC8A Evidence</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSubView('pu_map')}
-          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
+          className={`shrink-0 whitespace-nowrap px-3 sm:px-4 min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs tracking-wide transition cursor-pointer flex items-center gap-2 ${
             subView === 'pu_map'
               ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
           <MapPin className="w-4 h-4 text-[#D4AF37] shrink-0" />
-          <span className="break-words">Polling Unit Map</span>
+          <span>GIS Command Map</span>
         </button>
 
         <button
           type="button"
           onClick={() => setSubView('gps_enrollment')}
-          className={`min-w-0 max-w-full px-3 sm:px-4 py-2 rounded-xl font-bold text-[11px] sm:text-xs uppercase tracking-wider transition cursor-pointer flex items-center justify-center sm:justify-start gap-2 text-center sm:text-left leading-tight ${
+          className={`shrink-0 whitespace-nowrap px-3 sm:px-4 min-h-[40px] rounded-xl font-bold text-[11px] sm:text-xs tracking-wide transition cursor-pointer flex items-center gap-2 ${
             subView === 'gps_enrollment'
               ? 'bg-[#103C2E] text-white shadow-sm'
               : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
           }`}
         >
           <Navigation className="w-4 h-4 text-emerald-500 shrink-0" />
-          <span className="break-words">GPS Enrollment</span>
+          <span>GPS Enrollment</span>
         </button>
       </div>
 

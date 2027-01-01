@@ -1960,6 +1960,43 @@ export function mountElectionRoutes(
     let missingCoordinatesCount = 0;
 
     const inactiveStatuses = new Set(['REVOKED', 'REJECTED', 'DEACTIVATED', 'ARCHIVED']);
+    const activeAgentsCount = agents.filter((ag) => {
+      const s = String(ag.status || '').toUpperCase();
+      return ag.isActive !== false && (s === 'ACTIVE' || s === 'VERIFIED' || s === 'SUBMITTED');
+    }).length;
+    const pendingAgentsCount = agents.filter((ag) => {
+      const s = String(ag.status || '').toUpperCase();
+      return ag.isActive !== false && s === 'PENDING';
+    }).length;
+
+    const coordAuditByPuId = new Map<
+      string,
+      Array<{
+        id: string;
+        action: string;
+        status: string;
+        timestamp: string;
+        actorRole: string;
+        summary: string;
+      }>
+    >();
+    if (includeSensitive) {
+      for (const entry of electionStore.state.auditLogs || []) {
+        if (entry.entityType !== 'polling_units' || !entry.entityId) continue;
+        const arr = coordAuditByPuId.get(entry.entityId) || [];
+        if (arr.length < 15) {
+          arr.push({
+            id: entry.id,
+            action: entry.action,
+            status: entry.status,
+            timestamp: entry.createdAt,
+            actorRole: entry.actorRole,
+            summary: entry.details,
+          });
+          coordAuditByPuId.set(entry.entityId, arr);
+        }
+      }
+    }
 
     const enrichedUnits = pollingUnits.map((pu) => {
       const puCode = normalizeCode(pu.code);
@@ -2174,6 +2211,7 @@ export function mountElectionRoutes(
           assignedAgent: null,
           latestReport: null,
           incidents: [],
+          gpsHistory: [],
         };
       }
 
@@ -2209,6 +2247,7 @@ export function mountElectionRoutes(
           description: inc.description || '',
           submittedAt: inc.submittedAt || inc.createdAt || '',
         })),
+        gpsHistory: coordAuditByPuId.get(pu.id) || [],
       };
     });
 
@@ -2226,6 +2265,8 @@ export function mountElectionRoutes(
         totalPollingUnits: pollingUnits.length,
         assignedPollingUnits: assignedCount,
         unassignedPollingUnits: unassignedCount,
+        activeAgentsCount,
+        pendingAgentsCount,
         reportsSubmitted: reportsSubmittedCount,
         reportsPending: reportsPendingCount,
         pollingUnitsWithIncidents: unitsWithIncidentsCount,

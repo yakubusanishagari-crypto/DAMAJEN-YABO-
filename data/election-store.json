@@ -705,23 +705,6 @@
       "updatedAt": "2026-12-26T20:12:43.816538+00:00"
     },
     {
-      "id": "pu-shagari-331403002",
-      "lgaId": "lga-shagari",
-      "wardId": "ward-shagari-3",
-      "lgaName": "Shagari",
-      "wardName": "Dandin Mahe",
-      "name": "SHIYAR MAGAJI BAWA",
-      "code": "33-14-03-002",
-      "registeredVoters": 0,
-      "latitude": null,
-      "longitude": null,
-      "coordinateVerified": false,
-      "coordinateVerifiedAt": null,
-      "coordinateSource": null,
-      "createdAt": "2026-12-26T20:12:43.816538+00:00",
-      "updatedAt": "2026-12-26T20:12:43.816538+00:00"
-    },
-    {
       "id": "pu-shagari-331403003",
       "lgaId": "lga-shagari",
       "wardId": "ward-shagari-3",
@@ -1196,6 +1179,23 @@
       "coordinateSource": null,
       "createdAt": "2026-12-26T20:12:43.816538+00:00",
       "updatedAt": "2026-12-26T20:12:43.816538+00:00"
+    },
+    {
+      "id": "pu-shagari-331403002",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-3",
+      "lgaName": "Shagari",
+      "wardName": "Dandin Mahe",
+      "name": "SHIYAR MAGAJI BAWA",
+      "code": "33-14-03-002",
+      "registeredVoters": 0,
+      "latitude": 12.627575,
+      "longitude": 4.99477,
+      "coordinateVerified": true,
+      "coordinateVerifiedAt": "2027-01-01T10:24:54.816+00:00",
+      "coordinateSource": "Device GPS",
+      "createdAt": "2026-12-26T20:12:43.816538+00:00",
+      "updatedAt": "2027-01-01T10:24:54.87422+00:00"
     },
     {
       "id": "pu-shagari-331404008",
@@ -1725,23 +1725,6 @@
       "updatedAt": "2026-12-26T20:12:43.816538+00:00"
     },
     {
-      "id": "pu-shagari-331407002",
-      "lgaId": "lga-shagari",
-      "wardId": "ward-shagari-13",
-      "lgaName": "Shagari",
-      "wardName": "Shagari",
-      "name": "SHIYAR BIRNI - SHAGARI",
-      "code": "33-14-07-002",
-      "registeredVoters": 0,
-      "latitude": null,
-      "longitude": null,
-      "coordinateVerified": false,
-      "coordinateVerifiedAt": null,
-      "coordinateSource": null,
-      "createdAt": "2026-12-26T20:12:43.816538+00:00",
-      "updatedAt": "2026-12-26T20:12:43.816538+00:00"
-    },
-    {
       "id": "pu-shagari-331407003",
       "lgaId": "lga-shagari",
       "wardId": "ward-shagari-13",
@@ -2082,21 +2065,21 @@
       "updatedAt": "2026-12-26T20:12:43.816538+00:00"
     },
     {
-      "id": "pu-shagari-331405001",
+      "id": "pu-shagari-331407002",
       "lgaId": "lga-shagari",
-      "wardId": "ward-shagari-4",
+      "wardId": "ward-shagari-13",
       "lgaName": "Shagari",
-      "wardName": "Gangam",
-      "name": "GAMGAM - MODEL PRI.SCHOOL",
-      "code": "33-14-05-001",
+      "wardName": "Shagari",
+      "name": "SHIYAR BIRNI - SHAGARI",
+      "code": "33-14-07-002",
       "registeredVoters": 0,
-      "latitude": 13.039,
-      "longitude": 5.226393,
-      "coordinateVerified": false,
-      "coordinateVerifiedAt": null,
-      "coordinateSource": "Device GPS - Agent (Hafizu bala, ±76m)",
+      "latitude": 12.678877,
+      "longitude": 5.014481,
+      "coordinateVerified": true,
+      "coordinateVerifiedAt": "2027-01-01T09:39:02.107+00:00",
+      "coordinateSource": "Device GPS",
       "createdAt": "2026-12-26T20:12:43.816538+00:00",
-      "updatedAt": "2026-12-31T15:37:01.054574+00:00"
+      "updatedAt": "2027-01-01T09:39:02.180299+00:00"
     },
     {
       "id": "pu-shagari-331408001",
@@ -4479,23 +4462,6 @@
       "updatedAt": "2026-12-26T20:12:43.816538+00:00"
     },
     {
-      "id": "pu-yabo-332309001",
-      "lgaId": "lga-yabo",
-      "wardId": "ward-yabo-5",
-      "lgaName": "Yabo",
-      "wardName": "Birniruwa",
-      "name": "RUNGUMI/BIRNINRUWA/DAGOYI/RUNGUMI",
-      "code": "33-23-09-001",
-      "registeredVoters": 0,
-      "latitude": null,
-      "longitude": null,
-      "coordinateVerified": false,
-      "coordinateVerifiedAt": null,
-      "coordinateSource": null,
-      "createdAt": "2026-12-26T20:12:43.816538+00:00",
-      "updatedAt": "2026-12-26T20:12:43.816538+00:00"
-    },
-    {
       "id": "pu-yabo-332309002",
       "lgaId": "lga-yabo",
       "wardId": "ward-yabo-5",
@@ -4783,6 +4749,40 @@
       "coordinateSource": null,
       "createdAt": "2026-12-26T20:12:43.816538+00:00",
       "updatedAt": "2026-12-31T15:04:33.436278+00:00"
+    },
+    {
+      "id": "pu-shagari-331405001",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-4",
+      "lgaName": "Shagari",
+      "wardName": "Gangam",
+      "name": "GAMGAM - MODEL PRI.SCHOOL",
+      "code": "33-14-05-001",
+      "registeredVoters": 0,
+      "latitude": null,
+      "longitude": null,
+      "coordinateVerified": false,
+      "coordinateVerifiedAt": null,
+      "coordinateSource": null,
+      "createdAt": "2026-12-26T20:12:43.816538+00:00",
+      "updatedAt": "2027-01-01T09:00:29.994645+00:00"
+    },
+    {
+      "id": "pu-yabo-332309001",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-5",
+      "lgaName": "Yabo",
+      "wardName": "Birniruwa",
+      "name": "RUNGUMI/BIRNINRUWA/DAGOYI/RUNGUMI",
+      "code": "33-23-09-001",
+      "registeredVoters": 0,
+      "latitude": 12.627574,
+      "longitude": 4.995355,
+      "coordinateVerified": true,
+      "coordinateVerifiedAt": "2027-01-01T13:25:49.55+00:00",
+      "coordinateSource": "Device GPS",
+      "createdAt": "2026-12-26T20:12:43.816538+00:00",
+      "updatedAt": "2027-01-01T13:25:49.628298+00:00"
     }
   ],
   "agents": [
@@ -4803,16 +4803,53 @@
       "uniqueToken": "tankson-fec0",
       "token": "tankson-fec0",
       "password": "",
-      "partyName": "APC",
+      "partyName": "ADC",
       "designation": "Polling Unit Agent",
-      "status": "ACTIVE",
-      "idCardStatus": "NOT_ENROLLED",
+      "dateOfBirth": "2027-01-01",
+      "nin": "12553480908",
+      "votersCardNumber": "12553480908",
+      "residentialAddress": "Kanwuri Area Shagari",
+      "emergencyContact": "08068641668",
+      "passportPhotoUrl": "/api/files/upl_mycr22v2_ebfec89da2f5",
+      "status": "VERIFIED",
+      "idCardStatus": "APPROVED",
+      "idCardNumber": "DAN-SHA-L59165",
+      "idCardSubmittedAt": "2027-01-01T08:48:41+00:00",
+      "idCardReviewedAt": "2027-01-01T08:56:18+00:00",
+      "idCardReviewedBy": "yakubusanishagari@gmail.com",
+      "idCardAdminNotes": "Credentials and passport photograph verified. Official ID Card issued.",
       "isUsed": false,
-      "passwordUpdatedAt": "2026-12-31T14:51:21.481+00:00",
-      "lastLoginAt": "2026-12-31T14:51:21.481+00:00",
+      "passwordUpdatedAt": "2027-01-01T08:46:35.037+00:00",
+      "lastLoginAt": "2027-01-01T08:46:35.037+00:00",
       "createdAt": "2026-12-30T19:49:18+00:00",
-      "updatedAt": "2026-12-31T14:54:14.552267+00:00",
-      "ownerUid": "16aaf9b7-e785-4513-975a-70f1f3a3699c"
+      "updatedAt": "2027-01-01T08:56:18.498721+00:00",
+      "ownerUid": "16aaf9b7-e785-4513-975a-70f1f3a3699c",
+      "idCardHistory": [
+        {
+          "note": "Submitted full credentials and passport photograph for Admin approval.",
+          "actor": "Hafizu bala",
+          "action": "ENROLLED_FOR_APPROVAL",
+          "timestamp": "1/1/2027, 8:48:41 AM"
+        },
+        {
+          "note": "Credentials and passport photograph verified. Official ID Card issued.",
+          "actor": "yakubusanishagari@gmail.com",
+          "action": "APPROVED_AND_ISSUED",
+          "timestamp": "1/1/2027, 8:53:44 AM"
+        },
+        {
+          "note": "Credentials and passport photograph verified. Official ID Card issued.",
+          "actor": "yakubusanishagari@gmail.com",
+          "action": "REJECTED",
+          "timestamp": "1/1/2027, 8:56:08 AM"
+        },
+        {
+          "note": "Credentials and passport photograph verified. Official ID Card issued.",
+          "actor": "yakubusanishagari@gmail.com",
+          "action": "APPROVED_AND_ISSUED",
+          "timestamp": "1/1/2027, 8:56:18 AM"
+        }
+      ]
     }
   ],
   "agentAssignments": [
@@ -4828,12 +4865,127 @@
       "updatedAt": "2026-12-31T14:54:14.749359+00:00"
     }
   ],
-  "agentIdCards": [],
+  "agentIdCards": [
+    {
+      "id": "card-ag-myajtgl5-9165",
+      "agentId": "ag-myajtgl5-9165",
+      "cardNumber": "DAN-SHA-L59165",
+      "fullName": "Hafizu bala",
+      "gender": "Male",
+      "phone": "08065328741",
+      "partyName": "ADC",
+      "designation": "Polling Unit Agent",
+      "localGovernment": "Shagari",
+      "ward": "Gangam Ward",
+      "pollingUnitName": "GAMGAM - MODEL PRI.SCHOOL",
+      "pollingUnitCode": "33-14-05-001",
+      "passportPhotoUrl": "/api/files/upl_mycr22v2_ebfec89da2f5",
+      "verificationStatus": "APPROVED",
+      "issueDate": "2027-01-01",
+      "expiryDate": "2027-12-31",
+      "qrVerificationToken": "tankson-fec0",
+      "adminNotes": "Credentials and passport photograph verified. Official ID Card issued.",
+      "history": [
+        {
+          "note": "Submitted full credentials and passport photograph for Admin approval.",
+          "actor": "Hafizu bala",
+          "action": "ENROLLED_FOR_APPROVAL",
+          "timestamp": "1/1/2027, 8:48:41 AM"
+        },
+        {
+          "note": "Credentials and passport photograph verified. Official ID Card issued.",
+          "actor": "yakubusanishagari@gmail.com",
+          "action": "APPROVED_AND_ISSUED",
+          "timestamp": "1/1/2027, 8:53:44 AM"
+        },
+        {
+          "note": "Credentials and passport photograph verified. Official ID Card issued.",
+          "actor": "yakubusanishagari@gmail.com",
+          "action": "REJECTED",
+          "timestamp": "1/1/2027, 8:56:08 AM"
+        },
+        {
+          "note": "Credentials and passport photograph verified. Official ID Card issued.",
+          "actor": "yakubusanishagari@gmail.com",
+          "action": "APPROVED_AND_ISSUED",
+          "timestamp": "1/1/2027, 8:56:18 AM"
+        }
+      ],
+      "createdAt": "2027-01-01T08:48:41.749+00:00",
+      "updatedAt": "2027-01-01T08:56:18.625003+00:00"
+    }
+  ],
   "electionReports": [],
   "candidateVoteScores": [],
   "ec8aDocuments": [],
   "electionIncidents": [],
   "notifications": [
+    {
+      "id": "notif_mycrderj_d1e113",
+      "recipientId": "ag-myajtgl5-9165",
+      "recipientRole": "AGENT",
+      "title": "Digital ID Card Approved",
+      "message": "Your official Agent ID Card (DAN-SHA-L59165) has been approved and issued.",
+      "category": "ID_CARD_APPROVED",
+      "isRead": false,
+      "createdAt": "2027-01-01T08:56:18.943+00:00",
+      "updatedAt": "2027-01-01T08:56:19.008301+00:00"
+    },
+    {
+      "id": "notif_mycrd76o_df1988",
+      "recipientId": "ag-myajtgl5-9165",
+      "recipientRole": "AGENT",
+      "title": "ID Card Enrollment Requires Correction",
+      "message": "Credentials and passport photograph verified. Official ID Card issued.",
+      "category": "ID_CARD_REJECTED",
+      "isRead": false,
+      "createdAt": "2027-01-01T08:56:09.12+00:00",
+      "updatedAt": "2027-01-01T08:56:09.204962+00:00"
+    },
+    {
+      "id": "notif_mycra42h_f77b13",
+      "recipientId": "ag-myajtgl5-9165",
+      "recipientRole": "AGENT",
+      "title": "Digital ID Card Approved",
+      "message": "Your official Agent ID Card (DAN-SHA-L59165) has been approved and issued.",
+      "category": "ID_CARD_APPROVED",
+      "isRead": false,
+      "createdAt": "2027-01-01T08:53:45.113+00:00",
+      "updatedAt": "2027-01-01T08:53:45.195628+00:00"
+    },
+    {
+      "id": "notif_mycr4iti_f71e01",
+      "recipientId": "admin",
+      "recipientRole": "ADMIN",
+      "title": "Agent GPS Submitted — GAMGAM - MODEL PRI.SCHOOL",
+      "message": "Hafizu bala submitted GPS (12.982585, 5.204328, ±8m) for GAMGAM - MODEL PRI.SCHOOL (33-14-05-001). Pending Admin verification.",
+      "category": "AGENT_GPS_SUBMISSION",
+      "isRead": false,
+      "createdAt": "2027-01-01T08:49:24.294+00:00",
+      "updatedAt": "2027-01-01T08:49:24.362213+00:00"
+    },
+    {
+      "id": "notif_mycr3mjz_22a8f9",
+      "recipientId": "admin",
+      "recipientRole": "ADMIN",
+      "title": "ID Card Enrollment Pending Approval",
+      "message": "Hafizu bala (GAMGAM - MODEL PRI.SCHOOL) submitted ID card enrollment for review.",
+      "category": "ID_CARD_ENROLLMENT",
+      "isRead": false,
+      "createdAt": "2027-01-01T08:48:42.479+00:00",
+      "updatedAt": "2027-01-01T08:48:42.550429+00:00"
+    },
+    {
+      "id": "notif_myckswm3_27f9c3",
+      "recipientId": "admin",
+      "recipientRole": "ADMIN",
+      "title": "Agent GPS Submitted — GAMGAM - MODEL PRI.SCHOOL",
+      "message": "Hafizu bala submitted GPS (13.03893, 5.226552, ±98m) for GAMGAM - MODEL PRI.SCHOOL (33-14-05-001). Pending Admin verification.",
+      "category": "AGENT_GPS_SUBMISSION",
+      "isRead": false,
+      "createdAt": "2027-01-01T05:52:24.603+00:00",
+      "updatedAt": "2027-01-01T05:52:24.666258+00:00"
+    },
     {
       "id": "notif_mybq8v7w_5042e4",
       "recipientId": "admin",
@@ -5343,6 +5495,36 @@
   ],
   "verificationRecords": [
     {
+      "id": "ver_mycrderd_9c6b23",
+      "targetType": "ID_CARD",
+      "targetId": "DAN-SHA-L59165",
+      "agentId": "ag-myajtgl5-9165",
+      "decision": "APPROVED",
+      "reviewerEmail": "yakubusanishagari@gmail.com",
+      "notes": "Credentials and passport photograph verified. Official ID Card issued.",
+      "createdAt": "2027-01-01T08:56:18.937+00:00"
+    },
+    {
+      "id": "ver_mycrd76i_8d46eb",
+      "targetType": "ID_CARD",
+      "targetId": "DAN-SHA-L59165",
+      "agentId": "ag-myajtgl5-9165",
+      "decision": "REJECTED",
+      "reviewerEmail": "yakubusanishagari@gmail.com",
+      "notes": "Credentials and passport photograph verified. Official ID Card issued.",
+      "createdAt": "2027-01-01T08:56:09.114+00:00"
+    },
+    {
+      "id": "ver_mycra42c_ead554",
+      "targetType": "ID_CARD",
+      "targetId": "DAN-SHA-L59165",
+      "agentId": "ag-myajtgl5-9165",
+      "decision": "APPROVED",
+      "reviewerEmail": "yakubusanishagari@gmail.com",
+      "notes": "Credentials and passport photograph verified. Official ID Card issued.",
+      "createdAt": "2027-01-01T08:53:45.108+00:00"
+    },
+    {
       "id": "ver_mybopuzr_5957d7",
       "targetType": "AGENT",
       "targetId": "ag-myajtgl5-9165",
@@ -5384,6 +5566,186 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "eaud_myd10082_ce9b12",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Polling Unit Coordinates Verified",
+      "entityType": "polling_units",
+      "entityId": "pu-yabo-332309001",
+      "status": "SUCCESS",
+      "ip": "102.89.69.22",
+      "details": "PU RUNGUMI/BIRNINRUWA/DAGOYI/RUNGUMI (33-23-09-001) | action=VERIFY | prev=none | next=12.627574, 4.995355 (verified=true) | source=Device GPS | ts=2027-01-01T13:25:49.550Z",
+      "createdAt": "2027-01-01T13:25:49.73+00:00"
+    },
+    {
+      "id": "eaud_mycujcmc_c528ba",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Polling Unit Coordinates Verified",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331403002",
+      "status": "SUCCESS",
+      "ip": "102.89.69.22",
+      "details": "PU SHIYAR MAGAJI BAWA (33-14-03-002) | action=VERIFY | prev=12.627575, 4.99477 (verified=true) | next=12.627575, 4.99477 (verified=true) | source=Device GPS | ts=2027-01-01T10:24:54.816Z",
+      "createdAt": "2027-01-01T10:24:54.948+00:00"
+    },
+    {
+      "id": "eaud_mycuj0fg_06195c",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Polling Unit Coordinates Verified",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331403002",
+      "status": "SUCCESS",
+      "ip": "102.89.69.22",
+      "details": "PU SHIYAR MAGAJI BAWA (33-14-03-002) | action=VERIFY | prev=none | next=12.627575, 4.99477 (verified=true) | source=Device GPS | ts=2027-01-01T10:24:38.931Z",
+      "createdAt": "2027-01-01T10:24:39.148+00:00"
+    },
+    {
+      "id": "eaud_mycswcn6_13e7a4",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Polling Unit Coordinates Verified",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331407002",
+      "status": "SUCCESS",
+      "ip": "102.89.69.22",
+      "details": "PU SHIYAR BIRNI - SHAGARI (33-14-07-002) | action=VERIFY | prev=none | next=12.678877, 5.014481 (verified=true) | source=Device GPS | ts=2027-01-01T09:39:02.107Z",
+      "createdAt": "2027-01-01T09:39:02.274+00:00"
+    },
+    {
+      "id": "eaud_mycriskh_717d71",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Polling Unit Coordinates Cleared",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331405001",
+      "status": "SUCCESS",
+      "ip": "102.92.22.130",
+      "details": "PU GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) | action=CLEAR | prev=12.982585, 5.204328 (verified=true) | next=none | source=none | ts=2027-01-01T09:00:29.918Z",
+      "createdAt": "2027-01-01T09:00:30.113+00:00"
+    },
+    {
+      "id": "eaud_mycrene3_08eaef",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Polling Unit Coordinates Verified",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331405001",
+      "status": "SUCCESS",
+      "ip": "102.92.23.223",
+      "details": "PU GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) | action=VERIFY | prev=12.982585, 5.204328 (verified=false) | next=12.982585, 5.204328 (verified=true) | source=Device GPS - Agent (Hafizu bala, ±8m) | ts=2027-01-01T08:57:16.621Z",
+      "createdAt": "2027-01-01T08:57:16.78+00:00"
+    },
+    {
+      "id": "eaud_mycrdero_9a4119",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Approved Agent Digital ID Card",
+      "entityType": "agent_id_card",
+      "entityId": "DAN-SHA-L59165",
+      "status": "SUCCESS",
+      "ip": "102.92.23.223",
+      "details": "Approved ID card DAN-SHA-L59165 for Hafizu bala.",
+      "createdAt": "2027-01-01T08:56:18.948+00:00"
+    },
+    {
+      "id": "eaud_mycrd76u_10ed33",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Rejected Agent ID Card Enrollment",
+      "entityType": "agent_id_card",
+      "entityId": "ag-myajtgl5-9165",
+      "status": "WARNING",
+      "ip": "102.92.23.223",
+      "details": "Rejected ID card enrollment for Hafizu bala (account status preserved: VERIFIED): Credentials and passport photograph verified. Official ID Card issued.",
+      "createdAt": "2027-01-01T08:56:09.126+00:00"
+    },
+    {
+      "id": "eaud_mycrcrrv_f1bca4",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Reconciled Agent ID Cards Identity",
+      "entityType": "agent_id_card",
+      "entityId": "reconcile",
+      "status": "SUCCESS",
+      "ip": "102.92.23.223",
+      "details": "Reconciled 0 ID card(s), 0 colliding card number(s), archived 0 orphaned card(s).",
+      "createdAt": "2027-01-01T08:55:49.147+00:00"
+    },
+    {
+      "id": "eaud_mycra42n_767e9e",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Approved Agent Digital ID Card",
+      "entityType": "agent_id_card",
+      "entityId": "DAN-SHA-L59165",
+      "status": "SUCCESS",
+      "ip": "102.92.23.223",
+      "details": "Approved ID card DAN-SHA-L59165 for Hafizu bala.",
+      "createdAt": "2027-01-01T08:53:45.119+00:00"
+    },
+    {
+      "id": "eaud_mycr4itc_ffef92",
+      "actorEmail": "hafzu@gmail.com",
+      "actorRole": "Polling Unit Agent",
+      "action": "Agent GPS Coordinate Submission",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331405001",
+      "status": "SUCCESS",
+      "ip": "102.92.23.223",
+      "details": "Agent Hafizu bala (ag-myajtgl5-9165) submitted GPS for PU GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) | lat=12.982585 | lng=5.204328 | accuracy=8m | capturedAt=2027-01-01T08:49:11.042Z | source=Device GPS - Agent (Hafizu bala, ±8m)",
+      "createdAt": "2027-01-01T08:49:24.288+00:00"
+    },
+    {
+      "id": "eaud_mycr3mk4_b4bd7a",
+      "actorEmail": "tankson-fec0",
+      "actorRole": "Agent",
+      "action": "ID Card Enrollment Submitted",
+      "entityType": "agent_id_card",
+      "entityId": "card-ag-myajtgl5-9165",
+      "status": "SUCCESS",
+      "ip": "102.92.23.223",
+      "details": "Agent Hafizu bala enrolled ID card DAN-SHA-L59165 pending approval.",
+      "createdAt": "2027-01-01T08:48:42.484+00:00"
+    },
+    {
+      "id": "eaud_mycr0wfd_2abf80",
+      "actorEmail": "hafzu@gmail.com",
+      "actorRole": "Agent",
+      "action": "Agent Login Successful",
+      "entityType": "agent",
+      "entityId": "ag-myajtgl5-9165",
+      "status": "SUCCESS",
+      "ip": "102.92.23.223",
+      "details": "Authenticated Polling Unit Agent for GAMGAM - MODEL PRI.SCHOOL.",
+      "createdAt": "2027-01-01T08:46:35.305+00:00"
+    },
+    {
+      "id": "eaud_mycoywu6_38875c",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Polling Unit Coordinates Cleared",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331405001",
+      "status": "SUCCESS",
+      "ip": "102.92.23.223",
+      "details": "PU GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) | action=CLEAR | prev=13.03893, 5.226552 (verified=false) | next=none | source=none | ts=2027-01-01T07:49:03.122Z",
+      "createdAt": "2027-01-01T07:49:03.294+00:00"
+    },
+    {
+      "id": "eaud_myckswlx_afa333",
+      "actorEmail": "hafzu@gmail.com",
+      "actorRole": "Polling Unit Agent",
+      "action": "Agent GPS Coordinate Submission",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331405001",
+      "status": "SUCCESS",
+      "ip": "102.92.23.223",
+      "details": "Agent Hafizu bala (ag-myajtgl5-9165) submitted GPS for PU GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) | lat=13.03893 | lng=5.226552 | accuracy=98.4m | capturedAt=2027-01-01T05:52:15.606Z | source=Device GPS - Agent (Hafizu bala, ±98m)",
+      "createdAt": "2027-01-01T05:52:24.597+00:00"
+    },
     {
       "id": "eaud_mybq8v7r_2df96c",
       "actorEmail": "hafzu@gmail.com",
@@ -7678,6 +8040,25 @@
       "cloudPath": "citizens/upl_mybl6pwf_68c79b6aaea8_85416.jpg",
       "createdAt": "2026-12-31T13:15:24.16+00:00",
       "updatedAt": "2026-12-31T13:15:24.244694+00:00"
+    },
+    "upl_mycr22v2_ebfec89da2f5": {
+      "id": "upl_mycr22v2_ebfec89da2f5",
+      "originalName": "passport-1798793248744.jpg",
+      "mimeType": "image/jpeg",
+      "assetKind": "image",
+      "sizeBytes": 15897,
+      "sha256": "0a05185df0077853129d5c33fffea84c0f44d25eac6e26c2a931b27572c11ce1",
+      "blobHash": "0a05185df0077853129d5c33fffea84c0f44d25eac6e26c2a931b27572c11ce1",
+      "visibility": "private",
+      "category": "agent-passport",
+      "folder": "Election & Agents",
+      "uploadedBy": "tankson-fec0",
+      "ownerAgentId": "ag-myajtgl5-9165",
+      "storageBucket": "media-vault",
+      "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-myajtgl5-9165/upl_mycr22v2_ebfec89da2f5_passport-1798793248744.jpg",
+      "cloudPath": "agents/ag-myajtgl5-9165/upl_mycr22v2_ebfec89da2f5_passport-1798793248744.jpg",
+      "createdAt": "2027-01-01T08:47:31.176+00:00",
+      "updatedAt": "2027-01-01T08:47:31.240577+00:00"
     }
   }
 }

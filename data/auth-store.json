@@ -1,59 +1,59 @@
 {
   "users": [
     {
-      "id": "adm-chief-1",
-      "authUserId": "4a5ccef4-735e-4a3b-b547-0c0b7c52e2e0",
+      "id": "usr-1",
+      "authUserId": null,
       "email": "yakubusanishagari@gmail.com",
-      "name": "Chief Portal Administrator",
+      "name": "Chief Administrator",
       "role": "Chief Administrator",
       "status": "Active",
-      "permissions": "ALL",
-      "passwordHash": "e395ab64feef78988af0064f03fc5aa7fe4a529a0a3847c9f8eb5d154704bc25a1f243be83b55bddd21a05d30d88eac66abaf4ab50ee1303d3d32f84161d8874",
-      "salt": "7c00c34d453521485e635b87266f4f61",
+      "permissions": "Full Access (All Modules & Security Controls)",
+      "passwordHash": "4eebeee566bbf933f23fa12502788b3f6700818ef87979d3a6b9edc7d58cef22c410cb1d0378cbb1bfd64b62b2898071fa87cdce822a77a0fccc5c5399755d75",
+      "salt": "cacd1e0fc0faa202ce189126fd5a6041",
       "mustChangePassword": false,
       "failedAttempts": 0,
       "lockedUntil": null,
       "recoveryFailedAttempts": 0,
       "recoveryLockedUntil": null,
-      "lastLoginAt": "2026-12-31T15:32:39.172+00:00",
-      "passwordUpdatedAt": "2026-12-31T07:21:52.709Z",
-      "createdAt": "2026-12-22T15:53:49.501005+00:00",
+      "lastLoginAt": "2027-01-01T14:18:15.534Z",
+      "passwordUpdatedAt": "2027-01-01T14:18:15.003Z",
+      "createdAt": "2027-01-01T14:18:14.703Z",
       "rotatedEnvFingerprint": "c799dd19bf5ee885ae51f4aae0344f37b5b578521a8360b2635c3a7f933343b4",
       "recoveryCodeHashes": [
         {
-          "id": "rc-1798701713742-0",
-          "salt": "f2fb7b3a5be2d3ed0d34b3b8f2d33841",
-          "hash": "33d7e7f9cecab56b43775ef5e407d2c01a92c78907b8501533c6011a47ba91a3e58b6273b32f981ec96201189a5af4126ffd98ac18ae7f987a0cd2f1949df733",
+          "id": "rc-1798813096010-0",
+          "salt": "6e36ad2fd39fb8a6070c2dd0b0fb864f",
+          "hash": "4f65d4f6948ec72476e48597f9d97d28c58b8a7441f5735c925a6dd7c633765a51763d3c9c2ecc36e922ef623d6725d3b3ddcb46f9b58969549ea64f3d6dfb3e",
           "used": false
         },
         {
-          "id": "rc-1798701713794-1",
-          "salt": "99e1479abb8f715fdec66269cd6dc2b7",
-          "hash": "f19fbfe990ce917562eef5780462cb1d4032e46b21f7ca37dd6f1ca22e8a6ef5e20bfe796ca4100062dc1cf983111382c9feb9c1b1c799d51709ca3c66f56380",
+          "id": "rc-1798813096058-1",
+          "salt": "2a600d4a7fd2909bb21b2ac31b3508ca",
+          "hash": "a3215f568fa630714c1279978bb5c1c665b9c034c935c6e4c5d06c3e6b18cf6542092e189b026ae4f33a4cde09a3a1983a7af3cd2a796d887c128e149b070873",
           "used": false
         },
         {
-          "id": "rc-1798701713850-2",
-          "salt": "b1d07c3517310caa2f8ff439f469c1ba",
-          "hash": "ba0460af0bbe8adb27c64533bf56760e4555e0c5f87023768ebdb7db688bf333ce751559e5baa990999b4bdd615ddf6adda8e78c7a18ec599f681b21de593d61",
+          "id": "rc-1798813096107-2",
+          "salt": "3347b3c13e9a814811a152d91521c531",
+          "hash": "641f351b616259aaddfe95745a511edab8693d77a1670268a211965854abaedb3907edbdcf5ea3de6b42467f17a0b5f656e924fb74703bb40e1a7e963796f6b5",
           "used": false
         },
         {
-          "id": "rc-1798701713906-3",
-          "salt": "bc0133e7ff42923cabcb6366b885eda1",
-          "hash": "ab503c8eb56183dfdd1760a40fc868eeb7c31283a0b75cf265272575339398afae1f7b564ac0fe2a3083e80ed67571098a16c0cdeef197e081f2f5eda9932670",
+          "id": "rc-1798813096157-3",
+          "salt": "cc5e94b7fa2b81b5b50f97599bbfbfe1",
+          "hash": "ea676c06b59d74da49356699b1e6cdbf58d317116ad4daaee9aeeade49abce20d108ba096b75b01ee7505be7e7355579d51c55faa0bf2c0caaf46e41447397c6",
           "used": false
         },
         {
-          "id": "rc-1798701713961-4",
-          "salt": "cb299e9b396e60018d96eb67488d8d23",
-          "hash": "718891ab65cc61760063dc730e018008c0d95bb64789e20669be991021c72ac61d63b7fac7bd14276502f4d8a2014bfdaf5047f1e07e031886ef312e9bb34bcd",
+          "id": "rc-1798813096205-4",
+          "salt": "73a4eac88730ce0a3450d7bf659f1fad",
+          "hash": "ac820188fcf5fdbcc279210a1744dd055d2659a1b2745aae2005fc8d5807feffeb5bd0239b5e6a5e1cc3041edebf9a44afadb71246b53a6304015dd1dc56de40",
           "used": false
         },
         {
-          "id": "rc-1798701714016-5",
-          "salt": "bfb2fb2846f754f6062ea0222853cd9e",
-          "hash": "382f724965d99dbcca740a5ee1ec0a29a39524a8874c48cc90a9785c03a95e1a393bfda921367c99d7b35b3d67f049ec07e2b0e27c8ed858a894eeb9785cc6b8",
+          "id": "rc-1798813096255-5",
+          "salt": "054e13387efebb562fae98dcb00f093e",
+          "hash": "618ab2b74239cf8ff3473f0c0b3c5e504df5e5754de243f3ecbd0433c6456b5c83944c806cd9bd2de01567c51c938b0a449efca4402fd331db94c7c17f08b9bb",
           "used": false
         }
       ]
@@ -61,2509 +61,252 @@
   ],
   "auditLogs": [
     {
-      "id": "aud-1798736694810-d71f65",
-      "timestamp": "2026-12-31T17:04:54.81+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
+      "id": "aud-1798813096330-fe4146",
+      "timestamp": "2027-01-01T14:18:16.330Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "TOTP 2FA Enabled",
+      "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
+      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:285e832b319f)."
     },
     {
-      "id": "aud-1798736580051-9a1503",
-      "timestamp": "2026-12-31T17:03:00.051+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
+      "id": "aud-1798813094865-da430d",
+      "timestamp": "2027-01-01T14:18:14.865Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "First Login Verified (Credential Update Required)",
+      "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
+      "details": "Initial password verified. Redirected to mandatory credential update."
     },
     {
-      "id": "aud-1798736491511-d6449d",
-      "timestamp": "2026-12-31T17:01:31.511+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
+      "id": "aud-1798813095316-f73acd",
+      "timestamp": "2027-01-01T14:18:15.316Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "Mandatory First-Login Credential Update Completed",
+      "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
+      "details": "Updated initial password to permanent strong password and generated recovery codes."
     },
     {
-      "id": "aud-1798736461408-5b57b8",
-      "timestamp": "2026-12-31T17:01:01.408+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
-    },
-    {
-      "id": "aud-1798735838048-9e52ff",
-      "timestamp": "2026-12-31T16:50:38.048+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
-    },
-    {
-      "id": "aud-1798735773385-2549ee",
-      "timestamp": "2026-12-31T16:49:33.385+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
-    },
-    {
-      "id": "aud-1798734861625-689dac",
-      "timestamp": "2026-12-31T16:34:21.625+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
-    },
-    {
-      "id": "aud-1798734627548-651eef",
-      "timestamp": "2026-12-31T16:30:27.548+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
-    },
-    {
-      "id": "aud-1798734496497-854d6a",
-      "timestamp": "2026-12-31T16:28:16.497+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
-    },
-    {
-      "id": "aud-1798733840691-aa6765",
-      "timestamp": "2026-12-31T16:17:20.691+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
-    },
-    {
-      "id": "aud-1798732776947-de3546",
-      "timestamp": "2026-12-31T15:59:36.947+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
-    },
-    {
-      "id": "aud-1798732734832-cfba0a",
-      "timestamp": "2026-12-31T15:58:54.832+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 115 snapshot(s): 1 passed, 114 failed."
-    },
-    {
-      "id": "aud-1798731159175-aa5dc9",
-      "timestamp": "2026-12-31T15:32:39.175+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.221",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798731134747-533e26",
-      "timestamp": "2026-12-31T15:32:14.747+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.77.221",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798729473577-40eb74",
-      "timestamp": "2026-12-31T15:04:33.577+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Polling Unit GPS Rejected",
-      "status": "SUCCESS",
-      "ip": "102.91.77.221",
-      "details": "PU TORAKAWA SHIYAR LELABA (33-23-04-001) | prev=13.037197, 5.222121 (verified=false) | next=none | source=none"
-    },
-    {
-      "id": "aud-1798729457836-21c7ee",
-      "timestamp": "2026-12-31T15:04:17.836+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Polling Unit Coordinate Verification Revoked",
-      "status": "SUCCESS",
-      "ip": "102.91.77.221",
-      "details": "PU TORAKAWA SHIYAR LELABA (33-23-04-001) | prev=13.037197, 5.222121 (verified=true) | next=13.037197, 5.222121 (verified=false) | source=Device GPS"
-    },
-    {
-      "id": "aud-1798729434665-fd5907",
-      "timestamp": "2026-12-31T15:03:54.665+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Polling Unit GPS Rejected",
-      "status": "SUCCESS",
-      "ip": "102.91.77.221",
-      "details": "PU GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) | prev=13.040151, 5.225521 (verified=false) | next=none | source=none"
-    },
-    {
-      "id": "aud-1798729059360-f06899",
-      "timestamp": "2026-12-31T14:57:39.36+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.97.160",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798729039734-0e72b0",
-      "timestamp": "2026-12-31T14:57:19.734+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.97.160",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798728835141-358574",
-      "timestamp": "2026-12-31T14:53:55.141+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.97.160",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798728819237-736ba4",
-      "timestamp": "2026-12-31T14:53:39.237+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.97.160",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798728623629-968b39",
-      "timestamp": "2026-12-31T14:50:23.629+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.97.160",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798728608335-442f5e",
-      "timestamp": "2026-12-31T14:50:08.335+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.97.160",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798722428708-0f0dbb",
-      "timestamp": "2026-12-31T13:07:08.708+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.90.100.150",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798722399172-9d7a19",
-      "timestamp": "2026-12-31T13:06:39.172+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.90.100.150",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798720574631-db625d",
-      "timestamp": "2026-12-31T12:36:14.631+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.90.100.150",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798720559295-1ce70a",
-      "timestamp": "2026-12-31T12:35:59.295+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.90.100.150",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798720206911-a58df6",
-      "timestamp": "2026-12-31T12:30:06.911+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 114 snapshot(s): 1 passed, 113 failed."
-    },
-    {
-      "id": "aud-1798719891469-189b4a",
-      "timestamp": "2026-12-31T12:24:51.469+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 113 snapshot(s): 1 passed, 112 failed."
-    },
-    {
-      "id": "aud-1798708902871-9ef8dd",
-      "timestamp": "2026-12-31T09:21:42.872+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 112 snapshot(s): 1 passed, 111 failed."
-    },
-    {
-      "id": "aud-1798708209690-2fbd23",
-      "timestamp": "2026-12-31T09:10:09.69+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 112 snapshot(s): 1 passed, 111 failed."
-    },
-    {
-      "id": "aud-1798708024853-97c2d0",
-      "timestamp": "2026-12-31T09:07:04.854+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 112 snapshot(s): 1 passed, 111 failed."
-    },
-    {
-      "id": "aud-1798707731198-4625e7",
-      "timestamp": "2026-12-31T09:02:11.198+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 112 snapshot(s): 1 passed, 111 failed."
-    },
-    {
-      "id": "aud-1798707685737-862ab2",
-      "timestamp": "2026-12-31T09:01:25.737+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 112 snapshot(s): 1 passed, 111 failed."
-    },
-    {
-      "id": "aud-1798701795183-30f85d",
-      "timestamp": "2026-12-31T07:23:15.183+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 111 snapshot(s): 1 passed, 110 failed."
-    },
-    {
-      "id": "aud-1798701285454-578541",
-      "timestamp": "2026-12-31T07:14:45.454+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 111 snapshot(s): 1 passed, 110 failed."
-    },
-    {
-      "id": "aud-1798661507163-a5fa1b",
-      "timestamp": "2026-12-30T20:11:47.163+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.57.208",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798661494359-44f404",
-      "timestamp": "2026-12-30T20:11:34.359+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.57.208",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798661199107-c380f8",
-      "timestamp": "2026-12-30T20:06:39.107+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.57.208",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798661188456-93fe54",
-      "timestamp": "2026-12-30T20:06:28.456+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.57.208",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798661006539-f62526",
-      "timestamp": "2026-12-30T20:03:26.539+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Manual Portal Backup Created",
-      "status": "SUCCESS",
-      "ip": "102.92.57.208",
-      "details": "Snapshot bkp_myakbmia_cf3c4a25 verified (SHA-256 d0bb0c2ed601...)."
-    },
-    {
-      "id": "aud-1798660884926-294e08",
-      "timestamp": "2026-12-30T20:01:24.926+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Trigger Coverage Synced",
-      "status": "SUCCESS",
-      "ip": "102.92.57.208",
-      "details": "Verified/attached DELETE backup trigger across 0 public tables."
-    },
-    {
-      "id": "aud-1798660607307-1c0acf",
-      "timestamp": "2026-12-30T19:56:47.307+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.57.208",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798660590148-d2c24a",
-      "timestamp": "2026-12-30T19:56:30.148+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.57.208",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798658946554-76463e",
-      "timestamp": "2026-12-30T19:29:06.554+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798658937495-b630cc",
-      "timestamp": "2026-12-30T19:28:57.495+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798658932846-687fe6",
-      "timestamp": "2026-12-30T19:28:52.846+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Logged Out",
-      "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Session explicitly terminated."
-    },
-    {
-      "id": "aud-1798658894962-dd6739",
-      "timestamp": "2026-12-30T19:28:14.962+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP 2FA Re-Enrolled",
-      "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:d0c31183af50)."
-    },
-    {
-      "id": "aud-1798658894960-e67376",
-      "timestamp": "2026-12-30T19:28:14.96+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Backup Recovery Codes Regenerated",
-      "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Fresh single-use recovery codes generated after TOTP enrollment/re-enrollment."
-    },
-    {
-      "id": "aud-1798658874172-c0c508",
-      "timestamp": "2026-12-30T19:27:54.172+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798658831372-be837a",
-      "timestamp": "2026-12-30T19:27:11.372+00:00",
+      "id": "aud-1798813095436-afe4ed",
+      "timestamp": "2027-01-01T14:18:15.436Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Setup Initiated",
       "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:d0c31183af50)."
-    },
-    {
-      "id": "aud-1798658819642-df7269",
-      "timestamp": "2026-12-30T19:26:59.642+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798658485049-3b54e5",
-      "timestamp": "2026-12-30T19:21:25.049+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
       "ip": "127.0.0.1",
-      "details": "Verified 109 snapshot(s): 1 passed, 108 failed."
+      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:285e832b319f)."
     },
     {
-      "id": "aud-1798658453559-a8b447",
-      "timestamp": "2026-12-30T19:20:53.559+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
+      "id": "aud-1798813095464-8b4408",
+      "timestamp": "2027-01-01T14:18:15.464Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "TOTP 2FA Enabled",
+      "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Verified 109 snapshot(s): 1 passed, 108 failed."
+      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:285e832b319f)."
     },
     {
-      "id": "aud-1798658363879-0c3df5",
-      "timestamp": "2026-12-30T19:19:23.879+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Setup Blocked",
-      "status": "WARNING",
-      "ip": "102.91.92.186",
-      "details": "TOTP encryption key is not configured. Set a persistent server-side TOTP_ENCRYPTION_KEY (or SESSION_SECRET) in your environment variables and redeploy. No random fallback key is generated."
-    },
-    {
-      "id": "aud-1798658286853-011330",
-      "timestamp": "2026-12-30T19:18:06.853+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Setup Blocked",
-      "status": "WARNING",
-      "ip": "102.91.92.186",
-      "details": "TOTP encryption key is not configured. Set a persistent server-side TOTP_ENCRYPTION_KEY (or SESSION_SECRET) in your environment variables and redeploy. No random fallback key is generated."
-    },
-    {
-      "id": "aud-1798658264649-b18d78",
-      "timestamp": "2026-12-30T19:17:44.649+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798657905956-fa9540",
-      "timestamp": "2026-12-30T19:11:45.956+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 109 snapshot(s): 1 passed, 108 failed."
-    },
-    {
-      "id": "aud-1798657762005-ff9dd1",
-      "timestamp": "2026-12-30T19:09:22.005+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 109 snapshot(s): 1 passed, 108 failed."
-    },
-    {
-      "id": "aud-1798657599263-9f66a5",
-      "timestamp": "2026-12-30T19:06:39.263+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 109 snapshot(s): 1 passed, 108 failed."
-    },
-    {
-      "id": "aud-1798657483952-bac56e",
-      "timestamp": "2026-12-30T19:04:43.952+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 109 snapshot(s): 1 passed, 108 failed."
-    },
-    {
-      "id": "aud-1798657170635-7770d8",
-      "timestamp": "2026-12-30T18:59:30.635+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 109 snapshot(s): 1 passed, 108 failed."
-    },
-    {
-      "id": "aud-1798657102290-7f4ab5",
-      "timestamp": "2026-12-30T18:58:22.29+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 109 snapshot(s): 1 passed, 108 failed."
-    },
-    {
-      "id": "aud-1798655840842-92ed0f",
-      "timestamp": "2026-12-30T18:37:20.842+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798653893975-746006",
-      "timestamp": "2026-12-30T18:04:53.975+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.92.186",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798649749297-b80087",
-      "timestamp": "2026-12-30T16:55:49.297+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.105.12",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798648514636-929c81",
-      "timestamp": "2026-12-30T16:35:14.636+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Polling Unit Coordinates Cleared",
-      "status": "SUCCESS",
-      "ip": "102.91.77.87",
-      "details": "PU SHIYAR MAGAJI - SHIYAR SHAGARI (33-14-07-001) | prev=13.038875, 5.226448 (verified=false) | next=none | source=none"
-    },
-    {
-      "id": "aud-1798648503596-352743",
-      "timestamp": "2026-12-30T16:35:03.596+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Polling Unit Coordinates Submitted (Unverified)",
-      "status": "SUCCESS",
-      "ip": "102.91.77.87",
-      "details": "PU SHIYAR MAGAJI - SHIYAR SHAGARI (33-14-07-001) | prev=none | next=13.038875, 5.226448 (verified=false) | source=Device GPS"
-    },
-    {
-      "id": "aud-1798648477213-84dffc",
-      "timestamp": "2026-12-30T16:34:37.213+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Polling Unit Coordinates Cleared",
-      "status": "SUCCESS",
-      "ip": "102.91.77.87",
-      "details": "PU SHIYAR MAGAJI - SHIYAR SHAGARI (33-14-07-001) | prev=13.038999, 5.22637 (verified=true) | next=none | source=none"
-    },
-    {
-      "id": "aud-1798648456716-20952e",
-      "timestamp": "2026-12-30T16:34:16.717+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Polling Unit Coordinates Verified",
-      "status": "SUCCESS",
-      "ip": "102.91.77.87",
-      "details": "PU SHIYAR MAGAJI - SHIYAR SHAGARI (33-14-07-001) | prev=13.038999, 5.22637 (verified=true) | next=13.038999, 5.22637 (verified=true) | source=Device GPS"
-    },
-    {
-      "id": "aud-1798648127117-36714c",
-      "timestamp": "2026-12-30T16:28:47.117+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Polling Unit Coordinates Verified",
-      "status": "SUCCESS",
-      "ip": "102.91.77.87",
-      "details": "PU SHIYAR MAGAJI - SHIYAR SHAGARI (33-14-07-001) | prev=none | next=13.038999, 5.22637 (verified=true) | source=Device GPS"
-    },
-    {
-      "id": "aud-1798647906377-e3b235",
-      "timestamp": "2026-12-30T16:25:06.377+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.87",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798641399551-efdf78",
-      "timestamp": "2026-12-30T14:36:39.552+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.104.122",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798641139807-62b11b",
-      "timestamp": "2026-12-30T14:32:19.807+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.104.122",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798636126963-772165",
-      "timestamp": "2026-12-30T13:08:46.963+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.104.122",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798632763692-4c6ea9",
-      "timestamp": "2026-12-30T12:12:43.692+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Polling Unit Coordinates Verified",
-      "status": "SUCCESS",
-      "ip": "102.91.101.64",
-      "details": "PU TORAKAWA SHIYAR LELABA (33-23-04-001) | prev=none | next=13.037197, 5.222121 (verified=true) | source=Device GPS"
-    },
-    {
-      "id": "aud-1798632561962-49baa0",
-      "timestamp": "2026-12-30T12:09:21.962+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Trigger Coverage Synced",
-      "status": "SUCCESS",
-      "ip": "102.91.101.64",
-      "details": "Verified/attached DELETE backup trigger across 0 public tables."
-    },
-    {
-      "id": "aud-1798631248529-1b9d27",
-      "timestamp": "2026-12-30T11:47:28.529+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.101.64",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798630907167-6a3b18",
-      "timestamp": "2026-12-30T11:41:47.167+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.101.64",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798629869847-588665",
-      "timestamp": "2026-12-30T11:24:29.847+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 108 snapshot(s): 1 passed, 107 failed."
-    },
-    {
-      "id": "aud-1798629747079-6e44ac",
-      "timestamp": "2026-12-30T11:22:27.079+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 108 snapshot(s): 1 passed, 107 failed."
-    },
-    {
-      "id": "aud-1798629268462-cceb2d",
-      "timestamp": "2026-12-30T11:14:28.463+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 108 snapshot(s): 1 passed, 107 failed."
-    },
-    {
-      "id": "aud-1798628632331-b0c85a",
-      "timestamp": "2026-12-30T11:03:52.331+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 108 snapshot(s): 1 passed, 107 failed."
-    },
-    {
-      "id": "aud-1798628397384-44a7b6",
-      "timestamp": "2026-12-30T10:59:57.384+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 108 snapshot(s): 1 passed, 107 failed."
-    },
-    {
-      "id": "aud-1798627183417-a0b6e4",
-      "timestamp": "2026-12-30T10:39:43.417+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 108 snapshot(s): 1 passed, 107 failed."
-    },
-    {
-      "id": "aud-1798627060477-19ed5b",
-      "timestamp": "2026-12-30T10:37:40.477+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 108 snapshot(s): 1 passed, 107 failed."
-    },
-    {
-      "id": "aud-1798625266520-810408",
-      "timestamp": "2026-12-30T10:07:46.52+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 108 snapshot(s): 1 passed, 107 failed."
-    },
-    {
-      "id": "aud-1798624293755-9ea1ba",
-      "timestamp": "2026-12-30T09:51:33.755+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Emergency Write Lockdown Lifted",
-      "status": "SUCCESS",
-      "ip": "102.92.40.38",
-      "details": "Public form submission endpoints restored to normal operation."
-    },
-    {
-      "id": "aud-1798624133038-e2d385",
-      "timestamp": "2026-12-30T09:48:53.038+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.40.38",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798622598836-6bb7ae",
-      "timestamp": "2026-12-30T09:23:18.836+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.25.183",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798620244091-971604",
-      "timestamp": "2026-12-30T08:44:04.092+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.25.183",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798616651282-d372e7",
-      "timestamp": "2026-12-30T07:44:11.283+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 107 snapshot(s): 1 passed, 106 failed."
-    },
-    {
-      "id": "aud-1798616618584-1328b9",
-      "timestamp": "2026-12-30T07:43:38.584+00:00",
-      "email": "system-hydration",
-      "role": "System",
-      "action": "TOTP 2FA Disabled Globally",
-      "status": "WARNING",
-      "ip": "server",
-      "details": "Disabled 1 active/pending Google Authenticator record(s) in storage; standard email/password login remains enforced."
-    },
-    {
-      "id": "aud-1798616601175-733d44",
-      "timestamp": "2026-12-30T07:43:21.175+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 107 snapshot(s): 1 passed, 106 failed."
-    },
-    {
-      "id": "aud-1798616203976-6b6a17",
-      "timestamp": "2026-12-30T07:36:43.976+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 107 snapshot(s): 1 passed, 106 failed."
-    },
-    {
-      "id": "aud-1798616023250-86b12b",
-      "timestamp": "2026-12-30T07:33:43.25+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Decryption Diagnostic",
-      "status": "WARNING",
-      "ip": "102.91.101.69",
-      "details": "Authenticator key could not be decrypted with the current server encryption key. If this enrollment used an earlier key, set TOTP_ENCRYPTION_KEY_PREVIOUS to restore it; otherwise sign in with a single-use recovery code and re-enroll 2FA."
-    },
-    {
-      "id": "aud-1798615993252-2ec7ab",
-      "timestamp": "2026-12-30T07:33:13.252+00:00",
+      "id": "aud-1798813095526-79825e",
+      "timestamp": "2027-01-01T14:18:15.526Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "TOTP Challenge Issued",
       "status": "SUCCESS",
-      "ip": "102.91.101.69",
+      "ip": "127.0.0.1",
       "details": "Password verified; awaiting 6-digit authenticator confirmation."
     },
     {
-      "id": "aud-1798615806689-c2118d",
-      "timestamp": "2026-12-30T07:30:06.689+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Decryption Diagnostic",
-      "status": "WARNING",
-      "ip": "102.91.101.69",
-      "details": "Authenticator key could not be decrypted with the current server encryption key. If this enrollment used an earlier key, set TOTP_ENCRYPTION_KEY_PREVIOUS to restore it; otherwise sign in with a single-use recovery code and re-enroll 2FA."
-    },
-    {
-      "id": "aud-1798615779448-b6b063",
-      "timestamp": "2026-12-30T07:29:39.448+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.101.69",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798615458844-f14482",
-      "timestamp": "2026-12-30T07:24:18.844+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Decryption Diagnostic",
-      "status": "WARNING",
-      "ip": "102.91.93.39",
-      "details": "TOTP encryption key is not configured. Set a persistent server-side TOTP_ENCRYPTION_KEY (or SESSION_SECRET) in your environment variables and redeploy. No random fallback key is generated."
-    },
-    {
-      "id": "aud-1798615446665-a53d30",
-      "timestamp": "2026-12-30T07:24:06.665+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.93.39",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798614861598-99a686",
-      "timestamp": "2026-12-30T07:14:21.598+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 107 snapshot(s): 1 passed, 106 failed."
-    },
-    {
-      "id": "aud-1798607841386-1c9eab",
-      "timestamp": "2026-12-30T05:17:21.386+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 106 snapshot(s): 1 passed, 105 failed."
-    },
-    {
-      "id": "aud-1798607613735-05c1f4",
-      "timestamp": "2026-12-30T05:13:33.735+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 106 snapshot(s): 1 passed, 105 failed."
-    },
-    {
-      "id": "aud-1798605121072-ba2b13",
-      "timestamp": "2026-12-30T04:32:01.072+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 105 snapshot(s): 1 passed, 104 failed."
-    },
-    {
-      "id": "aud-1798579942863-0f920e",
-      "timestamp": "2026-12-29T21:32:22.863+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 104 snapshot(s): 1 passed, 103 failed."
-    },
-    {
-      "id": "aud-1798579622206-851171",
-      "timestamp": "2026-12-29T21:27:02.206+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 104 snapshot(s): 1 passed, 103 failed."
-    },
-    {
-      "id": "aud-1798579327800-4d1474",
-      "timestamp": "2026-12-29T21:22:07.8+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 104 snapshot(s): 1 passed, 103 failed."
-    },
-    {
-      "id": "aud-1798578793183-7077bf",
-      "timestamp": "2026-12-29T21:13:13.183+00:00",
+      "id": "aud-1798813095535-7135e9",
+      "timestamp": "2027-01-01T14:18:15.535Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "Administrator Login Successful",
       "status": "SUCCESS",
-      "ip": "102.91.98.51",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798578779903-67ce67",
-      "timestamp": "2026-12-29T21:12:59.903+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.98.51",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798578480719-da1ae4",
-      "timestamp": "2026-12-29T21:08:00.719+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Emergency Write Lockdown Activated",
-      "status": "WARNING",
-      "ip": "102.92.24.83",
-      "details": "Public form submissions (applications, petitions, enquiries) suspended at Express API layer."
-    },
-    {
-      "id": "aud-1798578309962-9c7e7b",
-      "timestamp": "2026-12-29T21:05:09.962+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798578286530-15c247",
-      "timestamp": "2026-12-29T21:04:46.53+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798577471144-b7d762",
-      "timestamp": "2026-12-29T20:51:11.144+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Permanent Deletion",
-      "status": "WARNING",
-      "ip": "102.92.24.83",
-      "details": "Permanently deleted backup rbin_my95lfi1_0fba9cbbd3 (Yakubu Sani (ILLELA/KAURA - ILLELA DABORE))."
-    },
-    {
-      "id": "aud-1798577271912-e748be",
-      "timestamp": "2026-12-29T20:47:51.912+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Stored Media Permanently Deleted",
-      "status": "WARNING",
-      "ip": "102.92.40.146",
-      "details": "Permanently deleted stored file upl_my0imoo7_0f66841022af (25822.jpg). Backed up in Recycle Bin (rbin_my96gv9c_7b24d02bd6)."
-    },
-    {
-      "id": "aud-1798577174924-a38efd",
-      "timestamp": "2026-12-29T20:46:14.924+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.40.146",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798577159895-08601c",
-      "timestamp": "2026-12-29T20:45:59.895+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.40.146",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798576176963-b24036",
-      "timestamp": "2026-12-29T20:29:36.963+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Backup Integrity Verification Executed",
-      "status": "WARNING",
-      "ip": "102.92.24.83",
-      "details": "Verified 103 snapshot(s): 0 passed, 103 failed."
-    },
-    {
-      "id": "aud-1798576138622-a849c7",
-      "timestamp": "2026-12-29T20:28:58.622+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Manual Portal Backup Created",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Snapshot bkp_my95sm5n_b80cec37 verified (SHA-256 786fb27888bb...)."
-    },
-    {
-      "id": "aud-1798576105047-8b1018",
-      "timestamp": "2026-12-29T20:28:25.047+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Permanent Deletion",
-      "status": "WARNING",
-      "ip": "102.92.24.83",
-      "details": "Permanently deleted backup rbin_gdr_5 (score-rep_my87caoz-others)."
-    },
-    {
-      "id": "aud-1798575985182-d3294e",
-      "timestamp": "2026-12-29T20:26:25.182+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Trigger Coverage Synced",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Verified/attached DELETE backup trigger across 0 public tables."
-    },
-    {
-      "id": "aud-1798575739247-90d438",
-      "timestamp": "2026-12-29T20:22:19.247+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Permanent Deletion",
-      "status": "WARNING",
-      "ip": "102.92.24.83",
-      "details": "Permanently deleted backup rbin_my95d9mw_aa5e9c1ec1 (Yakubu Sani (ILLELA/KAURA - ILLELA DABORE))."
-    },
-    {
-      "id": "aud-1798575616610-2fefe0",
-      "timestamp": "2026-12-29T20:20:16.61+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Record Restored",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Restored Registration Application Reactivated (notifications:notif_my87915i_d8287f)."
-    },
-    {
-      "id": "aud-1798575599340-95efd6",
-      "timestamp": "2026-12-29T20:19:59.34+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Record Restored",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Restored Registration Application Reactivated (notifications:notif_my91f6gq_c9db56)."
-    },
-    {
-      "id": "aud-1798575553677-7c5756",
-      "timestamp": "2026-12-29T20:19:13.677+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798575537352-7e31f1",
-      "timestamp": "2026-12-29T20:18:57.352+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798575526558-407055",
-      "timestamp": "2026-12-29T20:18:46.559+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "102.92.24.83",
-      "details": "Incorrect password (3 attempts remaining before lockout)."
-    },
-    {
-      "id": "aud-1798575509212-55a24e",
-      "timestamp": "2026-12-29T20:18:29.212+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "102.92.24.83",
-      "details": "Incorrect password (4 attempts remaining before lockout)."
-    },
-    {
-      "id": "aud-1798575489071-a0a57b",
-      "timestamp": "2026-12-29T20:18:09.072+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Failed Password Rotation",
-      "status": "WARNING",
-      "ip": "102.92.24.83",
-      "details": "Incorrect current password supplied during password change."
-    },
-    {
-      "id": "aud-1798575366624-07c3a5",
-      "timestamp": "2026-12-29T20:16:06.624+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Orphaned Agent Media Cleanup Verification",
-      "status": "WARNING",
-      "ip": "102.92.24.83",
-      "details": "Verified=false, backupRows=19/19, storageRemaining=19, metadataRemaining=19, unrelatedPreserved=20."
-    },
-    {
-      "id": "aud-1798575171717-c613b5",
-      "timestamp": "2026-12-29T20:12:51.717+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Trigger Coverage Synced",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Verified/attached DELETE backup trigger across 0 public tables."
-    },
-    {
-      "id": "aud-1798575077598-30c8c6",
-      "timestamp": "2026-12-29T20:11:17.598+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798575074148-26821c",
-      "timestamp": "2026-12-29T20:11:14.148+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798575037352-9c4127",
-      "timestamp": "2026-12-29T20:10:37.352+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.24.83",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798574444283-bef85b",
-      "timestamp": "2026-12-29T20:00:44.283+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
       "ip": "127.0.0.1",
-      "details": "Verified 102 snapshot(s): 1 passed, 101 failed."
+      "details": "Authenticated session issued (Standard 30m idle)."
     },
     {
-      "id": "aud-1798573891244-551956",
-      "timestamp": "2026-12-29T19:51:31.244+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
+      "id": "aud-1798813095573-f13c4a",
+      "timestamp": "2027-01-01T14:18:15.573Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "TOTP Setup Initiated",
+      "status": "SUCCESS",
       "ip": "127.0.0.1",
-      "details": "Verified 102 snapshot(s): 1 passed, 101 failed."
+      "details": "Generated pending authenticator enrollment key using stable server key source (ENCRYPTION_KEY, fp:c16701ae5b9b)."
     },
     {
-      "id": "aud-1798573805462-14e52c",
-      "timestamp": "2026-12-29T19:50:05.462+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 102 snapshot(s): 1 passed, 101 failed."
-    },
-    {
-      "id": "aud-1798573647079-1ad4b3",
-      "timestamp": "2026-12-29T19:47:27.079+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 102 snapshot(s): 1 passed, 101 failed."
-    },
-    {
-      "id": "aud-1798573306547-9cfa9e",
-      "timestamp": "2026-12-29T19:41:46.547+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798572355994-67fc41",
-      "timestamp": "2026-12-29T19:25:55.994+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798572308981-c06c9c",
-      "timestamp": "2026-12-29T19:25:08.981+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798571887346-021dad",
-      "timestamp": "2026-12-29T19:18:07.346+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798571845986-da5358",
-      "timestamp": "2026-12-29T19:17:25.986+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798571420850-ccbdf2",
-      "timestamp": "2026-12-29T19:10:20.85+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Trigger Coverage Synced",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Verified/attached DELETE backup trigger across 0 public tables."
-    },
-    {
-      "id": "aud-1798571339370-8db8a8",
-      "timestamp": "2026-12-29T19:08:59.37+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798571325208-64bb00",
-      "timestamp": "2026-12-29T19:08:45.208+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798570806242-3ee926",
-      "timestamp": "2026-12-29T19:00:06.242+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798570734337-6bea94",
-      "timestamp": "2026-12-29T18:58:54.337+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798569820841-947ee0",
-      "timestamp": "2026-12-29T18:43:40.841+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798569130435-3099af",
-      "timestamp": "2026-12-29T18:32:10.435+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798568988299-12d4ad",
-      "timestamp": "2026-12-29T18:29:48.3+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798568739478-bf2ea4",
-      "timestamp": "2026-12-29T18:25:39.478+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798568722004-7a580c",
-      "timestamp": "2026-12-29T18:25:22.004+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798568709606-e708a5",
-      "timestamp": "2026-12-29T18:25:09.606+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Failed Login Attempt",
-      "status": "WARNING",
-      "ip": "102.91.77.43",
-      "details": "Incorrect password (4 attempts remaining before lockout)."
-    },
-    {
-      "id": "aud-1798568568680-d554c0",
-      "timestamp": "2026-12-29T18:22:48.68+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Trigger Coverage Synced",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Verified/attached DELETE backup trigger across 0 public tables."
-    },
-    {
-      "id": "aud-1798568531587-5bd767",
-      "timestamp": "2026-12-29T18:22:11.587+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798568514871-9a27b7",
-      "timestamp": "2026-12-29T18:21:54.871+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798568249837-5903cf",
-      "timestamp": "2026-12-29T18:17:29.837+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Trigger Coverage Synced",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Verified/attached DELETE backup trigger across 0 public tables."
-    },
-    {
-      "id": "aud-1798568229136-c54a0f",
-      "timestamp": "2026-12-29T18:17:09.136+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798568189928-f52fa4",
-      "timestamp": "2026-12-29T18:16:29.928+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798568079278-957627",
-      "timestamp": "2026-12-29T18:14:39.278+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798568065749-1c2feb",
-      "timestamp": "2026-12-29T18:14:25.749+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798567295081-b35e57",
-      "timestamp": "2026-12-29T18:01:35.081+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Recycle Bin Trigger Coverage Synced",
-      "status": "WARNING",
-      "ip": "102.91.77.43",
-      "details": "Trigger sync check returned: Supabase DELETE rpc/attach_global_delete_trigger_to_all_tables failed (404, code PGRST202): Could not find the function public.attach_global_delete_trigger_to_all_tables without parameters in the schema cache (Searched for the function public.attach_global_delete_trigger_to_all_tables without parameters or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.)"
-    },
-    {
-      "id": "aud-1798567191635-953f4e",
-      "timestamp": "2026-12-29T17:59:51.635+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798567174030-1f92fd",
-      "timestamp": "2026-12-29T17:59:34.03+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.77.43",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798565885788-d62fa6",
-      "timestamp": "2026-12-29T17:38:05.788+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798565605143-60fe89",
-      "timestamp": "2026-12-29T17:33:25.143+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798564494572-125399",
-      "timestamp": "2026-12-29T17:14:54.572+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798564379965-d6cf8b",
-      "timestamp": "2026-12-29T17:12:59.965+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798564122402-d007c0",
-      "timestamp": "2026-12-29T17:08:42.402+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798562313489-905d6b",
-      "timestamp": "2026-12-29T16:38:33.489+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798561910587-332918",
-      "timestamp": "2026-12-29T16:31:50.587+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798561858514-6a147c",
-      "timestamp": "2026-12-29T16:30:58.515+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798561812944-3ca8f5",
-      "timestamp": "2026-12-29T16:30:12.944+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 101 snapshot(s): 1 passed, 100 failed."
-    },
-    {
-      "id": "aud-1798561630952-345d26",
-      "timestamp": "2026-12-29T16:27:10.952+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.39.145",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798561609738-ca2955",
-      "timestamp": "2026-12-29T16:26:49.738+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.39.145",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798549945301-67f03e",
-      "timestamp": "2026-12-29T13:12:25.301+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.39.191",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798549927077-12ba72",
-      "timestamp": "2026-12-29T13:12:07.077+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.39.191",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798523929321-554722",
-      "timestamp": "2026-12-29T05:58:49.321+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.92.59",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798523922257-043418",
-      "timestamp": "2026-12-29T05:58:42.257+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Verification Failed",
-      "status": "WARNING",
-      "ip": "102.91.92.59",
-      "details": "Invalid or already-used 6-digit authenticator code."
-    },
-    {
-      "id": "aud-1798523903782-fccdfe",
-      "timestamp": "2026-12-29T05:58:23.782+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.92.59",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798522815996-11a9f8",
-      "timestamp": "2026-12-29T05:40:15.996+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.92.59",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798522802003-912746",
-      "timestamp": "2026-12-29T05:40:02.003+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.92.59",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798522360191-45754f",
-      "timestamp": "2026-12-29T05:32:40.191+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.92.59",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798522338631-1d68ad",
-      "timestamp": "2026-12-29T05:32:18.631+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.92.59",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798519646615-0b8852",
-      "timestamp": "2026-12-29T04:47:26.615+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.54.4",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798519634832-537f8c",
-      "timestamp": "2026-12-29T04:47:14.832+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.54.4",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798519128584-01957d",
-      "timestamp": "2026-12-29T04:38:48.584+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 100 snapshot(s): 1 passed, 99 failed."
-    },
-    {
-      "id": "aud-1798519079416-f5dd5d",
-      "timestamp": "2026-12-29T04:37:59.416+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 100 snapshot(s): 1 passed, 99 failed."
-    },
-    {
-      "id": "aud-1798518991324-9404b6",
-      "timestamp": "2026-12-29T04:36:31.324+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 100 snapshot(s): 1 passed, 99 failed."
-    },
-    {
-      "id": "aud-1798518317882-f1c9b7",
-      "timestamp": "2026-12-29T04:25:17.882+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.25.133",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798518100141-b556ba",
-      "timestamp": "2026-12-29T04:21:40.141+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.25.133",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798518060764-c363c9",
-      "timestamp": "2026-12-29T04:21:00.764+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.25.133",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798494730770-6da8d5",
-      "timestamp": "2026-12-28T21:52:10.77+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Manual Portal Backup Created",
-      "status": "SUCCESS",
-      "ip": "102.91.77.2",
-      "details": "Snapshot bkp_my7tbojn_dbd4fdfa verified (SHA-256 96baa27daad1...)."
-    },
-    {
-      "id": "aud-1798494639613-514f5d",
-      "timestamp": "2026-12-28T21:50:39.613+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.77.2",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798494618960-0d32ed",
-      "timestamp": "2026-12-28T21:50:18.96+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.77.2",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798494574796-8a4396",
-      "timestamp": "2026-12-28T21:49:34.796+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.77.2",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798491405144-4f8aa5",
-      "timestamp": "2026-12-28T20:56:45.144+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 98 snapshot(s): 1 passed, 97 failed."
-    },
-    {
-      "id": "aud-1798491325255-8115cb",
-      "timestamp": "2026-12-28T20:55:25.255+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 98 snapshot(s): 1 passed, 97 failed."
-    },
-    {
-      "id": "aud-1798491198645-66138b",
-      "timestamp": "2026-12-28T20:53:18.645+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 98 snapshot(s): 1 passed, 97 failed."
-    },
-    {
-      "id": "aud-1798489729301-9850d0",
-      "timestamp": "2026-12-28T20:28:49.301+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 98 snapshot(s): 1 passed, 97 failed."
-    },
-    {
-      "id": "aud-1798489300762-b0219d",
-      "timestamp": "2026-12-28T20:21:40.763+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.102.138",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798489277280-78d94d",
-      "timestamp": "2026-12-28T20:21:17.28+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.102.138",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798489130505-1d524c",
-      "timestamp": "2026-12-28T20:18:50.505+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Email Notification Settings Updated",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Updated email-only notification recipients and event toggles."
-    },
-    {
-      "id": "aud-1798489036613-844d00",
-      "timestamp": "2026-12-28T20:17:16.613+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798489024225-4b338e",
-      "timestamp": "2026-12-28T20:17:04.225+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798488758595-ead829",
-      "timestamp": "2026-12-28T20:12:38.595+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798488735299-55538f",
-      "timestamp": "2026-12-28T20:12:15.299+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798488342165-a788a9",
-      "timestamp": "2026-12-28T20:05:42.165+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798488322029-79831a",
-      "timestamp": "2026-12-28T20:05:22.029+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798487985243-9b90ff",
-      "timestamp": "2026-12-28T19:59:45.243+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798487972424-d0252b",
-      "timestamp": "2026-12-28T19:59:32.424+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798487634240-a11b9a",
-      "timestamp": "2026-12-28T19:53:54.24+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798487618163-b54bdf",
-      "timestamp": "2026-12-28T19:53:38.163+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798486961785-c7c18e",
-      "timestamp": "2026-12-28T19:42:41.785+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 98 snapshot(s): 1 passed, 97 failed."
-    },
-    {
-      "id": "aud-1798486605944-0bb4a5",
-      "timestamp": "2026-12-28T19:36:45.944+00:00",
-      "email": "system@scheduler",
-      "role": "System",
-      "action": "Scheduled Backup Integrity Check",
-      "status": "WARNING",
-      "ip": "127.0.0.1",
-      "details": "Verified 98 snapshot(s): 1 passed, 97 failed."
-    },
-    {
-      "id": "aud-1798486329214-5380b9",
-      "timestamp": "2026-12-28T19:32:09.214+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798486305153-958d3d",
-      "timestamp": "2026-12-28T19:31:45.153+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798486245914-bc1df4",
-      "timestamp": "2026-12-28T19:30:45.914+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798486220193-b95cb7",
-      "timestamp": "2026-12-28T19:30:20.193+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798486087750-837868",
-      "timestamp": "2026-12-28T19:28:07.75+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798486063020-685e9f",
-      "timestamp": "2026-12-28T19:27:43.02+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798485762271-a5d9ba",
-      "timestamp": "2026-12-28T19:22:42.272+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798485711444-6cee8e",
-      "timestamp": "2026-12-28T19:21:51.444+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798485157352-dfbff4",
-      "timestamp": "2026-12-28T19:12:37.352+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798485141652-a2ebb0",
-      "timestamp": "2026-12-28T19:12:21.652+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798485116375-cf4bb0",
-      "timestamp": "2026-12-28T19:11:56.375+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798484591897-261939",
-      "timestamp": "2026-12-28T19:03:11.897+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798484508891-aa6eb9",
-      "timestamp": "2026-12-28T19:01:48.891+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798484428525-5eba0a",
-      "timestamp": "2026-12-28T19:00:28.525+00:00",
+      "id": "aud-1798813095892-541fd8",
+      "timestamp": "2027-01-01T14:18:15.892Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
       "action": "Backup Recovery Codes Regenerated",
       "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "6 new single-use recovery codes issued."
+      "ip": "127.0.0.1",
+      "details": "Fresh single-use recovery codes generated after TOTP enrollment/re-enrollment."
     },
     {
-      "id": "aud-1798484413498-fb16e5",
-      "timestamp": "2026-12-28T19:00:13.498+00:00",
+      "id": "aud-1798813095893-d92aad",
+      "timestamp": "2027-01-01T14:18:15.893Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
+      "action": "TOTP 2FA Re-Enrolled",
       "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+      "ip": "127.0.0.1",
+      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:285e832b319f)."
     },
     {
-      "id": "aud-1798484395867-db5f7a",
-      "timestamp": "2026-12-28T18:59:55.867+00:00",
+      "id": "aud-1798813095912-ff6826",
+      "timestamp": "2027-01-01T14:18:15.912Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798484344381-0d0b26",
-      "timestamp": "2026-12-28T18:59:04.381+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798483585182-0f0913",
-      "timestamp": "2026-12-28T18:46:25.182+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "SMTP Connection Verified",
+      "action": "TOTP Pending Setup Cleared",
       "status": "WARNING",
-      "ip": "102.91.78.196",
-      "details": "SMTP verify result: FAIL (Authentication rejected by smtp.gmail.com (535 Bad Credentials). For Gmail, ensure you are using a 1)"
+      "ip": "127.0.0.1",
+      "details": "The pending authenticator key was saved with a different server encryption key and has been safely cleared (existing 2FA settings were preserved). Restart setup to generate a fresh QR code and manual key."
     },
     {
-      "id": "aud-1798482310246-19d44f",
-      "timestamp": "2026-12-28T18:25:10.246+00:00",
+      "id": "aud-1798813095936-cc62bc",
+      "timestamp": "2027-01-01T14:18:15.936Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
+      "action": "TOTP Setup Initiated",
       "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+      "ip": "127.0.0.1",
+      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:285e832b319f)."
     },
     {
-      "id": "aud-1798482296488-458e26",
-      "timestamp": "2026-12-28T18:24:56.488+00:00",
+      "id": "aud-1798813096256-f1c078",
+      "timestamp": "2027-01-01T14:18:16.256Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
+      "action": "Backup Recovery Codes Regenerated",
       "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
+      "ip": "127.0.0.1",
+      "details": "Fresh single-use recovery codes generated after TOTP enrollment/re-enrollment."
     },
     {
-      "id": "aud-1798482040650-8cf5b0",
-      "timestamp": "2026-12-28T18:20:40.65+00:00",
+      "id": "aud-1798813096257-72749b",
+      "timestamp": "2027-01-01T14:18:16.257Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
+      "action": "TOTP 2FA Re-Enrolled",
       "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
+      "ip": "127.0.0.1",
+      "details": "Two-factor authentication activated for Chief Administrator account (TOTP_ENCRYPTION_KEY, fp:285e832b319f)."
     },
     {
-      "id": "aud-1798482013840-d6a218",
-      "timestamp": "2026-12-28T18:20:13.84+00:00",
+      "id": "aud-1798813096274-32fe14",
+      "timestamp": "2027-01-01T14:18:16.275Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
+      "action": "TOTP Setup Initiated",
       "status": "SUCCESS",
-      "ip": "102.91.78.196",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
+      "ip": "127.0.0.1",
+      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:285e832b319f)."
     },
     {
-      "id": "aud-1798478412599-f93848",
-      "timestamp": "2026-12-28T17:20:12.599+00:00",
+      "id": "aud-1798813096281-89d3e7",
+      "timestamp": "2027-01-01T14:18:16.281Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.92.22.136",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798478310321-30552d",
-      "timestamp": "2026-12-28T17:18:30.321+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.92.22.136",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798478115195-d19383",
-      "timestamp": "2026-12-28T17:15:15.195+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Verification Failed",
+      "action": "TOTP Pending Setup Cleared",
       "status": "WARNING",
-      "ip": "102.92.22.136",
-      "details": "Authenticator key could not be decrypted. Use a recovery code or contact system admin."
+      "ip": "127.0.0.1",
+      "details": "Incomplete pending authenticator setup cleared; existing active 2FA configuration preserved."
     },
     {
-      "id": "aud-1798478109042-458574",
-      "timestamp": "2026-12-28T17:15:09.042+00:00",
+      "id": "aud-1798813096301-0ee088",
+      "timestamp": "2027-01-01T14:18:16.301Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "TOTP Verification Failed",
+      "action": "TOTP Setup Initiated",
+      "status": "SUCCESS",
+      "ip": "127.0.0.1",
+      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:285e832b319f)."
+    },
+    {
+      "id": "aud-1798813096307-ed3840",
+      "timestamp": "2027-01-01T14:18:16.307Z",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "action": "TOTP Pending Setup Cleared",
       "status": "WARNING",
-      "ip": "102.92.22.136",
-      "details": "Authenticator key could not be decrypted. Use a recovery code or contact system admin."
+      "ip": "127.0.0.1",
+      "details": "The pending authenticator key was saved with a different server encryption key and has been safely cleared (existing 2FA settings were preserved). Restart setup to generate a fresh QR code and manual key."
     },
     {
-      "id": "aud-1798478085654-bd13c5",
-      "timestamp": "2026-12-28T17:14:45.654+00:00",
+      "id": "aud-1798813096323-7edbdd",
+      "timestamp": "2027-01-01T14:18:16.323Z",
       "email": "yakubusanishagari@gmail.com",
       "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
+      "action": "TOTP Setup Initiated",
       "status": "SUCCESS",
-      "ip": "102.92.22.136",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798476821424-fc9cda",
-      "timestamp": "2026-12-28T16:53:41.424+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.88.112.72",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798476803850-9a7fb9",
-      "timestamp": "2026-12-28T16:53:23.85+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.88.112.72",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798475198633-c2e52a",
-      "timestamp": "2026-12-28T16:26:38.633+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.88.112.72",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798475187189-3be2f2",
-      "timestamp": "2026-12-28T16:26:27.189+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.88.112.72",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
-    },
-    {
-      "id": "aud-1798475182002-113c3c",
-      "timestamp": "2026-12-28T16:26:22.002+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Logged Out",
-      "status": "SUCCESS",
-      "ip": "102.88.112.72",
-      "details": "Session explicitly terminated."
-    },
-    {
-      "id": "aud-1798475169200-f49733",
-      "timestamp": "2026-12-28T16:26:09.2+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "Administrator Login Successful",
-      "status": "SUCCESS",
-      "ip": "102.88.112.72",
-      "details": "Authenticated session issued via Supabase Auth (Standard 30m idle)."
-    },
-    {
-      "id": "aud-1798475144646-37b833",
-      "timestamp": "2026-12-28T16:25:44.647+00:00",
-      "email": "yakubusanishagari@gmail.com",
-      "role": "Chief Administrator",
-      "action": "TOTP Challenge Issued",
-      "status": "SUCCESS",
-      "ip": "102.88.112.72",
-      "details": "Password verified; awaiting 6-digit authenticator confirmation."
+      "ip": "127.0.0.1",
+      "details": "Generated pending authenticator enrollment key using stable server key source (TOTP_ENCRYPTION_KEY, fp:285e832b319f)."
     }
   ],
   "bootstrapClaimed": true,
-  "sessionSecret": "53067cf6d42cecaca8db5d2c0543017f32ebf861cc0d985826a3a25e8b80be66",
-  "sessions": [],
+  "sessionSecret": "84bde51f8acc150737eea0b3618492dec5e5acf938bf4295d74956af1b11a6c9",
+  "sessions": [
+    {
+      "id": "ecb252a74c9e95fd019650d293e06da28990a40061d8ec17af818664d2969e88",
+      "userId": "usr-1798813063918",
+      "email": "manager.cleanup.test@danmajeyabo.gov.ng",
+      "role": "Content Manager",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1798813064442,
+      "lastActivityAt": 1798813064501,
+      "expiresAt": 1798841864442,
+      "idleTimeoutMs": 1800000,
+      "ip": "::ffff:127.0.0.1"
+    },
+    {
+      "id": "0b4b87c8c9faa89101b6eaa83e491a15e51e92283375e60e34b186034d525bda",
+      "userId": "usr-1798813090741",
+      "email": "mgr-totp-test@danmajeyabo.gov.ng",
+      "role": "Content Manager",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1798813091328,
+      "lastActivityAt": 1798813091531,
+      "expiresAt": 1798841891328,
+      "idleTimeoutMs": 1800000,
+      "ip": "::ffff:127.0.0.1"
+    },
+    {
+      "id": "1001d6f7feb527bb51a7c4caeec910047c19fd9b8afd9cfff5d575ab800a8799",
+      "userId": "usr-1",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1798813095315,
+      "lastActivityAt": 1798813095461,
+      "expiresAt": 1798841895315,
+      "idleTimeoutMs": 1800000,
+      "ip": "127.0.0.1"
+    },
+    {
+      "id": "f8ab4aa5ecbfcb506769ca12937e252c7ebc6982b4fb105c577412b8a1264e2b",
+      "userId": "usr-1",
+      "email": "yakubusanishagari@gmail.com",
+      "role": "Chief Administrator",
+      "scope": "FULL_ACCESS",
+      "rememberMe": false,
+      "createdAt": 1798813095535,
+      "lastActivityAt": 1798813096328,
+      "expiresAt": 1798841895535,
+      "idleTimeoutMs": 1800000,
+      "ip": "127.0.0.1"
+    }
+  ],
   "revokedSessionIds": [
     "3a0c3a91a0ca0ce5e7935599c745de952e45d2d47bf1d69e06f3d301c757219f",
     "776e1386bb1598d47a6fc9355b6600ece64267b56aac71b901a260fa29a5d6b8",
@@ -2700,7 +443,17 @@
     "4bba421a95ff1c646a0b2a681c26a8c3c4ab708db3c431d03c1bc7fa5e01b710",
     "3e6a204c1ab7cf2be9867b0a27291055ad6fe08f78d88d0fb1d7249e37a8883a",
     "af0e419ab86c4fbfc23b9948a7782d15f1ecb91a77f054acf56366aa9108a97b",
-    "23e2219f85ea8646fe480c690304f0fe125194237b42e83a1acba52d5195b8dc"
+    "23e2219f85ea8646fe480c690304f0fe125194237b42e83a1acba52d5195b8dc",
+    "1c8539c4f37b076e5b6dceb55177b47b137793e7d904695e416950ea88b18ddf",
+    "010e94d91dd10779637f92ad291ead42fb6873c549cc1f79bc7cdaff75b25633",
+    "658e4b733231cb4c9c7e29a848f4f2810f46ac008c2e9df9dbface3312b6a845",
+    "4c181779002dfc4ebec9965e785f020e9f53704a9636d2abee2bd507900f7f9a",
+    "cdcbb413c410697398e67d02f680dd8610bd21b2258ab6d0e454991aff1f5cfc",
+    "f62b0feb2090c73e5a4c9815587e54583fa2fce9d9717cff92511f90b47df918",
+    "56a96a0de33933624e3ad9d30871495ac43b9b5230afd4f1bc716015f79912e3",
+    "d7f5e3ee89f537527ff5e25fe281697cbda32767356833266c55b48e016bb3c2",
+    "4a7ca244e334c35dd829412751cf37c4f84c3a3918bb8dba4efaf4a30a1559a4",
+    "4496dd97e4f5fd8ae84c6b52d9b14cc92d8ece88d6cd1f55b896f56196cbff72"
   ],
   "blockedIps": [],
   "emergencyLockdown": false

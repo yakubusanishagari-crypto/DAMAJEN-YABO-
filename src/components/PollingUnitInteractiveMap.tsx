@@ -1,127 +1,64 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { MarkerClusterGroup } from 'leaflet.markercluster';
+import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import {
-  MapPin,
-  Search,
-  Shield,
   AlertTriangle,
-  RefreshCw,
-  Layers,
-  Edit3,
-  UserCheck,
-  FileText,
-  Clock,
+  BarChart3,
+  Camera,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Compass,
+  Crosshair,
+  Download,
+  Filter,
+  Layers,
+  List,
+  Lock,
+  Map as MapIcon,
+  MapPin,
+  MapPinOff,
   Maximize2,
   Minimize2,
-  Trash2,
-  Check,
-  CheckCircle2,
-  Crosshair,
-  List,
-  Map as MapIcon,
-  Lock,
-  ExternalLink,
-  Copy,
-  RotateCcw,
-  Download,
-  Phone,
+  Minus,
+  Navigation,
+  Plus,
   Radio,
+  RefreshCw,
+  RotateCcw,
+  Ruler,
+  Search,
+  SlidersHorizontal,
+  UserCheck,
+  X,
 } from 'lucide-react';
 import { adminFetch } from '../utils/adminAuth';
 import {
   MAP_LAYER_OPTIONS,
   attachBaseTileLayers,
-  buildGoogleMapsLink,
+  calculateBearingDegrees,
+  computeConvexHull,
   extractAccuracyFromSource,
+  formatDistance,
+  haversineDistanceMeters,
   type MapBaseLayerId,
 } from '../utils/mapLayers';
+import { exportMapSnapshotPng } from '../utils/mapSnapshotExport';
+import { MapLayerSelector } from './gis/MapLayerSelector';
+import { PollingUnitDetailPanel } from './gis/PollingUnitDetailPanel';
+import { GisCoverageAnalysisPanel } from './gis/GisCoverageAnalysisPanel';
+import type {
+  GisOverlayState,
+  MapDataResponse,
+  MapIndicatorStatus,
+  MapStats,
+  PollingUnitMapItem,
+} from './gis/types';
 
-export type MapIndicatorStatus =
-  | 'ACTIVE_AGENT'
-  | 'PENDING_AGENT'
-  | 'SUBMITTED_REPORT'
-  | 'MISSING_AGENT'
-  | 'REPORT_PENDING'
-  | 'CRITICAL_INCIDENT';
-
-export interface PollingUnitMapItem {
-  id: string;
-  lgaId: string;
-  wardId: string;
-  lgaName: string;
-  wardName: string;
-  name: string;
-  code: string;
-  registeredVoters: number;
-  hasCoordinates: boolean;
-  latitude: number | null;
-  longitude: number | null;
-  coordinateVerified: boolean;
-  coordinateVerifiedAt: string | null;
-  coordinateSource: string | null;
-  coordinateWorkflowStatus?: 'NO_COORDINATES' | 'COORDINATES_SUBMITTED' | 'VERIFIED';
-  agentStatus: string | null;
-  assignmentStatus: 'ASSIGNED' | 'PENDING_ASSIGNMENT' | 'UNASSIGNED' | 'REASSIGNED' | 'SUSPENDED' | 'REVOKED';
-  reportSubmissionStatus: 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'PENDING';
-  incidentStatus: 'CRITICAL' | 'OPEN' | 'RESOLVED' | 'NONE';
-  incidentCount: number;
-  openIncidentCount: number;
-  reportsSubmittedCount: number;
-  assignedAgent: {
-    id: string;
-    fullName: string;
-    phone: string;
-    status: string;
-    idVerificationStatus: string;
-    cardNumber: string | null;
-  } | null;
-  latestReport: {
-    id: string;
-    totalValidVotes: number;
-    totalAccreditedVoters: number;
-    danmajeVotes: number;
-    submittedAt: string;
-    verificationStatus: string;
-    evidenceVerifiedStatus: string;
-  } | null;
-  incidents: Array<{
-    id: string;
-    category: string;
-    severity: string;
-    status: string;
-    description: string;
-    submittedAt: string;
-  }>;
-  lastActivityTimestamp: string | null;
-  indicatorStatus: MapIndicatorStatus;
-}
-
-interface MapStats {
-  totalPollingUnits: number;
-  assignedPollingUnits: number;
-  unassignedPollingUnits: number;
-  reportsSubmitted: number;
-  reportsPending: number;
-  pollingUnitsWithIncidents: number;
-  criticalIncidentsCount: number;
-  unitsWithCoordinates: number;
-  unitsWithVerifiedCoordinates: number;
-  pendingVerificationCount?: number;
-  missingCoordinatesCount: number;
-  coordinateCoveragePercent?: number;
-  verificationCompletionPercent?: number;
-}
-
-interface MapDataResponse {
-  pollingUnits: PollingUnitMapItem[];
-  stats: MapStats;
-  lgas: Array<{ id: string; name: string; code: string }>;
-  wards: Array<{ id: string; lgaId: string; lgaName: string; name: string; code: string }>;
-  coordinateSchemaNote?: string;
-}
+export type { MapIndicatorStatus, PollingUnitMapItem };
 
 interface Props {
   mode?: 'admin' | 'public';
@@ -131,7 +68,7 @@ interface Props {
   translations?: Record<string, unknown>;
 }
 
-const DEFAULT_MAP_CENTER: [number, number] = [12.68, 4.97];
+const DEFAULT_MAP_CENTER: [number, number] = [12.66, 4.96];
 const DEFAULT_MAP_ZOOM = 10;
 const PAGE_SIZE = 25;
 
@@ -180,7 +117,7 @@ const MARKER_META: Record<
     borderClass: 'border-orange-300',
   },
   MISSING_AGENT: {
-    label: 'Missing Agent',
+    label: 'Unassigned / Missing',
     color: '#64748B',
     ring: '#CBD5E1',
     bgClass: 'bg-stone-100',
@@ -198,41 +135,59 @@ function escapeHtml(raw: string | number | null | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
-function buildMarkerIcon(status: MapIndicatorStatus, isSelected: boolean, isVerified: boolean): L.DivIcon {
-  const meta = MARKER_META[status];
-  const size = isSelected ? 38 : 28;
+function resolveGpsVisualColor(pu: PollingUnitMapItem): string {
+  if (pu.indicatorStatus === 'CRITICAL_INCIDENT') return '#DC2626';
+  if (!pu.coordinateVerified) return '#D97706';
+  if (pu.indicatorStatus === 'ACTIVE_AGENT') return '#059669';
+  if (pu.indicatorStatus === 'SUBMITTED_REPORT') return '#047857';
+  return MARKER_META[pu.indicatorStatus].color;
+}
+
+function buildMarkerIcon(
+  pu: PollingUnitMapItem,
+  isSelected: boolean,
+  isMeasured: boolean
+): L.DivIcon {
+  const status = pu.indicatorStatus;
+  const isVerified = pu.coordinateVerified;
+  const fillColor = resolveGpsVisualColor(pu);
+  const size = isSelected ? 40 : 30;
+
   const pendingHalo = !isVerified
-    ? `<circle cx="18" cy="18" r="16" fill="none" stroke="#F59E0B" stroke-width="2" stroke-dasharray="3 2.5" opacity="0.95"></circle>`
+    ? `<circle cx="18" cy="18" r="16" fill="none" stroke="#F59E0B" stroke-width="2.1" stroke-dasharray="3.2 2.4" opacity="0.96"></circle>`
     : '';
-  const pulseRing =
+  const criticalRing =
     status === 'CRITICAL_INCIDENT'
-      ? `<circle cx="18" cy="18" r="16.5" fill="${meta.color}" opacity="0.25"></circle>`
+      ? `<circle cx="18" cy="18" r="16.8" fill="#DC2626" opacity="0.28"></circle><circle cx="18" cy="18" r="15.5" fill="none" stroke="#DC2626" stroke-width="1.6"></circle>`
       : '';
-  const statusCornerBadge = isVerified
-    ? `<circle cx="28" cy="8" r="4.5" fill="#059669" stroke="#ffffff" stroke-width="1.5"></circle><path d="M26.2 8l1.2 1.2 2.4-2.4" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
-    : `<circle cx="28" cy="8" r="4.5" fill="#D97706" stroke="#ffffff" stroke-width="1.5"></circle><circle cx="28" cy="8" r="1.5" fill="#fff"/>`;
+  const measureRing = isMeasured
+    ? `<circle cx="18" cy="18" r="16.8" fill="none" stroke="#D4AF37" stroke-width="2.5"></circle>`
+    : '';
+
+  const gpsCornerBadge = isVerified
+    ? `<circle cx="28" cy="8" r="4.6" fill="#059669" stroke="#ffffff" stroke-width="1.5"></circle><path d="M26.1 8l1.3 1.3 2.5-2.5" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
+    : `<circle cx="28" cy="8" r="4.6" fill="#D97706" stroke="#ffffff" stroke-width="1.5"></circle><circle cx="28" cy="8" r="1.5" fill="#fff"/>`;
 
   const innerSymbol =
     status === 'CRITICAL_INCIDENT'
       ? `<path d="M18 11v7M18 22h.01" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>`
-      : status === 'SUBMITTED_REPORT'
-        ? `<path d="M13 18l3.2 3.2L23 14.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
-        : status === 'ACTIVE_AGENT'
-          ? `<circle cx="18" cy="18" r="4.5" fill="#fff"/>`
+      : status === 'ACTIVE_AGENT'
+        ? `<circle cx="18" cy="15.5" r="2.6" fill="#fff"/><path d="M13.8 22.2c.6-2 2.2-3 4.2-3s3.6 1 4.2 3" stroke="#fff" stroke-width="1.9" stroke-linecap="round" fill="none"/>`
+        : status === 'SUBMITTED_REPORT'
+          ? `<path d="M13 18l3.2 3.2L23 14.5" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
           : status === 'PENDING_AGENT'
             ? `<circle cx="18" cy="18" r="3.5" fill="none" stroke="#fff" stroke-width="2.2"/>`
-            : status === 'REPORT_PENDING'
-              ? `<rect x="14" y="14" width="8" height="8" rx="1.5" fill="none" stroke="#fff" stroke-width="2"/>`
-              : `<path d="M14.5 14.5l7 7M21.5 14.5l-7 7" stroke="#fff" stroke-width="2" stroke-linecap="round"/>`;
+            : `<circle cx="18" cy="18" r="3.2" fill="#fff"/>`;
 
   const html = `
     <div style="width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 2px 6px rgba(9,41,31,0.55));">
       <svg width="${size}" height="${size}" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg">
-        ${pulseRing}
+        ${criticalRing}
         ${pendingHalo}
-        <circle cx="18" cy="18" r="${isSelected ? 12.5 : 11}" fill="${meta.color}" stroke="${isSelected ? '#D4AF37' : '#ffffff'}" stroke-width="${isSelected ? 3.2 : 2.2}"></circle>
+        ${measureRing}
+        <circle cx="18" cy="18" r="${isSelected ? 12.5 : 11}" fill="${fillColor}" stroke="${isSelected ? '#D4AF37' : '#ffffff'}" stroke-width="${isSelected ? 3.2 : 2.2}"></circle>
         ${innerSymbol}
-        ${statusCornerBadge}
+        ${gpsCornerBadge}
       </svg>
     </div>
   `;
@@ -244,13 +199,6 @@ function buildMarkerIcon(status: MapIndicatorStatus, isSelected: boolean, isVeri
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -size / 2],
   });
-}
-
-function formatTimestamp(ts: string | null | undefined): string {
-  if (!ts) return 'No activity recorded';
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString();
 }
 
 function isPlottableVerifiedUnit(
@@ -291,11 +239,38 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [autoSyncEnabled, setAutoSyncEnabled] = useState<boolean>(isAdminMode);
 
-  // Base map & viewport controls
+  // Layer & Overlays
   const [baseLayer, setBaseLayer] = useState<MapBaseLayerId>(isAdminMode ? 'hybrid' : 'street');
-  const [isMapExpanded, setIsMapExpanded] = useState(false);
+  const [showLayerPanel, setShowLayerPanel] = useState(false);
+  const [overlays, setOverlays] = useState<GisOverlayState>({
+    densityHeatmap: false,
+    gpsCoverageRings: true,
+    wardSpatialHulls: false,
+    lgaSpatialHulls: false,
+    showCompass: true,
+  });
 
-  // Filters
+  // UI Panels & Mobile-First Expandables
+  const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const [showMobileStats, setShowMobileStats] = useState(false);
+  const [showFilterDrawer, setShowFilterDrawer] = useState(false);
+  const [showCoverageModal, setShowCoverageModal] = useState(false);
+  const [showMobileSheet, setShowMobileSheet] = useState(false);
+
+  // GIS Navigation / Telemetry HUD
+  const [mapZoomLevel, setMapZoomLevel] = useState<number>(DEFAULT_MAP_ZOOM);
+  const [cursorCoords, setCursorCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [tilesLoading, setTilesLoading] = useState(false);
+  const [tileWarning, setTileWarning] = useState(false);
+  const [mapInitError, setMapInitError] = useState<string | null>(null);
+  const [exportingSnapshot, setExportingSnapshot] = useState(false);
+
+  // GIS Analytical Tools
+  const [measureMode, setMeasureMode] = useState(false);
+  const [measureQueue, setMeasureQueue] = useState<PollingUnitMapItem[]>([]);
+  const [coordInspectMode, setCoordInspectMode] = useState(false);
+
+  // Filters (All driven from authoritative Supabase dataset)
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLga, setSelectedLga] = useState<string>('All');
   const [selectedWard, setSelectedWard] = useState<string>('All');
@@ -305,13 +280,13 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
   const [incidentFilter, setIncidentFilter] = useState<string>('All');
   const [coordFilter, setCoordFilter] = useState<'all' | 'verified' | 'pending' | 'missing'>('all');
 
-  // Navigation & Pagination
+  // Directory & Selection
   const [listMode, setListMode] = useState<'all' | 'mapped' | 'pending' | 'missing'>('all');
   const [page, setPage] = useState(1);
   const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [copiedCoordId, setCopiedCoordId] = useState<string | null>(null);
 
-  // Admin coordinate editor & quick actions
+  // Admin GPS verification & editing state
   const [editingCoords, setEditingCoords] = useState(false);
   const [showRecaptureBox, setShowRecaptureBox] = useState(false);
   const [recaptureReason, setRecaptureReason] = useState('');
@@ -324,71 +299,79 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
   const [coordSuccess, setCoordSuccess] = useState<string | null>(null);
   const [coordWarning, setCoordWarning] = useState<string | null>(null);
 
-  const [mapInitError, setMapInitError] = useState<string | null>(null);
-  const [tileWarning, setTileWarning] = useState(false);
-
-  // Leaflet refs
+  // Leaflet & DOM Refs
+  const mapStageWrapperRef = useRef<HTMLDivElement | null>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const baseTileLayerGroupRef = useRef<L.LayerGroup | null>(null);
-  const markerLayerRef = useRef<L.LayerGroup | null>(null);
+  const overlayLayerRef = useRef<L.LayerGroup | null>(null);
+  const measureLayerRef = useRef<L.LayerGroup | null>(null);
+  const clusterGroupRef = useRef<MarkerClusterGroup | null>(null);
   const markerMapRef = useRef<Map<string, L.Marker>>(new Map());
   const hasFittedInitialBoundsRef = useRef(false);
-  const mappedUnitsRef = useRef<PollingUnitMapItem[]>([]);
-  const selectedUnitIdRef = useRef<string | null>(null);
   const popupTimerRef = useRef<number | null>(null);
-  const renderClusteredMarkersRef = useRef<() => void>(() => undefined);
+  const measureModeRef = useRef(false);
+  const coordInspectModeRef = useRef(false);
+  const mappedUnitsRef = useRef<PollingUnitMapItem[]>([]);
+
+  measureModeRef.current = measureMode;
+  coordInspectModeRef.current = coordInspectMode;
 
   const isUnitPlottable = useCallback(
     (pu: PollingUnitMapItem) => (isAdminMode ? isPlottableAnyUnit(pu) : isPlottableVerifiedUnit(pu)),
     [isAdminMode]
   );
 
-  const fetchMapData = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    setError(null);
-    try {
-      const endpoint = isAdminMode
-        ? '/api/admin/election/polling-units-map'
-        : '/api/election/polling-units-map-public';
-      const res = isAdminMode
-        ? await adminFetch(endpoint, { cache: 'no-store' })
-        : await fetch(endpoint, { cache: 'no-store', credentials: 'same-origin' });
-      const rawText = await res.text();
-      let json: (MapDataResponse & { error?: string }) | null = null;
+  const fetchMapData = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      setError(null);
       try {
-        json = rawText ? (JSON.parse(rawText) as MapDataResponse & { error?: string }) : null;
-      } catch {
-        json = null;
+        const endpoint = isAdminMode
+          ? '/api/admin/election/polling-units-map'
+          : '/api/election/polling-units-map-public';
+        const res = isAdminMode
+          ? await adminFetch(endpoint, { cache: 'no-store' })
+          : await fetch(endpoint, { cache: 'no-store', credentials: 'same-origin' });
+        const rawText = await res.text();
+        let json: (MapDataResponse & { error?: string }) | null = null;
+        try {
+          json = rawText ? (JSON.parse(rawText) as MapDataResponse & { error?: string }) : null;
+        } catch {
+          json = null;
+        }
+        if (!res.ok) {
+          throw new Error(json?.error || `Failed to load polling unit map data (HTTP ${res.status}).`);
+        }
+        if (!json || typeof json !== 'object') {
+          throw new Error('Server returned an unexpected response for polling unit map data.');
+        }
+        setData({
+          pollingUnits: Array.isArray(json.pollingUnits) ? json.pollingUnits : [],
+          lgas: Array.isArray(json.lgas) ? json.lgas : [],
+          wards: Array.isArray(json.wards) ? json.wards : [],
+          stats: json.stats,
+          coordinateSchemaNote: json.coordinateSchemaNote,
+        });
+        setLastSyncedAt(
+          new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        );
+      } catch (err: unknown) {
+        if (!silent) {
+          setError(err instanceof Error ? err.message : 'Unable to load polling unit data from database.');
+        }
+      } finally {
+        if (!silent) setLoading(false);
       }
-      if (!res.ok) {
-        throw new Error(json?.error || `Failed to load polling unit map data (HTTP ${res.status}).`);
-      }
-      if (!json || typeof json !== 'object') {
-        throw new Error('Server returned an unexpected non-JSON response for polling unit map data.');
-      }
-      setData({
-        pollingUnits: Array.isArray(json.pollingUnits) ? json.pollingUnits : [],
-        lgas: Array.isArray(json.lgas) ? json.lgas : [],
-        wards: Array.isArray(json.wards) ? json.wards : [],
-        stats: json.stats,
-        coordinateSchemaNote: json.coordinateSchemaNote,
-      });
-      setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-    } catch (err: unknown) {
-      if (!silent) {
-        setError(err instanceof Error ? err.message : 'Unable to load polling unit data from database.');
-      }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [isAdminMode]);
+    },
+    [isAdminMode]
+  );
 
   useEffect(() => {
     void fetchMapData(false);
   }, [fetchMapData]);
 
-  // Real-time background polling for Agent GPS captures in Admin mode (paused when editing)
+  // Real-time background sync (30s) in Admin mode; paused during coordinate edits
   useEffect(() => {
     if (!isAdminMode || !autoSyncEnabled || editingCoords || showRecaptureBox) return;
     const timer = window.setInterval(() => {
@@ -405,6 +388,29 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
     );
   }, [data, selectedLga]);
 
+  const activeFilterCount = useMemo(() => {
+    let n = 0;
+    if (searchQuery.trim()) n += 1;
+    if (selectedLga !== 'All') n += 1;
+    if (selectedWard !== 'All') n += 1;
+    if (agentStatusFilter !== 'All') n += 1;
+    if (assignmentStatusFilter !== 'All') n += 1;
+    if (reportStatusFilter !== 'All') n += 1;
+    if (incidentFilter !== 'All') n += 1;
+    if (isAdminMode && coordFilter !== 'all') n += 1;
+    return n;
+  }, [
+    searchQuery,
+    selectedLga,
+    selectedWard,
+    agentStatusFilter,
+    assignmentStatusFilter,
+    reportStatusFilter,
+    incidentFilter,
+    coordFilter,
+    isAdminMode,
+  ]);
+
   const filteredUnits = useMemo(() => {
     if (!data) return [];
     const q = searchQuery.trim().toLowerCase();
@@ -414,6 +420,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
           pu.name.toLowerCase().includes(q) ||
           pu.code.toLowerCase().includes(q) ||
           pu.wardName.toLowerCase().includes(q) ||
+          pu.lgaName.toLowerCase().includes(q) ||
           (isAdminMode && pu.assignedAgent?.fullName.toLowerCase().includes(q));
         if (!hit) return false;
       }
@@ -462,7 +469,12 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
     isAdminMode,
   ]);
 
-  const mappedUnits = useMemo(() => filteredUnits.filter(isUnitPlottable), [filteredUnits, isUnitPlottable]);
+  const mappedUnits = useMemo(
+    () => filteredUnits.filter(isUnitPlottable),
+    [filteredUnits, isUnitPlottable]
+  );
+  mappedUnitsRef.current = mappedUnits;
+
   const verifiedMappedUnits = useMemo(
     () => filteredUnits.filter(isPlottableVerifiedUnit),
     [filteredUnits]
@@ -537,173 +549,49 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
     return data.pollingUnits.find((pu) => pu.id === selectedUnitId) || null;
   }, [data, selectedUnitId]);
 
-  // Keep refs fresh for Leaflet zoomend/moveend clustering callback
-  mappedUnitsRef.current = mappedUnits;
-  selectedUnitIdRef.current = selectedUnitId;
+  const handleToggleMeasureUnit = useCallback((pu: PollingUnitMapItem) => {
+    if (!isUnitPlottable(pu)) return;
+    setMeasureMode(true);
+    setMeasureQueue((prev) => {
+      const exists = prev.some((item) => item.id === pu.id);
+      if (exists) return prev.filter((item) => item.id !== pu.id);
+      if (prev.length >= 6) return [...prev.slice(1), pu];
+      return [...prev, pu];
+    });
+  }, [isUnitPlottable]);
 
-  const renderClusteredMarkers = useCallback(() => {
-    const map = mapInstanceRef.current;
-    const layer = markerLayerRef.current;
-    if (!map || !layer) return;
-
-    layer.clearLayers();
-    markerMapRef.current.clear();
-
-    const units = mappedUnitsRef.current;
-    const activeId = selectedUnitIdRef.current;
-    if (units.length === 0) return;
-
-    const zoom = map.getZoom();
-    const disableClustering = zoom >= 14;
-    const clusterRadiusPx = 46;
-
-    type ClusterBucket = {
-      items: PollingUnitMapItem[];
-      sumLat: number;
-      sumLng: number;
-      anchorX: number;
-      anchorY: number;
-      hasCritical: boolean;
-      hasPendingCoords: boolean;
+  const measureSummary = useMemo(() => {
+    if (measureQueue.length < 2) return null;
+    let totalMeters = 0;
+    const segments: Array<{ from: string; to: string; distance: string; bearing: number }> = [];
+    for (let i = 1; i < measureQueue.length; i++) {
+      const a = measureQueue[i - 1];
+      const b = measureQueue[i];
+      if (
+        a.latitude !== null &&
+        a.longitude !== null &&
+        b.latitude !== null &&
+        b.longitude !== null
+      ) {
+        const dist = haversineDistanceMeters(a.latitude, a.longitude, b.latitude, b.longitude);
+        const brg = calculateBearingDegrees(a.latitude, a.longitude, b.latitude, b.longitude);
+        totalMeters += dist;
+        segments.push({
+          from: a.code,
+          to: b.code,
+          distance: formatDistance(dist),
+          bearing: Math.round(brg),
+        });
+      }
+    }
+    return {
+      totalDistance: formatDistance(totalMeters),
+      segments,
     };
+  }, [measureQueue]);
 
-    const buckets: ClusterBucket[] = [];
-
-    for (const pu of units) {
-      if (!isUnitPlottable(pu)) continue;
-      const lat = pu.latitude as number;
-      const lng = pu.longitude as number;
-      const pt = map.latLngToLayerPoint([lat, lng]);
-
-      if (!disableClustering && pu.id !== activeId) {
-        let matched: ClusterBucket | null = null;
-        for (const b of buckets) {
-          const dx = b.anchorX - pt.x;
-          const dy = b.anchorY - pt.y;
-          if (dx * dx + dy * dy <= clusterRadiusPx * clusterRadiusPx) {
-            matched = b;
-            break;
-          }
-        }
-        if (matched) {
-          matched.items.push(pu);
-          matched.sumLat += lat;
-          matched.sumLng += lng;
-          if (pu.indicatorStatus === 'CRITICAL_INCIDENT') matched.hasCritical = true;
-          if (!pu.coordinateVerified) matched.hasPendingCoords = true;
-          continue;
-        }
-      }
-
-      buckets.push({
-        items: [pu],
-        sumLat: lat,
-        sumLng: lng,
-        anchorX: pt.x,
-        anchorY: pt.y,
-        hasCritical: pu.indicatorStatus === 'CRITICAL_INCIDENT',
-        hasPendingCoords: !pu.coordinateVerified,
-      });
-    }
-
-    for (const b of buckets) {
-      if (b.items.length === 1) {
-        const pu = b.items[0];
-        const lat = pu.latitude as number;
-        const lng = pu.longitude as number;
-        const latLng: [number, number] = [lat, lng];
-        const isSelected = pu.id === activeId;
-
-        // Draw real GPS accuracy circle on map when selected or when agent GPS precision metadata exists
-        const accuracyMeters = extractAccuracyFromSource(pu.coordinateSource);
-        if (isSelected) {
-          L.circle(latLng, {
-            radius: accuracyMeters && accuracyMeters > 0 ? Math.max(accuracyMeters, 15) : 35,
-            color: pu.coordinateVerified ? '#059669' : '#D97706',
-            fillColor: pu.coordinateVerified ? '#10B981' : '#F59E0B',
-            fillOpacity: 0.16,
-            weight: 1.8,
-            dashArray: pu.coordinateVerified ? undefined : '4 3',
-          }).addTo(layer);
-        }
-
-        const marker = L.marker(latLng, {
-          icon: buildMarkerIcon(pu.indicatorStatus, isSelected, pu.coordinateVerified),
-          title: `${pu.name} (${pu.code})`,
-          zIndexOffset: isSelected ? 600 : !pu.coordinateVerified ? 250 : 0,
-        });
-
-        const meta = MARKER_META[pu.indicatorStatus];
-        const agentLine =
-          isAdminMode && pu.assignedAgent
-            ? `<div style="font-size:11px;color:#103C2E;margin-top:4px;"><strong>Agent:</strong> ${escapeHtml(pu.assignedAgent.fullName)}${pu.assignedAgent.phone ? ` (${escapeHtml(pu.assignedAgent.phone)})` : ''}</div>`
-            : '';
-        const accuracyBadge = accuracyMeters !== null ? ` &bull; &plusmn;${Math.round(accuracyMeters)}m GPS` : '';
-        const coordStatusHtml = pu.coordinateVerified
-          ? `<div style="margin-top:6px;font-size:10px;color:#059669;font-weight:700;">Verified Coordinates${accuracyBadge}</div>`
-          : `<div style="margin-top:6px;font-size:10px;color:#B45309;font-weight:800;">Agent GPS Captured — Pending Admin Review${accuracyBadge}</div>`;
-
-        const popupHtml = `
-          <div style="min-width:225px;font-family:Plus Jakarta Sans,system-ui,sans-serif;color:#242824;">
-            <div style="font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;color:#103C2E;margin-bottom:2px;">${escapeHtml(pu.code)}</div>
-            <div style="font-weight:800;font-size:13px;line-height:1.25;color:#103C2E;">${escapeHtml(pu.name)}</div>
-            <div style="font-size:11px;color:#6B716D;margin-top:2px;">${escapeHtml(pu.lgaName)} LGA &bull; ${escapeHtml(pu.wardName)}</div>
-            ${agentLine}
-            <div style="margin-top:7px;display:flex;flex-wrap:wrap;gap:4px;">
-              <span style="padding:2px 7px;border-radius:4px;background:${meta.color};color:#fff;font-size:10px;font-weight:700;">${escapeHtml(meta.label)}</span>
-              <span style="padding:2px 7px;border-radius:4px;background:#f5f5f4;color:#44403c;font-size:10px;font-weight:700;border:1px solid #d6d3d1;">Report: ${escapeHtml(pu.reportSubmissionStatus)}</span>
-            </div>
-            <div style="margin-top:5px;font-family:JetBrains Mono,monospace;font-size:10px;color:#334155;">${lat.toFixed(6)}, ${lng.toFixed(6)}</div>
-            ${coordStatusHtml}
-          </div>
-        `;
-
-        marker.bindPopup(popupHtml);
-        marker.on('click', () => {
-          setSelectedUnitId(pu.id);
-          setEditingCoords(false);
-          setShowRecaptureBox(false);
-          setCoordError(null);
-          setCoordSuccess(null);
-          setCoordWarning(null);
-        });
-
-        layer.addLayer(marker);
-        markerMapRef.current.set(pu.id, marker);
-      } else {
-        const count = b.items.length;
-        const centerLat = b.sumLat / count;
-        const centerLng = b.sumLng / count;
-        const px = count >= 100 ? 48 : count >= 20 ? 42 : 36;
-        const borderColor = b.hasCritical ? '#DC2626' : b.hasPendingCoords ? '#F59E0B' : '#C6A15B';
-
-        const clusterMarker = L.marker([centerLat, centerLng], {
-          icon: L.divIcon({
-            html: `<div style="width:${px}px;height:${px}px;border-radius:9999px;background:#103C2E;color:#FAF9F5;border:3px solid ${borderColor};display:flex;align-items:center;justify-content:center;font-family:JetBrains Mono,monospace;font-weight:700;font-size:12px;box-shadow:0 3px 10px rgba(9,41,31,0.45);">${count}</div>`,
-            className: 'pu-cluster-icon',
-            iconSize: [px, px],
-            iconAnchor: [px / 2, px / 2],
-          }),
-          title: `${count} polling units — click to zoom in`,
-        });
-
-        clusterMarker.on('click', () => {
-          const bounds = L.latLngBounds(
-            b.items.map((it) => [it.latitude as number, it.longitude as number])
-          );
-          map.fitBounds(bounds, { padding: [54, 54], maxZoom: 16 });
-        });
-
-        layer.addLayer(clusterMarker);
-      }
-    }
-  }, [isUnitPlottable, isAdminMode]);
-
-  renderClusteredMarkersRef.current = renderClusteredMarkers;
-
+  // Initialize Leaflet Map once container mounts
   const hasData = Boolean(data);
-
-  // Initialize Leaflet Map once container mounts (never destroy on background refresh)
   useEffect(() => {
     if (!hasData) return;
     const container = mapContainerRef.current;
@@ -716,21 +604,109 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
       map = L.map(container, {
         center: DEFAULT_MAP_CENTER,
         zoom: DEFAULT_MAP_ZOOM,
-        zoomControl: true,
+        zoomControl: false,
         scrollWheelZoom: true,
         preferCanvas: true,
+        attributionControl: true,
       });
+
+      L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(map);
 
       const baseTileGroup = L.layerGroup().addTo(map);
       attachBaseTileLayers(baseTileGroup, baseLayer, {
-        onTileError: () => setTileWarning(true),
-        onTileLoad: () => setTileWarning(false),
+        onTileStart: () => setTilesLoading(true),
+        onTileLoad: () => {
+          setTilesLoading(false);
+          setTileWarning(false);
+        },
+        onTileError: () => {
+          setTilesLoading(false);
+          setTileWarning(true);
+        },
       });
 
-      const markerGroup = L.layerGroup().addTo(map);
+      const overlayGroup = L.layerGroup().addTo(map);
+      const measureGroup = L.layerGroup().addTo(map);
+
+      const clusterGroup = new MarkerClusterGroup({
+        maxClusterRadius: 48,
+        disableClusteringAtZoom: 15,
+        spiderfyOnMaxZoom: true,
+        showCoverageOnHover: false,
+        zoomToBoundsOnClick: true,
+        removeOutsideVisibleBounds: true,
+        chunkedLoading: true,
+        animate: true,
+        iconCreateFunction: (cluster) => {
+          const children = cluster.getAllChildMarkers();
+          const count = cluster.getChildCount();
+          let hasCritical = false;
+          let hasPending = false;
+          for (const child of children) {
+            const meta = (child as L.Marker & { _puMeta?: { critical: boolean; verified: boolean } })._puMeta;
+            if (meta?.critical) hasCritical = true;
+            if (meta && !meta.verified) hasPending = true;
+          }
+          const px = count >= 100 ? 48 : count >= 25 ? 42 : 36;
+          const borderColor = hasCritical ? '#DC2626' : hasPending ? '#F59E0B' : '#C6A15B';
+          const bg = hasCritical ? '#7F1D1D' : '#103C2E';
+          return L.divIcon({
+            html: `<div style="width:${px}px;height:${px}px;border-radius:9999px;background:${bg};color:#FAF9F5;border:3px solid ${borderColor};display:flex;align-items:center;justify-content:center;font-family:JetBrains Mono,monospace;font-weight:800;font-size:12px;box-shadow:0 3px 10px rgba(9,41,31,0.48);">${count}</div>`,
+            className: 'pu-cluster-icon',
+            iconSize: [px, px],
+            iconAnchor: [px / 2, px / 2],
+          });
+        },
+      });
+      map.addLayer(clusterGroup as unknown as L.Layer);
+
       baseTileLayerGroupRef.current = baseTileGroup;
+      overlayLayerRef.current = overlayGroup;
+      measureLayerRef.current = measureGroup;
+      clusterGroupRef.current = clusterGroup;
       mapInstanceRef.current = map;
-      markerLayerRef.current = markerGroup;
+
+      map.on('zoomend', () => {
+        setMapZoomLevel(map.getZoom());
+      });
+
+      map.on('mousemove', (ev: L.LeafletMouseEvent) => {
+        setCursorCoords({ lat: ev.latlng.lat, lng: ev.latlng.lng });
+      });
+
+      map.on('click', (ev: L.LeafletMouseEvent) => {
+        if (!coordInspectModeRef.current) return;
+        const clickLat = ev.latlng.lat;
+        const clickLng = ev.latlng.lng;
+        let nearest: PollingUnitMapItem | null = null;
+        let minMeters = Infinity;
+        for (const pu of mappedUnitsRef.current) {
+          if (pu.latitude === null || pu.longitude === null) continue;
+          const d = haversineDistanceMeters(clickLat, clickLng, pu.latitude, pu.longitude);
+          if (d < minMeters) {
+            minMeters = d;
+            nearest = pu;
+          }
+        }
+        const nearestHtml = nearest
+          ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid #e7e5e4;font-size:11px;color:#334155;">
+              Nearest Plotted PU: <strong style="color:#103C2E;">${escapeHtml(nearest.name)}</strong> (${escapeHtml(nearest.code)})<br/>
+              Distance: <strong style="font-family:JetBrains Mono,monospace;">${escapeHtml(formatDistance(minMeters))}</strong>
+            </div>`
+          : '';
+        L.popup()
+          .setLatLng(ev.latlng)
+          .setContent(
+            `<div style="font-family:Plus Jakarta Sans,sans-serif;min-width:205px;">
+              <div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;">Coordinate Inspector</div>
+              <div style="font-family:JetBrains Mono,monospace;font-size:12px;font-weight:700;color:#103C2E;margin-top:3px;">
+                ${clickLat.toFixed(6)}, ${clickLng.toFixed(6)}
+              </div>
+              ${nearestHtml}
+            </div>`
+          )
+          .openOn(map);
+      });
     } catch (err: unknown) {
       setMapInitError(
         err instanceof Error
@@ -740,21 +716,12 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
       return;
     }
 
-    const handleViewportChange = () => {
-      if (mapInstanceRef.current === map) {
-        renderClusteredMarkersRef.current();
-      }
-    };
-    map.on('zoomend', handleViewportChange);
-
-    // ResizeObserver ensures map tiles always render sharply after deploy, tab switch, or fullscreen resize
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       resizeObserver = new ResizeObserver(() => {
         if (mapInstanceRef.current === map) {
           try {
             map.invalidateSize({ pan: false });
-            renderClusteredMarkersRef.current();
           } catch {
             // ignore detached race
           }
@@ -767,11 +734,10 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
       if (mapInstanceRef.current !== map) return;
       try {
         map.invalidateSize();
-        renderClusteredMarkersRef.current();
       } catch {
-        // Ignore resize race
+        // ignore resize race
       }
-    }, 180);
+    }, 200);
 
     return () => {
       window.clearTimeout(resizeTimer);
@@ -780,75 +746,365 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
         window.clearTimeout(popupTimerRef.current);
         popupTimerRef.current = null;
       }
-      map.off('zoomend', handleViewportChange);
       try {
         map.remove();
       } catch {
-        // Ignore cleanup errors
+        // ignore cleanup race
       }
       mapInstanceRef.current = null;
       baseTileLayerGroupRef.current = null;
-      markerLayerRef.current = null;
+      overlayLayerRef.current = null;
+      measureLayerRef.current = null;
+      clusterGroupRef.current = null;
       markerMapRef.current.clear();
       hasFittedInitialBoundsRef.current = false;
     };
   }, [hasData]);
 
-  // Swap base tile layer cleanly when user toggles Hybrid / Satellite / Street / Topo
+  // Swap base tile layer cleanly when user switches between 7 providers
   useEffect(() => {
     const baseGroup = baseTileLayerGroupRef.current;
     if (!baseGroup) return;
     setTileWarning(false);
+    setTilesLoading(true);
     attachBaseTileLayers(baseGroup, baseLayer, {
-      onTileError: () => setTileWarning(true),
-      onTileLoad: () => setTileWarning(false),
+      onTileStart: () => setTilesLoading(true),
+      onTileLoad: () => {
+        setTilesLoading(false);
+        setTileWarning(false);
+      },
+      onTileError: () => {
+        setTilesLoading(false);
+        setTileWarning(true);
+      },
     });
   }, [baseLayer]);
 
-  // Invalidate size whenever map container expands/collapses
+  // Sync browser Fullscreen state & resize map
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsMapFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     const t = window.setTimeout(() => {
       try {
         map.invalidateSize();
-        renderClusteredMarkersRef.current();
       } catch {
         // ignore
       }
-    }, 160);
+    }, 180);
     return () => window.clearTimeout(t);
-  }, [isMapExpanded]);
+  }, [isMapFullscreen, showFilterDrawer, showCoverageModal]);
 
-  // Sync markers whenever filtered mapped units or selected unit changes
+  // Render Clustered Polling Unit Markers cleanly without overlap
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map) return;
+    const clusterGroup = clusterGroupRef.current;
+    if (!map || !clusterGroup) return;
 
-    renderClusteredMarkers();
+    clusterGroup.clearLayers();
+    markerMapRef.current.clear();
 
-    const boundsCoords: Array<[number, number]> = mappedUnits
-      .filter(isUnitPlottable)
-      .map((pu) => [pu.latitude as number, pu.longitude as number]);
+    const measuredIds = new Set(measureQueue.map((m) => m.id));
+    const markerList: L.Marker[] = [];
 
-    if (boundsCoords.length > 0 && !hasFittedInitialBoundsRef.current) {
-      map.fitBounds(L.latLngBounds(boundsCoords), { padding: [44, 44], maxZoom: 15 });
-      hasFittedInitialBoundsRef.current = true;
+    for (const pu of mappedUnits) {
+      if (!isUnitPlottable(pu)) continue;
+      const lat = pu.latitude as number;
+      const lng = pu.longitude as number;
+      const isSelected = pu.id === selectedUnitId;
+      const isMeasured = measuredIds.has(pu.id);
+
+      const marker = L.marker([lat, lng], {
+        icon: buildMarkerIcon(pu, isSelected, isMeasured),
+        title: `${pu.name} (${pu.code})`,
+        zIndexOffset: isSelected ? 700 : pu.indicatorStatus === 'CRITICAL_INCIDENT' ? 400 : !pu.coordinateVerified ? 250 : 0,
+      }) as L.Marker & { _puMeta?: { critical: boolean; verified: boolean } };
+
+      marker._puMeta = {
+        critical: pu.indicatorStatus === 'CRITICAL_INCIDENT',
+        verified: pu.coordinateVerified,
+      };
+
+      const meta = MARKER_META[pu.indicatorStatus];
+      const accuracyMeters = extractAccuracyFromSource(pu.coordinateSource);
+      const agentLine =
+        isAdminMode && pu.assignedAgent
+          ? `<div style="font-size:11px;color:#103C2E;margin-top:4px;"><strong>Agent:</strong> ${escapeHtml(pu.assignedAgent.fullName)}${pu.assignedAgent.phone ? ` (${escapeHtml(pu.assignedAgent.phone)})` : ''}</div>`
+          : '';
+      const accuracyLabel = accuracyMeters !== null ? ` &bull; &plusmn;${Math.round(accuracyMeters)}m` : '';
+      const coordStatusHtml = pu.coordinateVerified
+        ? `<div style="margin-top:5px;font-size:10px;color:#059669;font-weight:700;">Verified GPS${accuracyLabel}</div>`
+        : `<div style="margin-top:5px;font-size:10px;color:#B45309;font-weight:800;">Agent GPS Pending Review${accuracyLabel}</div>`;
+
+      const popupHtml = `
+        <div style="min-width:225px;font-family:Plus Jakarta Sans,system-ui,sans-serif;color:#242824;">
+          <div style="font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;color:#103C2E;margin-bottom:2px;">${escapeHtml(pu.code)}</div>
+          <div style="font-weight:800;font-size:13px;line-height:1.25;color:#103C2E;">${escapeHtml(pu.name)}</div>
+          <div style="font-size:11px;color:#6B716D;margin-top:2px;">${escapeHtml(pu.lgaName)} LGA &bull; ${escapeHtml(pu.wardName)}</div>
+          ${agentLine}
+          <div style="margin-top:6px;font-size:11px;font-weight:700;color:${meta.color};">
+            ${escapeHtml(meta.label)} <span style="color:#64748b;font-weight:500;">&middot; Report: ${escapeHtml(pu.reportSubmissionStatus)}</span>
+          </div>
+          <div style="margin-top:4px;font-family:JetBrains Mono,monospace;font-size:10px;color:#334155;">${lat.toFixed(6)}, ${lng.toFixed(6)}</div>
+          ${coordStatusHtml}
+        </div>
+      `;
+
+      marker.bindPopup(popupHtml);
+      marker.on('click', () => {
+        if (measureModeRef.current) {
+          handleToggleMeasureUnit(pu);
+          return;
+        }
+        setSelectedUnitId(pu.id);
+        setShowMobileSheet(true);
+        setEditingCoords(false);
+        setShowRecaptureBox(false);
+        setCoordError(null);
+        setCoordSuccess(null);
+        setCoordWarning(null);
+      });
+
+      markerList.push(marker);
+      markerMapRef.current.set(pu.id, marker);
     }
-  }, [mappedUnits, selectedUnitId, renderClusteredMarkers, isUnitPlottable]);
 
-  const handleFitBounds = () => {
-    const map = mapInstanceRef.current;
-    if (!map) return;
-    if (mappedUnits.length === 0) {
-      map.setView(DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM);
+    clusterGroup.addLayers(markerList);
+
+    if (markerList.length > 0 && !hasFittedInitialBoundsRef.current) {
+      const pts: Array<[number, number]> = mappedUnits
+        .filter(isUnitPlottable)
+        .map((pu) => [pu.latitude as number, pu.longitude as number]);
+      if (pts.length > 0) {
+        map.fitBounds(L.latLngBounds(pts), { padding: [46, 46], maxZoom: 15 });
+        hasFittedInitialBoundsRef.current = true;
+      }
+    }
+  }, [
+    mappedUnits,
+    selectedUnitId,
+    measureQueue,
+    isUnitPlottable,
+    isAdminMode,
+    handleToggleMeasureUnit,
+  ]);
+
+  // Render Analytical Spatial Overlays (Density, GPS Accuracy Buffers, Observed Ward/LGA Envelopes)
+  useEffect(() => {
+    const overlayLayer = overlayLayerRef.current;
+    if (!overlayLayer) return;
+    overlayLayer.clearLayers();
+
+    // 1. Observed LGA Spatial Envelopes (Strictly derived from plotted points)
+    if (overlays.lgaSpatialHulls) {
+      const byLga = new Map<string, { name: string; pts: Array<[number, number]> }>();
+      for (const pu of mappedUnits) {
+        if (!isUnitPlottable(pu)) continue;
+        const entry = byLga.get(pu.lgaId) || { name: pu.lgaName, pts: [] };
+        entry.pts.push([pu.latitude as number, pu.longitude as number]);
+        byLga.set(pu.lgaId, entry);
+      }
+      byLga.forEach(({ name, pts }, idx) => {
+        const strokeColor = idx.includes('yabo') ? '#059669' : '#0284C7';
+        if (pts.length >= 3) {
+          const hull = computeConvexHull(pts);
+          L.polygon(hull, {
+            color: strokeColor,
+            weight: 2.2,
+            dashArray: '6 4',
+            fillColor: strokeColor,
+            fillOpacity: 0.06,
+          })
+            .bindTooltip(`${name} LGA Observed Spatial Extent (${pts.length} plotted PUs)`, {
+              sticky: true,
+            })
+            .addTo(overlayLayer);
+        } else if (pts.length === 2) {
+          L.polyline(pts, { color: strokeColor, weight: 2.2, dashArray: '6 4' }).addTo(overlayLayer);
+        }
+      });
+    }
+
+    // 2. Observed Ward Spatial Envelopes (Strictly derived from plotted points)
+    if (overlays.wardSpatialHulls) {
+      const byWard = new Map<string, { name: string; pts: Array<[number, number]> }>();
+      for (const pu of mappedUnits) {
+        if (!isUnitPlottable(pu)) continue;
+        const entry = byWard.get(pu.wardId) || { name: pu.wardName, pts: [] };
+        entry.pts.push([pu.latitude as number, pu.longitude as number]);
+        byWard.set(pu.wardId, entry);
+      }
+      byWard.forEach(({ name, pts }) => {
+        if (pts.length >= 3) {
+          const hull = computeConvexHull(pts);
+          L.polygon(hull, {
+            color: '#C6A15B',
+            weight: 1.8,
+            dashArray: '4 4',
+            fillColor: '#C6A15B',
+            fillOpacity: 0.09,
+          })
+            .bindTooltip(`${name} Ward Envelope (${pts.length} plotted PUs)`, { sticky: true })
+            .addTo(overlayLayer);
+        } else if (pts.length === 2) {
+          L.polyline(pts, { color: '#C6A15B', weight: 1.8, dashArray: '4 4' }).addTo(overlayLayer);
+        }
+      });
+    }
+
+    // 3. Polling Unit Density Visualization
+    if (overlays.densityHeatmap) {
+      for (const pu of mappedUnits) {
+        if (!isUnitPlottable(pu)) continue;
+        const latLng: [number, number] = [pu.latitude as number, pu.longitude as number];
+        const heatColor = pu.indicatorStatus === 'CRITICAL_INCIDENT' ? '#EF4444' : '#10B981';
+        L.circle(latLng, {
+          radius: 750,
+          stroke: false,
+          fillColor: heatColor,
+          fillOpacity: 0.1,
+          interactive: false,
+        }).addTo(overlayLayer);
+        L.circle(latLng, {
+          radius: 320,
+          stroke: false,
+          fillColor: heatColor,
+          fillOpacity: 0.16,
+          interactive: false,
+        }).addTo(overlayLayer);
+      }
+    }
+
+    // 4. GPS Coverage & Accuracy Rings (for selected unit, or all when coverage overlay active)
+    for (const pu of mappedUnits) {
+      if (!isUnitPlottable(pu)) continue;
+      const isSelected = pu.id === selectedUnitId;
+      if (!overlays.gpsCoverageRings && !isSelected) continue;
+      const acc = extractAccuracyFromSource(pu.coordinateSource);
+      const radiusMeters = acc && acc > 0 ? Math.max(acc, 18) : isSelected ? 40 : 120;
+      L.circle([pu.latitude as number, pu.longitude as number], {
+        radius: radiusMeters,
+        color: pu.coordinateVerified ? '#059669' : '#D97706',
+        fillColor: pu.coordinateVerified ? '#10B981' : '#F59E0B',
+        fillOpacity: isSelected ? 0.18 : 0.08,
+        weight: isSelected ? 2 : 1,
+        dashArray: pu.coordinateVerified ? undefined : '4 3',
+        interactive: false,
+      }).addTo(overlayLayer);
+    }
+  }, [mappedUnits, selectedUnitId, overlays, isUnitPlottable]);
+
+  // Render Distance Measurement Polylines & Midpoint Labels
+  useEffect(() => {
+    const mLayer = measureLayerRef.current;
+    if (!mLayer) return;
+    mLayer.clearLayers();
+    if (measureQueue.length === 0) return;
+
+    const coords: Array<[number, number]> = [];
+    for (const pu of measureQueue) {
+      if (pu.latitude === null || pu.longitude === null) continue;
+      coords.push([pu.latitude, pu.longitude]);
+    }
+
+    if (coords.length >= 2) {
+      L.polyline(coords, {
+        color: '#D97706',
+        weight: 3,
+        dashArray: '7 5',
+      }).addTo(mLayer);
+
+      for (let i = 1; i < coords.length; i++) {
+        const a = coords[i - 1];
+        const b = coords[i];
+        const midLat = (a[0] + b[0]) / 2;
+        const midLng = (a[1] + b[1]) / 2;
+        const dist = haversineDistanceMeters(a[0], a[1], b[0], b[1]);
+        L.marker([midLat, midLng], {
+          interactive: false,
+          icon: L.divIcon({
+            html: `<div style="background:#09291F;color:#FAF9F5;border:1px solid #C6A15B;padding:2px 7px;border-radius:6px;font-family:JetBrains Mono,monospace;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.35);">${escapeHtml(formatDistance(dist))}</div>`,
+            className: 'pu-measure-label',
+            iconSize: [72, 22],
+            iconAnchor: [36, 11],
+          }),
+        }).addTo(mLayer);
+      }
+    }
+  }, [measureQueue]);
+
+  const handleFitBoundsForUnits = useCallback(
+    (unitsList: PollingUnitMapItem[]) => {
+      const map = mapInstanceRef.current;
+      if (!map) return;
+      const pts: Array<[number, number]> = unitsList
+        .filter(isUnitPlottable)
+        .map((pu) => [pu.latitude as number, pu.longitude as number]);
+      if (pts.length > 0) {
+        map.fitBounds(L.latLngBounds(pts), { padding: [46, 46], maxZoom: 16 });
+      } else {
+        map.setView(DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM);
+      }
+    },
+    [isUnitPlottable]
+  );
+
+  const handleFitAllUnits = () => {
+    const allUnits = data?.pollingUnits || [];
+    handleFitBoundsForUnits(mappedUnits.length > 0 ? mappedUnits : allUnits);
+  };
+
+  const handleFitSelectedLga = () => {
+    if (!data) return;
+    if (selectedLga !== 'All') {
+      handleFitBoundsForUnits(
+        data.pollingUnits.filter(
+          (pu) => pu.lgaId === selectedLga || pu.lgaName.toLowerCase() === selectedLga.toLowerCase()
+        )
+      );
       return;
     }
-    const pts: Array<[number, number]> = mappedUnits
-      .filter(isUnitPlottable)
-      .map((pu) => [pu.latitude as number, pu.longitude as number]);
-    if (pts.length > 0) {
-      map.fitBounds(L.latLngBounds(pts), { padding: [44, 44], maxZoom: 16 });
+    handleFitBoundsForUnits(mappedUnits);
+  };
+
+  const handleFitSelectedWard = () => {
+    if (!data || selectedWard === 'All') return;
+    handleFitBoundsForUnits(
+      data.pollingUnits.filter((pu) => pu.wardId === selectedWard || pu.wardName === selectedWard)
+    );
+  };
+
+  const handleResetOrientation = () => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    map.setView(DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM, { animate: true });
+    if (mappedUnits.length > 0) {
+      window.setTimeout(() => handleFitBoundsForUnits(mappedUnits), 260);
+    }
+  };
+
+  const handleToggleFullscreen = async () => {
+    const next = !isMapFullscreen;
+    setIsMapFullscreen(next);
+    const el = mapStageWrapperRef.current;
+    if (!el) return;
+    try {
+      if (next && el.requestFullscreen && !document.fullscreenElement) {
+        await el.requestFullscreen();
+      } else if (!next && document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Viewport fixed overlay fallback covers iOS Safari / restricted iframes seamlessly
     }
   };
 
@@ -860,6 +1116,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
 
   const handleSelectUnit = (pu: PollingUnitMapItem) => {
     setSelectedUnitId(pu.id);
+    setShowMobileSheet(true);
     setEditingCoords(false);
     setShowRecaptureBox(false);
     setCoordError(null);
@@ -868,7 +1125,9 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
     if (isUnitPlottable(pu)) {
       const map = mapInstanceRef.current;
       if (map) {
-        map.flyTo([pu.latitude as number, pu.longitude as number], Math.max(map.getZoom(), 16), { duration: 0.55 });
+        map.flyTo([pu.latitude as number, pu.longitude as number], Math.max(map.getZoom(), 16), {
+          duration: 0.55,
+        });
         if (popupTimerRef.current !== null) {
           window.clearTimeout(popupTimerRef.current);
         }
@@ -980,7 +1239,9 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
         throw new Error(json.error || `Failed to save coordinates (HTTP ${res.status}).`);
       }
       setCoordSuccess(
-        inputVerified ? 'Coordinates verified and saved to database.' : 'Coordinates saved as pending review.'
+        inputVerified
+          ? 'Coordinates verified and saved to database.'
+          : 'Coordinates saved as pending review.'
       );
       if (json.warning) setCoordWarning(json.warning);
       await fetchMapData(true);
@@ -1047,7 +1308,9 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
       generatedAt: new Date().toISOString(),
       features,
     };
-    const blob = new Blob([JSON.stringify(geoJson, null, 2)], { type: 'application/geo+json;charset=utf-8' });
+    const blob = new Blob([JSON.stringify(geoJson, null, 2)], {
+      type: 'application/geo+json;charset=utf-8',
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1056,6 +1319,41 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportSnapshot = async () => {
+    const map = mapInstanceRef.current;
+    const container = mapContainerRef.current;
+    if (!map || !container || exportingSnapshot) return;
+    setExportingSnapshot(true);
+    try {
+      const layerLabel =
+        MAP_LAYER_OPTIONS.find((o) => o.id === baseLayer)?.label || 'Hybrid Satellite + Roads';
+      const measurePts = measureQueue
+        .filter((pu) => pu.latitude !== null && pu.longitude !== null)
+        .map((pu) => [pu.latitude as number, pu.longitude as number] as [number, number]);
+      await exportMapSnapshotPng({
+        map,
+        mapContainer: container,
+        title: 'Yabo & Shagari Federal Constituency · GIS Election Command Map',
+        layerLabel,
+        points: mappedUnits.filter(isUnitPlottable).map((pu) => ({
+          code: pu.code,
+          name: pu.name,
+          latitude: pu.latitude as number,
+          longitude: pu.longitude as number,
+          color: resolveGpsVisualColor(pu),
+          verified: pu.coordinateVerified,
+          critical: pu.indicatorStatus === 'CRITICAL_INCIDENT',
+        })),
+        measureLine: measurePts.length >= 2 ? measurePts : undefined,
+        statsSummary: `${stats.unitsWithVerifiedCoordinates} Verified · ${pendingGpsCountTotal} Pending · ${stats.missingCoordinatesCount} Missing`,
+      });
+    } catch {
+      // ignore snapshot cancel cleanly
+    } finally {
+      setExportingSnapshot(false);
+    }
   };
 
   const resetFilters = () => {
@@ -1073,7 +1371,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
   const renderIndicatorBadge = (status: MapIndicatorStatus) => {
     const meta = MARKER_META[status];
     return (
-      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap">
         <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
         <span className={meta.textClass}>{meta.label}</span>
       </span>
@@ -1082,10 +1380,10 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
 
   if (loading && !data) {
     return (
-      <div className="py-20 text-center space-y-3 bg-white rounded-3xl border border-stone-200">
+      <div className="py-20 text-center space-y-3 bg-white rounded-2xl border border-stone-200">
         <RefreshCw className="w-8 h-8 animate-spin text-[#103C2E] mx-auto" />
-        <p className="text-xs font-bold text-stone-600 uppercase tracking-wider">
-          Loading Polling Unit Map from Database...
+        <p className="text-xs font-bold text-stone-600 tracking-wide">
+          Loading Polling Unit GIS Telemetry from Database...
         </p>
       </div>
     );
@@ -1093,14 +1391,14 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
 
   if (error && !data) {
     return (
-      <div className="py-16 px-6 text-center space-y-4 bg-white rounded-3xl border border-rose-200">
+      <div className="py-16 px-6 text-center space-y-4 bg-white rounded-2xl border border-rose-200">
         <AlertTriangle className="w-10 h-10 text-rose-600 mx-auto" />
         <h2 className="text-base font-extrabold text-[#103C2E]">Unable to Load Polling Unit Data</h2>
         <p className="text-xs text-stone-600 max-w-md mx-auto">{error}</p>
         <button
           type="button"
           onClick={() => void fetchMapData(false)}
-          className="px-5 py-2.5 rounded-xl bg-[#103C2E] hover:bg-[#09291F] text-white text-xs font-bold cursor-pointer inline-flex items-center gap-2"
+          className="min-h-[44px] px-5 rounded-xl bg-[#103C2E] hover:bg-[#09291F] text-white text-xs font-bold cursor-pointer inline-flex items-center gap-2"
         >
           <RefreshCw className="w-3.5 h-3.5" /> Retry Database Load
         </button>
@@ -1112,6 +1410,8 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
     totalPollingUnits: 0,
     assignedPollingUnits: 0,
     unassignedPollingUnits: 0,
+    activeAgentsCount: 0,
+    pendingAgentsCount: 0,
     reportsSubmitted: 0,
     reportsPending: 0,
     pollingUnitsWithIncidents: 0,
@@ -1125,53 +1425,63 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
   const pendingGpsCountTotal =
     stats.pendingVerificationCount ??
     Math.max(0, stats.unitsWithCoordinates - stats.unitsWithVerifiedCoordinates);
-  const gpsCoveragePct =
-    stats.totalPollingUnits > 0
-      ? Math.round((stats.unitsWithCoordinates / stats.totalPollingUnits) * 100)
-      : 0;
-  const verifiedPct =
-    stats.totalPollingUnits > 0
-      ? Math.round((stats.unitsWithVerifiedCoordinates / stats.totalPollingUnits) * 100)
-      : 0;
+  const activeAgentsDisplay = stats.activeAgentsCount ?? stats.assignedPollingUnits;
+  const pendingAgentsDisplay = stats.pendingAgentsCount ?? 0;
+
+  const activeLayerOption =
+    MAP_LAYER_OPTIONS.find((o) => o.id === baseLayer) || MAP_LAYER_OPTIONS[0];
+
+  const displayHudCoords =
+    cursorCoords ||
+    (selectedUnit && selectedUnit.latitude !== null && selectedUnit.longitude !== null
+      ? { lat: selectedUnit.latitude, lng: selectedUnit.longitude }
+      : null);
 
   return (
-    <div className={`${isAdminMode ? '' : 'portal-page'} space-y-5 pb-12`}>
-      {/* Command Header */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-3xl p-5 sm:p-7 shadow-xl border border-emerald-500/30 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold uppercase tracking-wider text-emerald-200">
-            <span className="inline-flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-[#C6A15B]" />
-              {isAdminMode
-                ? 'Election Command GIS Monitor'
-                : 'Public Polling Unit Coverage Map'}
-            </span>
-            {lastSyncedAt && (
-              <>
-                <span aria-hidden="true" className="text-emerald-500">·</span>
-                <span className="font-mono text-emerald-100/90 tabular-nums">
-                  Synced {lastSyncedAt}
-                </span>
-              </>
-            )}
+    <div className={`${isAdminMode ? '' : 'portal-page'} space-y-3 sm:space-y-4 pb-10 min-w-0 max-w-full`}>
+      {/* 1. Compact Command Header + Expandable Live GIS Statistics Strip */}
+      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0B2D22] text-white rounded-2xl p-3.5 sm:p-5 border border-emerald-500/30 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-emerald-200/90">
+              <span className="inline-flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#C6A15B]" />
+                {isAdminMode
+                  ? 'GIS Election Command Center'
+                  : 'Public Constituency Coverage Map'}
+              </span>
+              {lastSyncedAt && (
+                <>
+                  <span aria-hidden="true" className="text-emerald-500">·</span>
+                  <span className="font-mono text-emerald-100/90 tabular-nums">
+                    Synced {lastSyncedAt}
+                  </span>
+                </>
+              )}
+              {!isAdminMode && (
+                <>
+                  <span aria-hidden="true" className="text-emerald-500">·</span>
+                  <span className="inline-flex items-center gap-1 text-emerald-100">
+                    <Lock className="w-3 h-3 text-[#C6A15B]" /> Zero-PII Public Mode
+                  </span>
+                </>
+              )}
+            </div>
+            <h2 className="text-lg sm:text-2xl font-extrabold font-['Manrope'] text-white tracking-tight mt-0.5 leading-tight">
+              Yabo &amp; Shagari Live Polling Unit GIS Monitor
+            </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!isAdminMode && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-100 bg-emerald-950/60 border border-emerald-600/40 px-2.5 py-1 rounded-md">
-                <Lock className="w-3 h-3 text-[#C6A15B]" /> Zero-PII Public Mode
-              </span>
-            )}
             {isAdminMode && (
               <button
                 type="button"
                 onClick={() => setAutoSyncEnabled((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition whitespace-nowrap ${
+                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-bold border cursor-pointer transition whitespace-nowrap ${
                   autoSyncEnabled
                     ? 'bg-emerald-900/90 border-emerald-400/50 text-emerald-100'
                     : 'bg-white/10 border-white/20 text-stone-300'
                 }`}
-                title="Automatically pull new agent GPS captures every 30 seconds"
               >
                 <Radio className="w-3.5 h-3.5 text-emerald-300" />
                 <span>Auto-Sync: {autoSyncEnabled ? 'Live (30s)' : 'Paused'}</span>
@@ -1181,98 +1491,89 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onOpenGpsEnrollment}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C6A15B] hover:bg-[#b59049] text-[#09291F] text-xs font-extrabold cursor-pointer transition whitespace-nowrap"
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl bg-[#C6A15B] hover:bg-[#b59049] text-[#09291F] text-xs font-extrabold cursor-pointer transition whitespace-nowrap"
               >
                 <Crosshair className="w-3.5 h-3.5" />
-                GPS Enrollment Desk
+                <span className="hidden sm:inline">GPS Enrollment Desk</span>
+                <span className="sm:hidden">Enrollment</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => void fetchMapData(false)}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-800/80 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold border border-emerald-500/40 cursor-pointer transition whitespace-nowrap"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl bg-emerald-800/80 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold border border-emerald-500/40 cursor-pointer transition whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Refresh Now
+              <span>Refresh</span>
             </button>
           </div>
         </div>
 
-        <div>
-          <h2 className="text-xl sm:text-3xl font-extrabold font-['Manrope'] text-white tracking-tight">
-            Yabo &amp; Shagari Live Polling Unit GIS Monitor
-          </h2>
-          <p className="text-stone-200 text-xs sm:text-sm max-w-3xl mt-1 leading-relaxed">
-            {isAdminMode
-              ? 'Displays both Admin-verified units and live field GPS captures submitted by agents awaiting verification on real satellite terrain.'
-              : 'Real-time geographic overview built strictly from verified database coordinates across Yabo and Shagari LGAs.'}
-          </p>
+        {/* Mobile Compact Stats Summary + Toggle (Preserves Screen Height for Map!) */}
+        <div className="flex sm:hidden items-center justify-between gap-2 pt-1 border-t border-emerald-500/20">
+          <div className="flex items-center gap-3 text-xs font-mono tabular-nums overflow-x-auto py-0.5">
+            <span>
+              <strong className="text-[#C6A15B]">{stats.totalPollingUnits}</strong> PUs
+            </span>
+            <span className="text-emerald-300">
+              <strong>{stats.unitsWithVerifiedCoordinates}</strong> Verified
+            </span>
+            {isAdminMode && (
+              <span className="text-amber-300">
+                <strong>{pendingGpsCountTotal}</strong> Pending
+              </span>
+            )}
+            <span className="text-stone-300">
+              <strong>{stats.missingCoordinatesCount}</strong> Missing
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowMobileStats((v) => !v)}
+            className="min-h-[38px] px-2.5 rounded-lg bg-emerald-950/70 border border-emerald-500/30 text-[11px] font-bold text-emerald-100 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            <span>All Stats</span>
+            {showMobileStats ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
         </div>
 
-        {/* Live Database KPIs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 pt-1">
+        {/* Live 8-Metric GIS Database Dashboard Strip */}
+        <div
+          className={`${
+            showMobileStats ? 'grid' : 'hidden sm:grid'
+          } grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 pt-1`}
+        >
           {[
-            { label: 'Total PUs', value: stats.totalPollingUnits, color: 'text-[#C6A15B]' },
-            { label: 'With GPS', value: stats.unitsWithCoordinates, color: 'text-sky-300' },
+            { label: 'Total Polling Units', value: stats.totalPollingUnits, color: 'text-[#C6A15B]' },
             { label: 'Verified GPS', value: stats.unitsWithVerifiedCoordinates, color: 'text-emerald-300' },
             { label: 'Pending GPS', value: pendingGpsCountTotal, color: 'text-amber-300' },
-            { label: 'With Agents', value: stats.assignedPollingUnits, color: 'text-emerald-200' },
-            { label: 'Reports In', value: stats.reportsSubmitted, color: 'text-sky-200' },
-            { label: 'Pending Rep.', value: stats.reportsPending, color: 'text-orange-300' },
-            { label: 'Incidents', value: stats.pollingUnitsWithIncidents, color: 'text-rose-300' },
+            { label: 'Missing GPS', value: stats.missingCoordinatesCount, color: 'text-rose-200' },
+            { label: 'Active Agents', value: activeAgentsDisplay, color: 'text-emerald-200' },
+            { label: 'Pending Agents', value: pendingAgentsDisplay, color: 'text-amber-200' },
+            { label: 'Submitted Reports', value: stats.reportsSubmitted, color: 'text-sky-200' },
+            { label: 'Critical Incidents', value: stats.criticalIncidentsCount, color: 'text-rose-300' },
           ].map((kpi) => (
             <div
               key={kpi.label}
-              className="bg-emerald-950/75 border border-emerald-500/30 rounded-2xl p-3 text-center"
+              className="bg-emerald-950/75 border border-emerald-500/25 rounded-xl px-2.5 py-2 text-center"
             >
-              <div className={`text-xl sm:text-2xl font-extrabold font-mono tabular-nums ${kpi.color}`}>
+              <div className={`text-lg sm:text-xl font-extrabold font-mono tabular-nums ${kpi.color}`}>
                 {kpi.value}
               </div>
-              <div className="text-[10px] font-bold text-emerald-100 uppercase tracking-wider mt-0.5">
+              <div className="text-[10px] font-semibold text-emerald-100/90 mt-0.5 truncate">
                 {kpi.label}
               </div>
             </div>
           ))}
         </div>
-
-        {/* GIS Capture & Verification Progress Bar */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-          <div className="space-y-1">
-            <div className="flex justify-between text-[11px] font-semibold text-emerald-100">
-              <span>Agent / Field GPS Coverage</span>
-              <span className="font-mono tabular-nums">
-                {stats.unitsWithCoordinates} / {stats.totalPollingUnits} ({gpsCoveragePct}%)
-              </span>
-            </div>
-            <div className="h-2 rounded-full bg-emerald-950 overflow-hidden border border-emerald-600/40">
-              <div
-                className="h-full bg-amber-400 transition-all"
-                style={{ width: `${Math.min(100, gpsCoveragePct)}%` }}
-              />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <div className="flex justify-between text-[11px] font-semibold text-emerald-100">
-              <span>Admin Verified on Public Map</span>
-              <span className="font-mono tabular-nums">
-                {stats.unitsWithVerifiedCoordinates} / {stats.totalPollingUnits} ({verifiedPct}%)
-              </span>
-            </div>
-            <div className="h-2 rounded-full bg-emerald-950 overflow-hidden border border-emerald-600/40">
-              <div
-                className="h-full bg-emerald-400 transition-all"
-                style={{ width: `${Math.min(100, verifiedPct)}%` }}
-              />
-            </div>
-          </div>
-        </div>
       </div>
 
-      {/* Filters Toolbar */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200 space-y-3.5">
-        <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-          <div className="relative flex-1">
+      {/* 2. Search & Quick LGA Bar + Expandable Filters Drawer */}
+      <div className="bg-white rounded-2xl p-3 sm:p-4 border border-stone-200 space-y-3">
+        <div className="flex flex-col lg:flex-row gap-2.5 items-stretch lg:items-center justify-between">
+          {/* Map Search */}
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -1280,756 +1581,734 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={
                 isAdminMode
-                  ? 'Search polling unit name, code, ward, or agent name...'
-                  : 'Search polling unit name, code, or ward...'
+                  ? 'Search polling unit name, code, ward, LGA, or agent...'
+                  : 'Search polling unit name, code, ward, or LGA...'
               }
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-stone-300 bg-stone-50 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#103C2E] focus:bg-white"
+              className="w-full min-h-[44px] pl-10 pr-9 py-2 rounded-xl border border-stone-300 bg-stone-50 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#103C2E] focus:bg-white"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-stone-400 hover:text-stone-700 cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <div className="flex flex-wrap gap-1.5 items-center">
-            <button
-              type="button"
-              onClick={() => handleSelectLgaZoom('All')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold uppercase cursor-pointer transition whitespace-nowrap ${
-                selectedLga === 'All'
-                  ? 'bg-[#103C2E] text-white'
-                  : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
-              }`}
-            >
-              All LGAs
-            </button>
-            {(data?.lgas || []).map((lga) => (
+          {/* LGA Segmented Controls + Expand Filters + Coverage Analysis */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-xl overflow-x-auto max-w-full">
               <button
-                key={lga.id}
                 type="button"
-                onClick={() => handleSelectLgaZoom(lga.id)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold uppercase cursor-pointer transition whitespace-nowrap ${
-                  selectedLga === lga.id
+                onClick={() => handleSelectLgaZoom('All')}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-bold cursor-pointer transition whitespace-nowrap ${
+                  selectedLga === 'All'
                     ? 'bg-[#103C2E] text-white'
-                    : 'bg-stone-100 hover:bg-stone-200 text-stone-700'
+                    : 'text-stone-700 hover:text-stone-900'
                 }`}
               >
-                {lga.name}
+                All LGAs
               </button>
-            ))}
+              {(data?.lgas || []).map((lga) => (
+                <button
+                  key={lga.id}
+                  type="button"
+                  onClick={() => handleSelectLgaZoom(lga.id)}
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-bold cursor-pointer transition whitespace-nowrap ${
+                    selectedLga === lga.id
+                      ? 'bg-[#103C2E] text-white'
+                      : 'text-stone-700 hover:text-stone-900'
+                  }`}
+                >
+                  {lga.name}
+                </button>
+              ))}
+            </div>
+
             <button
               type="button"
-              onClick={resetFilters}
-              className="px-3 py-2 rounded-xl text-xs font-semibold text-stone-600 hover:bg-stone-100 border border-stone-200 cursor-pointer whitespace-nowrap"
+              onClick={() => setShowFilterDrawer((v) => !v)}
+              className={`min-h-[44px] sm:min-h-[40px] px-3 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                showFilterDrawer || activeFilterCount > 0
+                  ? 'bg-emerald-50 border-[#103C2E] text-[#103C2E]'
+                  : 'bg-white border-stone-300 text-stone-700 hover:bg-stone-50'
+              }`}
             >
-              Reset
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Filters</span>
+              {activeFilterCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-[#103C2E] text-white font-mono text-[10px] tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setShowCoverageModal((v) => !v)}
+              className={`min-h-[44px] sm:min-h-[40px] px-3 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                showCoverageModal
+                  ? 'bg-[#103C2E] border-[#103C2E] text-white'
+                  : 'bg-white border-stone-300 text-[#103C2E] hover:bg-stone-50'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Coverage Analysis</span>
+              <span className="sm:hidden">Coverage</span>
+            </button>
+
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="min-h-[44px] sm:min-h-[40px] px-3 rounded-xl text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 cursor-pointer whitespace-nowrap"
+              >
+                Clear All
+              </button>
+            )}
           </div>
         </div>
 
-        <div className={`grid grid-cols-2 sm:grid-cols-3 ${isAdminMode ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-2.5 pt-2 border-t border-stone-200 text-xs`}>
-          <div>
-            <label className="block text-[10px] font-bold text-stone-500 uppercase mb-1">Ward</label>
-            <select
-              value={selectedWard}
-              onChange={(e) => {
-                setSelectedWard(e.target.value);
-                hasFittedInitialBoundsRef.current = false;
-              }}
-              className="w-full p-2 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
-            >
-              <option value="All">All Wards ({wardsForSelectedLga.length})</option>
-              {wardsForSelectedLga.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name} ({w.lgaName})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {isAdminMode && (
+        {/* Expandable Advanced GIS Filters */}
+        {showFilterDrawer && (
+          <div className="pt-3 border-t border-stone-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 text-xs">
             <div>
-              <label className="block text-[10px] font-bold text-stone-500 uppercase mb-1">GPS Status</label>
+              <label className="block text-[11px] font-bold text-stone-500 mb-1">Ward</label>
               <select
-                value={coordFilter}
+                value={selectedWard}
                 onChange={(e) => {
-                  setCoordFilter(e.target.value as 'all' | 'verified' | 'pending' | 'missing');
+                  setSelectedWard(e.target.value);
                   hasFittedInitialBoundsRef.current = false;
                 }}
-                className="w-full p-2 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
+                className="w-full min-h-[42px] px-2.5 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
               >
-                <option value="all">All GPS States</option>
-                <option value="verified">Verified GPS Only</option>
-                <option value="pending">Pending Agent GPS</option>
-                <option value="missing">Missing Coordinates</option>
+                <option value="All">All Wards ({wardsForSelectedLga.length})</option>
+                {wardsForSelectedLga.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.lgaName})
+                  </option>
+                ))}
               </select>
             </div>
-          )}
 
-          <div>
-            <label className="block text-[10px] font-bold text-stone-500 uppercase mb-1">Agent Status</label>
-            <select
-              value={agentStatusFilter}
-              onChange={(e) => setAgentStatusFilter(e.target.value)}
-              className="w-full p-2 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
-            >
-              <option value="All">All Agent Statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="PENDING">Pending Approval</option>
-              <option value="VERIFIED">Verified</option>
-              <option value="SUSPENDED">Suspended</option>
-              <option value="NONE">No Agent Record</option>
-            </select>
+            {isAdminMode && (
+              <div>
+                <label className="block text-[11px] font-bold text-stone-500 mb-1">
+                  GPS Verification Status
+                </label>
+                <select
+                  value={coordFilter}
+                  onChange={(e) => {
+                    setCoordFilter(e.target.value as 'all' | 'verified' | 'pending' | 'missing');
+                    hasFittedInitialBoundsRef.current = false;
+                  }}
+                  className="w-full min-h-[42px] px-2.5 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
+                >
+                  <option value="all">All GPS Statuses</option>
+                  <option value="verified">Verified GPS Only</option>
+                  <option value="pending">Agent GPS Pending Review</option>
+                  <option value="missing">Missing Coordinates</option>
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] font-bold text-stone-500 mb-1">
+                Agent Activity
+              </label>
+              <select
+                value={agentStatusFilter}
+                onChange={(e) => setAgentStatusFilter(e.target.value)}
+                className="w-full min-h-[42px] px-2.5 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
+              >
+                <option value="All">All Agent Statuses</option>
+                <option value="ACTIVE">Active Agent</option>
+                <option value="PENDING">Pending Approval</option>
+                <option value="VERIFIED">Verified</option>
+                <option value="SUSPENDED">Suspended</option>
+                <option value="NONE">No Agent Assigned</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-stone-500 mb-1">
+                Agent Assignment
+              </label>
+              <select
+                value={assignmentStatusFilter}
+                onChange={(e) => setAssignmentStatusFilter(e.target.value)}
+                className="w-full min-h-[42px] px-2.5 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
+              >
+                <option value="All">All Assignments</option>
+                <option value="ASSIGNED">Assigned</option>
+                <option value="PENDING_ASSIGNMENT">Pending Assignment</option>
+                <option value="UNASSIGNED">Unassigned</option>
+                <option value="REASSIGNED">Reassigned</option>
+                <option value="SUSPENDED">Suspended</option>
+                <option value="REVOKED">Revoked</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-stone-500 mb-1">
+                Election Report Status
+              </label>
+              <select
+                value={reportStatusFilter}
+                onChange={(e) => setReportStatusFilter(e.target.value)}
+                className="w-full min-h-[42px] px-2.5 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
+              >
+                <option value="All">All Report Statuses</option>
+                <option value="SUBMITTED">Submitted (Awaiting Review)</option>
+                <option value="VERIFIED">Verified</option>
+                <option value="REJECTED">Rejected</option>
+                <option value="PENDING">Pending Submission</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-stone-500 mb-1">
+                Incident Status
+              </label>
+              <select
+                value={incidentFilter}
+                onChange={(e) => setIncidentFilter(e.target.value)}
+                className="w-full min-h-[42px] px-2.5 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
+              >
+                <option value="All">All Incidents</option>
+                <option value="CRITICAL">Critical / High</option>
+                <option value="OPEN">Open (Low / Medium)</option>
+                <option value="RESOLVED">Resolved Only</option>
+                <option value="NONE">No Incidents</option>
+              </select>
+            </div>
           </div>
+        )}
 
-          <div>
-            <label className="block text-[10px] font-bold text-stone-500 uppercase mb-1">Assignment</label>
-            <select
-              value={assignmentStatusFilter}
-              onChange={(e) => setAssignmentStatusFilter(e.target.value)}
-              className="w-full p-2 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
-            >
-              <option value="All">All Assignments</option>
-              <option value="ASSIGNED">Assigned</option>
-              <option value="PENDING_ASSIGNMENT">Pending Assignment</option>
-              <option value="UNASSIGNED">Unassigned</option>
-              <option value="REASSIGNED">Reassigned</option>
-              <option value="SUSPENDED">Suspended</option>
-              <option value="REVOKED">Revoked</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold text-stone-500 uppercase mb-1">Report Status</label>
-            <select
-              value={reportStatusFilter}
-              onChange={(e) => setReportStatusFilter(e.target.value)}
-              className="w-full p-2 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
-            >
-              <option value="All">All Report Statuses</option>
-              <option value="SUBMITTED">Submitted (Awaiting Review)</option>
-              <option value="VERIFIED">Verified</option>
-              <option value="REJECTED">Rejected</option>
-              <option value="PENDING">Pending Submission</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold text-stone-500 uppercase mb-1">Incident Status</label>
-            <select
-              value={incidentFilter}
-              onChange={(e) => setIncidentFilter(e.target.value)}
-              className="w-full p-2 rounded-xl border border-stone-300 bg-white font-medium text-stone-800 focus:ring-2 focus:ring-[#103C2E]"
-            >
-              <option value="All">All Incidents</option>
-              <option value="CRITICAL">Critical / High</option>
-              <option value="OPEN">Open (Low / Medium)</option>
-              <option value="RESOLVED">Resolved Only</option>
-              <option value="NONE">No Incidents</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Status Legend */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 border-t border-stone-100 text-[11px] font-semibold text-stone-700">
-          <span className="text-[10px] uppercase font-bold text-stone-400 tracking-wider">Legend:</span>
-          {(Object.keys(MARKER_META) as MapIndicatorStatus[]).map((key) => {
-            const meta = MARKER_META[key];
-            return (
-              <span key={key} className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: meta.color }} />
-                <span>{meta.label}</span>
-                <span className="font-mono text-[10px] text-stone-400 tabular-nums">({legendCounts[key]})</span>
-              </span>
-            );
-          })}
+        {/* Compact Status Legend & Match Count */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-2 border-t border-stone-100 text-[11px] font-semibold text-stone-700">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0" />
+            <span>Verified GPS ({verifiedMappedUnits.length})</span>
+          </span>
           {isAdminMode && (
             <span className="inline-flex items-center gap-1.5 text-amber-800">
-              <span className="w-2.5 h-2.5 rounded-full border-2 border-dashed border-amber-500 shrink-0" />
-              <span>Dashed Ring = Pending Agent GPS ({pendingReviewUnits.length})</span>
+              <span className="w-2.5 h-2.5 rounded-full border-2 border-dashed border-amber-500 bg-amber-100 shrink-0" />
+              <span>Agent GPS Pending ({pendingReviewUnits.length})</span>
             </span>
           )}
-          <span className="ml-auto text-[11px] font-mono text-stone-500 tabular-nums">
-            Plotted: <strong className="text-emerald-800">{mappedUnits.length}</strong> / Missing:{' '}
-            <strong className="text-amber-700">{missingCoordUnits.length}</strong>
+          <span className="inline-flex items-center gap-1.5 text-rose-700">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-600 shrink-0" />
+            <span>Critical Incident ({legendCounts.CRITICAL_INCIDENT})</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-stone-600">
+            <MapPinOff className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+            <span>Missing GPS Unplotted ({missingCoordUnits.length})</span>
+          </span>
+
+          <span className="ml-auto font-mono text-stone-500 tabular-nums">
+            Filtered: <strong className="text-[#103C2E]">{filteredUnits.length}</strong> · Plotted:{' '}
+            <strong className="text-emerald-700">{mappedUnits.length}</strong>
           </span>
         </div>
       </div>
 
-      {/* Main Workspace: Interactive Leaflet Map + Detail Inspector */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <div className={`${isMapExpanded ? 'xl:col-span-12' : 'xl:col-span-8'} space-y-3 min-w-0`}>
-          <div className="bg-white rounded-3xl border border-stone-200 overflow-hidden">
-            {/* Map Control Bar */}
-            <div className="px-4 py-3 border-b border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#103C2E]">
-                <MapIcon className="w-4 h-4 text-[#C6A15B]" />
-                <span>Real Terrain &amp; GPS Command Map</span>
-              </div>
+      {/* Optional Verified vs. Missing Coverage Breakdown Panel */}
+      {showCoverageModal && data && (
+        <GisCoverageAnalysisPanel
+          pollingUnits={data.pollingUnits}
+          isAdminMode={isAdminMode}
+          onFocusLga={(lgaId) => {
+            handleSelectLgaZoom(lgaId);
+            handleFitBoundsForUnits(data.pollingUnits.filter((pu) => pu.lgaId === lgaId));
+            setShowCoverageModal(false);
+          }}
+          onFocusWard={(lgaId, wardId) => {
+            setSelectedLga(lgaId);
+            setSelectedWard(wardId);
+            hasFittedInitialBoundsRef.current = false;
+            handleFitBoundsForUnits(data.pollingUnits.filter((pu) => pu.wardId === wardId));
+            setShowCoverageModal(false);
+          }}
+          onClose={() => setShowCoverageModal(false)}
+        />
+      )}
 
-              <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                {/* Base Layer Switcher */}
-                <div className="inline-flex items-center gap-1 p-1 bg-stone-200/80 rounded-xl" role="group" aria-label="Base map style">
-                  {MAP_LAYER_OPTIONS.map((layerOpt) => (
-                    <button
-                      key={layerOpt.id}
-                      type="button"
-                      onClick={() => setBaseLayer(layerOpt.id)}
-                      title={layerOpt.description}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
-                        baseLayer === layerOpt.id
-                          ? 'bg-[#103C2E] text-white'
-                          : 'text-stone-700 hover:text-stone-900'
-                      }`}
-                    >
-                      {layerOpt.shortLabel}
-                    </button>
-                  ))}
-                </div>
+      {/* 3. Main Workspace: Map Canvas + Inspector Sidebar / Fullscreen */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div
+          ref={mapStageWrapperRef}
+          className={`${
+            isMapFullscreen
+              ? 'fixed inset-0 z-[1100] bg-[#09291F] flex flex-col'
+              : 'xl:col-span-8 bg-white rounded-2xl border border-stone-200 overflow-hidden'
+          } min-w-0`}
+        >
+          {/* GIS Workspace Toolbar */}
+          <div
+            className={`px-3 sm:px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+              isMapFullscreen
+                ? 'bg-[#09291F] text-white border-emerald-700/50'
+                : 'bg-[#FAF9F5] text-[#103C2E] border-stone-200'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-xs font-bold min-w-0">
+              <MapIcon className="w-4 h-4 text-[#C6A15B] shrink-0" />
+              <span className="truncate">
+                {activeLayerOption.label}
+              </span>
+              {tilesLoading && (
+                <span className="text-[11px] font-medium text-emerald-600 inline-flex items-center gap-1 shrink-0">
+                  <RefreshCw className="w-3 h-3 animate-spin" /> Loading tiles
+                </span>
+              )}
+            </div>
 
-                {isAdminMode && mappedUnits.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setShowLayerPanel((v) => !v)}
+                className={`min-h-[38px] px-2.5 rounded-lg border font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  showLayerPanel
+                    ? 'bg-[#103C2E] text-white border-[#103C2E]'
+                    : isMapFullscreen
+                      ? 'bg-emerald-900/70 text-white border-emerald-600/50 hover:bg-emerald-800'
+                      : 'bg-white text-[#103C2E] border-stone-300 hover:bg-stone-50'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Layers (7)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMeasureMode((v) => !v);
+                  setCoordInspectMode(false);
+                }}
+                className={`min-h-[38px] px-2.5 rounded-lg border font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  measureMode
+                    ? 'bg-amber-600 text-white border-amber-700'
+                    : isMapFullscreen
+                      ? 'bg-emerald-900/70 text-white border-emerald-600/50 hover:bg-emerald-800'
+                      : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                }`}
+                title="Measure geodesic distance between polling units"
+              >
+                <Ruler className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Measure</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCoordInspectMode((v) => !v);
+                  setMeasureMode(false);
+                }}
+                className={`min-h-[38px] px-2.5 rounded-lg border font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  coordInspectMode
+                    ? 'bg-sky-700 text-white border-sky-800'
+                    : isMapFullscreen
+                      ? 'bg-emerald-900/70 text-white border-emerald-600/50 hover:bg-emerald-800'
+                      : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                }`}
+                title="Click anywhere on map to inspect coordinates & nearest polling unit"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Inspect</span>
+              </button>
+
+              {isAdminMode && mappedUnits.length > 0 && (
+                <>
                   <button
                     type="button"
                     onClick={handleExportGeoJson}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 font-bold cursor-pointer whitespace-nowrap"
+                    className={`min-h-[38px] px-2.5 rounded-lg border font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                      isMapFullscreen
+                        ? 'bg-emerald-900/70 text-white border-emerald-600/50 hover:bg-emerald-800'
+                        : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                    }`}
                     title="Download mapped polling units as GeoJSON"
                   >
-                    <Download className="w-3 h-3" /> GeoJSON
+                    <Download className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">GeoJSON</span>
                   </button>
+                  <button
+                    type="button"
+                    disabled={exportingSnapshot}
+                    onClick={() => void handleExportSnapshot()}
+                    className={`min-h-[38px] px-2.5 rounded-lg border font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                      isMapFullscreen
+                        ? 'bg-emerald-900/70 text-white border-emerald-600/50 hover:bg-emerald-800'
+                        : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                    }`}
+                    title="Export map briefing PNG snapshot"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span className="hidden md:inline">Snapshot</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleToggleFullscreen()}
+                className={`min-h-[38px] px-2.5 rounded-lg border font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  isMapFullscreen
+                    ? 'bg-[#C6A15B] text-[#09291F] border-[#C6A15B]'
+                    : 'bg-white text-[#103C2E] border-stone-300 hover:bg-stone-50'
+                }`}
+              >
+                {isMapFullscreen ? (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5" />
                 )}
+                <span>{isMapFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}</span>
+              </button>
+            </div>
+          </div>
 
+          {/* Interactive Map Canvas */}
+          <div
+            className={`relative w-full bg-stone-100 ${
+              isMapFullscreen
+                ? 'flex-1 min-h-0'
+                : 'h-[62dvh] min-h-[380px] max-h-[700px] sm:h-[580px] lg:h-[620px]'
+            }`}
+          >
+            <div ref={mapContainerRef} className="w-full h-full z-10" />
+
+            {/* Floating Layer & Overlay Popover */}
+            {showLayerPanel && (
+              <div className="absolute top-3 left-3 z-[500]">
+                <MapLayerSelector
+                  baseLayer={baseLayer}
+                  onSelectBaseLayer={(id) => {
+                    setBaseLayer(id);
+                  }}
+                  overlays={overlays}
+                  onToggleOverlay={(key) =>
+                    setOverlays((prev) => ({ ...prev, [key]: !prev[key] }))
+                  }
+                  onClose={() => setShowLayerPanel(false)}
+                />
+              </div>
+            )}
+
+            {/* Floating North Compass Indicator + Reset Orientation */}
+            {overlays.showCompass && !mapInitError && (
+              <button
+                type="button"
+                onClick={handleResetOrientation}
+                title="True North · Tap to reset orientation & fit constituency"
+                className="absolute top-3 right-3 z-[400] min-w-[44px] min-h-[44px] px-2.5 py-2 rounded-xl bg-white/90 backdrop-blur-md border border-stone-200/90 shadow-lg flex items-center gap-1.5 text-[11px] font-bold text-[#103C2E] hover:bg-white cursor-pointer"
+              >
+                <Compass className="w-4 h-4 text-[#103C2E]" />
+                <span className="font-mono">N 0°</span>
+              </button>
+            )}
+
+            {/* Floating Quick Navigation Controls (Thumb-Friendly Vertical Rail) */}
+            {!mapInitError && (
+              <div className="absolute right-3 bottom-12 sm:bottom-10 z-[400] flex flex-col gap-1.5">
+                <div className="bg-white/92 backdrop-blur-md border border-stone-200/90 rounded-xl shadow-lg overflow-hidden flex flex-col divide-y divide-stone-200">
+                  <button
+                    type="button"
+                    onClick={() => mapInstanceRef.current?.zoomIn()}
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#103C2E] hover:bg-stone-100 cursor-pointer"
+                    aria-label="Zoom in"
+                    title="Zoom In"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => mapInstanceRef.current?.zoomOut()}
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#103C2E] hover:bg-stone-100 cursor-pointer"
+                    aria-label="Zoom out"
+                    title="Zoom Out"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="bg-white/92 backdrop-blur-md border border-stone-200/90 rounded-xl shadow-lg overflow-hidden flex flex-col divide-y divide-stone-200">
+                  <button
+                    type="button"
+                    onClick={handleFitAllUnits}
+                    className="min-w-[44px] min-h-[44px] px-2 flex items-center justify-center text-[#103C2E] hover:bg-stone-100 cursor-pointer text-[10px] font-bold"
+                    title="Fit all polling units"
+                    aria-label="Fit all polling units"
+                  >
+                    <Crosshair className="w-4 h-4" />
+                  </button>
+                  {selectedLga !== 'All' && (
+                    <button
+                      type="button"
+                      onClick={handleFitSelectedLga}
+                      className="min-w-[44px] min-h-[40px] px-1.5 flex items-center justify-center text-[#103C2E] hover:bg-stone-100 cursor-pointer text-[10px] font-extrabold"
+                      title="Zoom to selected LGA"
+                    >
+                      LGA
+                    </button>
+                  )}
+                  {selectedWard !== 'All' && (
+                    <button
+                      type="button"
+                      onClick={handleFitSelectedWard}
+                      className="min-w-[44px] min-h-[40px] px-1.5 flex items-center justify-center text-emerald-800 hover:bg-stone-100 cursor-pointer text-[10px] font-extrabold"
+                      title="Zoom to selected Ward"
+                    >
+                      Ward
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleResetOrientation}
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center text-stone-700 hover:bg-stone-100 cursor-pointer"
+                    title="Reset map extent"
+                    aria-label="Reset map extent"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Floating Geodesic Distance Measurement HUD */}
+            {measureMode && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[450] max-w-[92%] bg-[#09291F]/95 backdrop-blur-md text-white border border-[#C6A15B]/60 rounded-xl px-3.5 py-2 shadow-xl flex flex-wrap items-center gap-2.5 text-xs">
+                <Ruler className="w-4 h-4 text-[#C6A15B] shrink-0" />
+                {measureQueue.length === 0 ? (
+                  <span>Tap 2 or more polling unit markers on map to measure distance.</span>
+                ) : measureQueue.length === 1 ? (
+                  <span>
+                    Start: <strong className="font-mono">{measureQueue[0].code}</strong> · Select next polling unit
+                  </span>
+                ) : (
+                  <span className="font-mono tabular-nums">
+                    Total: <strong className="text-[#C6A15B]">{measureSummary?.totalDistance}</strong>{' '}
+                    ({measureQueue.map((m) => m.code).join(' → ')})
+                  </span>
+                )}
                 <button
                   type="button"
-                  onClick={handleFitBounds}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 font-bold cursor-pointer whitespace-nowrap"
+                  onClick={() => {
+                    setMeasureQueue([]);
+                    setMeasureMode(false);
+                  }}
+                  className="ml-auto px-2 py-1 rounded-md bg-white/15 hover:bg-white/25 text-[11px] font-bold cursor-pointer"
                 >
-                  <Crosshair className="w-3 h-3" /> Fit PUs
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsMapExpanded((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-stone-700 font-bold cursor-pointer whitespace-nowrap"
-                >
-                  {isMapExpanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-                  {isMapExpanded ? 'Split View' : 'Expand'}
+                  Clear
                 </button>
               </div>
-            </div>
+            )}
 
-            <div className={`relative ${isMapExpanded ? 'h-[640px]' : 'h-[450px] sm:h-[540px]'} w-full bg-stone-100`}>
-              <div ref={mapContainerRef} className="w-full h-full z-10" />
+            {/* Live Coordinate Readout + Zoom HUD */}
+            {overlays.showCompass && !mapInitError && (
+              <div className="pointer-events-none absolute bottom-2 left-28 sm:left-32 z-[400] hidden xs:flex sm:flex items-center gap-2 bg-[#09291F]/85 backdrop-blur-md text-white px-2.5 py-1 rounded-lg border border-emerald-500/30 font-mono text-[10px] tabular-nums">
+                <span>Z{mapZoomLevel}</span>
+                {displayHudCoords && (
+                  <>
+                    <span aria-hidden="true" className="text-emerald-400">·</span>
+                    <span>
+                      {displayHudCoords.lat.toFixed(5)}°N, {displayHudCoords.lng.toFixed(5)}°E
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
 
-              {mapInitError && (
-                <div className="absolute inset-4 z-30 flex items-center justify-center">
-                  <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-5 shadow-lg text-center space-y-2">
-                    <AlertTriangle className="w-7 h-7 text-rose-600 mx-auto" />
-                    <div className="text-sm font-extrabold text-[#103C2E]">Map Canvas Unavailable</div>
-                    <p className="text-xs text-stone-600">{mapInitError}</p>
-                    <p className="text-[11px] text-stone-500">
-                      The full polling unit directory and status filters remain available below.
-                    </p>
-                  </div>
+            {/* Slow/Blocked Tile Notice */}
+            {tileWarning && !mapInitError && (
+              <div className="pointer-events-auto absolute top-14 right-3 z-[400] max-w-xs bg-amber-50/95 border border-amber-300 rounded-xl px-3 py-2 shadow text-[11px] text-amber-900 font-medium">
+                Map tile server slow or offline. Switch layer via Layers (7) — GPS markers remain active.
+              </div>
+            )}
+
+            {/* Error State */}
+            {mapInitError && (
+              <div className="absolute inset-4 z-30 flex items-center justify-center">
+                <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-5 shadow-lg text-center space-y-2">
+                  <AlertTriangle className="w-7 h-7 text-rose-600 mx-auto" />
+                  <div className="text-sm font-extrabold text-[#103C2E]">Map Canvas Unavailable</div>
+                  <p className="text-xs text-stone-600">{mapInitError}</p>
                 </div>
-              )}
+              </div>
+            )}
 
-              {tileWarning && !mapInitError && (
-                <div className="pointer-events-auto absolute top-3 right-3 z-20 max-w-xs bg-amber-50/95 border border-amber-300 rounded-xl px-3 py-2 shadow text-[11px] text-amber-900 font-medium space-y-1">
-                  <div>Map tile server temporarily slow or blocked. Switch layer to Street or Satellite, markers remain active.</div>
-                </div>
-              )}
-
-              {mappedUnits.length === 0 && !mapInitError && (
-                <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex justify-center">
-                  <div className="pointer-events-auto max-w-lg w-full bg-white/95 backdrop-blur border border-amber-300 rounded-2xl p-4 shadow-lg flex items-start gap-3">
-                    <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                    <div className="text-xs space-y-1">
-                      <div className="font-extrabold text-[#103C2E]">
-                        {isAdminMode
-                          ? 'No captured or verified polling unit coordinates for the current filter'
-                          : 'No verified coordinates available to plot for the current filter'}
-                      </div>
-                      <p className="text-stone-600 leading-relaxed">
-                        {missingCoordUnits.length} polling unit(s) currently have no coordinates in{' '}
-                        <span className="font-mono font-semibold">public.polling_units</span>
-                        {!isAdminMode && unverifiedPublicHiddenCount > 0
-                          ? ` (${unverifiedPublicHiddenCount} pending Admin review)`
-                          : ''}
-                        . Coordinates are never fabricated.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setListMode('missing')}
-                        className="text-[#103C2E] font-bold underline cursor-pointer pt-0.5"
-                      >
-                        Inspect unmapped polling units ({missingCoordUnits.length})
-                      </button>
+            {/* Empty Plotted Units Notice */}
+            {mappedUnits.length === 0 && !mapInitError && (
+              <div className="pointer-events-none absolute inset-x-4 bottom-12 z-[400] flex justify-center">
+                <div className="pointer-events-auto max-w-lg w-full bg-white/95 backdrop-blur border border-amber-300 rounded-2xl p-4 shadow-lg flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="text-xs space-y-1">
+                    <div className="font-extrabold text-[#103C2E]">
+                      {isAdminMode
+                        ? 'No captured or verified polling unit coordinates for current filter'
+                        : 'No verified coordinates available to plot for current filter'}
                     </div>
+                    <p className="text-stone-600 leading-relaxed">
+                      {missingCoordUnits.length} polling unit(s) currently have no verified coordinates
+                      {!isAdminMode && unverifiedPublicHiddenCount > 0
+                        ? ` (${unverifiedPublicHiddenCount} awaiting Admin approval)`
+                        : ''}
+                      . Coordinates are never fabricated.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setListMode('missing')}
+                      className="text-[#103C2E] font-bold underline cursor-pointer pt-0.5"
+                    >
+                      Inspect unmapped polling units ({missingCoordUnits.length})
+                    </button>
                   </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
+          </div>
 
-            <div className="px-4 py-2 border-t border-stone-200 bg-stone-50 text-[11px] text-stone-600 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Layer: <strong>{MAP_LAYER_OPTIONS.find((o) => o.id === baseLayer)?.label}</strong>
-                {isAdminMode ? ` · Verified: ${verifiedMappedUnits.length} · Agent GPS Pending: ${pendingReviewUnits.length}` : ''}
-              </span>
-              <span>Green check dot = Verified · Dashed amber ring = Agent GPS awaiting approval</span>
-            </div>
+          {/* Footer Attribution Summary */}
+          <div className="px-4 py-2 border-t border-stone-200 bg-[#FAF9F5] text-[11px] text-stone-600 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <span>
+              Plotted: <strong className="text-[#103C2E] font-mono tabular-nums">{mappedUnits.length}</strong>
+              {isAdminMode ? (
+                <>
+                  {' '}· Verified:{' '}
+                  <strong className="text-emerald-700 font-mono tabular-nums">
+                    {verifiedMappedUnits.length}
+                  </strong>{' '}
+                  · Pending GPS:{' '}
+                  <strong className="text-amber-700 font-mono tabular-nums">
+                    {pendingReviewUnits.length}
+                  </strong>
+                </>
+              ) : null}
+            </span>
+            <span className="text-stone-500">
+              {coordInspectMode
+                ? 'Coordinate Inspection active — tap anywhere on the map'
+                : 'Green check = Verified GPS · Dashed amber ring = Agent GPS pending approval'}
+            </span>
           </div>
         </div>
 
-        {/* Selected Polling Unit Inspector Drawer */}
-        <div className={`${isMapExpanded ? 'xl:col-span-12' : 'xl:col-span-4 xl:sticky xl:top-20'} min-w-0`}>
+        {/* Desktop Right Inspector Column (Sticky) */}
+        <div
+          className={`${
+            isMapFullscreen ? 'hidden' : 'hidden xl:block xl:col-span-4 xl:sticky xl:top-4'
+          } min-w-0`}
+        >
           {selectedUnit ? (
-            <div className="bg-white rounded-3xl p-5 border border-stone-200 space-y-4">
-              <div className="flex items-start justify-between gap-2 border-b border-stone-200 pb-3">
-                <div className="min-w-0">
-                  <span className="font-mono font-bold text-[11px] bg-[#103C2E] text-white px-2 py-0.5 rounded">
-                    {selectedUnit.code}
-                  </span>
-                  <h3 className="font-['Manrope'] font-extrabold text-base text-[#103C2E] mt-2 leading-snug">
-                    {selectedUnit.name}
-                  </h3>
-                  <p className="text-[11px] font-semibold text-stone-500 uppercase mt-0.5">
-                    {selectedUnit.lgaName} LGA &bull; {selectedUnit.wardName}
-                  </p>
-                </div>
-                <div className="shrink-0">{renderIndicatorBadge(selectedUnit.indicatorStatus)}</div>
-              </div>
-
-              {/* Quick Separate Status Grid */}
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div className="bg-stone-50 border border-stone-200 rounded-xl p-2.5">
-                  <span className="text-[9px] font-bold uppercase text-stone-400 block">Assignment</span>
-                  <span className="font-bold text-[#103C2E]">{selectedUnit.assignmentStatus.replace(/_/g, ' ')}</span>
-                </div>
-                <div className="bg-stone-50 border border-stone-200 rounded-xl p-2.5">
-                  <span className="text-[9px] font-bold uppercase text-stone-400 block">Report Status</span>
-                  <span className="font-bold text-sky-800">{selectedUnit.reportSubmissionStatus}</span>
-                </div>
-                <div className="bg-stone-50 border border-stone-200 rounded-xl p-2.5">
-                  <span className="text-[9px] font-bold uppercase text-stone-400 block">Agent Account</span>
-                  <span className="font-bold text-emerald-800">{selectedUnit.agentStatus || 'NONE'}</span>
-                </div>
-                <div className="bg-stone-50 border border-stone-200 rounded-xl p-2.5">
-                  <span className="text-[9px] font-bold uppercase text-stone-400 block">Incident Status</span>
-                  <span className="font-bold text-rose-700">{selectedUnit.incidentStatus}</span>
-                </div>
-              </div>
-
-              {/* Last Activity */}
-              <div className="flex items-center gap-2 text-[11px] text-stone-600 bg-stone-50 px-3 py-2 rounded-xl border border-stone-200">
-                <Clock className="w-3.5 h-3.5 text-[#103C2E] shrink-0" />
-                <span>
-                  Last activity: <strong className="tabular-nums">{formatTimestamp(selectedUnit.lastActivityTimestamp)}</strong>
-                </span>
-              </div>
-
-              {/* Authorized Admin Sensitive Sections */}
-              {isAdminMode ? (
-                <>
-                  {/* Assigned Agent */}
-                  <div className="space-y-1.5">
-                    <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
-                      <Shield className="w-3.5 h-3.5 text-[#103C2E]" /> Assigned Agent
-                    </h4>
-                    {selectedUnit.assignedAgent ? (
-                      <div className="bg-stone-50 border border-stone-200 rounded-2xl p-3.5 text-xs space-y-1.5">
-                        <div className="flex justify-between gap-2">
-                          <span className="text-stone-500">Name:</span>
-                          <span className="font-bold text-[#103C2E] text-right">
-                            {selectedUnit.assignedAgent.fullName}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center gap-2">
-                          <span className="text-stone-500">Phone:</span>
-                          {selectedUnit.assignedAgent.phone ? (
-                            <a
-                              href={`tel:${selectedUnit.assignedAgent.phone}`}
-                              className="font-mono font-bold text-[#103C2E] hover:underline inline-flex items-center gap-1"
-                            >
-                              <Phone className="w-3 h-3" />
-                              {selectedUnit.assignedAgent.phone}
-                            </a>
-                          ) : (
-                            <span className="font-mono text-stone-600">Not provided</span>
-                          )}
-                        </div>
-                        <div className="flex justify-between gap-2">
-                          <span className="text-stone-500">Registration Status:</span>
-                          <span className="font-bold text-emerald-800">
-                            {selectedUnit.assignedAgent.status}
-                          </span>
-                        </div>
-                        <div className="flex justify-between gap-2">
-                          <span className="text-stone-500">ID Verification:</span>
-                          <span className="font-bold text-sky-800">
-                            {selectedUnit.assignedAgent.idVerificationStatus}
-                          </span>
-                        </div>
-                        {selectedUnit.assignedAgent.cardNumber && (
-                          <div className="flex justify-between gap-2">
-                            <span className="text-stone-500">Card Number:</span>
-                            <span className="font-mono text-stone-700">
-                              {selectedUnit.assignedAgent.cardNumber}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl text-xs text-amber-900">
-                        No active or pending agent assigned to this polling unit.
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Latest Election Report */}
-                  <div className="space-y-1.5">
-                    <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-[#103C2E]" /> Latest Election Report
-                    </h4>
-                    {selectedUnit.latestReport ? (
-                      <div className="bg-sky-50/60 border border-sky-200 rounded-2xl p-3.5 text-xs space-y-1.5">
-                        <div className="flex justify-between">
-                          <span className="text-stone-600">Valid Votes:</span>
-                          <span className="font-mono font-bold text-[#103C2E] tabular-nums">
-                            {selectedUnit.latestReport.totalValidVotes.toLocaleString()}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-stone-600">Accredited Voters:</span>
-                          <span className="font-mono font-bold text-stone-800 tabular-nums">
-                            {selectedUnit.latestReport.totalAccreditedVoters.toLocaleString()}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-stone-600">Verification:</span>
-                          <span className="font-bold text-sky-900">
-                            {selectedUnit.latestReport.verificationStatus}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-stone-600">Submitted:</span>
-                          <span className="text-stone-700 text-right tabular-nums">
-                            {formatTimestamp(selectedUnit.latestReport.submittedAt)}
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="bg-stone-50 border border-stone-200 p-3 rounded-xl text-xs text-stone-600">
-                        No election report submitted yet.
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Related Incidents */}
-                  <div className="space-y-1.5">
-                    <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600" /> Incidents ({selectedUnit.incidents.length})
-                    </h4>
-                    {selectedUnit.incidents.length > 0 ? (
-                      <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                        {selectedUnit.incidents.map((inc) => (
-                          <div
-                            key={inc.id}
-                            className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 text-xs space-y-1"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-rose-900">{inc.category}</span>
-                              <span className="text-[10px] font-bold uppercase text-rose-700">
-                                {inc.severity} &bull; {inc.status}
-                              </span>
-                            </div>
-                            <p className="text-rose-900/90 leading-relaxed">{inc.description}</p>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="bg-stone-50 border border-stone-200 p-2.5 rounded-xl text-xs text-stone-600">
-                        No incidents reported at this polling unit.
-                      </div>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="bg-stone-50 border border-stone-200 rounded-xl p-3 text-xs text-stone-600 flex items-start gap-2">
-                  <Lock className="w-4 h-4 text-[#103C2E] shrink-0 mt-0.5" />
-                  <span>
-                    Agent identities, phone numbers, ID verification details, and incident narratives are restricted
-                    to authenticated administrators in the Admin Election Portal.
-                  </span>
-                </div>
-              )}
-
-              {/* Coordinates & GIS Verification Section */}
-              <div className="border-t border-stone-200 pt-3 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
-                    <Crosshair className="w-3.5 h-3.5 text-[#103C2E]" /> GIS Coordinates
-                  </h4>
-                  {allowCoordEdit && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingCoords((v) => !v);
-                        setShowRecaptureBox(false);
-                        setInputLat(selectedUnit.latitude !== null ? String(selectedUnit.latitude) : '');
-                        setInputLng(selectedUnit.longitude !== null ? String(selectedUnit.longitude) : '');
-                        setInputSource(selectedUnit.coordinateSource || 'Field GPS Verification');
-                        setInputVerified(true);
-                        setCoordError(null);
-                        setCoordSuccess(null);
-                        setCoordWarning(null);
-                      }}
-                      className="text-xs font-bold text-[#103C2E] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Edit3 className="w-3 h-3" /> {editingCoords ? 'Cancel' : 'Edit / Manual Entry'}
-                    </button>
-                  )}
-                </div>
-
-                {coordError && (
-                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
-                    {coordError}
-                  </div>
-                )}
-                {coordSuccess && (
-                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5 shrink-0" /> {coordSuccess}
-                  </div>
-                )}
-                {coordWarning && (
-                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                    {coordWarning}
-                  </div>
-                )}
-
-                {editingCoords && allowCoordEdit ? (
-                  <form onSubmit={handleSaveCoordinates} className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-2.5">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
-                          Latitude
-                        </label>
-                        <input
-                          type="number"
-                          step="any"
-                          value={inputLat}
-                          onChange={(e) => setInputLat(e.target.value)}
-                          placeholder="12.681234"
-                          required
-                          className="w-full p-2 rounded-lg border border-stone-300 font-mono text-xs bg-white focus:ring-2 focus:ring-[#103C2E]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
-                          Longitude
-                        </label>
-                        <input
-                          type="number"
-                          step="any"
-                          value={inputLng}
-                          onChange={(e) => setInputLng(e.target.value)}
-                          placeholder="4.972345"
-                          required
-                          className="w-full p-2 rounded-lg border border-stone-300 font-mono text-xs bg-white focus:ring-2 focus:ring-[#103C2E]"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-stone-600 uppercase mb-1">
-                        Verification Source
-                      </label>
-                      <input
-                        type="text"
-                        value={inputSource}
-                        onChange={(e) => setInputSource(e.target.value)}
-                        placeholder="Field GPS / INEC Gazetteer / Survey"
-                        className="w-full p-2 rounded-lg border border-stone-300 text-xs bg-white focus:ring-2 focus:ring-[#103C2E]"
-                      />
-                    </div>
-                    <label className="flex items-center gap-2 text-xs text-stone-700 font-medium cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={inputVerified}
-                        onChange={(e) => setInputVerified(e.target.checked)}
-                        className="rounded border-stone-300"
-                      />
-                      Mark coordinates as verified
-                    </label>
-                    <div className="flex gap-2">
-                      <button
-                        type="submit"
-                        disabled={savingCoords}
-                        className="flex-1 py-2 rounded-xl bg-[#103C2E] hover:bg-[#09291F] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        {savingCoords ? 'Saving...' : 'Save Coordinates'}
-                      </button>
-                      {selectedUnit.hasCoordinates && (
-                        <button
-                          type="button"
-                          disabled={savingCoords}
-                          onClick={() => void handleClearCoordinates()}
-                          title="Clear coordinates"
-                          className="px-3 py-2 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </form>
-                ) : (
-                  <div className="space-y-2.5">
-                    <div className="bg-stone-50 p-3 rounded-xl border border-stone-200 text-xs space-y-1.5">
-                      <div className="flex justify-between items-center font-mono tabular-nums">
-                        <span className="text-stone-500 font-sans font-semibold">Lat / Lng:</span>
-                        <span className={selectedUnit.hasCoordinates ? 'text-emerald-800 font-bold' : 'text-amber-700 italic font-sans'}>
-                          {selectedUnit.hasCoordinates
-                            ? `${selectedUnit.latitude}, ${selectedUnit.longitude}`
-                            : 'Missing coordinates'}
-                        </span>
-                      </div>
-                      {selectedUnit.hasCoordinates && (
-                        <>
-                          <div className="flex justify-between text-[11px] text-stone-600">
-                            <span>Verification:</span>
-                            <span className={selectedUnit.coordinateVerified ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold'}>
-                              {selectedUnit.coordinateVerified ? 'Verified (Public & Admin)' : 'Pending Admin Review'}
-                            </span>
-                          </div>
-                          {selectedUnit.coordinateSource && (
-                            <div className="flex justify-between gap-2 text-[11px] text-stone-600">
-                              <span className="shrink-0">Source:</span>
-                              <span className="text-right font-medium text-stone-800">{selectedUnit.coordinateSource}</span>
-                            </div>
-                          )}
-                          {(() => {
-                            const acc = extractAccuracyFromSource(selectedUnit.coordinateSource);
-                            return acc !== null ? (
-                              <div className="flex justify-between text-[11px] text-stone-600">
-                                <span>Device GPS Precision:</span>
-                                <span className={`font-mono font-bold tabular-nums ${acc <= 15 ? 'text-emerald-700' : acc <= 50 ? 'text-amber-700' : 'text-rose-700'}`}>
-                                  &plusmn;{Math.round(acc)}m
-                                </span>
-                              </div>
-                            ) : null;
-                          })()}
-                        </>
-                      )}
-                    </div>
-
-                    {/* External Map & Copy Utility Actions */}
-                    {isUnitPlottable(selectedUnit) && (
-                      <div className="flex flex-wrap gap-2">
-                        <a
-                          href={buildGoogleMapsLink(selectedUnit.latitude as number, selectedUnit.longitude as number)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 py-2 px-3 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-[#103C2E] text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" /> Open Google Maps
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyCoords(selectedUnit)}
-                          className="py-2 px-3 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                        >
-                          {copiedCoordId === selectedUnit.id ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
-                          {copiedCoordId === selectedUnit.id ? 'Copied' : 'Copy'}
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Direct 1-Click Admin Verification & Recapture Tools */}
-                    {allowCoordEdit && selectedUnit.hasCoordinates && !selectedUnit.coordinateVerified && (
-                      <div className="space-y-2 pt-1">
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            disabled={savingCoords}
-                            onClick={() => void handleQuickCoordinateAction(selectedUnit, 'VERIFY')}
-                            className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Approve &amp; Verify GPS
-                          </button>
-                          <button
-                            type="button"
-                            disabled={savingCoords}
-                            onClick={() => {
-                              setShowRecaptureBox((v) => !v);
-                              setCoordError(null);
-                            }}
-                            className="py-2.5 px-3 rounded-xl border border-amber-400 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" /> Recapture
-                          </button>
-                        </div>
-
-                        {showRecaptureBox && (
-                          <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
-                            <label className="block text-[10px] font-bold uppercase text-amber-950">
-                              Reason sent to assigned agent
-                            </label>
-                            <textarea
-                              rows={2}
-                              value={recaptureReason}
-                              onChange={(e) => setRecaptureReason(e.target.value)}
-                              placeholder="e.g. Pin landed away from polling unit building, please stand at entrance and recapture."
-                              className="w-full p-2 rounded-lg border border-amber-300 bg-white text-xs"
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                disabled={savingCoords}
-                                onClick={() => void handleQuickCoordinateAction(selectedUnit, 'REQUEST_RECAPTURE')}
-                                className="flex-1 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold cursor-pointer"
-                              >
-                                Send Recapture Request
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setShowRecaptureBox(false)}
-                                className="px-3 py-2 rounded-lg bg-white border border-stone-300 text-xs font-semibold cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {allowCoordEdit && selectedUnit.coordinateVerified && (
-                      <button
-                        type="button"
-                        disabled={savingCoords}
-                        onClick={() => void handleQuickCoordinateAction(selectedUnit, 'REVOKE_VERIFICATION')}
-                        className="w-full py-2 px-3 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" /> Move Back to Pending Review
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
+            <PollingUnitDetailPanel
+              unit={selectedUnit}
+              isAdminMode={isAdminMode}
+              allowCoordEdit={allowCoordEdit}
+              isUnitPlottable={isUnitPlottable}
+              indicatorMeta={MARKER_META}
+              copiedCoordId={copiedCoordId}
+              onCopyCoords={handleCopyCoords}
+              onClose={() => setSelectedUnitId(null)}
+              isMeasureStart={measureQueue.some((m) => m.id === selectedUnit.id)}
+              onMeasureFromUnit={handleToggleMeasureUnit}
+              editingCoords={editingCoords}
+              setEditingCoords={setEditingCoords}
+              showRecaptureBox={showRecaptureBox}
+              setShowRecaptureBox={setShowRecaptureBox}
+              recaptureReason={recaptureReason}
+              setRecaptureReason={setRecaptureReason}
+              inputLat={inputLat}
+              setInputLat={setInputLat}
+              inputLng={inputLng}
+              setInputLng={setInputLng}
+              inputSource={inputSource}
+              setInputSource={setInputSource}
+              inputVerified={inputVerified}
+              setInputVerified={setInputVerified}
+              savingCoords={savingCoords}
+              coordError={coordError}
+              setCoordError={setCoordError}
+              coordSuccess={coordSuccess}
+              setCoordSuccess={setCoordSuccess}
+              coordWarning={coordWarning}
+              setCoordWarning={setCoordWarning}
+              onQuickCoordinateAction={handleQuickCoordinateAction}
+              onSaveCoordinates={handleSaveCoordinates}
+              onClearCoordinates={handleClearCoordinates}
+            />
           ) : (
-            <div className="bg-white rounded-3xl p-8 border border-stone-200 text-center space-y-3 text-stone-500">
+            <div className="bg-white rounded-2xl p-8 border border-stone-200 text-center space-y-3 text-stone-500">
               <MapPin className="w-10 h-10 text-stone-300 mx-auto" />
               <h4 className="font-bold text-sm text-[#103C2E]">Select a Polling Unit</h4>
               <p className="text-xs leading-relaxed">
-                Click any marker on the satellite map or select a row in the directory below to inspect live relationship
-                statuses, agent GPS accuracy, reports, and verification controls.
+                Click any marker or cluster on the map — or pick a row in the directory below — to inspect live GPS status, agent assignment, reports, incidents, and submission history.
               </p>
             </div>
           )}
         </div>
       </div>
 
-      {/* Paginated Polling Unit Directory & Missing-Coordinates List */}
-      <div className="bg-white rounded-3xl border border-stone-200 overflow-hidden">
-        <div className="p-4 border-b border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-3">
+      {/* Mobile / Fullscreen Bottom Sheet Inspector */}
+      {selectedUnit && (showMobileSheet || isMapFullscreen) && (
+        <div
+          className={`fixed inset-0 z-[1350] ${isMapFullscreen ? '' : 'xl:hidden'} flex items-end sm:items-center sm:justify-center bg-black/45 backdrop-blur-[1px]`}
+          onClick={() => setShowMobileSheet(false)}
+        >
+          <div
+            className="w-full sm:max-w-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <PollingUnitDetailPanel
+              unit={selectedUnit}
+              isAdminMode={isAdminMode}
+              allowCoordEdit={allowCoordEdit}
+              isUnitPlottable={isUnitPlottable}
+              indicatorMeta={MARKER_META}
+              copiedCoordId={copiedCoordId}
+              onCopyCoords={handleCopyCoords}
+              onClose={() => setShowMobileSheet(false)}
+              isMobileSheet={true}
+              isMeasureStart={measureQueue.some((m) => m.id === selectedUnit.id)}
+              onMeasureFromUnit={handleToggleMeasureUnit}
+              editingCoords={editingCoords}
+              setEditingCoords={setEditingCoords}
+              showRecaptureBox={showRecaptureBox}
+              setShowRecaptureBox={setShowRecaptureBox}
+              recaptureReason={recaptureReason}
+              setRecaptureReason={setRecaptureReason}
+              inputLat={inputLat}
+              setInputLat={setInputLat}
+              inputLng={inputLng}
+              setInputLng={setInputLng}
+              inputSource={inputSource}
+              setInputSource={setInputSource}
+              inputVerified={inputVerified}
+              setInputVerified={setInputVerified}
+              savingCoords={savingCoords}
+              coordError={coordError}
+              setCoordError={setCoordError}
+              coordSuccess={coordSuccess}
+              setCoordSuccess={setCoordSuccess}
+              coordWarning={coordWarning}
+              setCoordWarning={setCoordWarning}
+              onQuickCoordinateAction={handleQuickCoordinateAction}
+              onSaveCoordinates={handleSaveCoordinates}
+              onClearCoordinates={handleClearCoordinates}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 4. Paginated Polling Unit Directory & Missing-GPS Audit Table */}
+      <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden">
+        <div className="p-3.5 sm:p-4 border-b border-stone-200 bg-[#FAF9F5] flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
             <List className="w-4 h-4 text-[#103C2E]" />
-            <h3 className="font-['Manrope'] font-extrabold text-xs sm:text-sm uppercase text-[#103C2E]">
+            <h3 className="font-['Manrope'] font-extrabold text-xs sm:text-sm text-[#103C2E]">
               Polling Unit Directory ({activeList.length})
             </h3>
           </div>
@@ -2037,7 +2316,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setListMode('all')}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap ${
+              className={`min-h-[36px] px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap ${
                 listMode === 'all' ? 'bg-[#103C2E] text-white' : 'bg-white border border-stone-300 text-stone-700'
               }`}
             >
@@ -2046,38 +2325,42 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setListMode('mapped')}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap ${
-                listMode === 'mapped' ? 'bg-emerald-700 text-white' : 'bg-white border border-stone-300 text-stone-700'
+              className={`min-h-[36px] px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap ${
+                listMode === 'mapped'
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-white border border-stone-300 text-stone-700'
               }`}
             >
-              {isAdminMode ? `Plotted on Map (${mappedUnits.length})` : `Verified / Mapped (${mappedUnits.length})`}
+              Plotted ({mappedUnits.length})
             </button>
             {isAdminMode && (
               <button
                 type="button"
                 onClick={() => setListMode('pending')}
-                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap ${
-                  listMode === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-stone-300 text-stone-700'
+                className={`min-h-[36px] px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap ${
+                  listMode === 'pending'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-white border border-stone-300 text-stone-700'
                 }`}
               >
-                Pending Agent GPS ({pendingReviewUnits.length})
+                Pending GPS ({pendingReviewUnits.length})
               </button>
             )}
             <button
               type="button"
               onClick={() => setListMode('missing')}
-              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap ${
-                listMode === 'missing' ? 'bg-stone-700 text-white' : 'bg-white border border-stone-300 text-stone-700'
+              className={`min-h-[36px] px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap ${
+                listMode === 'missing' ? 'bg-rose-700 text-white' : 'bg-white border border-stone-300 text-stone-700'
               }`}
             >
-              Missing Coords ({missingCoordUnits.length})
+              Missing GPS ({missingCoordUnits.length})
             </button>
           </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-stone-50 border-b border-stone-200 text-[10px] font-bold uppercase tracking-wider text-stone-500">
+            <thead className="bg-stone-50 border-b border-stone-200 text-[11px] font-bold text-stone-500">
               <tr>
                 <th className="py-2.5 px-3">Code</th>
                 <th className="py-2.5 px-3">Polling Unit</th>
@@ -2085,7 +2368,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
                 <th className="py-2.5 px-3">Status</th>
                 {isAdminMode && <th className="py-2.5 px-3">Assigned Agent</th>}
                 <th className="py-2.5 px-3">Report</th>
-                <th className="py-2.5 px-3">Coordinates</th>
+                <th className="py-2.5 px-3">GPS Coordinates</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -2109,16 +2392,18 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
                       <td className="py-2.5 px-3 font-mono font-bold text-[#103C2E] whitespace-nowrap tabular-nums">
                         {pu.code}
                       </td>
-                      <td className="py-2.5 px-3 font-bold text-[#103C2E] min-w-[200px]">{pu.name}</td>
+                      <td className="py-2.5 px-3 font-bold text-[#103C2E] min-w-[200px]">
+                        {pu.name}
+                      </td>
                       <td className="py-2.5 px-3 text-stone-600 whitespace-nowrap">
-                        {pu.lgaName} &bull; {pu.wardName}
+                        {pu.lgaName} · {pu.wardName}
                       </td>
                       <td className="py-2.5 px-3">{renderIndicatorBadge(pu.indicatorStatus)}</td>
                       {isAdminMode && (
                         <td className="py-2.5 px-3 text-stone-700 whitespace-nowrap">
                           {pu.assignedAgent ? (
                             <span className="inline-flex items-center gap-1 font-semibold">
-                              <UserCheck className="w-3 h-3 text-emerald-600" />
+                              <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
                               {pu.assignedAgent.fullName}
                             </span>
                           ) : (
@@ -2129,7 +2414,8 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
                       <td className="py-2.5 px-3 whitespace-nowrap">
                         <span
                           className={`font-bold ${
-                            pu.reportSubmissionStatus === 'VERIFIED' || pu.reportSubmissionStatus === 'SUBMITTED'
+                            pu.reportSubmissionStatus === 'VERIFIED' ||
+                            pu.reportSubmissionStatus === 'SUBMITTED'
                               ? 'text-sky-700'
                               : pu.reportSubmissionStatus === 'REJECTED'
                                 ? 'text-rose-700'
@@ -2141,12 +2427,18 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
                       </td>
                       <td className="py-2.5 px-3 font-mono whitespace-nowrap tabular-nums">
                         {pu.hasCoordinates ? (
-                          <span className={pu.coordinateVerified ? 'text-emerald-700 font-bold' : 'text-amber-700 font-semibold'}>
+                          <span
+                            className={
+                              pu.coordinateVerified
+                                ? 'text-emerald-700 font-bold'
+                                : 'text-amber-700 font-semibold'
+                            }
+                          >
                             {pu.latitude?.toFixed(5)}, {pu.longitude?.toFixed(5)}
                             {pu.coordinateVerified ? ' · Verified' : ' · Pending'}
                           </span>
                         ) : (
-                          <span className="font-sans text-stone-500 font-semibold">Missing</span>
+                          <span className="font-sans text-rose-700 font-semibold">Missing</span>
                         )}
                       </td>
                     </tr>
@@ -2158,9 +2450,9 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
         </div>
 
         {/* Pagination Bar */}
-        <div className="px-4 py-3 border-t border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="px-4 py-3 border-t border-stone-200 bg-[#FAF9F5] flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-stone-500 tabular-nums">
-            Page <strong>{safePage}</strong> of <strong>{totalPages}</strong> &bull; Showing{' '}
+            Page <strong>{safePage}</strong> of <strong>{totalPages}</strong> · Showing{' '}
             <strong>{pagedUnits.length}</strong> of <strong>{activeList.length}</strong> polling units
           </span>
           <div className="flex items-center gap-1.5">
@@ -2168,7 +2460,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
               type="button"
               disabled={safePage <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 disabled:opacity-40 font-bold cursor-pointer"
+              className="min-h-[38px] inline-flex items-center gap-1 px-3 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 disabled:opacity-40 font-bold cursor-pointer"
             >
               <ChevronLeft className="w-3.5 h-3.5" /> Prev
             </button>
@@ -2176,7 +2468,7 @@ export const PollingUnitInteractiveMap: React.FC<Props> = ({
               type="button"
               disabled={safePage >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 disabled:opacity-40 font-bold cursor-pointer"
+              className="min-h-[38px] inline-flex items-center gap-1 px-3 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 disabled:opacity-40 font-bold cursor-pointer"
             >
               Next <ChevronRight className="w-3.5 h-3.5" />
             </button>

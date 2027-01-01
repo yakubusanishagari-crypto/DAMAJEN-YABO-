@@ -16,6 +16,8 @@ import {
   Mail,
   Menu,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   Shield,
   Users,
@@ -211,6 +213,7 @@ export const AdminDashboard: React.FC<Props> = ({
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'users' | 'stats' | 'translations' | 'storage' | 'security'>('security');
   const [cmsError, setCmsError] = useState<string | null>(null);
 
@@ -1092,17 +1095,33 @@ export const AdminDashboard: React.FC<Props> = ({
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#FAF9F5] overflow-hidden">
       {/* TOP HEADER */}
-      <header className="bg-[#103C2E] text-white px-4 sm:px-6 py-3 flex items-center justify-between border-b border-[#C6A15B]/35 shrink-0 z-30">
-        <div className="flex items-center space-x-3 min-w-0">
+      <header className="bg-[#103C2E] text-white px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between border-b border-[#C6A15B]/35 shrink-0 z-30">
+        <div className="flex items-center space-x-2.5 sm:space-x-3 min-w-0">
           <button
+            type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition cursor-pointer shrink-0"
+            className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 transition cursor-pointer shrink-0"
             title="Toggle Navigation Menu"
+            aria-label="Toggle Navigation Menu"
           >
             <Menu className="w-5 h-5 text-[#D4AF37]" />
           </button>
 
-          <div className="w-10 h-10 rounded-full border border-[#D4AF37]/80 p-0.5 bg-[#09291F] shrink-0 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setDesktopSidebarCollapsed((v) => !v)}
+            className="hidden lg:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 transition cursor-pointer shrink-0"
+            title={desktopSidebarCollapsed ? 'Expand Navigation Sidebar' : 'Collapse Navigation Sidebar'}
+            aria-label={desktopSidebarCollapsed ? 'Expand Navigation Sidebar' : 'Collapse Navigation Sidebar'}
+          >
+            {desktopSidebarCollapsed ? (
+              <PanelLeftOpen className="w-4 h-4 text-[#D4AF37]" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4 text-[#D4AF37]" />
+            )}
+          </button>
+
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#D4AF37]/80 p-0.5 bg-[#09291F] shrink-0 overflow-hidden">
             <img src="/official_logo.png" alt="Official Seal" className="w-full h-full object-contain rounded-full" />
           </div>
           <div className="min-w-0">
@@ -1144,13 +1163,15 @@ export const AdminDashboard: React.FC<Props> = ({
         {mobileMenuOpen && (
           <div
             onClick={() => setMobileMenuOpen(false)}
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs z-20 md:hidden"
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs z-20 lg:hidden"
           />
         )}
 
         <aside
-          className={`fixed md:relative z-20 inset-y-0 left-0 w-72 md:w-64 lg:w-[272px] shrink-0 bg-white border-r border-stone-200 flex flex-col justify-between overflow-y-auto transition-transform duration-300 ease-in-out ${
-            mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+          className={`fixed lg:relative z-20 inset-y-0 left-0 bg-white border-r border-stone-200 flex flex-col justify-between overflow-y-auto transition-all duration-300 ease-in-out ${
+            mobileMenuOpen ? 'translate-x-0 w-72' : '-translate-x-full lg:translate-x-0'
+          } ${
+            desktopSidebarCollapsed ? 'lg:w-0 lg:border-r-0 lg:overflow-hidden lg:opacity-0' : 'lg:w-[272px] shrink-0'
           }`}
         >
           <div className="p-3.5 space-y-1">
@@ -1215,7 +1236,7 @@ export const AdminDashboard: React.FC<Props> = ({
         </aside>
 
         {/* RESPONSIVE CENTERED CONTENT CANVAS */}
-        <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-clip p-3 sm:p-5 lg:p-6 bg-[#FAF9F5]">
+        <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-clip p-2 sm:p-4 lg:p-6 bg-[#FAF9F5]">
           <div className="w-full max-w-[1440px] mx-auto min-w-0">
           {cmsError && (
             <div className="mb-6 bg-rose-50 border border-rose-200 text-rose-900 px-4 py-3 rounded-xl flex items-center justify-between gap-3">
