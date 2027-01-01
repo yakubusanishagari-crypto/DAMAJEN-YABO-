@@ -30,6 +30,11 @@ import {
   type GpsAccuracyLevel,
   type GpsCaptureReading,
 } from '../utils/gpsCoordinates';
+import {
+  MAP_LAYER_OPTIONS,
+  attachBaseTileLayers,
+  type MapBaseLayerId,
+} from '../utils/mapLayers';
 
 interface EnrollmentUnit {
   id: string;
@@ -200,22 +205,18 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
   const [confirmOverwriteVerified, setConfirmOverwriteVerified] = useState(false);
 
   // Map refs (Preview Map + Admin Review Map)
+  const [baseLayer, setBaseLayer] = useState<MapBaseLayerId>('hybrid');
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const previewMapRef = useRef<L.Map | null>(null);
+  const previewTileGroupRef = useRef<L.LayerGroup | null>(null);
   const previewLayerRef = useRef<L.LayerGroup | null>(null);
   const [previewTileWarn, setPreviewTileWarn] = useState(false);
 
   const reviewContainerRef = useRef<HTMLDivElement | null>(null);
   const reviewMapRef = useRef<L.Map | null>(null);
+  const reviewTileGroupRef = useRef<L.LayerGroup | null>(null);
   const reviewLayerRef = useRef<L.LayerGroup | null>(null);
   const [reviewTileWarn, setReviewTileWarn] = useState(false);
-
-  const tileUrl =
-    (import.meta.env.VITE_MAP_TILE_URL as string | undefined)?.trim() ||
-    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-  const tileAttribution =
-    (import.meta.env.VITE_MAP_TILE_ATTRIBUTION as string | undefined)?.trim() ||
-    '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -374,14 +375,30 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
         scrollWheelZoom: true,
         preferCanvas: true,
       });
-      const tl = L.tileLayer(tileUrl, { attribution: tileAttribution, maxZoom: 19, minZoom: 6 });
-      tl.on('tileerror', () => setPreviewTileWarn(true));
-      tl.on('tileload', () => setPreviewTileWarn(false));
-      tl.addTo(map);
+      const tileGroup = L.layerGroup().addTo(map);
+      attachBaseTileLayers(tileGroup, baseLayer, {
+        onTileError: () => setPreviewTileWarn(true),
+        onTileLoad: () => setPreviewTileWarn(false),
+      });
+      previewTileGroupRef.current = tileGroup;
       previewLayerRef.current = L.layerGroup().addTo(map);
       previewMapRef.current = map;
     } catch {
       return;
+    }
+
+    let resizeObs: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObs = new ResizeObserver(() => {
+        if (previewMapRef.current === map) {
+          try {
+            map.invalidateSize({ pan: false });
+          } catch {
+            // ignore
+          }
+        }
+      });
+      resizeObs.observe(container);
     }
 
     const timer = window.setTimeout(() => {
@@ -392,19 +409,38 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
           // ignore
         }
       }
-    }, 150);
+    }, 180);
 
     return () => {
       window.clearTimeout(timer);
+      resizeObs?.disconnect();
       try {
         map.remove();
       } catch {
         // ignore
       }
       previewMapRef.current = null;
+      previewTileGroupRef.current = null;
       previewLayerRef.current = null;
     };
-  }, [workspaceTab, tileUrl, tileAttribution]);
+  }, [workspaceTab]);
+
+  useEffect(() => {
+    if (previewTileGroupRef.current) {
+      setPreviewTileWarn(false);
+      attachBaseTileLayers(previewTileGroupRef.current, baseLayer, {
+        onTileError: () => setPreviewTileWarn(true),
+        onTileLoad: () => setPreviewTileWarn(false),
+      });
+    }
+    if (reviewTileGroupRef.current) {
+      setReviewTileWarn(false);
+      attachBaseTileLayers(reviewTileGroupRef.current, baseLayer, {
+        onTileError: () => setReviewTileWarn(true),
+        onTileLoad: () => setReviewTileWarn(false),
+      });
+    }
+  }, [baseLayer]);
 
   useEffect(() => {
     const map = previewMapRef.current;
@@ -471,14 +507,30 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
         scrollWheelZoom: true,
         preferCanvas: true,
       });
-      const tl = L.tileLayer(tileUrl, { attribution: tileAttribution, maxZoom: 19, minZoom: 6 });
-      tl.on('tileerror', () => setReviewTileWarn(true));
-      tl.on('tileload', () => setReviewTileWarn(false));
-      tl.addTo(map);
+      const tileGroup = L.layerGroup().addTo(map);
+      attachBaseTileLayers(tileGroup, baseLayer, {
+        onTileError: () => setReviewTileWarn(true),
+        onTileLoad: () => setReviewTileWarn(false),
+      });
+      reviewTileGroupRef.current = tileGroup;
       reviewLayerRef.current = L.layerGroup().addTo(map);
       reviewMapRef.current = map;
     } catch {
       return;
+    }
+
+    let resizeObs: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObs = new ResizeObserver(() => {
+        if (reviewMapRef.current === map) {
+          try {
+            map.invalidateSize({ pan: false });
+          } catch {
+            // ignore
+          }
+        }
+      });
+      resizeObs.observe(container);
     }
 
     const timer = window.setTimeout(() => {
@@ -489,19 +541,21 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
           // ignore
         }
       }
-    }, 150);
+    }, 180);
 
     return () => {
       window.clearTimeout(timer);
+      resizeObs?.disconnect();
       try {
         map.remove();
       } catch {
         // ignore
       }
       reviewMapRef.current = null;
+      reviewTileGroupRef.current = null;
       reviewLayerRef.current = null;
     };
-  }, [workspaceTab, tileUrl, tileAttribution]);
+  }, [workspaceTab]);
 
   useEffect(() => {
     const map = reviewMapRef.current;
@@ -1456,9 +1510,20 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
                   <Eye className="w-4 h-4 text-[#C6A15B]" />
                   Interactive Coordinate Preview (Admin Only)
                 </div>
-                <span className="text-[10px] font-bold uppercase text-stone-500">
-                  No fallback pin when empty
-                </span>
+                <div className="inline-flex items-center gap-1 p-1 bg-stone-200/80 rounded-lg">
+                  {MAP_LAYER_OPTIONS.slice(0, 3).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setBaseLayer(opt.id)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                        baseLayer === opt.id ? 'bg-[#103C2E] text-white' : 'text-stone-700'
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="relative h-[360px] w-full bg-stone-100">
                 <div ref={previewContainerRef} className="w-full h-full z-10" />
@@ -1535,7 +1600,21 @@ export const GpsCoordinateEnrollment: React.FC<Props> = ({ onBackToPublicMap, ca
               <AlertTriangle className="w-4 h-4 text-amber-600" />
               Admin-Only Review Map — Includes Unverified Coordinates ({reviewableUnits.length} pins)
             </div>
-            <div className="flex items-center gap-3 text-[11px] font-bold">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+              <div className="inline-flex items-center gap-1 p-1 bg-white/80 border border-amber-300 rounded-lg">
+                {MAP_LAYER_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setBaseLayer(opt.id)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                      baseLayer === opt.id ? 'bg-[#103C2E] text-white' : 'text-stone-700'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                ))}
+              </div>
               <span className="inline-flex items-center gap-1.5 text-amber-800">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Unverified (Admin Only)
               </span>

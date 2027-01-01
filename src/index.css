@@ -43,6 +43,11 @@
     max-width: 100%;
   }
 
+  .leaflet-container img,
+  .leaflet-tile {
+    max-width: none !important;
+  }
+
   h1, h2, h3, h4, h5, h6 {
     font-family: 'Manrope', system-ui, -apple-system, sans-serif;
     overflow-wrap: break-word;

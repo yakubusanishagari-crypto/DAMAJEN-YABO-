@@ -20,6 +20,8 @@ import {
   HeartHandshake,
 } from 'lucide-react';
 import { Language, Translations } from '../utils/i18n';
+import heroBackdropImg from '../assets/images/biography_hero_backdrop_1798783881159.jpg';
+import constituencyLandscapeImg from '../assets/images/biography_constituency_landscape_1798783881333.jpg';
 import { OfficialCrest } from '../components/OfficialCrest';
 import {
   SHAGARI_OFFICIAL_WARDS,
@@ -408,7 +410,7 @@ export const BiographyPage: React.FC<Props> = ({
         {/* Generated Stately Assembly Chamber Backdrop */}
         <div className="absolute inset-0 z-0">
           <img
-            src="/src/assets/images/biography_hero_backdrop_1798783881159.jpg"
+            src={heroBackdropImg}
             alt="National Assembly Chamber Architecture"
             className="w-full h-full object-cover object-center opacity-20 grayscale mix-blend-luminosity scale-105"
           />
@@ -796,7 +798,7 @@ export const BiographyPage: React.FC<Props> = ({
         {activeSection === 'all' && (
           <div className="relative rounded-2xl overflow-hidden shadow-xl border border-stone-200 min-h-[320px] sm:min-h-[400px] flex items-end">
             <img
-              src="/src/assets/images/biography_constituency_landscape_1798783881333.jpg"
+              src={constituencyLandscapeImg}
               alt="Yabo and Shagari Agrarian Landscape"
               className="absolute inset-0 w-full h-full object-cover"
             />

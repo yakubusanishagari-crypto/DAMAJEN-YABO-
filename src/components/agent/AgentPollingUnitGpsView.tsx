@@ -25,6 +25,11 @@ import {
   type GpsAccuracyLevel,
   type GpsCaptureReading,
 } from '../../utils/gpsCoordinates';
+import {
+  MAP_LAYER_OPTIONS,
+  attachBaseTileLayers,
+  type MapBaseLayerId,
+} from '../../utils/mapLayers';
 
 interface AgentPollingUnitGpsProps {
   agent: {
@@ -143,17 +148,12 @@ export const AgentPollingUnitGpsView: React.FC<AgentPollingUnitGpsProps> = ({
   const [submitSuccessByUnit, setSubmitSuccessByUnit] = useState<Record<string, string | undefined>>({});
 
   // Leaflet map preview ref
+  const [baseLayer, setBaseLayer] = useState<MapBaseLayerId>('hybrid');
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
+  const baseTileGroupRef = useRef<L.LayerGroup | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const [tileWarn, setTileWarn] = useState(false);
-
-  const tileUrl =
-    (import.meta.env.VITE_MAP_TILE_URL as string | undefined)?.trim() ||
-    'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-  const tileAttribution =
-    (import.meta.env.VITE_MAP_TILE_ATTRIBUTION as string | undefined)?.trim() ||
-    '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
 
   const isAuthorizedAgent =
     agent.isActive !== false &&
@@ -213,14 +213,30 @@ export const AgentPollingUnitGpsView: React.FC<AgentPollingUnitGpsProps> = ({
         scrollWheelZoom: true,
         preferCanvas: true,
       });
-      const tl = L.tileLayer(tileUrl, { attribution: tileAttribution, maxZoom: 19, minZoom: 6 });
-      tl.on('tileerror', () => setTileWarn(true));
-      tl.on('tileload', () => setTileWarn(false));
-      tl.addTo(map);
+      const tileGroup = L.layerGroup().addTo(map);
+      attachBaseTileLayers(tileGroup, baseLayer, {
+        onTileError: () => setTileWarn(true),
+        onTileLoad: () => setTileWarn(false),
+      });
+      baseTileGroupRef.current = tileGroup;
       layerGroupRef.current = L.layerGroup().addTo(map);
       mapInstanceRef.current = map;
     } catch {
       return;
+    }
+
+    let resizeObs: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObs = new ResizeObserver(() => {
+        if (mapInstanceRef.current === map) {
+          try {
+            map.invalidateSize({ pan: false });
+          } catch {
+            // ignore
+          }
+        }
+      });
+      resizeObs.observe(container);
     }
 
     const timer = window.setTimeout(() => {
@@ -235,15 +251,26 @@ export const AgentPollingUnitGpsView: React.FC<AgentPollingUnitGpsProps> = ({
 
     return () => {
       window.clearTimeout(timer);
+      resizeObs?.disconnect();
       try {
         map.remove();
       } catch {
         // ignore
       }
       mapInstanceRef.current = null;
+      baseTileGroupRef.current = null;
       layerGroupRef.current = null;
     };
-  }, [selectedUnit?.pollingUnitId, tileUrl, tileAttribution]);
+  }, [selectedUnit?.pollingUnitId]);
+
+  useEffect(() => {
+    if (!baseTileGroupRef.current) return;
+    setTileWarn(false);
+    attachBaseTileLayers(baseTileGroupRef.current, baseLayer, {
+      onTileError: () => setTileWarn(true),
+      onTileLoad: () => setTileWarn(false),
+    });
+  }, [baseLayer]);
 
   // Sync map marker whenever selected unit or captured reading updates
   useEffect(() => {
@@ -710,16 +737,27 @@ export const AgentPollingUnitGpsView: React.FC<AgentPollingUnitGpsProps> = ({
           {/* Right Column: Interactive Map Preview for Selected Polling Unit */}
           <div className="lg:col-span-6 space-y-4 lg:sticky lg:top-4">
             <div className="bg-white rounded-3xl border border-stone-200 shadow-xs overflow-hidden">
-              <div className="px-4 py-3 border-b border-stone-200 bg-stone-50 flex items-center justify-between gap-2 text-xs font-bold text-[#103C2E]">
+              <div className="px-4 py-3 border-b border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#103C2E]">
                 <div className="flex items-center gap-2 min-w-0">
                   <MapPin className="w-4 h-4 text-[#C6A15B] shrink-0" />
                   <span className="truncate">
                     {selectedUnit ? `${selectedUnit.name} (${selectedUnit.code})` : 'GPS Map Preview'}
                   </span>
                 </div>
-                <span className="text-[11px] font-mono text-stone-500 whitespace-nowrap shrink-0">
-                  High Accuracy
-                </span>
+                <div className="inline-flex items-center gap-1 p-1 bg-stone-200/80 rounded-lg shrink-0">
+                  {MAP_LAYER_OPTIONS.slice(0, 3).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setBaseLayer(opt.id)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                        baseLayer === opt.id ? 'bg-[#103C2E] text-white' : 'text-stone-700'
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="relative h-[400px] w-full bg-stone-100">
                 <div ref={mapContainerRef} className="w-full h-full z-10" />
