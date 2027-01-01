@@ -57,7 +57,7 @@ export const AgentAnalyticsView: React.FC<Props> = ({
           {/* Bar 1: Danmaje */}
           <div className="space-y-1">
             <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5 text-xs font-bold">
-              <span className="text-emerald-900 min-w-0 break-words">{danmajeParty || 'APC'} (Hon. Umar Yusuf)</span>
+              <span className="text-emerald-900 min-w-0 break-words">{danmajeParty || 'ADC'} (Hon. Umar Yusuf)</span>
               <span className="text-emerald-700 font-mono tabular-nums shrink-0">{danmajeVotes} Votes ({danmajeShare}%)</span>
             </div>
             <div className="w-full bg-stone-100 h-5 rounded-lg overflow-hidden p-0.5 border border-emerald-200">
@@ -71,7 +71,7 @@ export const AgentAnalyticsView: React.FC<Props> = ({
           {/* Bar 2: Opponent */}
           <div className="space-y-1">
             <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5 text-xs font-bold">
-              <span className="text-rose-900 min-w-0 break-words">{opponentParty || 'PDP'} (Primary Opponent)</span>
+              <span className="text-rose-900 min-w-0 break-words">{opponentParty || 'APC'} (Primary Opponent)</span>
               <span className="text-rose-700 font-mono tabular-nums shrink-0">{opponentVotes} Votes ({opponentShare}%)</span>
             </div>
             <div className="w-full bg-stone-100 h-5 rounded-lg overflow-hidden p-0.5 border border-rose-200">
@@ -122,11 +122,11 @@ export const AgentAnalyticsView: React.FC<Props> = ({
 
             <div className="grid grid-cols-3 gap-2 pt-1 text-[11px] font-bold text-center">
               <div className="bg-emerald-50 text-emerald-900 p-1.5 rounded-lg border border-emerald-200">
-                <span className="block text-[10px] text-emerald-700 uppercase">{danmajeParty || 'APC'}</span>
+                <span className="block text-[10px] text-emerald-700 uppercase">{danmajeParty || 'ADC'}</span>
                 <span>{danmajeShare}%</span>
               </div>
               <div className="bg-rose-50 text-rose-900 p-1.5 rounded-lg border border-rose-200">
-                <span className="block text-[10px] text-rose-700 uppercase">{opponentParty || 'PDP'}</span>
+                <span className="block text-[10px] text-rose-700 uppercase">{opponentParty || 'APC'}</span>
                 <span>{opponentShare}%</span>
               </div>
               <div className="bg-amber-50 text-amber-900 p-1.5 rounded-lg border border-amber-200">

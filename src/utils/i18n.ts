@@ -265,9 +265,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'بيان إمكانية الوصول'
   },
   bioTagline: {
-    en: 'A principled lawmaker, seasoned public administrator, and committed community builder dedicated to people-first legislation, agricultural transformation, and accountable public service across all 22 wards.',
-    ha: "Dan majalisar dokoki mai kishin al'umma, gogaggen ma'aikacin gwamnati kuma mai fafutukar gina al'umma wanda ya sadaukar da kansa ga dokoki masu amfanar talakawa, bunkasa aikin gona da rikon amana a dukkan gundumomi 22.",
-    ar: 'مشرع مبدئي وإداري عام محنك ومخلص لخدمة المجتمع، مكرس لسن تشريعات تخدم الشعب والنهوض بالقطاع الزراعي والخدمة العامة الخاضعة للمساءلة في جميع الدوائر الـ 22.'
+    en: 'A principled lawmaker, seasoned public administrator, and committed community builder dedicated to people-first legislation, agricultural transformation, and accountable public service across all 20 wards.',
+    ha: "Dan majalisar dokoki mai kishin al'umma, gogaggen ma'aikacin gwamnati kuma mai fafutukar gina al'umma wanda ya sadaukar da kansa ga dokoki masu amfanar talakawa, bunkasa aikin gona da rikon amana a dukkan gundumomi 20.",
+    ar: 'مشرع مبدئي وإداري عام محنك ومخلص لخدمة المجتمع، مكرس لسن تشريعات تخدم الشعب والنهوض بالقطاع الزراعي والخدمة العامة الخاضعة للمساءلة في جميع الدوائر الـ 20.'
   },
   bioDeliverables: {
     en: 'VIEW CONSTITUENCY DELIVERABLES',
@@ -300,9 +300,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'متجذر في المسؤولية المدنية التقليدية لخلافة صكتو'
   },
   rootsP1: {
-    en: 'Hon. Umar Yusuf was born and raised in Yabo, Sokoto State. Known affectionately across the constituency by his traditional title, Danmaje Yabo, his character was shaped by the enduring cultural heritage of humility, discipline, service to fellow humans, and fidelity to public trust that characterizes the historical Sokoto Caliphate.',
-    ha: "An haifi Hon. Umar Yusuf kuma ya tashi a garin Yabo, Jihar Sakkwato. Al'ummar mazabarsa na kiransa da lakabinsa na sarauta, Danmaje Yabo. Halayensa sun ginu a kan kyawawan dabi'u na tawali'u, da'a, hidimtawa mutane, da rikon amana na Daular Sakkwato.",
-    ar: 'ولد النائب عمر يوسف ونشأ في يابو بولاية سوكوتو. ويُعرف بمحبة في جميع أنحاء الدائرة بلقبه التقليدي "دانماجي يابو"، وتشكلت شخصيته من التراث الثقافي الأصيل القائم على التواضع والانضباط وخدمة الناس والوفاء بالأمانة العامة التي تميز خلافة صكتو التاريخية.'
+    en: 'Hon. Umar Yusuf was born and raised in Yabo, Sokoto State. Known affectionately across the constituency by his traditional title, Danmajen Yabo, his character was shaped by the enduring cultural heritage of humility, discipline, service to fellow humans, and fidelity to public trust that characterizes the historical Sokoto Caliphate.',
+    ha: "An haifi Hon. Umar Yusuf kuma ya tashi a garin Yabo, Jihar Sakkwato. Al'ummar mazabarsa na kiransa da lakabinsa na sarauta, Danmajen Yabo. Halayensa sun ginu a kan kyawawan dabi'u na tawali'u, da'a, hidimtawa mutane, da rikon amana na Daular Sakkwato.",
+    ar: 'ولد النائب عمر يوسف ونشأ في يابو بولاية سوكوتو. ويُعرف بمحبة في جميع أنحاء الدائرة بلقبه التقليدي "دانماجن يابو"، وتشكلت شخصيته من التراث الثقافي الأصيل القائم على التواضع والانضباط وخدمة الناس والوفاء بالأمانة العامة التي تميز خلافة صكتو التاريخية.'
   },
   rootsP2: {
     en: 'Growing up in an agrarian community, he gained early firsthand understanding of the everyday joys, struggles, and aspirations of rural families. Witnessing the hard work of smallholder farmers, village artisans, and community elders instilled in him an enduring passion to dedicate his adult career to community development and public advocacy.',
@@ -320,9 +320,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'إعداد دقيق للإدارة العامة والتشريع'
   },
   eduP1: {
-    en: 'Hon. Danmaje pursued his education with diligence, focusing on public administration, leadership, and public policy formulation. Throughout his tertiary academic journey, he actively participated in student governance and civic volunteer groups.',
-    ha: "Hon. Danmaje ya yi karatu da himma da kwazo a fannin tafiyar da gwamnati, jagoranci da tsara manufofin al'umma. A lokacin karatunsa, ya shiga harkokin kungiyoyin dalibai da aikin sa-kai na al'umma.",
-    ar: 'واصل النائب دانماجي تعليمه بجد واجتهاد مركزاً على الإدارة العامة والقيادة وصياغة السياسات. وخلال دراسته الجامعية شارك بنشاط في الأنشطة الطلابية والعمل التطوعي المدني.'
+    en: 'Hon. Danmajen Yabo pursued his education with diligence, focusing on public administration, leadership, and public policy formulation. Throughout his tertiary academic journey, he actively participated in student governance and civic volunteer groups.',
+    ha: "Hon. Danmajen Yabo ya yi karatu da himma da kwazo a fannin tafiyar da gwamnati, jagoranci da tsara manufofin al'umma. A lokacin karatunsa, ya shiga harkokin kungiyoyin dalibai da aikin sa-kai na al'umma.",
+    ar: 'واصل النائب دانماجن يابو تعليمه بجد واجتهاد مركزاً على الإدارة العامة والقيادة وصياغة السياسات. وخلال دراسته الجامعية شارك بنشاط في الأنشطة الطلابية والعمل التطوعي المدني.'
   },
   eduP2: {
     en: 'Since his election to the National Assembly, he has continuously enhanced his capacity through specialized parliamentary seminars on legislative drafting, budgetary oversight, public procurement ethics, and sustainable rural development strategies.',
@@ -340,14 +340,14 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'تمكين الأسر الريفية قبل تولي المنصب النيابي'
   },
   impactP1: {
-    en: 'Prior to his victory at the federal parliamentary polls, Hon. Danmaje had already established an outstanding record of community philanthropy across both Yabo and Shagari Local Government Areas. He championed dry-season irrigation initiatives, organized micro-credit facilities for rural women trading co-operatives, and sponsored tuition grants for indigent tertiary students.',
-    ha: "Kafin zabensa a zaben majalisar tarayya, Hon. Danmaje ya riga ya kafa tarihi mai kyau na taimakon jama'a a Yabo da Shagari. Ya tallafawa aikin noman rani, bada tallafin jari ga matan karkara, da biyan kudaden makaranta ga dalibai masu karamin karfi.",
-    ar: 'قبل فوزه في الانتخابات البرلمانية، كان للنائب دانماجي سجل حافل في العمل الخيري عبر منطقتي يابو وشاغاري، حيث دعم مبادرات الري في موسم الجفاف، ونظم قروضاً صغيرة لتعاونيات النساء، ومنحاً دراسية للطلاب المحتاجين.'
+    en: 'Prior to his victory at the federal parliamentary polls, Hon. Danmajen Yabo had already established an outstanding record of community philanthropy across both Yabo and Shagari Local Government Areas. He championed dry-season irrigation initiatives, organized micro-credit facilities for rural women trading co-operatives, and sponsored tuition grants for indigent tertiary students.',
+    ha: "Kafin zabensa a zaben majalisar tarayya, Hon. Danmajen Yabo ya riga ya kafa tarihi mai kyau na taimakon jama'a a Yabo da Shagari. Ya tallafawa aikin noman rani, bada tallafin jari ga matan karkara, da biyan kudaden makaranta ga dalibai masu karamin karfi.",
+    ar: 'قبل فوزه في الانتخابات البرلمانية، كان للنائب دانماجن يابو سجل حافل في العمل الخيري عبر منطقتي يابو وشاغاري، حيث دعم مبادرات الري في موسم الجفاف، ونظم قروضاً صغيرة لتعاونيات النساء، ومنحاً دراسية للطلاب المحتاجين.'
   },
   impactP2: {
-    en: 'His consistent presence during both celebrations and moments of communal need earned him widespread respect, culminating in his conferment with the prestigious traditional title of Danmaje Yabo by community custodians.',
-    ha: "Koyaushe yana tare da jama'arsa a lokacin farin ciki da na bukata, wanda hakan ya sa sarakuna da dattawan gari suka ba shi sarautar gargajiya mai daraja ta Danmaje Yabo.",
-    ar: 'إن تواجده الدائم إلى جانب الأهالي في مناسباتهم وأوقات الحاجة أكسبه احتراماً واسعاً توج بمنحه اللقب التقليدي الرفيع "دانماجي يابو" من قبل وجهاء وقادة المجتمع.'
+    en: 'His consistent presence during both celebrations and moments of communal need earned him widespread respect, culminating in his conferment with the prestigious traditional title of Danmajen Yabo by community custodians.',
+    ha: "Koyaushe yana tare da jama'arsa a lokacin farin ciki da na bukata, wanda hakan ya sa sarakuna da dattawan gari suka ba shi sarautar gargajiya mai daraja ta Danmajen Yabo.",
+    ar: 'إن تواجده الدائم إلى جانب الأهالي في مناسباتهم وأوقات الحاجة أكسبه احتراماً واسعاً توج بمنحه اللقب التقليدي الرفيع "دانماجن يابو" من قبل وجهاء وقادة المجتمع.'
   },
   nassTitle: {
     en: 'National Assembly Stewardship',
@@ -360,8 +360,8 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'الدفاع التشريعي القوي في قاعة مجلس النواب'
   },
   nassP1: {
-    en: 'Sworn in as Member representing Yabo/Shagari Federal Constituency in the 10th National Assembly, Hon. Danmaje immediately distinguished himself by sponsoring transformative legislation. Chief among these is the bill seeking to establish the Federal College of Agricultural Technology, Yabo, which has successfully passed second reading.',
-    ha: "Bayan rantsar da shi a matsayin dan majalisa mai wakiltar Yabo/Shagari a Majalisa ta 10, Hon. Danmaje ya gabatar da kudurin kafa Kwalejin Kimiyyar Noma ta Tarayya a Yabo, wanda ya riga ya tsallake karatu na biyu.",
+    en: 'Sworn in as Member representing Yabo/Shagari Federal Constituency in the 10th National Assembly, Hon. Danmajen Yabo immediately distinguished himself by sponsoring transformative legislation. Chief among these is the bill seeking to establish the Federal College of Agricultural Technology, Yabo, which has successfully passed second reading.',
+    ha: "Bayan rantsar da shi a matsayin dan majalisa mai wakiltar Yabo/Shagari a Majalisa ta 10, Hon. Danmajen Yabo ya gabatar da kudurin kafa Kwalejin Kimiyyar Noma ta Tarayya a Yabo, wanda ya riga ya tsallake karatu na biyu.",
     ar: 'عقب أدائه اليمين الدستورية نائباً عن دائرة يابو/شاغاري في الجمعية الوطنية العاشرة، تميز بتقديم مشاريع قوانين نوعية، وفي مقدمتها مشروع قانون إنشاء كلية التكنولوجيا الزراعية الفيدرالية في يابو.'
   },
   nassP2: {
@@ -375,9 +375,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'الركائز الخمس للتمثيل النيابي'
   },
   fivePillarsSubtitle: {
-    en: 'A targeted framework delivering tangible socio-economic results across all 22 wards.',
-    ha: 'Shirye-shiryen da ke kawo sakamako na zahiri a dukkan gundumomi 22.',
-    ar: 'إطار عمل مستهدف يحقق نتائج ملموسة في جميع الدوائر الـ 22.'
+    en: 'A targeted framework delivering tangible socio-economic results across all 20 wards.',
+    ha: 'Shirye-shiryen da ke kawo sakamako na zahiri a dukkan gundumomi 20.',
+    ar: 'إطار عمل مستهدف يحقق نتائج ملموسة في جميع الدوائر الـ 20.'
   },
   pillarWater: {
     en: 'Clean Potable Water',
@@ -435,9 +435,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'نائب مسؤول وخاضع للمساءلة أمام الشعب'
   },
   openGovDesc: {
-    en: 'Hon. Umar Yusuf Danmaje operates a permanent open-door liaison system. Citizens, ward elders, and youth delegates from Yabo and Shagari can submit petitions, community requests, or appointment queries at any time through our digital portal or physical liaison desks.',
-    ha: "Hon. Umar Yusuf Danmaje na aiki da kofar bude kofa ga kowa. 'Yan kasa, dattawan unguwanni, da wakilan matasa daga Yabo da Shagari za su iya gabatar da korafe-korafe da bukatunsu a kowane lokaci ta wannan shafi ko a ofisoshinmu.",
-    ar: 'يعتمد النائب عمر يوسف دانماجي سياسة الباب المفتوح الدائم. يمكن للمواطنين ووجهاء الدوائر والشباب تقديم العرائض وطلبات المشاريع في أي وقت عبر بوابتنا الرقمية أو مكاتب الاتصال.'
+    en: 'Hon. Umar Yusuf (Danmajen Yabo) operates a permanent open-door liaison system. Citizens, ward elders, and youth delegates from Yabo and Shagari can submit petitions, community requests, or appointment queries at any time through our digital portal or physical liaison desks.',
+    ha: "Hon. Umar Yusuf (Danmajen Yabo) na aiki da kofar bude kofa ga kowa. 'Yan kasa, dattawan unguwanni, da wakilan matasa daga Yabo da Shagari za su iya gabatar da korafe-korafe da bukatunsu a kowane lokaci ta wannan shafi ko a ofisoshinmu.",
+    ar: 'يعتمد النائب عمر يوسف دانماجن يابو سياسة الباب المفتوح الدائم. يمكن للمواطنين ووجهاء الدوائر والشباب تقديم العرائض وطلبات المشاريع في أي وقت عبر بوابتنا الرقمية أو مكاتب الاتصال.'
   },
   officeLocationsTitle: {
     en: 'OFFICE LOCATIONS & LIAISON DESKS',
@@ -610,9 +610,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'سجل العمل التشريعي ومتابعة القوانين'
   },
   legPageDesc: {
-    en: 'An open parliamentary registry documenting bills sponsored, substantive motions moved, and committee oversight led by Hon. Umar Yusuf (Danmaje Yabo) at the House of Representatives.',
-    ha: 'Bude kundin majalisa mai nuna kudurorin doka da aka gabatar, motoci masu muhimmanci da aikin kwamitoci da Hon. Umar Yusuf (Danmaje Yabo) ya jagoranta.',
-    ar: 'سجل برلماني مفتوح يوثق مشاريع القوانين والملتمسات وأعمال اللجان التي يقودها النائب عمر يوسف (دانماجي يابو) في مجلس النواب.'
+    en: 'An open parliamentary registry documenting bills sponsored, substantive motions moved, and committee oversight led by Hon. Umar Yusuf (Danmajen Yabo) at the House of Representatives.',
+    ha: 'Bude kundin majalisa mai nuna kudurorin doka da aka gabatar, motoci masu muhimmanci da aikin kwamitoci da Hon. Umar Yusuf (Danmajen Yabo) ya jagoranta.',
+    ar: 'سجل برلماني مفتوح يوثق مشاريع القوانين والملتمسات وأعمال اللجان التي يقودها النائب عمر يوسف (دانماجن يابو) في مجلس النواب.'
   },
   allLegCategories: {
     en: 'All Parliamentary Categories',
@@ -672,9 +672,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'برامج التمكين والمنح التنموية'
   },
   empowerPageDesc: {
-    en: 'Direct grassroots interventions providing agricultural inputs, vocational toolkits, business grants, and scholarships across all 22 wards of Yabo and Shagari.',
-    ha: 'Tallafin kai tsaye da ke samar da kayan aikin gona, kayan sana\'o\'in hannu, tallafin jari, da tallafin karatu a dukkan gundumomi 22 na Yabo da Shagari.',
-    ar: 'تدخلات مباشرة على مستوى القاعدة الشعبية لتوفير المدخلات الزراعية، ومعدات التدريب المهني، والمنح المالية، والمنح الدراسية في جميع الدوائر الـ 22.'
+    en: 'Direct grassroots interventions providing agricultural inputs, vocational toolkits, business grants, and scholarships across all 20 wards of Yabo and Shagari.',
+    ha: 'Tallafin kai tsaye da ke samar da kayan aikin gona, kayan sana\'o\'in hannu, tallafin jari, da tallafin karatu a dukkan gundumomi 20 na Yabo da Shagari.',
+    ar: 'تدخلات مباشرة على مستوى القاعدة الشعبية لتوفير المدخلات الزراعية، ومعدات التدريب المهني، والمنح المالية، والمنح الدراسية في جميع الدوائر الـ 20.'
   },
   slotsLabel: {
     en: 'Slots Allocated',
@@ -739,9 +739,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'الأخبار والإعلانات والمستجدات'
   },
   newsPageDesc: {
-    en: 'Official press releases, constituency tour updates, legislative debates, and public service announcements from the office of Hon. Umar Yusuf (Danmaje Yabo).',
-    ha: 'Sanarwar manema labarai ta hukumomi, ziyarar duba aiki a mazabu, muhawarar majalisa da bayanan hidimar jama\'a daga ofishin Hon. Umar Yusuf (Danmaje Yabo).',
-    ar: 'بيانات صحفية رسمية، ومستجدات الجولات الميدانية في الدائرة، والمناقشات التشريعية، وإعلانات الخدمة العامة من مكتب النائب عمر يوسف (دانماجي يابو).'
+    en: 'Official press releases, constituency tour updates, legislative debates, and public service announcements from the office of Hon. Umar Yusuf (Danmajen Yabo).',
+    ha: 'Sanarwar manema labarai ta hukumomi, ziyarar duba aiki a mazabu, muhawarar majalisa da bayanan hidimar jama\'a daga ofishin Hon. Umar Yusuf (Danmajen Yabo).',
+    ar: 'بيانات صحفية رسمية، ومستجدات الجولات الميدانية في الدائرة، والمناقشات التشريعية، وإعلانات الخدمة العامة من مكتب النائب عمر يوسف (دانماجن يابو).'
   },
   searchNewsPlaceholder: {
     en: 'Search news articles or press releases...',
@@ -813,9 +813,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'الاتصال بمكتب الدائرة الانتخابية'
   },
   contactPageDesc: {
-    en: 'Get in touch with the office of Hon. Umar Yusuf (Danmaje Yabo). Submit enquiries, community feedback, or project support requests.',
-    ha: 'Sadu da ofishin Hon. Umar Yusuf (Danmaje Yabo). Aika tambayoyi, korafe-korafe, ko bukatun ayyukan raya unguwa.',
-    ar: 'تواصل مع مكتب النائب عمر يوسف (دانماجي يابو). أرسل استفساراتك أو مقترحاتك أو طلبات دعم المشاريع في دائرتك.'
+    en: 'Get in touch with the office of Hon. Umar Yusuf (Danmajen Yabo). Submit enquiries, community feedback, or project support requests.',
+    ha: 'Sadu da ofishin Hon. Umar Yusuf (Danmajen Yabo). Aika tambayoyi, korafe-korafe, ko bukatun ayyukan raya unguwa.',
+    ar: 'تواصل مع مكتب النائب عمر يوسف (دانماجن يابو). أرسل استفساراتك أو مقترحاتك أو طلبات دعم المشاريع في دائرتك.'
   },
   officialContactDetailsTitle: {
     en: 'Official Contact Information',
@@ -910,9 +910,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'الشفافية البرلمانية الرسمية وميثاق المواطن'
   },
   legalOfficeSub: {
-    en: 'Office of Hon. Umar Yusuf (Danmaje Yabo) • 10th National Assembly, Abuja',
-    ha: 'Ofishin Hon. Umar Yusuf (Danmaje Yabo) • Majalisar Tarayya ta 10, Abuja',
-    ar: 'مكتب سعادة النائب عمر يوسف (دانماجي يابو) • الجمعية الوطنية العاشرة، أبوجا'
+    en: 'Office of Hon. Umar Yusuf (Danmajen Yabo) • 10th National Assembly, Abuja',
+    ha: 'Ofishin Hon. Umar Yusuf (Danmajen Yabo) • Majalisar Tarayya ta 10, Abuja',
+    ar: 'مكتب سعادة النائب عمر يوسف (دانماجن يابو) • الجمعية الوطنية العاشرة، أبوجا'
   },
   legalInquiriesTitle: {
     en: 'Inquiries & Official Assistance',
@@ -984,9 +984,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'البروتوكول الرسمي وميثاق المواطن'
   },
   termsProtocolText: {
-    en: 'This platform is the verified online portal of Hon. Umar Yusuf (Danmaje Yabo), Member of the House of Representatives representing Yabo/Shagari Federal Constituency.',
-    ha: 'Wannan kafa ita ce sahihiyar kafar yanar gizo ta Hon. Umar Yusuf (Danmaje Yabo), Dan Majalisar Wakilai mai wakiltar Mazabar Yabo da Shagari.',
-    ar: 'هذه المنصة هي البوابة الرقمية الرسمية المعتمدة لسعادة النائب عمر يوسف (دانماجي يابو)، عضو مجلس النواب عن دائرة يابو وشاغاري الفيدرالية.'
+    en: 'This platform is the verified online portal of Hon. Umar Yusuf (Danmajen Yabo), Member of the House of Representatives representing Yabo/Shagari Federal Constituency.',
+    ha: 'Wannan kafa ita ce sahihiyar kafar yanar gizo ta Hon. Umar Yusuf (Danmajen Yabo), Dan Majalisar Wakilai mai wakiltar Mazabar Yabo da Shagari.',
+    ar: 'هذه المنصة هي البوابة الرقمية الرسمية المعتمدة لسعادة النائب عمر يوسف (دانماجن يابو)، عضو مجلس النواب عن دائرة يابو وشاغاري الفيدرالية.'
   },
   termsSec1Title: {
     en: '1. Authorized Usage',
@@ -1068,8 +1068,8 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'الأولوية للمجتمع والقاعدة الشعبية'
   },
   grassrootsFirstDesc: {
-    en: 'Continuous liaison across all 22 wards of Yabo and Shagari',
-    ha: 'Sadarwa da tuntubar jama\'a a dukkan gundumomi 22 na Yabo da Shagari',
+    en: 'Continuous liaison across all 20 wards of Yabo and Shagari',
+    ha: 'Sadarwa da tuntubar jama\'a a dukkan gundumomi 20 na Yabo da Shagari',
     ar: 'تواصل دائم ومباشر عبر جميع الدوائر الـ ٢٢ في يابو وشاغاري'
   },
   agrarianFocusTitle: {
@@ -1179,9 +1179,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
     ar: 'مداخلة برلمانية وملتمس لصالح الدائرة'
   },
   parliamentaryBroadcastDesc: {
-    en: 'Watch Hon. Umar Yusuf (Danmaje Yabo) address the House of Representatives on critical agricultural access roads, dry-season irrigation support, and flood mitigation for Sokoto agrarian communities.',
-    ha: 'Kalli yadda Hon. Umar Yusuf (Danmaje Yabo) ya gabatar da jawabi a Majalisar Wakilai kan muhimmancin hanyoyin gona, noman rani, da kariya daga ambaliyar ruwa ga manoman Sakkwato.',
-    ar: 'شاهد كلمة سعادة النائب عمر يوسف (دانماجي يابو) في مجلس النواب حول الطرق الزراعية ودعم الري الموسمي ومواجهة الفيضانات في ولاية سوكوتو.'
+    en: 'Watch Hon. Umar Yusuf (Danmajen Yabo) address the House of Representatives on critical agricultural access roads, dry-season irrigation support, and flood mitigation for Sokoto agrarian communities.',
+    ha: 'Kalli yadda Hon. Umar Yusuf (Danmajen Yabo) ya gabatar da jawabi a Majalisar Wakilai kan muhimmancin hanyoyin gona, noman rani, da kariya daga ambaliyar ruwa ga manoman Sakkwato.',
+    ar: 'شاهد كلمة سعادة النائب عمر يوسف (دانماجن يابو) في مجلس النواب حول الطرق الزراعية ودعم الري الموسمي ومواجهة الفيضانات في ولاية سوكوتو.'
   },
   watchInTheaterBtn: {
     en: 'WATCH IN INTERACTIVE VIDEO THEATER',
@@ -1206,9 +1206,9 @@ export const DEFAULT_TRANSLATIONS: Translations = {
 
   // About Preview Spotlight on Homepage
   aboutBioPreviewP1: {
-    en: 'Hon. Umar Yusuf (Danmaje Yabo) represents Yabo and Shagari Federal Constituency in the House of Representatives of Nigeria. Guided by a leadership philosophy rooted in humility, accessibility, and purposeful service, his legislative agenda focuses on empowering farming families, rehabilitating grassroots educational infrastructure, expanding clean water supply, and advancing high-impact national bills.',
-    ha: 'Hon. Umar Yusuf (Danmaje Yabo) yana wakiltar Mazabar Yabo da Shagari a Majalisar Wakilai ta Najeriya. Da manufar jagoranci mai cike da kaskantar da kai, kofofin bude, da sadaukarwa, tsarin aikinsa ya maida hankali ne kan tallafawa manoma, gyara makarantu, samar da ruwa mai tsafta, da kudurorin dokoki masu amfanar al\'umma.',
-    ar: 'يمثل سعادة النائب عمر يوسف (دانماجي يابو) دائرة يابو وشاغاري الفيدرالية في مجلس النواب النيجيري. وبنهج قيادي قائم على التواضع والانفتاح والخدمة المخلصة، تركز أجندته التشريعية على دعم الأسر الزراعية وتأهيل المدارس وتوفير مياه الشرب النقية وسن القوانين الوطنية المؤثرة.'
+    en: 'Hon. Umar Yusuf (Danmajen Yabo) represents Yabo and Shagari Federal Constituency in the House of Representatives of Nigeria. Guided by a leadership philosophy rooted in humility, accessibility, and purposeful service, his legislative agenda focuses on empowering farming families, rehabilitating grassroots educational infrastructure, expanding clean water supply, and advancing high-impact national bills.',
+    ha: 'Hon. Umar Yusuf (Danmajen Yabo) yana wakiltar Mazabar Yabo da Shagari a Majalisar Wakilai ta Najeriya. Da manufar jagoranci mai cike da kaskantar da kai, kofofin bude, da sadaukarwa, tsarin aikinsa ya maida hankali ne kan tallafawa manoma, gyara makarantu, samar da ruwa mai tsafta, da kudurorin dokoki masu amfanar al\'umma.',
+    ar: 'يمثل سعادة النائب عمر يوسف (دانماجن يابو) دائرة يابو وشاغاري الفيدرالية في مجلس النواب النيجيري. وبنهج قيادي قائم على التواضع والانفتاح والخدمة المخلصة، تركز أجندته التشريعية على دعم الأسر الزراعية وتأهيل المدارس وتوفير مياه الشرب النقية وسن القوانين الوطنية المؤثرة.'
   },
   verifiedRepBadge: {
     en: 'Verified Federal Representation',

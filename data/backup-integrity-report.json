@@ -1,20 +1,160 @@
 {
-  "id": "chk_my93ijdh_d5af71",
-  "checkedAt": "2026-12-29T19:25:08.885Z",
+  "id": "chk_mybtdw98_cd2516",
+  "checkedAt": "2026-12-31T17:04:54.668Z",
   "triggeredBy": "Automated Daily Integrity Scheduler",
-  "totalChecked": 101,
+  "totalChecked": 115,
   "passedCount": 1,
-  "failedCount": 100,
+  "failedCount": 114,
   "status": "DEGRADED",
   "results": [
+    {
+      "id": "bkp_mybr0iyg_a7f772ca",
+      "createdAt": "2026-12-31T15:58:31.672+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 96530,
+      "expectedSha256": "0fb4af0b5ea06ee13ccd8cab9faa99e9401878b272301171d9f473b17b03e8cf",
+      "computedSha256": "0fb4af0b5ea06ee13ccd8cab9faa99e9401878b272301171d9f473b17b03e8cf",
+      "ok": true
+    },
+    {
+      "id": "bkp_mybjk0an_c4b228a6",
+      "createdAt": "2026-12-31T12:29:43.679+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 96530,
+      "expectedSha256": "0fb4af0b5ea06ee13ccd8cab9faa99e9401878b272301171d9f473b17b03e8cf",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_mybjd7sz_34420042",
+      "createdAt": "2026-12-31T12:24:26.819+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 96530,
+      "expectedSha256": "0fb4af0b5ea06ee13ccd8cab9faa99e9401878b272301171d9f473b17b03e8cf",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_mybc3kkm_35e1ce05",
+      "createdAt": "2026-12-31T09:00:59.494+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 96546,
+      "expectedSha256": "bc5e809625a3e77b7e8aa4631aefc782696b40128c6b221cf4d93977c61e276a",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_myb8aaqp_6287644e",
+      "createdAt": "2026-12-31T07:14:14.881+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 92291,
+      "expectedSha256": "53d3aa80791a1029486d48425e512372abd4e6729816e539412f8bed606fc4ce",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_myakbmia_cf3c4a25",
+      "createdAt": "2026-12-30T20:03:26.002+00:00",
+      "trigger": "manual",
+      "sizeBytes": 96496,
+      "expectedSha256": "d0bb0c2ed601f9007342ef0038c5dbd2f2c96d1af1b5ccfc458729c36de84cf0",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_myahzgu5_de8a6553",
+      "createdAt": "2026-12-30T18:57:59.549+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 91844,
+      "expectedSha256": "5f76c4f5b4049256e0b07178893e4b1f2619077258306a4cb4c0fdb75f59191f",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_my9z0xz3_9174e283",
+      "createdAt": "2026-12-30T10:07:15.711+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 95727,
+      "expectedSha256": "3dd9ce91de1bff37f375ffc588da28d35ca785a7d5a538eb909352503329dc62",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_my9su3iz_1d3e72af",
+      "createdAt": "2026-12-30T07:13:58.619+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 95663,
+      "expectedSha256": "f1efee8df21ca5c066cf41dda13b0d7bc2c6f6e8bde37abab5d83eeebaae68e8",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_my9oikh6_44d9401b",
+      "createdAt": "2026-12-30T05:13:02.25+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 95531,
+      "expectedSha256": "6c9645c76c7c95c1e2b3afb63cf2c8d0af25f03ba3384b54fd0a8199f6d9ba44",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_my9n1c09_e302aa3d",
+      "createdAt": "2026-12-30T04:31:38.505+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 95531,
+      "expectedSha256": "6c9645c76c7c95c1e2b3afb63cf2c8d0af25f03ba3384b54fd0a8199f6d9ba44",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_my97o1oo_73c42511",
+      "createdAt": "2026-12-29T21:21:24.36+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 91346,
+      "expectedSha256": "f0e7ad8af0184689144bb8e254c4699c933c9720c727d6f3ef8f6eb9bf00d789",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_my95sm5n_b80cec37",
+      "createdAt": "2026-12-29T20:28:58.283+00:00",
+      "trigger": "manual",
+      "sizeBytes": 95409,
+      "expectedSha256": "786fb27888bb31e6a8d71b42345bf96201e40244de525ca7545f25818bc69934",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
+    {
+      "id": "bkp_my94aqxq_debec526",
+      "createdAt": "2026-12-29T19:47:05.054+00:00",
+      "trigger": "scheduled",
+      "sizeBytes": 95280,
+      "expectedSha256": "df6733465c8b8b08e18733d0833f4c929e1b5c860592d371f1b72867f8059d05",
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
+    },
     {
       "id": "bkp_my8x91ym_3c56c228",
       "createdAt": "2026-12-29T16:29:48.718+00:00",
       "trigger": "scheduled",
       "sizeBytes": 90626,
       "expectedSha256": "50e9f391515296c319abf884459d4c9401f7724cfdd48831de94a01452d4d3d1",
-      "computedSha256": "50e9f391515296c319abf884459d4c9401f7724cfdd48831de94a01452d4d3d1",
-      "ok": true
+      "computedSha256": null,
+      "ok": false,
+      "error": "Backup integrity check failed (SHA-256 mismatch)."
     },
     {
       "id": "bkp_my87r4xc_f1eb0b53",
@@ -257,7 +397,7 @@
       "error": "Backup integrity check failed (SHA-256 mismatch)."
     },
     {
-      "id": "bkp_my239xjh_78c158a4",
+      "id": "bkp_my239xjh_18e400ca",
       "createdAt": "2026-12-24T21:44:04.109+00:00",
       "trigger": "scheduled",
       "sizeBytes": 77535,
@@ -267,7 +407,7 @@
       "error": "Backup integrity check failed (SHA-256 mismatch)."
     },
     {
-      "id": "bkp_my239xjh_18e400ca",
+      "id": "bkp_my239xjh_78c158a4",
       "createdAt": "2026-12-24T21:44:04.109+00:00",
       "trigger": "scheduled",
       "sizeBytes": 77535,
@@ -477,7 +617,7 @@
       "error": "Backup integrity check failed (SHA-256 mismatch)."
     },
     {
-      "id": "bkp_my1pp5d1_603cc9a9",
+      "id": "bkp_my1pp5d1_97d7a199",
       "createdAt": "2026-12-24T15:23:59.461+00:00",
       "trigger": "scheduled",
       "sizeBytes": 77535,
@@ -487,7 +627,7 @@
       "error": "Backup integrity check failed (SHA-256 mismatch)."
     },
     {
-      "id": "bkp_my1pp5d1_97d7a199",
+      "id": "bkp_my1pp5d1_603cc9a9",
       "createdAt": "2026-12-24T15:23:59.461+00:00",
       "trigger": "scheduled",
       "sizeBytes": 77535,

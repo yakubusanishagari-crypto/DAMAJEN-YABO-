@@ -222,7 +222,7 @@ function createWardWorkflowSupabaseMock(state: MockSupabaseState): http.Server {
   });
 }
 
-describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows', () => {
+describe('All 20 Wards (Yabo 10 + Shagari 10) Global Agent Management Workflows', () => {
   const supaState: MockSupabaseState = {
     tables: new Map(),
     storageObjects: new Map(),
@@ -372,11 +372,11 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     }
   });
 
-  test('Catalog check: exact 10 Yabo wards + 12 Shagari wards = 22 wards, and canonical resolvers enforce hierarchy & ambiguity', () => {
+  test('Catalog check: exact 10 Yabo wards + 10 Shagari wards = 20 wards, and canonical resolvers enforce hierarchy & ambiguity', () => {
     assert.strictEqual(OFFICIAL_LGAS_CATALOG.length, 2);
     assert.strictEqual(YABO_OFFICIAL_WARDS.length, 10);
-    assert.strictEqual(SHAGARI_OFFICIAL_WARDS.length, 12);
-    assert.strictEqual(OFFICIAL_WARDS_CATALOG.length, 22);
+    assert.strictEqual(SHAGARI_OFFICIAL_WARDS.length, 10);
+    assert.strictEqual(OFFICIAL_WARDS_CATALOG.length, 20);
 
     // Every single ward resolves with and without the "Ward" suffix
     for (const w of OFFICIAL_WARDS_CATALOG) {
@@ -400,13 +400,14 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
       }
     }
 
-    // Bare "Shagari" is ambiguous between Shagari South Ward & Shagari North Ward -> must fail cleanly
-    const ambiguous = resolveCanonicalWard(
+    // Bare "Shagari" resolves directly to the single canonical Shagari Ward (ward-shagari-1)
+    const shagariExact = resolveCanonicalWard(
       { localGovernment: 'Shagari', ward: 'Shagari' },
       OFFICIAL_LGAS_CATALOG,
       OFFICIAL_WARDS_CATALOG
     );
-    assert.strictEqual(ambiguous.ok, false);
+    assert.strictEqual(shagariExact.ok, true);
+    if (shagariExact.ok) assert.strictEqual(shagariExact.ward.id, 'ward-shagari-1');
 
     // Cross-LGA ward pairing must be rejected with WARD_LGA_MISMATCH
     const crossLga = resolveCanonicalWard(
@@ -585,7 +586,7 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
         body: JSON.stringify({
           decision: 'REJECT',
           localGovernment: 'Yabo',
-          ward: 'Shalla Ward',
+          ward: 'Jaredi Ward',
         }),
       }
     );
@@ -593,7 +594,7 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     assert.strictEqual(((await badRejectOverride.json()) as { code?: string }).code, 'WARD_LGA_MISMATCH');
   });
 
-  test('All 22 Wards (10 Yabo + 12 Shagari): register, approve, assign PU, ID card enroll/approve, and report/EC8A across every ward', async () => {
+  test('All 20 Wards (10 Yabo + 10 Shagari): register, approve, assign PU, ID card enroll/approve, and report/EC8A across every ward', async () => {
     for (let i = 0; i < OFFICIAL_WARDS_CATALOG.length; i++) {
       const w = OFFICIAL_WARDS_CATALOG[i];
       const lga = OFFICIAL_LGAS_CATALOG.find((l) => l.id === w.lgaId)!;
@@ -767,15 +768,15 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
       assert.strictEqual(reportBody.report.pollingUnitCode, puCode);
     }
 
-    assert.strictEqual(createdAgentsByWardId.size, 22);
-    // Bulk approve all 22 pending ID cards in one global batch
+    assert.strictEqual(createdAgentsByWardId.size, 20);
+    // Bulk approve all 20 pending ID cards in one global batch
     const bulkRes = await fetch(`${appUrl}/api/admin/id-cards/bulk-issue`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert.strictEqual(bulkRes.status, 200);
     const bulkBody = (await bulkRes.json()) as { issuedCount: number; agents: StoredAgentRecord[] };
-    assert.strictEqual(bulkBody.issuedCount, 22);
+    assert.strictEqual(bulkBody.issuedCount, 20);
     for (const [wardId, info] of createdAgentsByWardId.entries()) {
       const updated = bulkBody.agents.find((a) => a.id === info.id);
       assert.strictEqual(updated?.idCardStatus, 'APPROVED', `Card not approved for ${wardId}`);
@@ -788,8 +789,8 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
 
   test('Profile edit, cross-LGA PU reassignment, conflict detection, ID-card reject vs account status, suspend/reactivate, and EC8A verification', async () => {
     const bingaje = createdAgentsByWardId.get('ward-yabo-4')!;
-    const shalla = createdAgentsByWardId.get('ward-shagari-12')!;
-    const shallaPu = createdPUsByWardId.get('ward-shagari-12')!;
+    const mandera = createdAgentsByWardId.get('ward-shagari-10')!;
+    const manderaPu = createdPUsByWardId.get('ward-shagari-10')!;
 
     // Seed a free spare PU in Kajiji Ward (Shagari) and a free spare PU in Toranka Ward (Yabo)
     const spareShagariPu = {
@@ -809,14 +810,14 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     });
     assert.ok(masterSpareRes.status === 200 || masterSpareRes.status === 201);
 
-    // 1. Attempting to reassign Bingaje agent to occupied Shalla PU must return 409 POLLING_UNIT_ALREADY_ASSIGNED
+    // 1. Attempting to reassign Bingaje agent to occupied Mandera PU must return 409 POLLING_UNIT_ALREADY_ASSIGNED
     const conflictReassign = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(bingaje.id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({
         lgaId: 'lga-shagari',
-        wardId: 'ward-shagari-12',
-        pollingUnitId: shallaPu.id,
+        wardId: 'ward-shagari-10',
+        pollingUnitId: manderaPu.id,
       }),
     });
     assert.strictEqual(conflictReassign.status, 409);
@@ -859,32 +860,32 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     assert.strictEqual(updatedCardRow?.ward, 'Kajiji Ward');
     assert.strictEqual(updatedCardRow?.polling_unit_code, spareShagariPu.code);
 
-    // 4. Reject Shalla agent's ID card -> ONLY idCardStatus='REJECTED', account remains VERIFIED (not REJECTED)
-    const rejectCardRes = await fetch(`${appUrl}/api/admin/id-cards/${encodeURIComponent(shalla.id)}/reject`, {
+    // 4. Reject Mandera agent's ID card -> ONLY idCardStatus='REJECTED', account remains VERIFIED (not REJECTED)
+    const rejectCardRes = await fetch(`${appUrl}/api/admin/id-cards/${encodeURIComponent(mandera.id)}/reject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-      body: JSON.stringify({ notes: 'Blur photo in Shalla Ward.' }),
+      body: JSON.stringify({ notes: 'Blur photo in Mandera Ward.' }),
     });
     assert.strictEqual(rejectCardRes.status, 200);
     const cardRejected = (await rejectCardRes.json()) as StoredAgentRecord;
     assert.strictEqual(cardRejected.idCardStatus, 'REJECTED');
     assert.strictEqual(cardRejected.status, 'VERIFIED');
 
-    // 5. Suspend Shalla agent -> account SUSPENDED, assignment REVOKED
-    const suspendRes = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(shalla.id)}/review`, {
+    // 5. Suspend Mandera agent -> account SUSPENDED, assignment REVOKED
+    const suspendRes = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(mandera.id)}/review`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({ decision: 'SUSPEND', notes: 'Audit pause' }),
     });
     assert.strictEqual(suspendRes.status, 200);
     assert.strictEqual(((await suspendRes.json()) as StoredAgentRecord).status, 'SUSPENDED');
-    const shallaSupaAssignments = Array.from(supaState.tables.get('agent_assignments')?.values() || []).filter(
-      (a) => a.agent_id === shalla.id
+    const manderaSupaAssignments = Array.from(supaState.tables.get('agent_assignments')?.values() || []).filter(
+      (a) => a.agent_id === mandera.id
     );
-    assert.ok(shallaSupaAssignments.some((a) => a.status === 'REVOKED'));
+    assert.ok(manderaSupaAssignments.some((a) => a.status === 'REVOKED'));
 
-    // 6. Reactivate Shalla agent without re-specifying PU -> automatically re-verifies prior assignment & sets ACTIVE/VERIFIED
-    const reactivateRes = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(shalla.id)}/review`, {
+    // 6. Reactivate Mandera agent without re-specifying PU -> automatically re-verifies prior assignment & sets ACTIVE/VERIFIED
+    const reactivateRes = await fetch(`${appUrl}/api/admin/agents/${encodeURIComponent(mandera.id)}/review`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({ decision: 'REACTIVATE', notes: 'Audit passed' }),
@@ -894,35 +895,35 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     assert.strictEqual(reactivated.status, 'ACTIVE'); // idCardStatus was REJECTED, so REACTIVATE -> ACTIVE
 
     // 7. Admin verifies a submitted report & EC8A document for Shagari
-    const shagariReport = electionStore.state.electionReports.find((r) => r.ward === 'Shalla Ward');
+    const shagariReport = electionStore.state.electionReports.find((r) => r.ward === 'Mandera Ward');
     assert.ok(shagariReport);
     const verifyRepRes = await fetch(
       `${appUrl}/api/admin/reports/${encodeURIComponent(shagariReport.id)}/verify`,
       {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-        body: JSON.stringify({ status: 'VERIFIED', response: 'Confirmed for Shalla Ward.' }),
+        body: JSON.stringify({ status: 'VERIFIED', response: 'Confirmed for Mandera Ward.' }),
       }
     );
     assert.strictEqual(verifyRepRes.status, 200);
     const verifiedRep = (await verifyRepRes.json()) as { verificationStatus?: string; ward: string };
     assert.strictEqual(verifiedRep.verificationStatus, 'VERIFIED');
-    assert.strictEqual(verifiedRep.ward, 'Shalla Ward');
+    assert.strictEqual(verifiedRep.ward, 'Mandera Ward');
 
-    // 8. Shalla agent uploads Form EC8A evidence & logs an incident -> Admin reviews EC8A
-    const shallaLoginRes = await fetch(`${appUrl}/api/agents/login`, {
+    // 8. Mandera agent uploads Form EC8A evidence & logs an incident -> Admin reviews EC8A
+    const manderaLoginRes = await fetch(`${appUrl}/api/agents/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.22.0.99' },
-      body: JSON.stringify({ identifier: shalla.username, password: shalla.password }),
+      body: JSON.stringify({ identifier: mandera.username, password: mandera.password }),
     });
-    assert.strictEqual(shallaLoginRes.status, 200);
-    const shallaToken = ((await shallaLoginRes.json()) as { agentToken: string }).agentToken;
+    assert.strictEqual(manderaLoginRes.status, 200);
+    const manderaToken = ((await manderaLoginRes.json()) as { agentToken: string }).agentToken;
 
     const ec8aUploadRes = await fetch(`${appUrl}/api/agents/ec8a/upload`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Agent-Session': shallaToken },
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Session': manderaToken },
       body: JSON.stringify({
-        fileName: 'shalla_ec8a.png',
+        fileName: 'mandera_ec8a.png',
         mimeType: 'image/png',
         dataBase64: PNG_DATA_URL,
         reportId: shagariReport.id,
@@ -933,36 +934,36 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
       document: { ward: string; localGovernment: string; pollingUnitCode: string };
     };
     assert.strictEqual(ec8aUploadBody.document.localGovernment, 'Shagari');
-    assert.strictEqual(ec8aUploadBody.document.ward, 'Shalla Ward');
-    assert.strictEqual(ec8aUploadBody.document.pollingUnitCode, shallaPu.code);
+    assert.strictEqual(ec8aUploadBody.document.ward, 'Mandera Ward');
+    assert.strictEqual(ec8aUploadBody.document.pollingUnitCode, manderaPu.code);
 
     const ec8aReviewRes = await fetch(
       `${appUrl}/api/admin/ec8a/${encodeURIComponent(shagariReport.id)}/review`,
       {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
-        body: JSON.stringify({ status: 'APPROVED', notes: 'Clear EC8A scan for Shalla Ward.' }),
+        body: JSON.stringify({ status: 'APPROVED', notes: 'Clear EC8A scan for Mandera Ward.' }),
       }
     );
     assert.strictEqual(ec8aReviewRes.status, 200);
     const reviewedEc8a = (await ec8aReviewRes.json()) as { evidenceVerifiedStatus?: string; ward: string };
     assert.strictEqual(reviewedEc8a.evidenceVerifiedStatus, 'APPROVED');
-    assert.strictEqual(reviewedEc8a.ward, 'Shalla Ward');
+    assert.strictEqual(reviewedEc8a.ward, 'Mandera Ward');
 
     const incidentRes = await fetch(`${appUrl}/api/agents/incidents`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Agent-Session': shallaToken },
+      headers: { 'Content-Type': 'application/json', 'X-Agent-Session': manderaToken },
       body: JSON.stringify({
         category: 'Accreditation / BVAS',
         severity: 'Low',
-        description: 'BVAS battery swapped cleanly at Shalla polling unit.',
+        description: 'BVAS battery swapped cleanly at Mandera polling unit.',
       }),
     });
     assert.strictEqual(incidentRes.status, 201);
     const incidentBody = (await incidentRes.json()) as { ward: string; localGovernment: string; pollingUnitCode: string };
     assert.strictEqual(incidentBody.localGovernment, 'Shagari');
-    assert.strictEqual(incidentBody.ward, 'Shalla Ward');
-    assert.strictEqual(incidentBody.pollingUnitCode, shallaPu.code);
+    assert.strictEqual(incidentBody.ward, 'Mandera Ward');
+    assert.strictEqual(incidentBody.pollingUnitCode, manderaPu.code);
   });
 
   test('Compensating rollback & historical store preservation: Supabase secondary write failure rolls back polling_unit_agents cleanly', async () => {
@@ -1017,8 +1018,8 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
       'Kambama': { wardId: 'ward-shagari-8', wardName: 'Kambama Ward', expectedCount: 10 },
       'Gangam': { wardId: 'ward-shagari-4', wardName: 'Gangam Ward', expectedCount: 11 },
       'Lambara': { wardId: 'ward-shagari-9', wardName: 'Lambara Ward', expectedCount: 18 },
-      'Shagari': { wardId: 'ward-shagari-1', wardName: 'Shagari South Ward', expectedCount: 22 },
-      'Sanyinnawal': { wardId: 'ward-shagari-11', wardName: 'Sanyinna Ward', expectedCount: 16 },
+      'Shagari': { wardId: 'ward-shagari-1', wardName: 'Shagari Ward', expectedCount: 22 },
+      'Sanyinnawal': { wardId: 'ward-shagari-11', wardName: 'Sanyinnawal Ward', expectedCount: 16 },
       'Kajiji': { wardId: 'ward-shagari-7', wardName: 'Kajiji Ward', expectedCount: 15 },
       'Mandera': { wardId: 'ward-shagari-10', wardName: 'Mandera Ward', expectedCount: 12 },
     };
@@ -1242,11 +1243,11 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
     const yaboWardMap: Record<string, { wardId: string; wardName: string; expectedCount: number }> = {
       'Fakka': { wardId: 'ward-yabo-6', wardName: 'Fakka Ward', expectedCount: 12 },
       'Bingaje': { wardId: 'ward-yabo-4', wardName: 'Bingaje Ward', expectedCount: 11 },
-      'Binji': { wardId: 'ward-yabo-2', wardName: 'Kuchi Ward', expectedCount: 8 },
-      'Torankawa': { wardId: 'ward-yabo-8', wardName: 'Toranka Ward', expectedCount: 11 },
+      'Binji': { wardId: 'ward-yabo-binji', wardName: 'Binji Ward', expectedCount: 8 },
+      'Torankawa': { wardId: 'ward-yabo-8', wardName: 'Torankawa Ward', expectedCount: 11 },
       'Ruggar Iya': { wardId: 'ward-yabo-7', wardName: 'Ruggar Iya Ward', expectedCount: 13 },
-      'Yabo A': { wardId: 'ward-yabo-1', wardName: 'Yabo Central Ward', expectedCount: 18 },
-      'Yabo B': { wardId: 'ward-yabo-10', wardName: 'Muza Ward', expectedCount: 16 },
+      'Yabo A': { wardId: 'ward-yabo-a', wardName: "Yabo 'A' Ward", expectedCount: 18 },
+      'Yabo B': { wardId: 'ward-yabo-b', wardName: "Yabo 'B' Ward", expectedCount: 16 },
       'Kilgori': { wardId: 'ward-yabo-3', wardName: 'Kilgori Ward', expectedCount: 9 },
       'Birniruwa': { wardId: 'ward-yabo-5', wardName: 'Birnin Ruwa Ward', expectedCount: 6 },
       'Bakale': { wardId: 'ward-yabo-9', wardName: 'Bakale Ward', expectedCount: 10 },
@@ -1812,7 +1813,7 @@ describe('All 22 Wards (Yabo 10 + Shagari 12) Global Agent Management Workflows'
 
     // Test B: Shagari -> wards load -> polling units strictly scoped to selected ward
     const shagariWards = master.wards.filter((w) => w.lgaId === 'lga-shagari');
-    assert.ok(shagariWards.length >= 12, 'Shagari must display its 12 wards');
+    assert.strictEqual(shagariWards.length, 10, 'Shagari must display its 10 official wards');
     for (const sw of shagariWards) {
       const wardPus = master.pollingUnits.filter((pu) => pu.lgaId === 'lga-shagari' && pu.wardId === sw.id);
       for (const pu of wardPus) {

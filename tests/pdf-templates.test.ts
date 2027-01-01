@@ -6,9 +6,12 @@ import { buildAgentIdCardPdf, buildElectionAnalyticsPdf } from '../server/pdfGen
 import {
   generateApplicationSlipPdf,
   generateElectionCollationCertificatePdf,
+  generateLegislativeRecordPdf,
   generateOfferLetterPdf,
   generateParliamentaryGazettePdf,
+  generateRepresentativeBioPdf,
 } from '../src/utils/clientPdfGenerator.ts';
+import { OFFICIAL_WARDS_CATALOG } from '../shared/constituency.ts';
 
 describe('Archival PDF Templates Suite (Server + Client)', () => {
   test('buildAgentIdCardPdf generates 2-page CR80 PDF with serif/mono typography and zero URL text leakage', () => {
@@ -197,5 +200,37 @@ describe('Archival PDF Templates Suite (Server + Client)', () => {
     assert.ok(collationTxt.trimEnd().endsWith('%%EOF'));
     assert.ok(collationTxt.includes('Page 1 of 2') || collationTxt.includes('Page 2 of '));
     assert.ok(collationTxt.includes('+5,700 Votes'));
+
+    const legRecordBytes = await generateLegislativeRecordPdf({
+      id: 'leg-bill-2026-01',
+      title: 'Federal College of Agricultural Mechanization Yabo (Establishment) Bill',
+      category: 'Bill',
+      status: 'Passed',
+      date: '2026-10-14',
+      description: 'An Act to establish the Federal College of Agricultural Mechanization in Yabo to advance mechanized agriculture and youth agritech training.',
+      source: 'Votes & Proceedings, House of Representatives',
+      coSponsors: ['Hon. Aminu Sani', 'Hon. Kabiru Ibrahim'],
+    });
+    const legRecordTxt = Buffer.from(legRecordBytes).toString('latin1');
+    assert.ok(legRecordTxt.startsWith('%PDF-1.4'));
+    assert.ok(legRecordTxt.trimEnd().endsWith('%%EOF'));
+    assert.ok(legRecordTxt.includes('CERTIFIED LEGISLATIVE EXTRACT'));
+    assert.ok(legRecordTxt.includes('LEG-BILL-2026-01'));
+
+    const pressBioBytes = await generateRepresentativeBioPdf({
+      generatedDate: '31 Dec 2026',
+      projectsCount: 24,
+      billsCount: 9,
+    });
+    const pressBioTxt = Buffer.from(pressBioBytes).toString('latin1');
+    assert.ok(pressBioTxt.startsWith('%PDF-1.4'));
+    assert.ok(pressBioTxt.trimEnd().endsWith('%%EOF'));
+    assert.ok(pressBioTxt.includes('OFFICIAL PRESS PROFILE & PARLIAMENTARY FACT SHEET'));
+    assert.ok(pressBioTxt.includes('African Democratic Congress \\(ADC\\)'));
+    assert.ok(pressBioTxt.includes('CHAPTER 01: EARLY LIFE'));
+    assert.ok(pressBioTxt.includes('CHAPTER 05: FIVE STRATEGIC PILLARS'));
+    assert.ok(pressBioTxt.includes('CHAPTER 07: CONSTITUENCY LIAISON DESKS'));
+    assert.ok(pressBioTxt.includes('Page 1 of ') && pressBioTxt.includes('Page 2 of '));
+    assert.strictEqual(OFFICIAL_WARDS_CATALOG.length, 20);
   });
 });

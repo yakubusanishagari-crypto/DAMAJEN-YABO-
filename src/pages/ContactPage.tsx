@@ -45,144 +45,149 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
   };
 
   return (
-    <div className={`portal-page space-y-6 ${isRtl ? 'rtl text-right' : ''}`}>
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 border border-emerald-500/30 relative overflow-hidden">
-        <div className="flex items-center gap-3">
-          <img src="/official_logo.png" alt="Official Seal" className="w-9 h-9 rounded-full border border-emerald-400 object-contain bg-[#07241A] shadow-md shrink-0" />
-          <span className="inline-block text-xs font-extrabold uppercase tracking-widest text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-full border border-emerald-500/40">
-            {currentLang === 'ha' ? 'OFISHIN SADARWA NA MAZABA' : currentLang === 'ar' ? 'مكتب التواصل وخدمة الدائرة' : 'CONSTITUENCY LIAISON'}
-          </span>
+    <div className={`animate-fadeIn ${isRtl ? 'rtl text-right' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
+      {/* Editorial Masthead */}
+      <section className="relative overflow-hidden bg-[#09291F] text-white border-b border-[#C6A15B]/35">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(198,161,91,0.12),transparent_50%)]"
+        />
+        <div className="relative max-w-6xl mx-auto px-5 sm:px-8 lg:px-10 py-10 sm:py-14 space-y-4">
+          <div className="flex items-center gap-3">
+            <img src="/official_logo.png" alt="Official Seal" className="w-8 h-8 rounded-full border border-[#C6A15B]/55 object-contain bg-[#061B14] p-0.5 shrink-0" />
+            <span className="font-['JetBrains_Mono'] text-[11px] uppercase tracking-[0.18em] text-[#D4AF37]">
+              {currentLang === 'ha' ? 'OFISHIN SADARWA NA MAZABA' : currentLang === 'ar' ? 'مكتب التواصل وخدمة الدائرة' : 'Constituency Liaison'}
+            </span>
+          </div>
+          <h1 className="font-serif text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.1] text-white [text-wrap:balance]">
+            {currentLang === 'en' ? 'Contact the Office' : t('contactOffice', currentLang, translations)}
+          </h1>
+          <p className="text-stone-200/90 text-[15px] sm:text-base max-w-[62ch] leading-[1.7] font-light">
+            {currentLang === 'ha'
+              ? 'Yi magana kai tsaye da ofishin Hon. Umar Yusuf (Danmajen Yabo). Aika bukatun aiki, korafe-korafe, ko shawarwarin cigaban al\'umma.'
+              : currentLang === 'ar'
+              ? 'تواصل مباشرة مع مكتب سعادة النائب عمر يوسف (دانماجن يابو). أرسل استفساراتك، مقترحاتك ومطالبك التنموية للدائرة.'
+              : 'Get in touch directly with the office of Hon. Umar Yusuf (Danmajen Yabo). Submit enquiries, community petitions, or developmental recommendations.'}
+          </p>
         </div>
-        <h1 className="text-2xl sm:text-4xl font-extrabold font-['Manrope'] text-white">
-          {currentLang === 'en' ? 'CONTACT THE OFFICE' : t('contactOffice', currentLang, translations).toUpperCase()}
-        </h1>
-        <p className="text-stone-300 text-sm sm:text-base max-w-2xl leading-relaxed font-light">
-          {currentLang === 'ha'
-            ? 'Yi magana kai tsaye da ofishin Hon. Umar Yusuf (Danmaje Yabo). Aika bukatun aiki, korafe-korafe, ko shawarwarin cigaban al\'umma.'
-            : currentLang === 'ar'
-            ? 'تواصل مباشرة مع مكتب سعادة النائب عمر يوسف (دانماجي يابو). أرسل استفساراتك، مقترحاتك ومطالبك التنموية للدائرة.'
-            : 'Get in touch directly with the office of Hon. Umar Yusuf (Danmaje Yabo). Submit enquiries, community petitions, or developmental recommendations.'}
-        </p>
-      </div>
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
-        {/* Left: Office Information */}
-        <div className="lg:col-span-5 space-y-5 min-w-0">
-          <div className="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-stone-200 space-y-5">
-            <h3 className="font-['Manrope'] font-bold text-lg sm:text-xl text-[#103C2E]">
-              {currentLang === 'en' ? 'OFFICE LOCATIONS & LIAISON DESKS' : t('officeLocationsTitle', currentLang, translations).toUpperCase()}
-            </h3>
-            
-            <ul className="space-y-6 text-sm text-[#242824]">
-              <li className="flex items-start space-x-4 rtl:space-x-reverse">
-                <div className="w-11 h-11 rounded-xl bg-[#103C2E]/10 text-[#103C2E] flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
-                  <Building2 className="w-5 h-5 text-[#103C2E]" />
-                </div>
-                <div>
-                  <strong className="block text-[#103C2E] font-['Manrope'] font-bold">
-                    {currentLang === 'ha' ? 'Majalisar Tarayya Abuja:' : currentLang === 'ar' ? 'مكتب الجمعية الوطنية بأبوجا:' : 'Abuja Parliamentary Office:'}
-                  </strong>
-                  <span className="text-[#6B716D] leading-relaxed block mt-0.5">
-                    {t('abujaOfficeAddress', currentLang, translations)}
-                  </span>
-                </div>
-              </li>
+      <section className="max-w-6xl mx-auto px-5 sm:px-8 lg:px-10 py-10 sm:py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+        {/* Left: Hairline-Ruled Office Information */}
+        <div className="lg:col-span-5 space-y-6 min-w-0">
+          <div className="space-y-1">
+            <p className="font-['JetBrains_Mono'] text-[11px] uppercase tracking-[0.18em] text-[#8C6D2B]">
+              Official Desks
+            </p>
+            <h2 className="font-serif font-semibold text-2xl text-[#09291F]">
+              {currentLang === 'en' ? 'Office Locations & Hours' : t('officeLocationsTitle', currentLang, translations)}
+            </h2>
+          </div>
 
-              <li className="flex items-start space-x-4 rtl:space-x-reverse">
-                <div className="w-11 h-11 rounded-xl bg-[#103C2E]/10 text-[#103C2E] flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
-                  <MapPin className="w-5 h-5 text-[#103C2E]" />
-                </div>
-                <div>
-                  <strong className="block text-[#103C2E] font-['Manrope'] font-bold">
-                    {currentLang === 'ha' ? 'Ofishin Mazaba a Yabo:' : currentLang === 'ar' ? 'مكتب الدائرة في يابو:' : 'Yabo Liaison Desk:'}
-                  </strong>
-                  <span className="text-[#6B716D] leading-relaxed block mt-0.5">
-                    {t('yaboOfficeAddress', currentLang, translations)}
-                  </span>
-                </div>
-              </li>
+          <ul className="divide-y divide-stone-200 border-t border-b border-stone-200 text-sm text-[#242824]">
+            <li className="py-4 flex items-start gap-3.5">
+              <Building2 className="w-4 h-4 text-[#C6A15B] shrink-0 mt-1" />
+              <div>
+                <strong className="block text-[#09291F] font-serif text-base font-semibold">
+                  {currentLang === 'ha' ? 'Majalisar Tarayya Abuja' : currentLang === 'ar' ? 'مكتب الجمعية الوطنية بأبوجا' : 'Abuja Parliamentary Office'}
+                </strong>
+                <span className="text-stone-600 text-sm leading-relaxed block mt-0.5">
+                  {t('abujaOfficeAddress', currentLang, translations)}
+                </span>
+              </div>
+            </li>
 
-              <li className="flex items-start space-x-4 rtl:space-x-reverse">
-                <div className="w-11 h-11 rounded-xl bg-[#103C2E]/10 text-[#103C2E] flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
-                  <MapPin className="w-5 h-5 text-[#103C2E]" />
-                </div>
-                <div>
-                  <strong className="block text-[#103C2E] font-['Manrope'] font-bold">
-                    {currentLang === 'ha' ? 'Ofishin Mazaba a Shagari:' : currentLang === 'ar' ? 'مكتب الدائرة في شاغاري:' : 'Shagari Liaison Desk:'}
-                  </strong>
-                  <span className="text-[#6B716D] leading-relaxed block mt-0.5">
-                    {t('shagariOfficeAddress', currentLang, translations)}
-                  </span>
-                </div>
-              </li>
+            <li className="py-4 flex items-start gap-3.5">
+              <MapPin className="w-4 h-4 text-[#C6A15B] shrink-0 mt-1" />
+              <div>
+                <strong className="block text-[#09291F] font-serif text-base font-semibold">
+                  {currentLang === 'ha' ? 'Ofishin Mazaba a Yabo' : currentLang === 'ar' ? 'مكتب الدائرة في يابو' : 'Yabo Liaison Desk'}
+                </strong>
+                <span className="text-stone-600 text-sm leading-relaxed block mt-0.5">
+                  {t('yaboOfficeAddress', currentLang, translations)}
+                </span>
+              </div>
+            </li>
 
-              <li className="flex items-start space-x-4 rtl:space-x-reverse">
-                <div className="w-11 h-11 rounded-xl bg-[#103C2E]/10 text-[#103C2E] flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
-                  <Mail className="w-5 h-5 text-[#103C2E]" />
-                </div>
-                <div>
-                  <strong className="block text-[#103C2E] font-['Manrope'] font-bold">
-                    {currentLang === 'ha' ? 'Imel na Ofis:' : currentLang === 'ar' ? 'البريد الرسمي:' : 'Official Email:'}
-                  </strong>
-                  <span className="text-[#6B716D] font-mono text-xs sm:text-sm select-all">contact@danmayeyabo.gov.ng</span>
-                </div>
-              </li>
+            <li className="py-4 flex items-start gap-3.5">
+              <MapPin className="w-4 h-4 text-[#C6A15B] shrink-0 mt-1" />
+              <div>
+                <strong className="block text-[#09291F] font-serif text-base font-semibold">
+                  {currentLang === 'ha' ? 'Ofishin Mazaba a Shagari' : currentLang === 'ar' ? 'مكتب الدائرة في شاغاري' : 'Shagari Liaison Desk'}
+                </strong>
+                <span className="text-stone-600 text-sm leading-relaxed block mt-0.5">
+                  {t('shagariOfficeAddress', currentLang, translations)}
+                </span>
+              </div>
+            </li>
 
-              <li className="flex items-start space-x-4 rtl:space-x-reverse">
-                <div className="w-11 h-11 rounded-xl bg-[#103C2E]/10 text-[#103C2E] flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
-                  <Clock className="w-5 h-5 text-[#103C2E]" />
-                </div>
-                <div>
-                  <strong className="block text-[#103C2E] font-['Manrope'] font-bold">
-                    {currentLang === 'ha' ? 'Lokutan Aiki:' : currentLang === 'ar' ? 'أوقات الدوام:' : 'Office Hours:'}
-                  </strong>
-                  <span className="text-[#6B716D]">
-                    {currentLang === 'ha' ? 'Litinin – Juma\'a: 9:00 na safe – 4:00 na yamma' : currentLang === 'ar' ? 'الاثنين – الجمعة: 9:00 صباحاً – 4:00 مساءً' : 'Monday – Friday: 9:00 AM – 4:00 PM (WAT)'}
-                  </span>
-                </div>
-              </li>
-            </ul>
+            <li className="py-4 flex items-start gap-3.5">
+              <Mail className="w-4 h-4 text-[#C6A15B] shrink-0 mt-1" />
+              <div>
+                <strong className="block text-[#09291F] font-serif text-base font-semibold">
+                  {currentLang === 'ha' ? 'Imel na Ofis' : currentLang === 'ar' ? 'البريد الرسمي' : 'Official Email'}
+                </strong>
+                <span className="text-stone-700 font-['JetBrains_Mono'] text-xs sm:text-sm select-all">contact@danmayeyabo.gov.ng</span>
+              </div>
+            </li>
 
-            <div className="bg-[#FAF9F5] p-5 rounded-2xl border border-emerald-500/30 text-xs text-[#6B716D] space-y-1">
-              <span className="font-bold text-[#103C2E] block">
-                {currentLang === 'ha' ? 'Sanarwar Ofishin Sadarwa:' : currentLang === 'ar' ? 'ملاحظة مكتب التواصل:' : 'Constituency Liaison Note:'}
-              </span>
-              <p>
-                {currentLang === 'ha'
-                  ? 'Duk wani sako da aka aiko ana bincika shi tare da kai shi ga Kwamitin Kula da Bukatun Al\'umma cikin sauri.'
-                  : currentLang === 'ar'
-                  ? 'تتم مراجعة كافة الرسائل وتوثيقها رسمياً ومتابعتها من قبل لجنة شؤون المواطنين بالدائرة.'
-                  : 'Submissions are logged securely into the official constituency tracking database and reviewed daily by the correspondence committee.'}
-              </p>
-            </div>
+            <li className="py-4 flex items-start gap-3.5">
+              <Clock className="w-4 h-4 text-[#C6A15B] shrink-0 mt-1" />
+              <div>
+                <strong className="block text-[#09291F] font-serif text-base font-semibold">
+                  {currentLang === 'ha' ? 'Lokutan Aiki' : currentLang === 'ar' ? 'أوقات الدوام' : 'Office Hours'}
+                </strong>
+                <span className="text-stone-600 text-sm">
+                  {currentLang === 'ha' ? 'Litinin – Juma\'a: 9:00 na safe – 4:00 na yamma' : currentLang === 'ar' ? 'الاثنين – الجمعة: 9:00 صباحاً – 4:00 مساءً' : 'Monday – Friday: 9:00 AM – 4:00 PM (WAT)'}
+                </span>
+              </div>
+            </li>
+          </ul>
+
+          <div className="bg-[#FAF9F5] p-5 border border-stone-200 text-xs text-stone-600 space-y-1 leading-relaxed">
+            <span className="font-['JetBrains_Mono'] text-[11px] uppercase tracking-[0.14em] text-[#8C6D2B] block">
+              {currentLang === 'ha' ? 'Sanarwar Ofishin Sadarwa' : currentLang === 'ar' ? 'ملاحظة مكتب التواصل' : 'Constituency Liaison Note'}
+            </span>
+            <p>
+              {currentLang === 'ha'
+                ? 'Duk wani sako da aka aiko ana bincika shi tare da kai shi ga Kwamitin Kula da Bukatun Al\'umma cikin sauri.'
+                : currentLang === 'ar'
+                ? 'تتم مراجعة كافة الرسائل وتوثيقها رسمياً ومتابعتها من قبل لجنة شؤون المواطنين بالدائرة.'
+                : 'Submissions are logged securely into the official constituency tracking database and reviewed daily by the correspondence committee.'}
+            </p>
           </div>
         </div>
 
-        {/* Right: Contact Form */}
+        {/* Right: Correspondence Form */}
         <div className="lg:col-span-7 min-w-0">
-          <div className="bg-white p-5 sm:p-7 rounded-2xl shadow-sm border border-stone-200 space-y-5">
-            <h3 className="font-['Manrope'] font-bold text-lg sm:text-xl text-[#103C2E]">
-              {currentLang === 'en' ? 'SEND OFFICIAL MESSAGE OR PETITION' : currentLang === 'ha' ? 'AIKA SAKO KO KORAFI' : 'إرسال رسالة أو تقديم طلب'}
-            </h3>
-            
+          <div className="bg-white p-6 sm:p-8 border border-stone-200 space-y-6">
+            <div className="border-b border-stone-200 pb-4 space-y-1">
+              <p className="font-['JetBrains_Mono'] text-[11px] uppercase tracking-[0.18em] text-[#8C6D2B]">
+                Direct Submission
+              </p>
+              <h2 className="font-serif font-semibold text-2xl text-[#09291F]">
+                {currentLang === 'en' ? 'Send Official Message or Petition' : currentLang === 'ha' ? 'Aika Sako ko Korafi' : 'إرسال رسالة أو تقديم طلب'}
+              </h2>
+            </div>
+
             {success ? (
-              <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-8 rounded-2xl text-center space-y-4 animate-fadeIn">
-                <CheckCircle className="w-14 h-14 text-emerald-600 mx-auto" />
-                <h4 className="font-bold text-xl font-['Manrope']">
+              <div className="bg-[#FAF9F5] border border-emerald-200 text-[#09291F] p-8 text-center space-y-4 animate-fadeIn">
+                <CheckCircle className="w-12 h-12 text-emerald-700 mx-auto" />
+                <h3 className="font-semibold text-2xl font-serif">
                   {currentLang === 'ha' ? 'An Aika Sakonku Cikin Nasara' : currentLang === 'ar' ? 'تم إرسال رسالتكم بنجاح' : 'Message Sent Successfully'}
-                </h4>
-                <p className="text-sm max-w-md mx-auto">
+                </h3>
+                <p className="text-sm text-stone-600 max-w-md mx-auto leading-relaxed">
                   {currentLang === 'ha'
-                    ? 'Mun gode da sakonku. Ofishin Hon. Umar Yusuf Danmaje zai tuntube ku cikin gaggawa.'
+                    ? 'Mun gode da sakonku. Ofishin Hon. Umar Yusuf (Danmajen Yabo) zai tuntube ku cikin gaggawa.'
                     : currentLang === 'ar'
                     ? 'شكراً لتواصلكم. تم تسجيل رسالتكم رسمياً وسيقوم مكتب سعادة النائب بالمتابعة والرد.'
                     : 'Thank you for reaching out. Your enquiry has been securely logged with the constituency office and correspondence team.'}
                 </p>
                 <button
                   onClick={() => setSuccess(false)}
-                  className="bg-[#103C2E] hover:bg-[#09291F] text-white px-7 py-3 rounded-xl font-bold text-sm shadow transition cursor-pointer uppercase tracking-wider"
+                  className="bg-[#09291F] hover:bg-[#103C2E] text-white px-7 py-3 font-semibold text-xs transition cursor-pointer uppercase tracking-[0.12em]"
                 >
-                  {currentLang === 'ha' ? 'AIKA WANI SAKON' : currentLang === 'ar' ? 'إرسال رسالة أخرى' : 'SEND ANOTHER MESSAGE'}
+                  {currentLang === 'ha' ? 'AIKA WANI SAKON' : currentLang === 'ar' ? 'إرسال رسالة أخرى' : 'Send Another Message'}
                 </button>
               </div>
             ) : (
@@ -199,14 +204,14 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
                   />
                 </div>
                 {submitError && (
-                  <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3.5 rounded-xl text-xs flex items-center gap-2">
+                  <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3.5 text-xs flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                     <span>{submitError}</span>
                   </div>
                 )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#103C2E]">
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-['JetBrains_Mono'] uppercase tracking-[0.1em] text-stone-600 block">
                       {currentLang === 'ha' ? 'Cikakken Suna *' : currentLang === 'ar' ? 'الاسم الكامل *' : 'Full Name *'}
                     </label>
                     <input
@@ -215,11 +220,11 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
                       value={formData.name}
                       onChange={(e) => setFormData({...formData, name: e.target.value})}
                       placeholder={currentLang === 'ha' ? 'misali Malam Aminu Yabo' : currentLang === 'ar' ? 'مثال: محمد يوسف' : 'e.g. Malam Umar Yabo'}
-                      className="w-full px-4 py-3 bg-[#FAF9F5] border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#103C2E]"
+                      className="w-full px-4 py-3 bg-[#FAF9F5] border border-stone-300 text-sm focus:outline-none focus:border-[#09291F]"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#103C2E]">
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-['JetBrains_Mono'] uppercase tracking-[0.1em] text-stone-600 block">
                       {currentLang === 'ha' ? 'Adireshin Imel *' : currentLang === 'ar' ? 'البريد الإلكتروني *' : 'Email Address *'}
                     </label>
                     <input
@@ -228,14 +233,14 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
                       value={formData.email}
                       onChange={(e) => setFormData({...formData, email: e.target.value})}
                       placeholder="citizen@gmail.com"
-                      className="w-full px-4 py-3 bg-[#FAF9F5] border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#103C2E]"
+                      className="w-full px-4 py-3 bg-[#FAF9F5] border border-stone-300 text-sm focus:outline-none focus:border-[#09291F]"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#103C2E]">
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-['JetBrains_Mono'] uppercase tracking-[0.1em] text-stone-600 block">
                       {currentLang === 'ha' ? 'Lambar Waya *' : currentLang === 'ar' ? 'رقم الهاتف للتواصل *' : 'Phone Number *'}
                     </label>
                     <input
@@ -244,17 +249,17 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
                       value={formData.phone}
                       onChange={(e) => setFormData({...formData, phone: e.target.value})}
                       placeholder="+234 803 000 0000"
-                      className="w-full px-4 py-3 bg-[#FAF9F5] border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#103C2E]"
+                      className="w-full px-4 py-3 bg-[#FAF9F5] border border-stone-300 text-sm focus:outline-none focus:border-[#09291F]"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#103C2E]">
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-['JetBrains_Mono'] uppercase tracking-[0.1em] text-stone-600 block">
                       {currentLang === 'ha' ? 'Rukuni *' : currentLang === 'ar' ? 'نوع الطلب / الفئة *' : 'Enquiry Category *'}
                     </label>
                     <select
                       value={formData.category}
                       onChange={(e) => setFormData({...formData, category: e.target.value})}
-                      className="w-full px-4 py-3 bg-[#FAF9F5] border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#103C2E]"
+                      className="w-full px-4 py-3 bg-[#FAF9F5] border border-stone-300 text-sm focus:outline-none focus:border-[#09291F]"
                     >
                       <option value="General Inquiry">
                         {currentLang === 'ha' ? 'Bukatun Gama Gari' : currentLang === 'ar' ? 'استفسار عام' : 'General Inquiry'}
@@ -275,8 +280,8 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
                   </div>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#103C2E]">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-['JetBrains_Mono'] uppercase tracking-[0.1em] text-stone-600 block">
                     {currentLang === 'ha' ? 'Bayanin Sakonku ko Korafe-korafenku *' : currentLang === 'ar' ? 'نص الرسالة أو تفاصيل الطلب *' : 'Your Message or Community Issue *'}
                   </label>
                   <textarea
@@ -287,7 +292,7 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
                     value={formData.message}
                     onChange={(e) => setFormData({...formData, message: e.target.value})}
                     placeholder={currentLang === 'ha' ? 'Rubuta cikakken bayanin sakonka anan...' : currentLang === 'ar' ? 'يرجى كتابة تفاصيل استفساركم أو مقترحكم هنا...' : 'Provide details of your message, enquiry, or community petition (min 10 chars)...'}
-                    className="w-full px-4 py-3 bg-[#FAF9F5] border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[#103C2E]"
+                    className="w-full px-4 py-3 bg-[#FAF9F5] border border-stone-300 text-sm focus:outline-none focus:border-[#09291F]"
                   ></textarea>
                 </div>
 
@@ -295,13 +300,13 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-3.5 rounded-xl font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer border border-emerald-500/40 uppercase tracking-wider"
+                    className="w-full bg-[#09291F] hover:bg-[#103C2E] disabled:opacity-70 text-white py-3.5 font-semibold text-xs transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-[0.14em] min-h-[46px]"
                   >
-                    <Send className="w-4 h-4 text-emerald-300" />
+                    <Send className="w-4 h-4 text-[#D4AF37]" />
                     <span>
-                      {submitting 
-                        ? (currentLang === 'ha' ? 'ANA AIKA SAKO...' : currentLang === 'ar' ? 'جارٍ الإرسال...' : 'SENDING MESSAGE...')
-                        : (currentLang === 'ha' ? 'AIKA SAKON OFIS' : currentLang === 'ar' ? 'إرسال الرسالة الرسمية' : 'SUBMIT OFFICIAL MESSAGE')}
+                      {submitting
+                        ? (currentLang === 'ha' ? 'ANA AIKA SAKO...' : currentLang === 'ar' ? 'جارٍ الإرسال...' : 'Sending Message…')
+                        : (currentLang === 'ha' ? 'AIKA SAKON OFIS' : currentLang === 'ar' ? 'إرسال الرسالة الرسمية' : 'Submit Official Message')}
                     </span>
                   </button>
                 </div>
@@ -309,7 +314,7 @@ export const ContactPage: React.FC<Props> = ({ currentLang = 'en', translations 
             )}
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 };

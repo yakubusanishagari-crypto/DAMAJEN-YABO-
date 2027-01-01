@@ -176,206 +176,226 @@ export const Home: React.FC<Props> = ({
 
   return (
     <div className="space-y-8 sm:space-y-10 pb-8 sm:pb-10 overflow-x-clip">
-      {/* 1. PROFESSIONAL HERO SECTION */}
-      <section className="relative bg-gradient-to-br from-[#0B3B2C] via-[#0E4A38] to-[#072B20] text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 lg:py-12 relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-          
-          <div className="lg:col-span-7 space-y-4 sm:space-y-5 min-w-0">
-            {/* Official Kicker Plate */}
-            <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-xs font-semibold text-emerald-200 tracking-wider uppercase max-w-full">
-              <img src="/official_logo.png" alt="Official Constituency Seal" className="w-5 h-5 rounded-full object-contain border border-emerald-400/60 shrink-0" />
-              <span>{t('heroWelcome', currentLang, translations)}</span>
-              <span className="text-white/40">·</span>
-              <span className="text-white/80 font-medium">10th National Assembly</span>
-            </div>
-
-            <div className="space-y-2">
-              <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white font-['Manrope'] leading-[1.15]">
-                Hon. Umar Yusuf
-                <span className="block text-emerald-300 text-2xl sm:text-4xl lg:text-5xl font-semibold mt-1">
-                  (Danmaje Yabo)
-                </span>
-              </h1>
-              <p className="text-base sm:text-xl text-emerald-100 font-medium pt-1 flex items-center gap-2">
-                <span>{t('constituencyTitle', currentLang, translations)}</span>
-              </p>
-              <div className="flex items-center gap-2 text-xs sm:text-sm text-emerald-200 tracking-wide font-semibold">
-                <MapPin className="w-4 h-4 shrink-0 text-emerald-300" />
-                <span>{t('constituencySubtitle', currentLang, translations)}</span>
+      {/* 1. EDITORIAL MASTHEAD HERO */}
+      <section className="relative overflow-hidden bg-[#09291F] text-white border-b border-[#C6A15B]/35">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.10),transparent_50%),radial-gradient(circle_at_bottom_left,rgba(16,185,129,0.08),transparent_45%)]"
+        />
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-10 py-10 sm:py-14 lg:py-16 relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+          <div className="lg:col-span-7 flex flex-col justify-between gap-7 min-w-0">
+            <div className="space-y-5">
+              {/* Unboxed Official Masthead Kicker */}
+              <div className="flex items-center gap-3">
+                <img
+                  src="/official_logo.png"
+                  alt="Official Constituency Seal"
+                  className="w-10 h-10 rounded-full object-contain border border-[#C6A15B]/60 bg-[#061B14] p-0.5 shrink-0"
+                />
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-[11px] font-['JetBrains_Mono'] uppercase tracking-[0.18em] text-[#D4AF37] truncate">
+                    {t('heroWelcome', currentLang, translations)} · 10th National Assembly
+                  </p>
+                  <p className="text-xs text-stone-300/90 truncate">
+                    {t('constituencyTitle', currentLang, translations)}
+                  </p>
+                </div>
               </div>
+
+              <div className="pt-3 space-y-2 border-t border-white/15">
+                <h1 className="font-serif text-4xl sm:text-5xl lg:text-[3.75rem] font-semibold tracking-tight text-white leading-[1.06] [text-wrap:balance]">
+                  Hon. Umar Yusuf
+                  <span className="block font-serif italic font-normal text-[#D4AF37] text-2xl sm:text-4xl lg:text-[2.75rem] mt-1.5">
+                    Danmajen Yabo
+                  </span>
+                </h1>
+              </div>
+
+              <p className="text-xs sm:text-sm font-['JetBrains_Mono'] text-emerald-200/90 tracking-wide">
+                {t('constituencySubtitle', currentLang, translations)} · 20 Official Wards
+              </p>
+
+              <p className="text-[15px] sm:text-base text-stone-200/95 leading-[1.75] font-light max-w-[60ch]">
+                {t('heroDescription', currentLang, translations)}
+              </p>
             </div>
 
-            <p className="text-sm sm:text-base text-white/85 leading-relaxed font-normal max-w-2xl">
-              {t('heroDescription', currentLang, translations)}
-            </p>
+            <div className="space-y-5">
+              {/* Customized Institutional Hero Action Buttons */}
+              <div className="flex flex-wrap items-center gap-3.5">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('projects')}
+                  className="group bg-gradient-to-r from-[#D4AF37] via-[#E2C25B] to-[#C6A15B] hover:from-[#E5C866] hover:to-[#D4AF37] text-[#09291F] font-['Manrope'] font-extrabold px-6 py-3 rounded-xl border border-[#F2DA82]/70 shadow-lg shadow-[#D4AF37]/20 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] inline-flex items-center justify-center gap-2.5 text-xs uppercase tracking-[0.09em] whitespace-nowrap cursor-pointer min-h-[46px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <span>{t('exploreProjects', currentLang, translations)}</span>
+                  <ArrowRight className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5" />
+                </button>
 
-            {/* Prominent Action Buttons with World-Class Aesthetics */}
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <button
-                onClick={() => navigateTo('projects')}
-                className="bg-white hover:bg-emerald-50 active:scale-[0.98] text-[#09291F] font-bold px-5 sm:px-7 py-3 sm:py-3.5 rounded-xl shadow-lg transition-all duration-200 flex items-center gap-2 text-xs sm:text-sm border border-emerald-400 cursor-pointer"
-              >
-                <span>{t('exploreProjects', currentLang, translations).toUpperCase()}</span>
-                <ArrowRight className="w-4 h-4 shrink-0 text-[#09291F]" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('contact')}
+                  className="group bg-[#14533D] hover:bg-[#1B6A4E] text-white font-['Manrope'] font-bold px-6 py-3 rounded-xl border border-[#C6A15B]/60 hover:border-[#D4AF37] shadow-md shadow-black/25 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] inline-flex items-center justify-center gap-2.5 text-xs uppercase tracking-[0.09em] whitespace-nowrap cursor-pointer min-h-[46px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                >
+                  <MessageSquare className="w-4 h-4 shrink-0 text-[#D4AF37]" />
+                  <span>{t('contactOffice', currentLang, translations)}</span>
+                </button>
 
-              <button
-                onClick={() => navigateTo('contact')}
-                className="bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white border border-emerald-400/60 font-bold px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl transition-all duration-200 flex items-center gap-2 text-xs sm:text-sm shadow-lg cursor-pointer"
-              >
-                <span>{t('contactOffice', currentLang, translations).toUpperCase()}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('about')}
+                  className="group bg-[#FAF9F5] hover:bg-white text-[#09291F] font-['Manrope'] font-bold px-5 py-3 rounded-xl border border-white/80 hover:border-[#D4AF37] shadow-md shadow-black/20 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] inline-flex items-center justify-center gap-2 text-xs uppercase tracking-[0.09em] whitespace-nowrap cursor-pointer min-h-[46px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                >
+                  <BookOpen className="w-4 h-4 shrink-0 text-[#103C2E]" />
+                  <span>{t('readFullBio', currentLang, translations)}</span>
+                  <ChevronRight className="w-4 h-4 shrink-0 text-[#8C6D2B] transition-transform duration-200 group-hover:translate-x-0.5" />
+                </button>
+              </div>
 
-              <button
-                onClick={() => navigateTo('about')}
-                className="bg-emerald-700/90 hover:bg-emerald-600 active:scale-[0.98] text-white border border-emerald-500/60 font-bold px-5 sm:px-6 py-3 sm:py-3.5 rounded-xl transition-all duration-200 flex items-center gap-2 text-xs sm:text-sm shadow-lg cursor-pointer"
-              >
-                <span>{t('readFullBio', currentLang, translations).toUpperCase()}</span>
-                <ChevronRight className="w-4 h-4 shrink-0 text-emerald-200" />
-              </button>
-            </div>
-
-            {/* Quick Liaison Notice */}
-            <div className="pt-2 flex items-center gap-4 text-xs text-white/70">
-              <span className="flex items-center gap-1.5">
-                <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Verified Federal Representation</span>
-              </span>
-              <span>·</span>
-              <span>Serving Yabo LGA & Shagari LGA</span>
+              <div className="pt-2 flex flex-wrap items-center gap-3 text-[11px] font-['JetBrains_Mono'] uppercase tracking-[0.12em] text-stone-300/80">
+                <span className="inline-flex items-center gap-1.5">
+                  <CheckCircle className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  <span>Verified Federal Representation</span>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>Yabo LGA (10) &amp; Shagari LGA (10)</span>
+              </div>
             </div>
           </div>
 
-          {/* Portrait Photo Presentation with Luxury Bezel */}
-          <div className="lg:col-span-5 flex justify-center">
-            <div className="relative w-full max-w-sm sm:max-w-md">
-              {/* Clean Polished Emerald Green Aura */}
-              <div className="absolute -inset-4 bg-gradient-to-tr from-[#09291F] via-emerald-800/30 to-[#0A261E] rounded-3xl blur-xl opacity-75"></div>
-              
-              {/* Luxury Frame Container */}
-              <div className="relative rounded-2xl overflow-hidden shadow-2xl border-2 border-emerald-500/60 ring-4 ring-[#09291F]/80 bg-[#09291F] aspect-[3/4] group">
-                {/* Floating Official Seal Medallion */}
-                <div className="absolute top-3 left-3 z-20 flex items-center gap-2 bg-[#061B14]/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-emerald-400/60 shadow-2xl">
-                  <img src="/official_logo.png" alt="Official Seal" loading="eager" decoding="sync" className="w-6 h-6 rounded-full object-contain" />
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-200">National Assembly</span>
-                </div>
-
+          {/* Museum-Framed Official Portrait */}
+          <div className="lg:col-span-5 flex flex-col justify-center">
+            <figure className="relative w-full max-w-md mx-auto bg-[#061B14] border border-[#C6A15B]/45 p-2.5 sm:p-3">
+              <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#0A261E]">
                 <img
                   src="/portrait_danmaje_yabo_1792063283391.jpg"
-                  alt="Hon. Umar Yusuf Danmaje Yabo - Member House of Representatives"
+                  alt="Hon. Umar Yusuf Danmajen Yabo - Member House of Representatives"
                   loading="eager"
                   decoding="sync"
-                  className="w-full h-full object-cover object-top transition duration-700 group-hover:scale-105"
+                  className="w-full h-full object-cover object-top"
                   onError={(e) => {
                     (e.target as HTMLImageElement).src = '/official_representative.jpg';
                   }}
                 />
-                
-                {/* Official Title Plaque Overlay */}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#061B14] via-[#09291F]/90 to-transparent p-5 sm:p-6 text-white border-t border-emerald-500/30">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] uppercase tracking-widest text-emerald-300 font-extrabold flex items-center gap-1.5">
-                      <Shield className="w-3 h-3 text-emerald-300" />
-                      Official Representative
-                    </span>
-                    <span className="text-[10px] font-bold bg-emerald-900/60 text-emerald-200 px-2 py-0.5 rounded border border-emerald-500/40">
-                      Federal Republic of Nigeria
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <img src="/official_logo.png" alt="Constituency Seal" className="w-12 h-12 rounded-full border-2 border-emerald-400 p-0.5 bg-[#09291F] shadow-lg shrink-0 object-contain" />
-                    <div>
-                      <p className="font-['Manrope'] font-bold text-lg sm:text-xl text-white leading-tight">Hon. Umar Yusuf</p>
-                      <p className="text-xs text-emerald-300 font-semibold">Danmaje Yabo</p>
-                      <p className="text-[10px] text-white/80 mt-0.5">Yabo/Shagari Federal Constituency</p>
-                    </div>
+              </div>
+              <figcaption className="pt-3 pb-1 px-1 flex items-center justify-between gap-3 border-t border-[#C6A15B]/25 mt-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img
+                    src="/official_logo.png"
+                    alt="Constituency Seal"
+                    loading="eager"
+                    decoding="sync"
+                    className="w-8 h-8 rounded-full border border-[#C6A15B]/50 p-0.5 bg-[#09291F] shrink-0 object-contain"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-serif text-sm text-white leading-tight truncate">Hon. Umar Yusuf</p>
+                    <p className="text-[11px] font-['JetBrains_Mono'] text-[#D4AF37] truncate">Danmajen Yabo</p>
                   </div>
                 </div>
-              </div>
-            </div>
+                <span className="text-[10px] font-['JetBrains_Mono'] uppercase tracking-[0.12em] text-stone-300 text-right shrink-0">
+                  Federal Rep.
+                </span>
+              </figcaption>
+            </figure>
           </div>
-
         </div>
       </section>
 
-      {/* 2. KEY INFORMATION AND STATISTICS */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-5 sm:-mt-6 relative z-20">
-        <div className="bg-white border-t-4 border-t-[#C6A15B] border border-stone-200 rounded-2xl shadow-lg p-4 sm:p-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6 divide-y lg:divide-y-0 lg:divide-x divide-stone-100">
-            
+      {/* 2. KEY FIGURES / IMPACT HIGHLIGHTS BAR */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 sm:mt-8 relative z-10">
+        <div className="bg-white rounded-2xl shadow-sm border border-stone-200 border-t-2 border-t-[#C6A15B] p-6 sm:p-8">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-y-7 gap-x-4 sm:gap-8">
             {/* Stat 1: Projects */}
-            <div className="space-y-3 px-3 py-2 text-center group">
-              <div className="w-12 h-12 rounded-2xl bg-[#103C2E]/10 text-[#103C2E] flex items-center justify-center mx-auto group-hover:bg-[#103C2E] group-hover:text-[#C6A15B] transition-colors duration-300">
-                <Building2 className="w-6 h-6" />
+            <button
+              type="button"
+              onClick={() => navigateTo('projects')}
+              className="flex flex-col items-center text-center group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6A15B] rounded-xl p-2 transition-transform hover:-translate-y-0.5"
+            >
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-stone-100 flex items-center justify-center mb-3 text-[#103C2E] group-hover:bg-[#103C2E]/10 transition-colors">
+                <Landmark className="w-5 h-5 text-[#103C2E]" />
               </div>
-              <div>
-                <div className="text-3xl sm:text-5xl font-extrabold font-['Manrope'] text-[#103C2E] tabular-nums tracking-tight">
-                  {stats.projectsCount}
-                </div>
-                <p className="text-xs sm:text-sm text-stone-700 font-bold mt-1">
-                  {t('statsProjects', currentLang, translations)}
-                </p>
-                <p className="text-[11px] text-stone-500 hidden sm:block mt-0.5">Water, education & rural roads</p>
+              <div className="text-3xl sm:text-4xl font-extrabold font-['Manrope'] text-stone-900 leading-none mb-2 tabular-nums">
+                {stats.projectsCount}
               </div>
-            </div>
+              <div className="text-xs sm:text-sm font-bold text-stone-800 leading-tight">
+                {t('statsProjects', currentLang, translations)}
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-500 mt-1 leading-snug">
+                Water, education &amp; rural roads
+              </p>
+            </button>
 
             {/* Stat 2: Bills */}
-            <div className="space-y-3 px-3 py-2 text-center group pt-4 lg:pt-2">
-              <div className="w-12 h-12 rounded-2xl bg-[#103C2E]/10 text-[#103C2E] flex items-center justify-center mx-auto group-hover:bg-[#103C2E] group-hover:text-[#C6A15B] transition-colors duration-300">
-                <Award className="w-6 h-6" />
+            <button
+              type="button"
+              onClick={() => navigateTo('legislative')}
+              className="flex flex-col items-center text-center group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6A15B] rounded-xl p-2 transition-transform hover:-translate-y-0.5"
+            >
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-stone-100 flex items-center justify-center mb-3 text-[#103C2E] group-hover:bg-[#103C2E]/10 transition-colors">
+                <Award className="w-5 h-5 text-[#103C2E]" />
               </div>
-              <div>
-                <div className="text-3xl sm:text-5xl font-extrabold font-['Manrope'] text-[#103C2E] tabular-nums tracking-tight">
-                  {stats.billsCount}
-                </div>
-                <p className="text-xs sm:text-sm text-stone-700 font-bold mt-1">
-                  {t('statsBills', currentLang, translations)}
-                </p>
-                <p className="text-[11px] text-stone-500 hidden sm:block mt-0.5">In green chamber & gazettes</p>
+              <div className="text-3xl sm:text-4xl font-extrabold font-['Manrope'] text-stone-900 leading-none mb-2 tabular-nums">
+                {stats.billsCount}
               </div>
-            </div>
+              <div className="text-xs sm:text-sm font-bold text-stone-800 leading-tight">
+                {t('statsBills', currentLang, translations)}
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-500 mt-1 leading-snug">
+                In green chamber &amp; gazettes
+              </p>
+            </button>
+
+            {/* Mobile divider between Row 1 and Row 2 */}
+            <div className="col-span-2 border-t border-stone-100 -my-1 lg:hidden" />
 
             {/* Stat 3: Citizens */}
-            <div className="space-y-3 px-3 py-2 text-center group pt-4 lg:pt-2">
-              <div className="w-12 h-12 rounded-2xl bg-[#103C2E]/10 text-[#103C2E] flex items-center justify-center mx-auto group-hover:bg-[#103C2E] group-hover:text-[#C6A15B] transition-colors duration-300">
-                <Users className="w-6 h-6" />
+            <button
+              type="button"
+              onClick={() => navigateTo('empowerment')}
+              className="flex flex-col items-center text-center group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6A15B] rounded-xl p-2 transition-transform hover:-translate-y-0.5"
+            >
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-stone-100 flex items-center justify-center mb-3 text-[#103C2E] group-hover:bg-[#103C2E]/10 transition-colors">
+                <Users className="w-5 h-5 text-[#103C2E]" />
               </div>
-              <div>
-                <div className="text-3xl sm:text-5xl font-extrabold font-['Manrope'] text-[#103C2E] tabular-nums tracking-tight">
-                  {stats.citizensCount}
-                </div>
-                <p className="text-xs sm:text-sm text-stone-700 font-bold mt-1">
-                  {t('statsCitizens', currentLang, translations)}
-                </p>
-                <p className="text-[11px] text-stone-500 hidden sm:block mt-0.5">Farmers, youth & women grant</p>
+              <div className="text-3xl sm:text-4xl font-extrabold font-['Manrope'] text-stone-900 leading-none mb-2 tabular-nums">
+                {stats.citizensCount}
               </div>
-            </div>
+              <div className="text-xs sm:text-sm font-bold text-stone-800 leading-tight">
+                {t('statsCitizens', currentLang, translations)}
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-500 mt-1 leading-snug">
+                Farmers, youth &amp; women grant
+              </p>
+            </button>
 
             {/* Stat 4: Wards */}
-            <div className="space-y-3 px-3 py-2 text-center group pt-4 lg:pt-2">
-              <div className="w-12 h-12 rounded-2xl bg-[#103C2E]/10 text-[#103C2E] flex items-center justify-center mx-auto group-hover:bg-[#103C2E] group-hover:text-[#C6A15B] transition-colors duration-300">
-                <MapPin className="w-6 h-6" />
+            <button
+              type="button"
+              onClick={() => navigateTo('about')}
+              className="flex flex-col items-center text-center group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6A15B] rounded-xl p-2 transition-transform hover:-translate-y-0.5"
+            >
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-stone-100 flex items-center justify-center mb-3 text-[#103C2E] group-hover:bg-[#103C2E]/10 transition-colors">
+                <MapPin className="w-5 h-5 text-[#103C2E]" />
               </div>
-              <div>
-                <div className="text-3xl sm:text-5xl font-extrabold font-['Manrope'] text-[#103C2E] tabular-nums tracking-tight">
-                  {stats.wardsCount}
-                </div>
-                <p className="text-xs sm:text-sm text-stone-700 font-bold mt-1">
-                  {t('statsWards', currentLang, translations)}
-                </p>
-                <p className="text-[11px] text-stone-500 hidden sm:block mt-0.5">Across Yabo & Shagari LGAs</p>
+              <div className="text-3xl sm:text-4xl font-extrabold font-['Manrope'] text-stone-900 leading-none mb-2 tabular-nums">
+                {stats.wardsCount === '22' ? '20' : stats.wardsCount}
               </div>
-            </div>
-
+              <div className="text-xs sm:text-sm font-bold text-stone-800 leading-tight">
+                {t('statsWards', currentLang, translations)}
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-500 mt-1 leading-snug">
+                Across Yabo &amp; Shagari LGAs
+              </p>
+            </button>
           </div>
 
           {/* Verification Tagline */}
-          <div className="mt-8 pt-4 border-t border-stone-100 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500 gap-2">
-            <span className="flex items-center gap-1.5 font-medium">
+          <div className="mt-7 pt-4 border-t border-stone-100 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500 gap-2">
+            <span className="flex items-center gap-1.5 font-normal text-[11px] sm:text-xs text-stone-600">
               <Shield className="w-3.5 h-3.5 text-[#C6A15B]" />
-              Official Public Record • Direct Constituency Service
+              <span>Official Public Record • Direct Constituency Service</span>
             </span>
-            <span className="text-[11px] text-stone-400">
+            <span className="text-[10px] sm:text-[11px] text-stone-400">
               Configurable via Authorized Administrator Settings
             </span>
           </div>
@@ -416,14 +436,14 @@ export const Home: React.FC<Props> = ({
             </h2>
 
             <p className="text-sm sm:text-base text-stone-600 leading-relaxed font-normal">
-              Hon. Umar Yusuf (Danmaje Yabo) represents Yabo and Shagari Federal Constituency in the House of Representatives of Nigeria. Guided by a leadership philosophy rooted in humility, accessibility, and purposeful service, his legislative agenda focuses on empowering farming families, rehabilitating grassroots educational infrastructure, expanding clean water supply, and advancing high-impact national bills.
+              Hon. Umar Yusuf (Danmajen Yabo) represents Yabo and Shagari Federal Constituency in the House of Representatives of Nigeria. Guided by a leadership philosophy rooted in humility, accessibility, and purposeful service, his legislative agenda focuses on empowering farming families, rehabilitating grassroots educational infrastructure, expanding clean water supply, and advancing high-impact national bills.
             </p>
 
             {/* Core Leadership Pillars */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
               <div className="bg-[#FAF9F5] p-3.5 rounded-xl border border-stone-200">
                 <p className="text-xs font-bold text-[#103C2E]">Grassroots First</p>
-                <p className="text-[11px] text-stone-500 mt-0.5">Continuous liaison across all 22 wards</p>
+                <p className="text-[11px] text-stone-500 mt-0.5">Continuous liaison across all 20 wards</p>
               </div>
               <div className="bg-[#FAF9F5] p-3.5 rounded-xl border border-stone-200">
                 <p className="text-xs font-bold text-[#103C2E]">Agrarian Focus</p>
@@ -726,7 +746,7 @@ export const Home: React.FC<Props> = ({
               </h2>
 
               <p className="text-stone-300 text-xs sm:text-sm leading-relaxed font-light">
-                {featuredVideo.description || 'Watch plenary speeches, constituency inspections, and official debates by Hon. Umar Yusuf (Danmaje Yabo).'}
+                {featuredVideo.description || 'Watch plenary speeches, constituency inspections, and official debates by Hon. Umar Yusuf (Danmajen Yabo).'}
               </p>
 
               <div className="pt-2 flex flex-wrap gap-3 items-center">
@@ -914,44 +934,57 @@ export const Home: React.FC<Props> = ({
               </div>
             ) : (
               featuredPrograms.map((prog) => (
-                <div key={prog.id} className="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-stone-200 flex flex-col justify-between space-y-4 hover:shadow-md transition">
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-2 text-xs text-stone-500 font-semibold">
-                      <span className="bg-[#103C2E]/10 text-[#103C2E] px-2.5 py-0.5 rounded font-bold">{prog.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-emerald-700 font-bold">{prog.status}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>Deadline: {prog.deadline}</span>
+                <div key={prog.id} className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden flex flex-col justify-between hover:shadow-md transition">
+                  {prog.imageUrl && (
+                    <div className="aspect-[16/9] w-full bg-stone-100 overflow-hidden border-b border-stone-200">
+                      <PersistentImg
+                        src={prog.imageUrl}
+                        alt={prog.title}
+                        fallbackSrc="/official_logo.png"
+                        className="w-full h-full object-cover"
+                      />
                     </div>
-                    <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] leading-snug">
-                      {prog.title}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-                      {prog.description}
-                    </p>
-                    <p className="text-xs text-[#103C2E] font-medium">
-                      Target Beneficiaries: <strong>{prog.targetBeneficiaries}</strong>
-                    </p>
-                  </div>
+                  )}
 
-                  <div className="pt-3">
-                    <button
-                      onClick={() => {
-                        onSelectProgram?.(prog.id);
-                        navigateTo('empowerment');
-                      }}
-                      className="w-full bg-[#103C2E] hover:bg-[#09291F] active:scale-[0.98] text-[#D4AF37] hover:text-white border border-[#C6A15B]/50 px-6 py-3.5 rounded-xl font-black text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
-                      title="View full guidelines and apply on empowerment portal"
-                    >
-                      <span>
-                        {currentLang === 'ha' 
-                          ? "DUBA KA'IDOJI" 
-                          : currentLang === 'ar' 
-                          ? 'عرض الشروط والإرشادات' 
-                          : 'VIEW GUIDANCE'}
-                      </span>
-                      <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
-                    </button>
+                  <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between space-y-4">
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2 text-xs text-stone-500 font-semibold">
+                        <span className="bg-[#103C2E]/10 text-[#103C2E] px-2.5 py-0.5 rounded font-bold">{prog.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-emerald-700 font-bold">{prog.status}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>Deadline: {prog.deadline}</span>
+                      </div>
+                      <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] leading-snug">
+                        {prog.title}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+                        {prog.description}
+                      </p>
+                      <p className="text-xs text-[#103C2E] font-medium">
+                        Target Beneficiaries: <strong>{prog.targetBeneficiaries}</strong>
+                      </p>
+                    </div>
+
+                    <div className="pt-3">
+                      <button
+                        onClick={() => {
+                          onSelectProgram?.(prog.id);
+                          navigateTo('empowerment');
+                        }}
+                        className="w-full bg-[#103C2E] hover:bg-[#09291F] active:scale-[0.98] text-[#D4AF37] hover:text-white border border-[#C6A15B]/50 px-6 py-3.5 rounded-xl font-black text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                        title="View full guidelines and apply on empowerment portal"
+                      >
+                        <span>
+                          {currentLang === 'ha' 
+                            ? "DUBA KA'IDOJI" 
+                            : currentLang === 'ar' 
+                            ? 'عرض الشروط والإرشادات' 
+                            : 'VIEW GUIDANCE'}
+                        </span>
+                        <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))
@@ -1282,7 +1315,7 @@ export const Home: React.FC<Props> = ({
                   {activeLegItem.title}
                 </h3>
                 <p className="text-xs text-white/80 mt-0.5">
-                  Sponsored by Hon. Umar Yusuf (Danmaje Yabo)
+                  Sponsored by Hon. Umar Yusuf (Danmajen Yabo)
                 </p>
               </div>
               <button

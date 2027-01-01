@@ -134,7 +134,7 @@ Generated on: ${new Date().toLocaleString()}
 - Total Invalid / Rejected Votes: ${totalInvalidVotes.toLocaleString()}
 
 3. CANDIDATE VOTE DISTRIBUTION (FIELD OBSERVATIONS):
-- Hon. Umar Yusuf (Danmaje Yabo): ${totalDanmajeVotes.toLocaleString()} votes (${danmajeShare}%)
+- Hon. Umar Yusuf (Danmajen Yabo): ${totalDanmajeVotes.toLocaleString()} votes (${danmajeShare}%)
 - Opponent Candidate: ${totalOpponentVotes.toLocaleString()} votes (${opponentShare}%)
 - Other Parties: ${totalOtherVotes.toLocaleString()} votes (${otherShare}%)
 
@@ -482,7 +482,7 @@ NOTE: Field observations and agent transmission dockets are compiled for situati
             {/* Bar 1: Hon. Umar Yusuf */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs font-bold">
-                <span className="text-stone-800">Hon. Umar Yusuf (Danmaje Yabo - PDP/APC)</span>
+                <span className="text-stone-800">Hon. Umar Yusuf (Danmajen Yabo - ADC)</span>
                 <span className="text-emerald-700">{totalDanmajeVotes.toLocaleString()} votes ({danmajeShare}%)</span>
               </div>
               <div className="w-full bg-stone-100 rounded-full h-4 overflow-hidden p-0.5 border border-stone-200">
@@ -496,7 +496,7 @@ NOTE: Field observations and agent transmission dockets are compiled for situati
             {/* Bar 2: Opponent */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs font-bold">
-                <span className="text-stone-800">Primary Opponent Candidate</span>
+                <span className="text-stone-800">Primary Opponent Candidate (APC)</span>
                 <span className="text-stone-700">{totalOpponentVotes.toLocaleString()} votes ({opponentShare}%)</span>
               </div>
               <div className="w-full bg-stone-100 rounded-full h-4 overflow-hidden p-0.5 border border-stone-200">

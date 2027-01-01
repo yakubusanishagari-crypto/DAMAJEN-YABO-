@@ -63,133 +63,143 @@ export const ProjectsPage: React.FC<Props> = ({
   const isRtl = currentLang === 'ar';
 
   return (
-    <div className={`portal-page space-y-6 ${isRtl ? 'rtl text-right' : ''}`}>
-      {/* Header Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 relative overflow-hidden border border-emerald-500/30">
-        <div className="relative z-10 max-w-3xl space-y-2.5">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-bold uppercase tracking-wider text-emerald-200">
-            <img src="/official_logo.png" alt="Official Seal" className="w-5 h-5 rounded-full object-contain shrink-0" />
-            <span>{t('projectsPageBadge', currentLang, translations)}</span>
+    <div className={`animate-fadeIn ${isRtl ? 'rtl text-right' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
+      {/* Editorial Masthead */}
+      <section className="relative overflow-hidden bg-[#09291F] text-white border-b border-[#C6A15B]/35">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(198,161,91,0.12),transparent_50%)]"
+        />
+        <div className="relative max-w-6xl mx-auto px-5 sm:px-8 lg:px-10 py-10 sm:py-14 space-y-4">
+          <div className="flex items-center gap-3">
+            <img src="/official_logo.png" alt="Official Seal" className="w-8 h-8 rounded-full object-contain border border-[#C6A15B]/55 bg-[#061B14] p-0.5 shrink-0" />
+            <span className="font-['JetBrains_Mono'] text-[11px] uppercase tracking-[0.18em] text-[#D4AF37]">
+              {t('projectsPageBadge', currentLang, translations)}
+            </span>
           </div>
-          <h1 className="text-2xl sm:text-4xl font-extrabold font-['Manrope']">
+          <h1 className="font-serif text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.1] max-w-3xl [text-wrap:balance]">
             {t('projectsPageTitle', currentLang, translations)}
           </h1>
-          <p className="text-stone-300 text-sm sm:text-base leading-relaxed font-light">
+          <p className="text-stone-200/90 text-[15px] sm:text-base leading-[1.7] max-w-[62ch] font-light">
             {t('projectsPageDesc', currentLang, translations)}
           </p>
         </div>
-      </div>
+      </section>
 
-      {/* Search & Filter Bar */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
-        <div className="relative">
-          <Search className={`w-4 h-4 text-stone-400 absolute top-3.5 ${isRtl ? 'right-3.5' : 'left-3.5'}`} />
-          <input
-            type="text"
-            placeholder={t('searchProjectsPlaceholder', currentLang, translations)}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className={`w-full py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E] transition-colors ${isRtl ? 'pr-10 pl-4' : 'pl-10 pr-4'}`}
-          />
-        </div>
+      {/* Hairline Filter Bar */}
+      <section className="bg-[#FAF9F5] border-b border-stone-200">
+        <div className="max-w-6xl mx-auto px-5 sm:px-8 lg:px-10 py-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
+          <div className="relative md:col-span-6">
+            <Search className={`w-4 h-4 text-stone-400 absolute top-3 ${isRtl ? 'right-3.5' : 'left-3.5'}`} />
+            <input
+              type="text"
+              placeholder={t('searchProjectsPlaceholder', currentLang, translations)}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className={`w-full py-2.5 bg-white border border-stone-300 text-xs sm:text-sm focus:outline-none focus:border-[#09291F] transition-colors ${isRtl ? 'pr-10 pl-4' : 'pl-10 pr-4'}`}
+            />
+          </div>
 
-        <div>
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E] transition-colors text-stone-700"
-          >
-            {categories.map(c => (
-              <option key={c} value={c}>{getCategoryLabel(c)}</option>
-            ))}
-          </select>
-        </div>
+          <div className="md:col-span-3">
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-white border border-stone-300 text-xs sm:text-sm focus:outline-none focus:border-[#09291F] transition-colors text-stone-800"
+            >
+              {categories.map(c => (
+                <option key={c} value={c}>{getCategoryLabel(c)}</option>
+              ))}
+            </select>
+          </div>
 
-        <div>
-          <select
-            value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value)}
-            className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E] transition-colors text-stone-700"
-          >
-            {statuses.map(s => (
-              <option key={s} value={s}>
-                {s === 'All' ? t('allStatuses', currentLang, translations) : getStatusLabel(s as ProjectStatus)}
-              </option>
-            ))}
-          </select>
+          <div className="md:col-span-3">
+            <select
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-white border border-stone-300 text-xs sm:text-sm focus:outline-none focus:border-[#09291F] transition-colors text-stone-800"
+            >
+              {statuses.map(s => (
+                <option key={s} value={s}>
+                  {s === 'All' ? t('allStatuses', currentLang, translations) : getStatusLabel(s as ProjectStatus)}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* Projects Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-        {filteredProjects.length === 0 ? (
-          <div className="col-span-full py-10 sm:py-12 text-center text-stone-500 bg-white rounded-2xl border border-stone-200 space-y-2">
-            <Building2 className="w-10 h-10 text-stone-300 mx-auto" />
-            <p className="text-lg font-semibold text-[#103C2E]">{t('noProjectsFound', currentLang, translations)}</p>
-            <p className="text-xs text-stone-500">{t('noProjectsFoundSub', currentLang, translations)}</p>
-          </div>
-        ) : (
-          filteredProjects.map((project) => (
-            <div 
-              key={project.id} 
-              className="bg-white rounded-2xl overflow-hidden shadow-sm border border-stone-200 flex flex-col justify-between group hover:shadow-xl hover:border-[#C6A15B]/50 transition-all duration-300 hover:-translate-y-1"
-            >
-              <div>
-                <div className="relative aspect-[16/10] overflow-hidden bg-stone-200">
-                  <PersistentImg
-                    src={project.images[0] || '/official_logo.png'}
-                    alt={project.title}
-                    fallbackSrc="/official_logo.png"
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                  />
-                  <div className={`absolute top-3 ${isRtl ? 'left-3' : 'right-3'}`}>
-                    <span className={`px-2.5 py-1 rounded-md text-xs font-bold shadow ${
-                      project.status === 'Completed' ? 'bg-emerald-700 text-white' :
-                      project.status === 'Ongoing' ? 'bg-amber-600 text-white' :
-                      project.status === 'Proposed' ? 'bg-blue-600 text-white' : 'bg-rose-600 text-white'
-                    }`}>
-                      {getStatusLabel(project.status)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-6 space-y-3">
-                  <div className="text-xs text-stone-500 flex items-center gap-1.5 font-medium">
-                    <span>{getCategoryLabel(project.category)}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="flex items-center gap-1">
-                      <MapPin className="w-3 h-3 text-[#C6A15B]" /> {project.location}
-                    </span>
-                  </div>
-
-                  <h3 className="font-['Manrope'] font-bold text-lg text-[#103C2E] leading-snug group-hover:text-[#C6A15B] transition-colors">
-                    {project.title}
-                  </h3>
-
-                  <p className="text-xs text-stone-600 line-clamp-3 leading-relaxed font-light">
-                    {project.description}
-                  </p>
-                </div>
-              </div>
-
-              <div className="px-6 pb-6 pt-2 border-t border-stone-100 flex items-center justify-between">
-                <div className="text-xs text-stone-500 flex flex-col">
-                  <span className="font-bold text-[#103C2E]">YEAR: {project.year || '2026'}</span>
-                  <span className="text-[11px] text-[#C6A15B] font-bold">{project.expenditure ? `${project.currency || '₦'} ${project.expenditure}` : 'CONSTITUENCY PROJECT'}</span>
-                </div>
-
-                <button
-                  onClick={() => setActiveProject(project)}
-                  className="bg-[#103C2E] hover:bg-[#09291F] text-white px-4 py-2 rounded-xl text-xs font-bold transition shadow flex items-center gap-1 cursor-pointer uppercase tracking-wider"
-                >
-                  <span>{t('viewDetails', currentLang, translations).toUpperCase()}</span>
-                  <ChevronRight className={`w-3.5 h-3.5 text-[#C6A15B] ${isRtl ? 'rotate-180' : ''}`} />
-                </button>
-              </div>
+      <section className="max-w-6xl mx-auto px-5 sm:px-8 lg:px-10 py-10 sm:py-14">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+          {filteredProjects.length === 0 ? (
+            <div className="col-span-full py-14 text-center text-stone-500 border-y border-stone-200 space-y-2">
+              <Building2 className="w-9 h-9 text-stone-300 mx-auto" />
+              <p className="font-serif text-xl text-[#09291F]">{t('noProjectsFound', currentLang, translations)}</p>
+              <p className="text-xs text-stone-500">{t('noProjectsFoundSub', currentLang, translations)}</p>
             </div>
-          ))
-        )}
-      </div>
+          ) : (
+            filteredProjects.map((project) => (
+              <article
+                key={project.id}
+                className="bg-white border border-stone-200 flex flex-col justify-between group hover:border-[#09291F]/50 transition-colors"
+              >
+                <div>
+                  <div className="relative aspect-[16/10] overflow-hidden bg-stone-100 border-b border-stone-200">
+                    <PersistentImg
+                      src={project.images[0] || '/official_logo.png'}
+                      alt={project.title}
+                      fallbackSrc="/official_logo.png"
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-500"
+                    />
+                  </div>
+
+                  <div className="p-5 sm:p-6 space-y-3">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-['JetBrains_Mono'] uppercase tracking-[0.1em]">
+                      <span className="text-[#8C6D2B] truncate">{getCategoryLabel(project.category)}</span>
+                      <span className={`shrink-0 font-semibold ${
+                        project.status === 'Completed' ? 'text-emerald-800' :
+                        project.status === 'Ongoing' ? 'text-amber-700' : 'text-stone-600'
+                      }`}>
+                        {getStatusLabel(project.status)}
+                      </span>
+                    </div>
+
+                    <h3 className="font-serif font-semibold text-xl text-[#09291F] leading-snug group-hover:text-[#8C6D2B] transition-colors">
+                      {project.title}
+                    </h3>
+
+                    <p className="text-xs text-stone-500 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[#C6A15B] shrink-0" />
+                      <span className="truncate">{project.location}</span>
+                    </p>
+
+                    <p className="text-[13px] text-stone-600 line-clamp-3 leading-[1.65]">
+                      {project.description}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="px-5 sm:px-6 py-4 border-t border-stone-200/80 bg-[#FAF9F5]/60 flex items-center justify-between gap-3">
+                  <div className="text-[11px] font-['JetBrains_Mono'] tabular-nums flex flex-col">
+                    <span className="text-[#09291F] font-semibold">{project.year || '2026'}</span>
+                    <span className="text-stone-500 truncate">
+                      {project.expenditure ? `${project.currency || '₦'} ${project.expenditure}` : 'Constituency Record'}
+                    </span>
+                  </div>
+
+                  <button
+                    onClick={() => setActiveProject(project)}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#09291F] hover:text-[#8C6D2B] border-b border-[#09291F]/40 pb-0.5 transition cursor-pointer shrink-0"
+                  >
+                    <span>{t('viewDetails', currentLang, translations)}</span>
+                    <ChevronRight className={`w-3.5 h-3.5 ${isRtl ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      </section>
 
       {/* Project Detail View — FULL SCREEN */}
       {activeProject && (

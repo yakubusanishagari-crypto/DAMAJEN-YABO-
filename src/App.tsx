@@ -32,14 +32,8 @@ const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => (
 const AgentElectionPortal = lazy(() =>
   import('./components/AgentElectionPortal').then((m) => ({ default: m.AgentElectionPortal }))
 );
-const ConstituencyGISMap = lazy(() =>
-  import('./components/ConstituencyGISMap').then((m) => ({ default: m.ConstituencyGISMap }))
-);
 const ParliamentaryGazetteExporter = lazy(() =>
   import('./components/ParliamentaryGazetteExporter').then((m) => ({ default: m.ParliamentaryGazetteExporter }))
-);
-const PollingUnitInteractiveMap = lazy(() =>
-  import('./components/PollingUnitInteractiveMap').then((m) => ({ default: m.PollingUnitInteractiveMap }))
 );
 
 export interface ConstituencyStats {
@@ -62,9 +56,45 @@ function isRecoveryLocation(loc: Location): boolean {
   );
 }
 
+const PUBLIC_PATH_TO_TAB: Record<string, string> = {
+  '/biography': 'biography',
+  '/about': 'biography',
+  '/projects': 'projects',
+  '/legislative': 'legislative',
+  '/empowerment': 'empowerment',
+  '/news': 'news',
+  '/gallery': 'gallery',
+  '/media': 'gallery',
+  '/contact': 'contact',
+  '/townhall': 'townhall',
+  '/petitions': 'petitions',
+  '/gazette': 'gazette',
+  '/privacy': 'privacy',
+  '/terms': 'terms',
+  '/accessibility': 'accessibility',
+};
+
+const TAB_TO_PUBLIC_PATH: Record<string, string> = {
+  home: '/',
+  biography: '/biography',
+  about: '/biography',
+  projects: '/projects',
+  legislative: '/legislative',
+  empowerment: '/empowerment',
+  news: '/news',
+  gallery: '/gallery',
+  contact: '/contact',
+  townhall: '/townhall',
+  petitions: '/petitions',
+  gazette: '/gazette',
+  privacy: '/privacy',
+  terms: '/terms',
+  accessibility: '/accessibility',
+};
+
 function resolveTabFromLocation(loc: Location): string {
   const params = new URLSearchParams(loc.search);
-  const pathLower = loc.pathname.toLowerCase();
+  const pathLower = loc.pathname.toLowerCase().replace(/\/+$/, '') || '/';
   if (params.get('register') === 'agent' || params.get('mode') === 'register') {
     if (
       params.get('register') === 'agent' ||
@@ -80,20 +110,17 @@ function resolveTabFromLocation(loc: Location): string {
     params.get('portal') === 'agent' ||
     params.get('agent') === 'true' ||
     pathLower === '/agentportal' ||
-    pathLower === '/agentportal/' ||
     pathLower.startsWith('/agentportal/') ||
     pathLower.includes('agent')
   ) {
     return 'agent-portal';
   }
-  if (
-    params.get('tab') === 'pu-map' ||
-    pathLower === '/pu-map' ||
-    pathLower === '/pu-map/' ||
-    pathLower === '/polling-units-map' ||
-    pathLower === '/polling-units-map/'
-  ) {
-    return 'pu-map';
+  const queryTab = (params.get('tab') || '').trim().toLowerCase();
+  if (queryTab && TAB_TO_PUBLIC_PATH[queryTab]) {
+    return queryTab;
+  }
+  if (PUBLIC_PATH_TO_TAB[pathLower]) {
+    return PUBLIC_PATH_TO_TAB[pathLower];
   }
   return 'home';
 }
@@ -133,24 +160,9 @@ export default function App() {
       }
       return;
     }
-    if (nextTab === 'pu-map') {
-      const target = '/pu-map';
-      if (window.location.pathname !== target || window.location.search) {
-        window.history.pushState({ tab: nextTab }, '', target);
-      }
-      return;
-    }
-    const params = new URLSearchParams(window.location.search);
-    const isOnSpecialUrl =
-      window.location.pathname.toLowerCase().includes('agent') ||
-      window.location.pathname.toLowerCase() === '/pu-map' ||
-      window.location.pathname.toLowerCase() === '/polling-units-map' ||
-      params.get('portal') === 'agent' ||
-      params.get('register') === 'agent' ||
-      params.get('agent') === 'true' ||
-      params.get('tab') === 'pu-map';
-    if (isOnSpecialUrl) {
-      window.history.pushState({ tab: nextTab }, '', '/');
+    const targetPath = TAB_TO_PUBLIC_PATH[nextTab] || '/';
+    if (window.location.pathname !== targetPath || window.location.search) {
+      window.history.pushState({ tab: nextTab }, '', targetPath);
     }
   }, []);
 
@@ -187,7 +199,7 @@ export default function App() {
     projectsCount: '0',
     billsCount: '0',
     citizensCount: '0',
-    wardsCount: '22',
+    wardsCount: '20',
   });
 
   const [translations, setTranslations] = useState<Translations>(DEFAULT_TRANSLATIONS);
@@ -250,7 +262,7 @@ export default function App() {
       if (document.visibilityState === 'visible') {
         void hydratePublicBootstrap();
       }
-    }, 20000);
+    }, 120000);
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
@@ -317,6 +329,8 @@ export default function App() {
             setCurrentTab={navigateTab}
             currentLang={currentLang}
             translations={translations}
+            projectsCount={projects.length}
+            billsCount={legislative.length}
           />
         )}
         {currentTab === 'projects' && (
@@ -366,18 +380,6 @@ export default function App() {
             currentLang={currentLang}
             translations={translations}
           />
-        )}
-        {currentTab === 'gis-map' && (
-          <Suspense fallback={<div className="py-12 text-center text-sm text-stone-500">Loading Constituency GIS Map...</div>}>
-            <ConstituencyGISMap projects={projects} currentLang={currentLang} />
-          </Suspense>
-        )}
-        {currentTab === 'pu-map' && (
-          <ErrorBoundary>
-            <Suspense fallback={<div className="py-12 text-center text-sm text-stone-500">Loading Interactive Polling Unit Map...</div>}>
-              <PollingUnitInteractiveMap mode="public" canEditCoordinates={false} currentLang={currentLang} translations={translations} />
-            </Suspense>
-          </ErrorBoundary>
         )}
         {currentTab === 'townhall' && (
           <TownHallWidget currentLang={currentLang} />

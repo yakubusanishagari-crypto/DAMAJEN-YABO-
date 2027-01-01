@@ -20,7 +20,7 @@ export const OfficialCrest: React.FC<Props> = ({ className = '', size = 'md' }) 
   return (
     <div 
       className={`relative rounded-full flex items-center justify-center bg-[#07241A] border-2 border-[#D4AF37] shadow-xl group-hover:border-[#F3E5AB] transition-all duration-300 overflow-hidden shrink-0 ${sizeClasses[size]} ${className}`}
-      title="Official Seal - Hon. Umar Yusuf (Danmaje Yabo) - Yabo/Shagari Federal Constituency"
+      title="Official Seal - Hon. Umar Yusuf (Danmajen Yabo) - Yabo/Shagari Federal Constituency"
     >
       {!imgError ? (
         <img

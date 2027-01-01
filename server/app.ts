@@ -543,7 +543,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         projectsCount: '0',
         billsCount: '0',
         citizensCount: '0',
-        wardsCount: '22'
+        wardsCount: '20'
       },
       analytics: createEmptyAnalytics()
     };
@@ -2042,7 +2042,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       const testEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
       const result = await dispatchEmailNotification({
         event: 'TEST_EMAIL',
-        subject: 'Danmaje Yabo Portal — Test Email Notification',
+        subject: 'Danmajen Yabo Portal — Test Email Notification',
         heading: 'Email Notification Test Successful',
         intro: 'This confirms the portal email-only notification system can reach your inbox.',
         summary: `Manual test email triggered by ${req.adminUser!.email}`,

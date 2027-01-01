@@ -516,43 +516,71 @@ export const EmpowermentPage: React.FC<Props> = ({
       {/* Header Banner */}
       <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-4 relative overflow-hidden border border-emerald-500/30">
         <div className="relative z-10 max-w-4xl space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-black uppercase tracking-wider text-emerald-200">
+          <div className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-wider text-emerald-200">
             <img src="/official_logo.png" alt="Official Seal" className="w-5 h-5 rounded-full object-contain shrink-0" />
-            <span className="break-words">FEDERAL CONSTITUENCY CITIZEN ADVANCEMENT & EMPOWERMENT PORTAL</span>
+            <span className="break-words">
+              {currentLang === 'ha'
+                ? 'SHIRIN KARFAFA AL\'UMMA NA MAZABAR TARAYYA'
+                : currentLang === 'ar'
+                ? 'بوابة التمكين والمنح الدراسية للدائرة الفيدرالية'
+                : 'FEDERAL CONSTITUENCY CITIZEN ADVANCEMENT & EMPOWERMENT PORTAL'}
+            </span>
           </div>
 
           <h1 className="text-2xl sm:text-4xl font-black font-['Manrope'] text-white uppercase tracking-tight">
-            EMPOWERMENT & SCHOLARSHIP APPLICATION PORTAL
+            {currentLang === 'ha'
+              ? 'SHAFIN TALLAFI DA TALLAFIN KARATU'
+              : currentLang === 'ar'
+              ? 'بوابة برامج التمكين والمنح الدراسية'
+              : 'EMPOWERMENT & SCHOLARSHIP APPLICATION PORTAL'}
           </h1>
 
           <p className="text-stone-300 text-sm sm:text-base leading-relaxed font-light max-w-3xl">
-            Direct citizen empowerment initiatives sponsored by Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo) for youths, women, farmers, entrepreneurs, and students across Yabo and Shagari Federal Constituency.
+            {currentLang === 'ha'
+              ? 'Shirye-shiryen tallafi kai tsaye daga Hon. (Dr.) Umar Yusuf Yabo (Danmajen Yabo) domin matasa, mata, manoma, \'yan kasuwa, da dalibai a mazabar Yabo da Shagari.'
+              : currentLang === 'ar'
+              ? 'مبادرات تمكين مباشرة برعاية النائب د. عمر يوسف يابو (دانماجن يابو) لدعم الشباب والنساء والمزارعين ورواد الأعمال والطلاب في دائرة يابو وشاغاري.'
+              : 'Direct citizen empowerment initiatives sponsored by Hon. (Dr.) Umar Yusuf Yabo (Danmajen Yabo) for youths, women, farmers, entrepreneurs, and students across Yabo and Shagari Federal Constituency.'}
           </p>
 
           {/* Portal Main Navigation Switch */}
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <button
+              type="button"
               onClick={() => setActiveMainTab('programs')}
-              className={`px-6 py-3.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer shadow-md uppercase tracking-wider flex items-center gap-2 ${
+              className={`px-6 py-3.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer shadow-md uppercase tracking-wider flex items-center gap-2 min-h-[44px] ${
                 activeMainTab === 'programs'
                   ? 'bg-emerald-600 text-white border border-emerald-400/50 shadow-lg'
                   : 'bg-[#0A261E] text-stone-100 hover:bg-[#103C2E] hover:text-white border border-emerald-500/40'
               }`}
             >
               <Award className="w-4 h-4 text-emerald-300" />
-              <span>AVAILABLE SCHEMES & PROGRAMMES</span>
+              <span>
+                {currentLang === 'ha'
+                  ? 'SHIRYE-SHIRYEN DA AKE CIKI'
+                  : currentLang === 'ar'
+                  ? 'البرامج والمنح المتاحة'
+                  : 'AVAILABLE SCHEMES & PROGRAMMES'}
+              </span>
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveMainTab('track')}
-              className={`px-6 py-3.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer shadow-md uppercase tracking-wider flex items-center gap-2 ${
+              className={`px-6 py-3.5 rounded-xl text-xs sm:text-sm font-black transition-all cursor-pointer shadow-md uppercase tracking-wider flex items-center gap-2 min-h-[44px] ${
                 activeMainTab === 'track'
                   ? 'bg-emerald-600 text-white border border-emerald-400/50 shadow-lg'
                   : 'bg-[#0A261E] text-stone-100 hover:bg-[#103C2E] hover:text-white border border-emerald-500/40'
               }`}
             >
               <Search className="w-4 h-4 text-emerald-300" />
-              <span>TRACK APPLICATION STATUS & PRINT SLIP</span>
+              <span>
+                {currentLang === 'ha'
+                  ? 'DUBA MATSAYIN TAKARDA & BUGO SLIP'
+                  : currentLang === 'ar'
+                  ? 'تتبع حالة الطلب وطباعة الإيصال'
+                  : 'TRACK APPLICATION STATUS & PRINT SLIP'}
+              </span>
             </button>
           </div>
         </div>
@@ -563,6 +591,7 @@ export const EmpowermentPage: React.FC<Props> = ({
         <ApplicationTracker
           initialRef={trackedRef}
           onApplyNew={() => setActiveMainTab('programs')}
+          currentLang={currentLang}
         />
       )}
 
@@ -570,30 +599,20 @@ export const EmpowermentPage: React.FC<Props> = ({
       {activeMainTab === 'programs' && (
         <div className="space-y-8">
           {/* Category Filter Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-2">
-              {categories.map(cat => (
-                <button
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer uppercase tracking-wider ${
-                    selectedCategory === cat
-                      ? 'bg-[#103C2E] text-white shadow-md border border-[#C6A15B]/40'
-                      : 'bg-white text-stone-600 hover:bg-stone-100 border border-stone-200'
-                  }`}
-                >
-                  {getCategoryLabel(cat).toUpperCase()}
-                </button>
-              ))}
-            </div>
-
-            <button
-              onClick={() => setActiveMainTab('track')}
-              className="bg-emerald-50 hover:bg-emerald-100 text-[#103C2E] border border-emerald-300 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition cursor-pointer uppercase tracking-wider"
-            >
-              <span>ALREADY APPLIED? TRACK YOUR SUBMISSION HERE</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#C6A15B]" />
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {categories.map(cat => (
+              <button
+                key={cat}
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer uppercase tracking-wider ${
+                  selectedCategory === cat
+                    ? 'bg-[#103C2E] text-white shadow-md border border-[#C6A15B]/40'
+                    : 'bg-white text-stone-600 hover:bg-stone-100 border border-stone-200'
+                }`}
+              >
+                {getCategoryLabel(cat).toUpperCase()}
+              </button>
+            ))}
           </div>
 
           {/* Programs Cards Grid */}
@@ -608,93 +627,106 @@ export const EmpowermentPage: React.FC<Props> = ({
               filteredPrograms.map((program) => (
                 <div 
                   key={program.id} 
-                  className="bg-white rounded-2xl shadow-sm border border-stone-200 p-5 sm:p-6 flex flex-col justify-between space-y-4 hover:shadow-lg hover:border-[#C6A15B]/60 transition-all duration-300"
+                  className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden flex flex-col justify-between hover:shadow-lg hover:border-[#C6A15B]/60 transition-all duration-300"
                 >
-                  <div className="space-y-4">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="bg-[#103C2E]/10 text-[#103C2E] px-3 py-1 rounded-lg font-black uppercase tracking-wider text-[11px]">
-                        {getCategoryLabel(program.category)}
-                      </span>
-                      <span className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider ${
-                        program.status === 'Active' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
-                        program.status === 'Upcoming' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-stone-100 text-stone-700'
-                      }`}>
-                        {getStatusLabel(program.status)}
-                      </span>
+                  {program.imageUrl && (
+                    <div className="aspect-[16/10] w-full bg-stone-100 overflow-hidden border-b border-stone-200 relative group">
+                      <PersistentImg
+                        src={program.imageUrl}
+                        alt={program.title}
+                        fallbackSrc="/official_logo.png"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-500"
+                      />
                     </div>
+                  )}
 
-                    <h3 className="font-['Manrope'] font-black text-xl text-[#103C2E] leading-snug uppercase tracking-tight">
-                      {program.title}
-                    </h3>
-
-                    <p className="text-xs sm:text-sm text-stone-600 leading-relaxed font-light">
-                      {program.description}
-                    </p>
-
-                    <div className="space-y-2 text-xs pt-3 border-t border-stone-100">
-                      <div className="flex justify-between">
-                        <span className="text-stone-500 font-bold uppercase text-[10px]">Target Beneficiaries:</span>
-                        <span className="font-extrabold text-[#103C2E]">{program.targetBeneficiaries}</span>
+                  <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between space-y-4">
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="bg-[#103C2E]/10 text-[#103C2E] px-3 py-1 rounded-lg font-black uppercase tracking-wider text-[11px]">
+                          {getCategoryLabel(program.category)}
+                        </span>
+                        <span className={`px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider ${
+                          program.status === 'Active' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
+                          program.status === 'Upcoming' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-stone-100 text-stone-700'
+                        }`}>
+                          {getStatusLabel(program.status)}
+                        </span>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-stone-500 font-bold uppercase text-[10px]">Application Deadline:</span>
-                        <span className="font-extrabold text-rose-600">{program.deadline}</span>
-                      </div>
-                      {program.slotsAvailable && (
+
+                      <h3 className="font-['Manrope'] font-black text-xl text-[#103C2E] leading-snug uppercase tracking-tight">
+                        {program.title}
+                      </h3>
+
+                      <p className="text-xs sm:text-sm text-stone-600 leading-relaxed font-light">
+                        {program.description}
+                      </p>
+
+                      <div className="space-y-2 text-xs pt-3 border-t border-stone-100">
                         <div className="flex justify-between">
-                          <span className="text-stone-500 font-bold uppercase text-[10px]">Available Slots:</span>
-                          <span className="font-extrabold text-emerald-700">{program.slotsAvailable} Beneficiaries</span>
+                          <span className="text-stone-500 font-bold uppercase text-[10px]">Target Beneficiaries:</span>
+                          <span className="font-extrabold text-[#103C2E]">{program.targetBeneficiaries}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-stone-500 font-bold uppercase text-[10px]">Application Deadline:</span>
+                          <span className="font-extrabold text-rose-600">{program.deadline}</span>
+                        </div>
+                        {program.slotsAvailable && (
+                          <div className="flex justify-between">
+                            <span className="text-stone-500 font-bold uppercase text-[10px]">Available Slots:</span>
+                            <span className="font-extrabold text-emerald-700">{program.slotsAvailable} Beneficiaries</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5 pt-2">
+                        <span className="text-xs font-black text-[#103C2E] block uppercase tracking-wider">
+                          ELIGIBILITY REQUIREMENTS:
+                        </span>
+                        <ul className="list-disc list-inside text-xs text-stone-600 space-y-1 font-light">
+                          {program.requirements.map((req, i) => (
+                            <li key={i}>{req}</li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      {/* Required Documents Badge List */}
+                      {program.requiredDocs && program.requiredDocs.length > 0 && (
+                        <div className="space-y-1 pt-2">
+                          <span className="text-[11px] font-black text-[#8C6D2B] block uppercase tracking-wider">
+                            REQUIRED DOCUMENTS:
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {program.requiredDocs.map((doc, idx) => (
+                              <span key={idx} className="bg-amber-50 text-amber-900 border border-amber-200 text-[10px] px-2 py-0.5 rounded-md font-semibold">
+                                {doc}
+                              </span>
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>
 
-                    <div className="space-y-1.5 pt-2">
-                      <span className="text-xs font-black text-[#103C2E] block uppercase tracking-wider">
-                        ELIGIBILITY REQUIREMENTS:
-                      </span>
-                      <ul className="list-disc list-inside text-xs text-stone-600 space-y-1 font-light">
-                        {program.requirements.map((req, i) => (
-                          <li key={i}>{req}</li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    {/* Required Documents Badge List */}
-                    {program.requiredDocs && program.requiredDocs.length > 0 && (
-                      <div className="space-y-1 pt-2">
-                        <span className="text-[11px] font-black text-[#8C6D2B] block uppercase tracking-wider">
-                          REQUIRED DOCUMENTS:
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {program.requiredDocs.map((doc, idx) => (
-                            <span key={idx} className="bg-amber-50 text-amber-900 border border-amber-200 text-[10px] px-2 py-0.5 rounded-md font-semibold">
-                              {doc}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
+                    {program.status === 'Closed' ? (
+                      <button
+                        disabled
+                        className="w-full bg-stone-200 text-stone-500 py-3.5 rounded-2xl font-bold text-xs cursor-not-allowed text-center uppercase tracking-wider"
+                      >
+                        APPLICATIONS CLOSED
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setSelectedProgram(program);
+                          setCurrentStep(1);
+                        }}
+                        className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-3.5 rounded-2xl font-black text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
+                      >
+                        <span>APPLY FOR THIS PROGRAMME</span>
+                        <ArrowRight className={`w-4 h-4 text-[#C6A15B] ${isRtl ? 'rotate-180' : ''}`} />
+                      </button>
                     )}
                   </div>
-
-                  {program.status === 'Closed' ? (
-                    <button
-                      disabled
-                      className="w-full bg-stone-200 text-stone-500 py-3.5 rounded-2xl font-bold text-xs cursor-not-allowed text-center uppercase tracking-wider"
-                    >
-                      APPLICATIONS CLOSED
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => {
-                        setSelectedProgram(program);
-                        setCurrentStep(1);
-                      }}
-                      className="w-full bg-[#103C2E] hover:bg-[#09291F] text-white py-3.5 rounded-2xl font-black text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
-                    >
-                      <span>APPLY FOR THIS PROGRAMME</span>
-                      <ArrowRight className={`w-4 h-4 text-[#C6A15B] ${isRtl ? 'rotate-180' : ''}`} />
-                    </button>
-                  )}
                 </div>
               ))
             )}
@@ -756,7 +788,17 @@ export const EmpowermentPage: React.FC<Props> = ({
           {/* Full-Screen Scrollable Form Body */}
           <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-8">
             <div className="max-w-4xl mx-auto w-full space-y-6">
-              
+              {selectedProgram.imageUrl && currentStep === 1 && (
+                <div className="aspect-[16/7] max-h-56 w-full rounded-2xl overflow-hidden border border-stone-200 shadow-xs bg-stone-100">
+                  <PersistentImg
+                    src={selectedProgram.imageUrl}
+                    alt={selectedProgram.title}
+                    fallbackSrc="/official_logo.png"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+
               {/* Draft restore alert if exists */}
               {hasSavedDraft && currentStep === 1 && (
                 <div className="bg-amber-50 border border-amber-300 p-3.5 rounded-2xl flex items-center justify-between text-xs text-amber-900">

@@ -9,6 +9,7 @@ interface Props {
   applications?: ProgramApplication[];
   initialRef?: string;
   onApplyNew?: () => void;
+  currentLang?: string;
 }
 
 const DEFAULT_STAGES = [
@@ -20,7 +21,8 @@ const DEFAULT_STAGES = [
   { id: 'DECISION', title: 'FINAL DECISION', desc: 'Approved for disbursement / training / or waitlisted for next cohort.' }
 ];
 
-export const ApplicationTracker: React.FC<Props> = ({ applications = [], initialRef = '', onApplyNew }) => {
+export const ApplicationTracker: React.FC<Props> = ({ applications = [], initialRef = '', onApplyNew, currentLang = 'en' }) => {
+  const isRtl = currentLang === 'ar';
   const [refInput, setRefInput] = useState(initialRef);
   const [phoneOrEmailInput, setPhoneOrEmailInput] = useState('');
   const [searched, setSearched] = useState(false);
@@ -84,26 +86,40 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
   const currentStageIdx = currentApp ? getStageIndex(currentApp.status) : 0;
 
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 ${isRtl ? 'rtl text-right' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
       {/* Lookup Card */}
       <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-stone-200/80">
-        <div className="max-w-3xl space-y-3 mb-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#103C2E]/10 text-[#103C2E] text-xs font-bold uppercase tracking-wider">
+        <div className="max-w-3xl space-y-2.5 mb-6">
+          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#103C2E]">
             <Shield className="w-3.5 h-3.5 text-[#C6A15B]" />
-            <span>SECURE CONSTITUENCY TRACKING PORTAL</span>
+            <span>
+              {currentLang === 'ha'
+                ? 'SHAFIN BIBIYAR TAKARDUN MAZABA'
+                : isRtl
+                ? 'بوابة تتبع طلبات الدائرة الموثقة'
+                : 'SECURE CONSTITUENCY TRACKING PORTAL'}
+            </span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-extrabold text-[#103C2E] font-['Manrope'] uppercase">
-            TRACK APPLICATION PROGRESS
+            {currentLang === 'ha'
+              ? 'DUBA MATSAYIN NEMAN TALLAFI'
+              : isRtl
+              ? 'تتبع حالة طلب التمكين'
+              : 'TRACK APPLICATION PROGRESS'}
           </h2>
           <p className="text-xs sm:text-sm text-stone-600 font-light leading-relaxed">
-            Enter your official Application Reference Number and the phone number or email provided during submission to view live phase-by-phase updates, committee review notes, and reprint your official slip.
+            {currentLang === 'ha'
+              ? 'Shigar da lambar shaidar takardar neman tallafi da lambar waya ko imel domin duba matakin tantancewa da sake sauke takardar shaida.'
+              : isRtl
+              ? 'أدخل الرقم المرجعي للطلب ورقم الهاتف أو البريد الإلكتروني المسجل لمتابعة مراحل المراجعة أو طباعة إيصال التقديم.'
+              : 'Enter your official Application Reference Number and the phone number or email provided during submission to view live phase-by-phase updates, committee review notes, and reprint your official slip.'}
           </p>
         </div>
 
         <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-12 gap-4">
           <div className="sm:col-span-6 space-y-1">
             <label className="text-xs font-bold text-[#103C2E] uppercase">
-              APPLICATION REFERENCE CODE *
+              {currentLang === 'ha' ? 'LAMBAR SHAIDA (REF CODE) *' : isRtl ? 'الرقم المرجعي للطلب *' : 'APPLICATION REFERENCE CODE *'}
             </label>
             <div className="relative">
               <input
@@ -119,7 +135,7 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
 
           <div className="sm:col-span-4 space-y-1">
             <label className="text-xs font-bold text-[#103C2E] uppercase">
-              REGISTERED PHONE OR EMAIL
+              {currentLang === 'ha' ? 'WAYA KO IMEL DA AKA YI RAJISTA' : isRtl ? 'الهاتف أو البريد المسجل' : 'REGISTERED PHONE OR EMAIL'}
             </label>
             <input
               type="text"
@@ -134,10 +150,22 @@ export const ApplicationTracker: React.FC<Props> = ({ applications = [], initial
             <button
               type="submit"
               disabled={searching}
-              className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-3 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer transition uppercase tracking-wider"
+              className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-3 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer transition uppercase tracking-wider min-h-[44px]"
             >
               <Search className="w-4 h-4 text-[#C6A15B]" />
-              <span>{searching ? 'TRACKING...' : 'TRACK'}</span>
+              <span>
+                {searching
+                  ? currentLang === 'ha'
+                    ? 'ANA DUBAWA...'
+                    : isRtl
+                    ? 'جارٍ البحث...'
+                    : 'TRACKING...'
+                  : currentLang === 'ha'
+                  ? 'DUBA'
+                  : isRtl
+                  ? 'تتبع'
+                  : 'TRACK'}
+              </span>
             </button>
           </div>
         </form>

@@ -1685,7 +1685,7 @@ const CONSTITUENCY_SEED_ASSETS: SeedAssetSpec[] = [
     folder: 'News & Press',
     category: 'news',
     tags: ['portrait', 'danmaje-yabo', 'representative'],
-    notes: 'Official constituency portrait of Hon. Umar Yusuf (Danmaje Yabo).',
+    notes: 'Official constituency portrait of Hon. Umar Yusuf (Danmajen Yabo).',
   },
   {
     id: 'upl_seed_official_crest',

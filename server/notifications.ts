@@ -477,7 +477,7 @@ export function resolveSmtpConfig(): ResolvedSmtpConfig {
 
   let from = cleanEnvString(rawFrom);
   if (!from && user && validateEmailAddress(user).ok) {
-    from = `Danmaje Yabo Portal <${user}>`;
+    from = `Danmajen Yabo Portal <${user}>`;
   }
 
   const missing: string[] = [];
@@ -972,7 +972,7 @@ export function buildBrandedEmailTemplate(params: {
         <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;background-color:#ffffff;border:1px solid #e7e5e4;border-radius:12px;overflow:hidden;">
           <tr>
             <td style="background-color:#103C2E;padding:20px 24px;border-bottom:3px solid #C6A15B;">
-              <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#D4AF37;">Danmaje Yabo Election &amp; Constituency Portal</div>
+              <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#D4AF37;">Danmajen Yabo Election &amp; Constituency Portal</div>
               <div style="font-size:18px;font-weight:800;color:#ffffff;margin-top:4px;">Yabo / Shagari Federal Constituency</div>
             </td>
           </tr>
@@ -990,13 +990,13 @@ export function buildBrandedEmailTemplate(params: {
               }
               ${ctaHtml}
               <p style="margin:24px 0 0 0;font-size:12px;line-height:1.5;color:#78716c;">
-                Recorded on ${escapeHtml(timestamp)}. This is an automated official email notification from the Danmaje Yabo Portal.
+                Recorded on ${escapeHtml(timestamp)}. This is an automated official email notification from the Danmajen Yabo Portal.
               </p>
             </td>
           </tr>
           <tr>
             <td style="background-color:#fafaf9;padding:14px 24px;border-top:1px solid #e7e5e4;font-size:11px;color:#78716c;">
-              Office of Hon. Umar Yusuf (Danmaje Yabo) &middot; Yabo / Shagari Federal Constituency, Sokoto State
+              Office of Hon. Umar Yusuf (Danmajen Yabo) &middot; Yabo / Shagari Federal Constituency, Sokoto State
             </td>
           </tr>
         </table>
@@ -1007,7 +1007,7 @@ export function buildBrandedEmailTemplate(params: {
 </html>`;
 
   const textLines = [
-    'DANMAJE YABO ELECTION & CONSTITUENCY PORTAL',
+    'DANMAJEN YABO ELECTION & CONSTITUENCY PORTAL',
     `[${eventLabel}] ${params.heading}`,
     '',
     params.intro,
@@ -1346,7 +1346,7 @@ export async function dispatchEmailNotification(params: {
       severity: params.severity,
     });
 
-    const fromAddress = getEffectiveEmailFrom() || 'Danmaje Yabo Portal <noreply@localhost>';
+    const fromAddress = getEffectiveEmailFrom() || 'Danmajen Yabo Portal <noreply@localhost>';
     const delivery = await deliverEmailPayload({
       from: fromAddress,
       to: recipients,

@@ -1249,23 +1249,6 @@
       "updatedAt": "2026-12-26T20:12:43.816538+00:00"
     },
     {
-      "id": "pu-shagari-331405001",
-      "lgaId": "lga-shagari",
-      "wardId": "ward-shagari-4",
-      "lgaName": "Shagari",
-      "wardName": "Gangam",
-      "name": "GAMGAM - MODEL PRI.SCHOOL",
-      "code": "33-14-05-001",
-      "registeredVoters": 0,
-      "latitude": null,
-      "longitude": null,
-      "coordinateVerified": false,
-      "coordinateVerifiedAt": null,
-      "coordinateSource": null,
-      "createdAt": "2026-12-26T20:12:43.816538+00:00",
-      "updatedAt": "2026-12-26T20:12:43.816538+00:00"
-    },
-    {
       "id": "pu-shagari-331405002",
       "lgaId": "lga-shagari",
       "wardId": "ward-shagari-4",
@@ -2097,6 +2080,23 @@
       "coordinateSource": null,
       "createdAt": "2026-12-26T20:12:43.816538+00:00",
       "updatedAt": "2026-12-26T20:12:43.816538+00:00"
+    },
+    {
+      "id": "pu-shagari-331405001",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-4",
+      "lgaName": "Shagari",
+      "wardName": "Gangam",
+      "name": "GAMGAM - MODEL PRI.SCHOOL",
+      "code": "33-14-05-001",
+      "registeredVoters": 0,
+      "latitude": 13.039,
+      "longitude": 5.226393,
+      "coordinateVerified": false,
+      "coordinateVerifiedAt": null,
+      "coordinateSource": "Device GPS - Agent (Hafizu bala, ±76m)",
+      "createdAt": "2026-12-26T20:12:43.816538+00:00",
+      "updatedAt": "2026-12-31T15:37:01.054574+00:00"
     },
     {
       "id": "pu-shagari-331408001",
@@ -4751,23 +4751,6 @@
       "updatedAt": "2026-12-26T20:12:43.816538+00:00"
     },
     {
-      "id": "pu-yabo-332304001",
-      "lgaId": "lga-yabo",
-      "wardId": "ward-yabo-8",
-      "lgaName": "Yabo",
-      "wardName": "Torankawa",
-      "name": "TORAKAWA SHIYAR LELABA",
-      "code": "33-23-04-001",
-      "registeredVoters": 0,
-      "latitude": 13.037197,
-      "longitude": 5.222121,
-      "coordinateVerified": true,
-      "coordinateVerifiedAt": "2026-12-30T12:12:43.449+00:00",
-      "coordinateSource": "Device GPS",
-      "createdAt": "2026-12-26T20:12:43.816538+00:00",
-      "updatedAt": "2026-12-30T12:12:43.529646+00:00"
-    },
-    {
       "id": "pu-shagari-331407001",
       "lgaId": "lga-shagari",
       "wardId": "ward-shagari-13",
@@ -4783,6 +4766,23 @@
       "coordinateSource": null,
       "createdAt": "2026-12-26T20:12:43.816538+00:00",
       "updatedAt": "2026-12-30T16:35:14.568621+00:00"
+    },
+    {
+      "id": "pu-yabo-332304001",
+      "lgaId": "lga-yabo",
+      "wardId": "ward-yabo-8",
+      "lgaName": "Yabo",
+      "wardName": "Torankawa",
+      "name": "TORAKAWA SHIYAR LELABA",
+      "code": "33-23-04-001",
+      "registeredVoters": 0,
+      "latitude": null,
+      "longitude": null,
+      "coordinateVerified": false,
+      "coordinateVerifiedAt": null,
+      "coordinateSource": null,
+      "createdAt": "2026-12-26T20:12:43.816538+00:00",
+      "updatedAt": "2026-12-31T15:04:33.436278+00:00"
     }
   ],
   "agents": [
@@ -4805,22 +4805,79 @@
       "password": "",
       "partyName": "APC",
       "designation": "Polling Unit Agent",
-      "status": "PENDING",
+      "status": "ACTIVE",
       "idCardStatus": "NOT_ENROLLED",
       "isUsed": false,
-      "passwordUpdatedAt": "2026-12-30T19:49:18.521+00:00",
+      "passwordUpdatedAt": "2026-12-31T14:51:21.481+00:00",
+      "lastLoginAt": "2026-12-31T14:51:21.481+00:00",
       "createdAt": "2026-12-30T19:49:18+00:00",
-      "updatedAt": "2026-12-30T19:49:19.87553+00:00",
+      "updatedAt": "2026-12-31T14:54:14.552267+00:00",
       "ownerUid": "16aaf9b7-e785-4513-975a-70f1f3a3699c"
     }
   ],
-  "agentAssignments": [],
+  "agentAssignments": [
+    {
+      "id": "assign-ag-myajtgl5-9165-mybopumd-2b9c",
+      "agentId": "ag-myajtgl5-9165",
+      "electionId": "elec-2026-yabo-shagari",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-4",
+      "pollingUnitId": "pu-shagari-331405001",
+      "status": "ACTIVE",
+      "createdAt": "2026-12-31T14:54:14.749359+00:00",
+      "updatedAt": "2026-12-31T14:54:14.749359+00:00"
+    }
+  ],
   "agentIdCards": [],
   "electionReports": [],
   "candidateVoteScores": [],
   "ec8aDocuments": [],
   "electionIncidents": [],
   "notifications": [
+    {
+      "id": "notif_mybq8v7w_5042e4",
+      "recipientId": "admin",
+      "recipientRole": "ADMIN",
+      "title": "Agent GPS Submitted — GAMGAM - MODEL PRI.SCHOOL",
+      "message": "Hafizu bala submitted GPS (13.039, 5.226393, ±76m) for GAMGAM - MODEL PRI.SCHOOL (33-14-05-001). Pending Admin verification.",
+      "category": "AGENT_GPS_SUBMISSION",
+      "isRead": false,
+      "createdAt": "2026-12-31T15:37:01.196+00:00",
+      "updatedAt": "2026-12-31T15:37:01.261802+00:00"
+    },
+    {
+      "id": "notif_mybp2aaj_63ec2b",
+      "recipientId": "ag-myajtgl5-9165",
+      "recipientRole": "AGENT",
+      "title": "GPS Submission Rejected — GAMGAM - MODEL PRI.SCHOOL",
+      "message": "Polling Unit GAMGAM - MODEL PRI.SCHOOL (33-14-05-001): It's not correct location",
+      "category": "GPS_REJECTED",
+      "isRead": true,
+      "createdAt": "2026-12-31T15:03:54.523+00:00",
+      "updatedAt": "2026-12-31T15:38:05.296324+00:00"
+    },
+    {
+      "id": "notif_mybos0y8_516244",
+      "recipientId": "admin",
+      "recipientRole": "ADMIN",
+      "title": "Agent GPS Submitted — GAMGAM - MODEL PRI.SCHOOL",
+      "message": "Hafizu bala submitted GPS (13.040151, 5.225521, ±1m) for GAMGAM - MODEL PRI.SCHOOL (33-14-05-001). Pending Admin verification.",
+      "category": "AGENT_GPS_SUBMISSION",
+      "isRead": false,
+      "createdAt": "2026-12-31T14:55:55.856+00:00",
+      "updatedAt": "2026-12-31T14:55:55.933225+00:00"
+    },
+    {
+      "id": "notif_mybopuzu_17f201",
+      "recipientId": "ag-myajtgl5-9165",
+      "recipientRole": "AGENT",
+      "title": "Registration Application Approved",
+      "message": "Your agent account for GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) is approved and active.",
+      "category": "AGENT_APPROVE",
+      "isRead": true,
+      "createdAt": "2026-12-31T14:54:14.826+00:00",
+      "updatedAt": "2026-12-31T15:38:08.091437+00:00"
+    },
     {
       "id": "notif_myajthpp_7b86d1",
       "recipientId": "admin",
@@ -5286,6 +5343,16 @@
   ],
   "verificationRecords": [
     {
+      "id": "ver_mybopuzr_5957d7",
+      "targetType": "AGENT",
+      "targetId": "ag-myajtgl5-9165",
+      "agentId": "ag-myajtgl5-9165",
+      "decision": "APPROVE",
+      "reviewerEmail": "yakubusanishagari@gmail.com",
+      "notes": "Application approved and assigned to verified polling unit GAMGAM - MODEL PRI.SCHOOL (33-14-05-001).",
+      "createdAt": "2026-12-31T14:54:14.823+00:00"
+    },
+    {
       "id": "ver_my32siae_59879b",
       "targetType": "ID_CARD",
       "targetId": "DAN-SHA-FA97",
@@ -5317,6 +5384,90 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "eaud_mybq8v7r_2df96c",
+      "actorEmail": "hafzu@gmail.com",
+      "actorRole": "Polling Unit Agent",
+      "action": "Agent GPS Coordinate Submission",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331405001",
+      "status": "SUCCESS",
+      "ip": "102.91.77.221",
+      "details": "Agent Hafizu bala (ag-myajtgl5-9165) submitted GPS for PU GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) | lat=13.039 | lng=5.226393 | accuracy=75.5m | capturedAt=2026-12-31T15:36:09.922Z | source=Device GPS - Agent (Hafizu bala, ±76m)",
+      "createdAt": "2026-12-31T15:37:01.191+00:00"
+    },
+    {
+      "id": "eaud_mybp34f8_de75e0",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Polling Unit GPS Rejected",
+      "entityType": "polling_units",
+      "entityId": "pu-yabo-332304001",
+      "status": "WARNING",
+      "ip": "102.91.77.221",
+      "details": "PU TORAKAWA SHIYAR LELABA (33-23-04-001) | action=REJECT | prev=13.037197, 5.222121 (verified=false) | next=none | source=none | reason=Not truth | ts=2026-12-31T15:04:33.374Z",
+      "createdAt": "2026-12-31T15:04:33.572+00:00"
+    },
+    {
+      "id": "eaud_mybp2s9z_3701c0",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Polling Unit Coordinate Verification Revoked",
+      "entityType": "polling_units",
+      "entityId": "pu-yabo-332304001",
+      "status": "SUCCESS",
+      "ip": "102.91.77.221",
+      "details": "PU TORAKAWA SHIYAR LELABA (33-23-04-001) | action=REVOKE_VERIFICATION | prev=13.037197, 5.222121 (verified=true) | next=13.037197, 5.222121 (verified=false) | source=Device GPS | ts=2026-12-31T15:04:17.654Z",
+      "createdAt": "2026-12-31T15:04:17.831+00:00"
+    },
+    {
+      "id": "eaud_mybp2aea_bd3438",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Polling Unit GPS Rejected",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331405001",
+      "status": "WARNING",
+      "ip": "102.91.77.221",
+      "details": "PU GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) | action=REJECT | prev=13.040151, 5.225521 (verified=false) | next=none | source=none | reason=It's not correct location | ts=2026-12-31T15:03:54.340Z",
+      "createdAt": "2026-12-31T15:03:54.658+00:00"
+    },
+    {
+      "id": "eaud_mybos0y5_5be4a9",
+      "actorEmail": "hafzu@gmail.com",
+      "actorRole": "Polling Unit Agent",
+      "action": "Agent GPS Coordinate Submission",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331405001",
+      "status": "SUCCESS",
+      "ip": "102.91.97.160",
+      "details": "Agent Hafizu bala (ag-myajtgl5-9165) submitted GPS for PU GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) | lat=13.040151 | lng=5.225521 | accuracy=1m | capturedAt=2026-12-31T14:55:46.153Z | source=Device GPS - Agent (Hafizu bala, ±1m)",
+      "createdAt": "2026-12-31T14:55:55.853+00:00"
+    },
+    {
+      "id": "eaud_mybopuzy_4d75e8",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Agent Application APPROVE",
+      "entityType": "agent",
+      "entityId": "ag-myajtgl5-9165",
+      "status": "SUCCESS",
+      "ip": "102.91.97.160",
+      "details": "APPROVE for Hafizu bala (@tankson-fec0). Assigned polling_unit_id=pu-shagari-331405001.",
+      "createdAt": "2026-12-31T14:54:14.83+00:00"
+    },
+    {
+      "id": "eaud_mybom5lj_e9fbb3",
+      "actorEmail": "hafzu@gmail.com",
+      "actorRole": "Agent",
+      "action": "Agent Login Successful",
+      "entityType": "agent",
+      "entityId": "ag-myajtgl5-9165",
+      "status": "SUCCESS",
+      "ip": "102.91.97.160",
+      "details": "Authenticated Polling Unit Agent for GAMGAM - MODEL PRI.SCHOOL.",
+      "createdAt": "2026-12-31T14:51:21.943+00:00"
+    },
     {
       "id": "eaud_myak7jfc_976293",
       "actorEmail": "yakubusanishagari@gmail.com",
@@ -7455,6 +7606,78 @@
       "cloudPath": "news---press/sup_1798055803760_c4apfo/252c7939-7887-4bd2-a0a0-a855b570192f-1_all_93.jpg",
       "createdAt": "2026-12-24T10:06:35.861+00:00",
       "updatedAt": "2026-12-24T10:06:35.895872+00:00"
+    },
+    "upl_mybldtmq_76df1b3fc75f": {
+      "id": "upl_mybldtmq_76df1b3fc75f",
+      "originalName": "Agent_ID_Card_DAN-SHA-E0E1.pdf",
+      "mimeType": "application/pdf",
+      "assetKind": "document",
+      "sizeBytes": 254165,
+      "sha256": "0d6deae4ae48ebeb925336b919a1e9dd98e557900cbdf65a49634471578cdea4",
+      "blobHash": "0d6deae4ae48ebeb925336b919a1e9dd98e557900cbdf65a49634471578cdea4",
+      "visibility": "private",
+      "category": "Educational Credential",
+      "folder": "General Archive",
+      "uploadedBy": "public-citizen",
+      "storageBucket": "media-vault",
+      "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/admin/educational_credential/upl_mybldtmq_76df1b3fc75f_Agent_ID_Card_DAN-SHA-E0E1.pdf",
+      "cloudPath": "admin/educational_credential/upl_mybldtmq_76df1b3fc75f_Agent_ID_Card_DAN-SHA-E0E1.pdf",
+      "createdAt": "2026-12-31T13:20:55.097+00:00",
+      "updatedAt": "2026-12-31T13:20:55.191365+00:00"
+    },
+    "upl_mybldayc_4a030b5e2e5f": {
+      "id": "upl_mybldayc_4a030b5e2e5f",
+      "originalName": "indigiene.pdf",
+      "mimeType": "application/pdf",
+      "assetKind": "document",
+      "sizeBytes": 1498708,
+      "sha256": "86b0ca906a71ef79c101801e02ce4327b502f8e501a5307dff63a27d9f889cdb",
+      "blobHash": "86b0ca906a71ef79c101801e02ce4327b502f8e501a5307dff63a27d9f889cdb",
+      "visibility": "private",
+      "category": "Indigene Certificate",
+      "folder": "General Archive",
+      "uploadedBy": "public-citizen",
+      "storageBucket": "media-vault",
+      "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/admin/indigene_certificate/upl_mybldayc_4a030b5e2e5f_indigiene.pdf",
+      "cloudPath": "admin/indigene_certificate/upl_mybldayc_4a030b5e2e5f_indigiene.pdf",
+      "createdAt": "2026-12-31T13:20:31.132+00:00",
+      "updatedAt": "2026-12-31T13:20:31.205235+00:00"
+    },
+    "upl_myblciea_d4bd1c3a2688": {
+      "id": "upl_myblciea_d4bd1c3a2688",
+      "originalName": "Official_Parliamentary_Gazette_2026-12-31.pdf",
+      "mimeType": "application/pdf",
+      "assetKind": "document",
+      "sizeBytes": 29894,
+      "sha256": "f411e28b460e43eadc46bea6d5cafe0c34240039c401fb7b6d38e81cb8764228",
+      "blobHash": "f411e28b460e43eadc46bea6d5cafe0c34240039c401fb7b6d38e81cb8764228",
+      "visibility": "private",
+      "category": "National ID",
+      "folder": "News & Press",
+      "uploadedBy": "public-citizen",
+      "storageBucket": "media-vault",
+      "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/admin/national_id/upl_myblciea_d4bd1c3a2688_Official_Parliamentary_Gazette_2026-12-31.pdf",
+      "cloudPath": "admin/national_id/upl_myblciea_d4bd1c3a2688_Official_Parliamentary_Gazette_2026-12-31.pdf",
+      "createdAt": "2026-12-31T13:19:53.558+00:00",
+      "updatedAt": "2026-12-31T13:19:53.625583+00:00"
+    },
+    "upl_mybl6pwf_68c79b6aaea8": {
+      "id": "upl_mybl6pwf_68c79b6aaea8",
+      "originalName": "85416.jpg",
+      "mimeType": "image/jpeg",
+      "assetKind": "image",
+      "sizeBytes": 20990,
+      "sha256": "ed00fbc365d54b871605a486eeb0a4078775a0494e35cdf8c9c90d31f53b687f",
+      "blobHash": "ed00fbc365d54b871605a486eeb0a4078775a0494e35cdf8c9c90d31f53b687f",
+      "visibility": "private",
+      "category": "passport_photo",
+      "folder": "Election & Agents",
+      "uploadedBy": "public-citizen",
+      "storageBucket": "media-vault",
+      "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/citizens/upl_mybl6pwf_68c79b6aaea8_85416.jpg",
+      "cloudPath": "citizens/upl_mybl6pwf_68c79b6aaea8_85416.jpg",
+      "createdAt": "2026-12-31T13:15:24.16+00:00",
+      "updatedAt": "2026-12-31T13:15:24.244694+00:00"
     }
   }
 }

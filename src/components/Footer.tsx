@@ -43,17 +43,16 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
 
           <div className="relative z-10 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-emerald-500/25 pb-4">
-              <div className="flex items-center gap-3">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+              <div>
                 <h3 className="font-['Manrope'] font-black text-sm sm:text-base uppercase tracking-wider text-emerald-300 drop-shadow-sm">
-                  {currentLang === 'ha' 
-                    ? 'Hanyoyin Sadarwa da Ayyukan Mazaba' 
-                    : currentLang === 'ar' 
-                    ? 'قنوات التواصل المباشر وخدمات الدائرة' 
+                  {currentLang === 'ha'
+                    ? 'Hanyoyin Sadarwa da Ayyukan Mazaba'
+                    : currentLang === 'ar'
+                    ? 'قنوات التواصل المباشر وخدمات الدائرة'
                     : 'Direct Public Service & Official Portals'}
                 </h3>
               </div>
-              <span className="text-xs text-emerald-300/90 font-semibold px-3.5 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 inline-flex items-center gap-1.5 shadow-sm">
+              <span className="text-xs text-emerald-300/90 font-semibold inline-flex items-center gap-1.5">
                 <Shield className="w-3.5 h-3.5 text-emerald-400" />
                 {currentLang === 'ha'
                   ? 'Sadarwa kai tsaye tare da ofishin wakili'
@@ -64,38 +63,47 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              {/* 1. WhatsApp Liaison Desk */}
-              <a
-                href="https://wa.me/2348000000000?text=Hello%20Hon.%20Umar%20Yusuf%20Danmaje%20Yabo,%20I%20am%20contacting%20from%20Yabo/Shagari%20Constituency."
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group relative bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border border-emerald-400/40 hover:border-[#25D366] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#25D366] transition-colors duration-200 shadow-sm flex items-center gap-4 cursor-pointer min-h-[120px]"
-                title="Official WhatsApp Liaison Desk"
+              {/* 1. Constituency Liaison & Contact Desk */}
+              <button
+                type="button"
+                onClick={() => navigateTo('contact')}
+                className="group relative text-left bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border border-emerald-400/40 hover:border-emerald-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-400 transition-colors duration-200 shadow-sm flex items-center gap-4 cursor-pointer min-h-[120px] w-full"
+                title="Contact Constituency Office"
               >
-                <div className="w-12 h-12 rounded-xl bg-[#071f16] border border-[#25D366]/70 text-[#25D366] flex items-center justify-center shrink-0">
+                <div className="w-12 h-12 rounded-xl bg-[#071f16] border border-emerald-300/60 text-emerald-300 flex items-center justify-center shrink-0">
                   <MessageCircle className="w-6 h-6" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider">
-                      {t('footerWhatsappTitle', currentLang, translations).toUpperCase()}
-                    </h4>
-                    <span className="px-2 py-0.5 rounded-md bg-[#25D366]/15 border border-[#25D366]/50 text-[#25D366] text-[10px] font-bold uppercase tracking-wider shrink-0">
-                      ONLINE
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1">
-                    {t('footerWhatsappSubtitle', currentLang, translations)}
+                  <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider">
+                    {currentLang === 'ha'
+                      ? 'OFISHIN SADARWA'
+                      : currentLang === 'ar'
+                      ? 'مكتب التواصل الرسمي'
+                      : 'CONSTITUENCY LIAISON DESK'}
+                  </h4>
+                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1 mt-1">
+                    {currentLang === 'ha'
+                      ? 'Yabo · Shagari · Abuja Liaison Desks'
+                      : currentLang === 'ar'
+                      ? 'مكاتب التنسيق في يابو وشاغاري وأبوجا'
+                      : 'Send enquiries & community requests'}
                   </p>
-                  <div className="text-[11px] text-[#25D366] font-black uppercase tracking-widest mt-2.5 inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
-                    <span>CHAT LIVE NOW</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                  <div className="text-[11px] text-emerald-300 font-black uppercase tracking-widest mt-2.5 inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
+                    <span>
+                      {currentLang === 'ha'
+                        ? 'TUNTUBE MU'
+                        : currentLang === 'ar'
+                        ? 'تواصل معنا'
+                        : 'CONTACT OFFICE'}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </div>
                 </div>
-              </a>
+              </button>
 
               {/* 2. Media & Speeches Gallery */}
               <button
+                type="button"
                 onClick={() => navigateTo('gallery')}
                 className="group relative text-left bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border border-emerald-400/40 hover:border-emerald-300 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors duration-200 shadow-sm flex items-center gap-4 cursor-pointer min-h-[120px] w-full"
                 title="Official Media & Gallery Archive"
@@ -104,15 +112,10 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
                   <Film className="w-6 h-6" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
-                      {t('footerGalleryTitle', currentLang, translations).toUpperCase()}
-                    </h4>
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-300 text-emerald-200 text-[10px] font-black uppercase tracking-wider">
-                      ARCHIVE
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1">
+                  <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
+                    {t('footerGalleryTitle', currentLang, translations).toUpperCase()}
+                  </h4>
+                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1 mt-1">
                     {t('footerGallerySubtitle', currentLang, translations)}
                   </p>
                   <div className="text-[11px] text-emerald-300 font-black uppercase tracking-widest mt-2.5 inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
@@ -124,6 +127,7 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
 
               {/* 3. Constituency Capital Projects */}
               <button
+                type="button"
                 onClick={() => navigateTo('projects')}
                 className="group relative text-left bg-gradient-to-br from-[#0c3d2e] via-[#072d21] to-[#031710] hover:from-[#114b37] hover:to-[#083627] p-5 rounded-2xl border border-emerald-400/40 hover:border-amber-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-500 transition-colors duration-200 shadow-sm flex items-center gap-4 cursor-pointer min-h-[120px] w-full"
                 title="Track Constituency Capital Projects"
@@ -132,16 +136,11 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
                   <Building2 className="w-6 h-6" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-amber-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
-                      {t('footerProjectsTitle', currentLang, translations).toUpperCase()}
-                    </h4>
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-500/30 border border-amber-400 text-amber-200 text-[10px] font-black uppercase tracking-wider">
-                      {projectsCount} ACTIVE
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1">
-                    {t('footerProjectsSubtitle', currentLang, translations)}
+                  <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-amber-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
+                    {t('footerProjectsTitle', currentLang, translations).toUpperCase()}
+                  </h4>
+                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1 mt-1">
+                    {projectsCount} {currentLang === 'ha' ? 'Ayyuka masu aiki' : currentLang === 'ar' ? 'مشاريع نشطة' : 'active deliverables tracked'}
                   </p>
                   <div className="text-[11px] text-amber-300 font-black uppercase tracking-widest mt-2.5 inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
                     <span>{currentLang === 'ha' ? 'DUBA AYYUKA' : currentLang === 'ar' ? 'عرض المشاريع' : 'TRACK DELIVERABLES'}</span>
@@ -160,15 +159,10 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
                   <Mail className="w-6 h-6" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1 mb-1">
-                    <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
-                      {t('footerEmailTitle', currentLang, translations).toUpperCase()}
-                    </h4>
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/30 border border-emerald-300 text-emerald-200 text-[10px] font-black uppercase tracking-wider">
-                      VERIFIED
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1">
+                  <h4 className="font-['Manrope'] font-black text-white text-xs sm:text-sm group-hover:text-emerald-300 transition-colors truncate uppercase tracking-wider drop-shadow-sm">
+                    {t('footerEmailTitle', currentLang, translations).toUpperCase()}
+                  </h4>
+                  <p className="text-xs text-stone-200 font-medium leading-snug line-clamp-1 mt-1">
                     {t('footerEmailSubtitle', currentLang, translations)}
                   </p>
                   <div className="text-[11px] text-emerald-300 font-black uppercase tracking-widest mt-2.5 inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform truncate">
@@ -194,7 +188,7 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
                   Hon. Umar Yusuf
                 </h3>
                 <p className="text-xs text-emerald-300 font-semibold tracking-wide">
-                  Danmaje Yabo
+                  Danmajen Yabo
                 </p>
               </div>
             </div>
@@ -209,7 +203,7 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
 
             <div className="pt-1 flex items-center gap-2 text-[11px] text-emerald-400 font-medium">
               <Shield className="w-3.5 h-3.5 shrink-0" />
-              <span>10th National Assembly of Nigeria • Federal Representative</span>
+              <span>10th National Assembly of Nigeria · Federal Representative</span>
             </div>
           </div>
 
@@ -220,45 +214,33 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
             </h4>
             <ul className="space-y-2 text-xs sm:text-sm text-stone-300">
               <li>
-                <button onClick={() => navigateTo('home')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
+                <button type="button" onClick={() => navigateTo('home')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
                   <ChevronRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>{t('home', currentLang, translations).toUpperCase()}</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => navigateTo('biography')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
+                <button type="button" onClick={() => navigateTo('biography')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
                   <ChevronRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>{t('biography', currentLang, translations).toUpperCase()}</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => navigateTo('projects')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
+                <button type="button" onClick={() => navigateTo('projects')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
                   <ChevronRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>{t('projects', currentLang, translations).toUpperCase()}</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => navigateTo('legislative')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
+                <button type="button" onClick={() => navigateTo('legislative')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
                   <ChevronRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>{t('legislative', currentLang, translations).toUpperCase()}</span>
                 </button>
               </li>
               <li>
-                <button onClick={() => navigateTo('empowerment')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
+                <button type="button" onClick={() => navigateTo('empowerment')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
                   <ChevronRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>{t('empowerment', currentLang, translations).toUpperCase()}</span>
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigateTo('gallery')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
-                  <ChevronRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>{t('media', currentLang, translations).toUpperCase()}</span>
-                </button>
-              </li>
-              <li>
-                <button onClick={() => navigateTo('news')} className="hover:text-emerald-300 transition flex items-center gap-1.5 cursor-pointer uppercase text-xs font-semibold">
-                  <ChevronRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>{t('news', currentLang, translations).toUpperCase()}</span>
                 </button>
               </li>
             </ul>
@@ -348,7 +330,7 @@ export const Footer: React.FC<Props> = ({ setCurrentTab, currentLang, translatio
         {/* ========================================================================= */}
         <div className="pt-8 border-t border-white/10 flex flex-col md:flex-row items-center justify-between text-xs text-stone-400 gap-4">
           <div className="select-none text-stone-400 transition" title="Official Parliamentary Portal">
-            © {new Date().getFullYear()} {currentLang === 'ha' ? 'Ofishin Hon. Umar Yusuf (Danmaje Yabo). Duk Hakkoki a Tsare.' : currentLang === 'ar' ? 'مكتب النائب عمر يوسف (دانماجي يابو). جميع الحقوق محفوظة.' : 'Office of Hon. Umar Yusuf (Danmaje Yabo). All Rights Reserved.'}
+            © {new Date().getFullYear()} {currentLang === 'ha' ? 'Ofishin Hon. Umar Yusuf (Danmajen Yabo). Duk Hakkoki a Tsare.' : currentLang === 'ar' ? 'مكتب النائب عمر يوسف (دانماجن يابو). جميع الحقوق محفوظة.' : 'Office of Hon. Umar Yusuf (Danmajen Yabo). All Rights Reserved.'}
           </div>
           <div className="flex flex-wrap items-center gap-4 sm:gap-6">
             <button onClick={() => navigateTo('privacy')} className="hover:text-emerald-300 transition cursor-pointer font-bold text-xs uppercase">

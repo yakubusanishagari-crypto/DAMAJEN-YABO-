@@ -12,7 +12,8 @@ interface Props {
   currentLang: string;
 }
 
-export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) => {
+export const TownHallWidget: React.FC<Props> = ({ currentLang }) => {
+  const isRtl = currentLang === 'ar';
   const [topics, setTopics] = useState<TownHallTopic[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -109,19 +110,29 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) =
   };
 
   return (
-    <div className="portal-page space-y-6 animate-fadeIn">
+    <div className={`portal-page space-y-6 animate-fadeIn ${isRtl ? 'rtl text-right' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
       {/* Banner */}
       <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 border border-emerald-500/30 relative overflow-hidden">
-        <div className="flex items-center gap-3">
-          <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-md border border-emerald-500/40">
-            Constituency Town Hall &amp; Civic Debate
-          </span>
-        </div>
+        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#D4AF37] block">
+          {currentLang === 'ha'
+            ? 'ZAUREN SHAWARA DA MUHAWARAR AL\'UMMA'
+            : isRtl
+            ? 'مجلس الحوار الشعبي والتشاور المدني'
+            : 'Constituency Town Hall & Civic Debate'}
+        </span>
         <h1 className="text-xl sm:text-3xl font-extrabold font-['Manrope'] text-white leading-tight">
-          Community Priority Voting &amp; Town Hall Forum
+          {currentLang === 'ha'
+            ? 'Zaben Fifiko na Al\'umma & Dandalin Tattaunawa'
+            : isRtl
+            ? 'التصويت على الأولويات التنموية ومنتدى الحوار العام'
+            : 'Community Priority Voting & Town Hall Forum'}
         </h1>
         <p className="text-stone-200 text-xs sm:text-sm max-w-2xl leading-relaxed">
-          Participate directly in legislative priority setting. Vote on constituency projects, submit town hall discussion topics, and deliberate with fellow citizens of Yabo and Shagari.
+          {currentLang === 'ha'
+            ? 'Shiga cikin tsara fifikon dokoki kai tsaye. Zabi ayyukan mazaba, gabatar da batutuwan tattaunawa, ku kuma tattauna da sauran \'yan mazabar Yabo da Shagari.'
+            : isRtl
+            ? 'شارك مباشرة في تحديد الأولويات التشريعية وصوّت على مشاريع الدائرة في يابو وشاغاري.'
+            : 'Participate directly in legislative priority setting. Vote on constituency projects, submit town hall discussion topics, and deliberate with fellow citizens of Yabo and Shagari.'}
         </p>
         <div className="pt-1">
           <button
@@ -130,10 +141,16 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) =
               setCreateError('');
               setShowNewTopicModal(true);
             }}
-            className="w-full sm:w-auto justify-center bg-white hover:bg-emerald-50 text-[#09291F] font-bold px-5 py-2.5 rounded-xl text-xs uppercase shadow-sm transition cursor-pointer flex items-center gap-2 border border-emerald-400"
+            className="w-full sm:w-auto justify-center bg-white hover:bg-emerald-50 text-[#09291F] font-bold px-5 py-2.5 rounded-xl text-xs uppercase shadow-sm transition cursor-pointer flex items-center gap-2 border border-emerald-400 min-h-[42px]"
           >
             <MessageSquare className="w-4 h-4 text-[#103C2E] shrink-0" />
-            <span>Submit New Town Hall Proposal</span>
+            <span>
+              {currentLang === 'ha'
+                ? 'Gabatar da Sabon Kudurin Zaure'
+                : isRtl
+                ? 'تقديم مقترح نقاش جديد'
+                : 'Submit New Town Hall Proposal'}
+            </span>
           </button>
         </div>
       </div>
@@ -321,15 +338,30 @@ export const TownHallWidget: React.FC<Props> = ({ currentLang: _currentLang }) =
                   }`}
                 >
                   <ThumbsUp className="w-4 h-4 text-[#D4AF37]" />
-                  <span>{votedTopics[topic.id] ? 'Voted!' : 'Support / Vote'} ({topic.votes})</span>
+                  <span>
+                    {votedTopics[topic.id]
+                      ? currentLang === 'ha'
+                        ? 'An Zaba!'
+                        : isRtl
+                        ? 'تم التصويت'
+                        : 'Voted!'
+                      : currentLang === 'ha'
+                      ? 'Goyi Baya / Zabe'
+                      : isRtl
+                      ? 'تأييد / تصويت'
+                      : 'Support / Vote'}{' '}
+                    ({topic.votes})
+                  </span>
                 </button>
 
                 <button
                   onClick={() => setActiveCommentTopicId(activeCommentTopicId === topic.id ? null : topic.id)}
-                  className="bg-stone-100 hover:bg-stone-200 text-stone-800 px-4 py-2.5 rounded-xl font-bold text-xs uppercase flex items-center gap-1.5 transition cursor-pointer"
+                  className="bg-stone-100 hover:bg-stone-200 text-stone-800 px-4 py-2.5 rounded-xl font-bold text-xs uppercase flex items-center gap-1.5 transition cursor-pointer min-h-[40px]"
                 >
                   <MessageSquare className="w-3.5 h-3.5 text-stone-600" />
-                  <span>Discussion ({topic.commentsCount})</span>
+                  <span>
+                    {currentLang === 'ha' ? 'Tattaunawa' : isRtl ? 'المناقشة' : 'Discussion'} ({topic.commentsCount})
+                  </span>
                 </button>
               </div>
             </div>

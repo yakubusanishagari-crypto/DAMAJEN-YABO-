@@ -605,7 +605,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
   const handleDownloadRecoveryCodes = () => {
     if (recoveryCodes.length === 0) return;
     const content = [
-      'OFFICE OF HON. UMAR YUSUF (DANMAJE YABO)',
+      'OFFICE OF HON. UMAR YUSUF (DANMAJEN YABO)',
       'ADMINISTRATOR BACKUP RECOVERY CODES',
       `Account: ${pendingUser?.email || updateEmail}`,
       `Generated: ${new Date().toISOString()}`,
@@ -724,7 +724,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
                 Executive Administration Portal
               </h1>
               <p className="text-sm text-emerald-100/85 leading-relaxed">
-                Office of Hon. Umar Yusuf (Danmaje Yabo). Protected workspace for constituency projects, empowerment applications, legislative records, and media.
+                Office of Hon. Umar Yusuf (Danmajen Yabo). Protected workspace for constituency projects, empowerment applications, legislative records, and media.
               </p>
             </div>
           </div>

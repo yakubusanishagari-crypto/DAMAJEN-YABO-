@@ -179,7 +179,7 @@ export const AgentQrVerificationModal: React.FC<Props> = ({ agentId, token, onCl
         <div className="max-w-3xl mx-auto w-full flex items-center justify-between text-xs text-stone-500">
           <span className="flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-emerald-700" />
-            <span>Hon. Umar Yusuf (Danmaje)</span>
+            <span>Hon. Umar Yusuf (Danmajen Yabo)</span>
           </span>
           <button
             type="button"

@@ -288,7 +288,7 @@ export const ApplicationSlipModal: React.FC<Props> = ({ application, onClose, on
                 National Assembly · House of Representatives
               </h1>
               <p className="text-xs font-bold text-[#8C6D2B] uppercase tracking-wider">
-                Office of Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo)
+                Office of Hon. (Dr.) Umar Yusuf Yabo (Danmajen Yabo)
               </p>
               <p className="text-xs font-serif italic text-stone-600">
                 Member Representing Yabo / Shagari Federal Constituency, Sokoto State

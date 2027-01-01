@@ -507,7 +507,7 @@ export const CybersecurityTab: React.FC<Props> = ({
   const handleExportAuditReport = () => {
     if (!overview) return;
     const payload = {
-      reportTitle: 'HON. UMAR YUSUF (DANMAJE YABO) PORTAL — LIVE SECURITY AUDIT',
+      reportTitle: 'HON. UMAR YUSUF (DANMAJEN YABO) PORTAL — LIVE SECURITY AUDIT',
       generatedAt: new Date().toISOString(),
       auditor: currentAdminEmail,
       emergencyLockdown: overview.emergencyLockdown,

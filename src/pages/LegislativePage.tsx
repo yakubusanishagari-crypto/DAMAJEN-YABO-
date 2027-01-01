@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
 import { openPersistentDocument } from '../components/PersistentMedia';
+import { generateLegislativeRecordPdf, triggerPdfDownload } from '../utils/clientPdfGenerator';
 
 interface Props {
   legislative: LegislativeRecord[];
@@ -63,178 +64,180 @@ export const LegislativePage: React.FC<Props> = ({
   const isRtl = currentLang === 'ar';
 
   return (
-    <div className={`portal-page space-y-6 ${isRtl ? 'rtl text-right' : ''}`}>
-      {/* Header Banner */}
-      <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 relative overflow-hidden border border-emerald-500/30">
-        <div className="relative z-10 max-w-3xl space-y-2.5">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-xs font-bold uppercase tracking-wider text-emerald-200">
-            <img src="/official_logo.png" alt="Official Seal" className="w-5 h-5 rounded-full object-contain shrink-0" />
-            <span>{t('legPageBadge', currentLang, translations)}</span>
+    <div className={`animate-fadeIn ${isRtl ? 'rtl text-right' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
+      {/* Editorial Masthead */}
+      <section className="relative overflow-hidden bg-[#09291F] text-white border-b border-[#C6A15B]/35">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(198,161,91,0.12),transparent_50%)]"
+        />
+        <div className="relative max-w-6xl mx-auto px-5 sm:px-8 lg:px-10 py-10 sm:py-14 space-y-4">
+          <div className="flex items-center gap-3">
+            <img src="/official_logo.png" alt="Official Seal" className="w-8 h-8 rounded-full object-contain border border-[#C6A15B]/55 bg-[#061B14] p-0.5 shrink-0" />
+            <span className="font-['JetBrains_Mono'] text-[11px] uppercase tracking-[0.18em] text-[#D4AF37]">
+              {t('legPageBadge', currentLang, translations)}
+            </span>
           </div>
-          <h1 className="text-2xl sm:text-4xl font-extrabold font-['Manrope']">
+          <h1 className="font-serif text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.1] max-w-3xl [text-wrap:balance]">
             {t('legPageTitle', currentLang, translations)}
           </h1>
-          <p className="text-stone-300 text-sm sm:text-base leading-relaxed font-light">
+          <p className="text-stone-200/90 text-[15px] sm:text-base leading-[1.7] max-w-[62ch] font-light">
             {t('legPageDesc', currentLang, translations)}
           </p>
         </div>
-      </div>
+      </section>
 
-      {/* Search & Filter Bar */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
-        <div className="relative">
-          <Search className={`w-4 h-4 text-stone-400 absolute top-3.5 ${isRtl ? 'right-3.5' : 'left-3.5'}`} />
-          <input
-            type="text"
-            placeholder={t('searchLegPlaceholder', currentLang, translations)}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className={`w-full py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E] transition-colors ${isRtl ? 'pr-10 pl-4' : 'pl-10 pr-4'}`}
-          />
-        </div>
-
-        <div>
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E] transition-colors text-stone-700"
-          >
-            {categories.map(c => (
-              <option key={c} value={c}>{getCategoryLabel(c)}</option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <select
-            value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value)}
-            className="w-full px-4 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-[#103C2E] transition-colors text-stone-700"
-          >
-            {statuses.map(s => (
-              <option key={s} value={s}>
-                {s === 'All' ? t('allLegStatuses', currentLang, translations) : getStatusLabel(s)}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Legislative Cards with Stages Progression */}
-      <div className="space-y-6">
-        {filteredRecords.length === 0 ? (
-          <div className="py-10 sm:py-12 text-center text-stone-500 bg-white rounded-2xl border border-stone-200 space-y-2">
-            <Landmark className="w-10 h-10 text-stone-300 mx-auto" />
-            <p className="text-lg font-semibold text-[#103C2E]">{t('noLegFound', currentLang, translations)}</p>
-            <p className="text-xs text-stone-500">{t('noProjectsFoundSub', currentLang, translations)}</p>
+      {/* Hairline Filter Bar */}
+      <section className="bg-[#FAF9F5] border-b border-stone-200">
+        <div className="max-w-6xl mx-auto px-5 sm:px-8 lg:px-10 py-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-center">
+          <div className="relative md:col-span-6">
+            <Search className={`w-4 h-4 text-stone-400 absolute top-3 ${isRtl ? 'right-3.5' : 'left-3.5'}`} />
+            <input
+              type="text"
+              placeholder={t('searchLegPlaceholder', currentLang, translations)}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className={`w-full py-2.5 bg-white border border-stone-300 text-xs sm:text-sm focus:outline-none focus:border-[#09291F] transition-colors ${isRtl ? 'pr-10 pl-4' : 'pl-10 pr-4'}`}
+            />
           </div>
-        ) : (
-          filteredRecords.map((record) => (
-            <div 
-              key={record.id} 
-              className="bg-white rounded-2xl p-4 sm:p-6 shadow-sm border border-stone-200 hover:border-[#C6A15B]/60 transition-all duration-300 space-y-4"
+
+          <div className="md:col-span-3">
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-white border border-stone-300 text-xs sm:text-sm focus:outline-none focus:border-[#09291F] transition-colors text-stone-800"
             >
-              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-stone-100 pb-4">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                  <span className="bg-[#103C2E]/10 text-[#103C2E] px-2.5 py-1 rounded-md font-bold">
-                    {getCategoryLabel(record.category)}
-                  </span>
-                  <span aria-hidden="true" className="text-stone-300">·</span>
-                  <span className={`px-2.5 py-1 rounded-md text-xs font-bold ${
-                    record.status === 'Passed' ? 'bg-emerald-100 text-emerald-800' :
-                    record.status === 'Pending' ? 'bg-amber-100 text-amber-800' :
-                    record.status === 'Introduced' ? 'bg-blue-100 text-blue-800' : 'bg-stone-100 text-stone-700'
-                  }`}>
-                    {getStatusLabel(record.status)}
-                  </span>
-                  <span aria-hidden="true" className="text-stone-300">·</span>
-                  <span className="text-stone-500 flex items-center gap-1 font-medium">
-                    <Calendar className="w-3.5 h-3.5 text-[#C6A15B]" /> {record.date}
-                  </span>
-                </div>
+              {categories.map(c => (
+                <option key={c} value={c}>{getCategoryLabel(c)}</option>
+              ))}
+            </select>
+          </div>
 
-                <button
-                  onClick={() => setActiveGazette(record)}
-                  className="bg-[#103C2E] hover:bg-[#09291F] text-white px-5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow transition-all cursor-pointer uppercase tracking-wider"
-                >
-                  <FileText className="w-4 h-4 text-[#C6A15B]" /> 
-                  <span>{currentLang === 'ha' ? 'DUBA KUNDIN DOKA' : currentLang === 'ar' ? 'عرض وثيقة الجريدة' : 'VIEW GAZETTE DOCKET'}</span>
-                </button>
-              </div>
+          <div className="md:col-span-3">
+            <select
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-white border border-stone-300 text-xs sm:text-sm focus:outline-none focus:border-[#09291F] transition-colors text-stone-800"
+            >
+              {statuses.map(s => (
+                <option key={s} value={s}>
+                  {s === 'All' ? t('allLegStatuses', currentLang, translations) : getStatusLabel(s)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </section>
 
-              <div className="space-y-3">
-                <h3 className="font-['Manrope'] font-bold text-xl sm:text-2xl text-[#103C2E] leading-snug">
-                  {record.title}
-                </h3>
-                <p className="text-xs sm:text-sm text-stone-700 leading-relaxed max-w-4xl font-light">
-                  {record.description}
-                </p>
-
-                {record.coSponsors && record.coSponsors.length > 0 && (
-                  <div className="text-xs text-stone-600 flex items-center gap-2 pt-1 font-medium">
-                    <UserCheck className="w-3.5 h-3.5 text-[#C6A15B]" />
-                    <span>{t('coSponsorsLabel', currentLang, translations)}: <strong>{record.coSponsors.join(', ')}</strong></span>
-                  </div>
-                )}
-              </div>
-
-              {/* Parliamentary Stage Timeline */}
-              <div className="pt-3 border-t border-stone-100">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 block mb-2">
-                  {currentLang === 'ha' ? 'Matakan Tafiyar Doka a Majalisa' : currentLang === 'ar' ? 'المراحل البرلمانية للمشروع' : 'Parliamentary Progress Timeline'}
-                </span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                  <div className="bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-lg p-2.5 flex items-center gap-2">
-                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <div>
-                      <p className="font-bold">{currentLang === 'ha' ? 'Karatu na 1' : currentLang === 'ar' ? 'القراءة الأولى' : '1st Reading'}</p>
-                      <p className="text-[10px] text-emerald-700">{currentLang === 'ha' ? 'Gabatarwa a Zaure' : currentLang === 'ar' ? 'العرض الرسمي' : 'Formal Presentation'}</p>
-                    </div>
-                  </div>
-
-                  <div className={`p-2.5 rounded-lg flex items-center gap-2 border ${
-                    record.status === 'Passed' || record.status === 'Pending' 
-                      ? 'bg-emerald-50 text-emerald-900 border-emerald-200' 
-                      : 'bg-stone-50 text-stone-400 border-stone-200'
-                  }`}>
-                    <CheckCircle className={`w-4 h-4 shrink-0 ${record.status === 'Passed' || record.status === 'Pending' ? 'text-emerald-600' : 'text-stone-300'}`} />
-                    <div>
-                      <p className="font-bold">{currentLang === 'ha' ? 'Karatu na 2' : currentLang === 'ar' ? 'القراءة الثانية' : '2nd Reading'}</p>
-                      <p className="text-[10px]">{currentLang === 'ha' ? 'Muhawarar Zaure' : currentLang === 'ar' ? 'مناقشة عامة' : 'Floor Debate'}</p>
-                    </div>
-                  </div>
-
-                  <div className={`p-2.5 rounded-lg flex items-center gap-2 border ${
-                    record.status === 'Passed'
-                      ? 'bg-emerald-50 text-emerald-900 border-emerald-200' 
-                      : record.status === 'Pending'
-                      ? 'bg-amber-50 text-amber-900 border-amber-200'
-                      : 'bg-stone-50 text-stone-400 border-stone-200'
-                  }`}>
-                    <Clock className={`w-4 h-4 shrink-0 ${record.status === 'Passed' ? 'text-emerald-600' : record.status === 'Pending' ? 'text-amber-600' : 'text-stone-300'}`} />
-                    <div>
-                      <p className="font-bold">{currentLang === 'ha' ? 'Matakin Kwamiti' : currentLang === 'ar' ? 'مرحلة اللجان' : 'Committee Stage'}</p>
-                      <p className="text-[10px]">{currentLang === 'ha' ? 'Jin Ra\'ayin Jama\'a' : currentLang === 'ar' ? 'جلسات استماع' : 'Public Hearing'}</p>
-                    </div>
-                  </div>
-
-                  <div className={`p-2.5 rounded-lg flex items-center gap-2 border ${
-                    record.status === 'Passed'
-                      ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
-                      : 'bg-stone-50 text-stone-400 border-stone-200'
-                  }`}>
-                    <CheckCircle className={`w-4 h-4 shrink-0 ${record.status === 'Passed' ? 'text-emerald-600' : 'text-stone-300'}`} />
-                    <div>
-                      <p className="font-bold">{currentLang === 'ha' ? 'Karatu na 3 & Sa Hannu' : currentLang === 'ar' ? 'القراءة الثالثة والمصادقة' : '3rd Reading & Assent'}</p>
-                      <p className="text-[10px]">{currentLang === 'ha' ? 'Zama Cikakkiyar Doka' : currentLang === 'ar' ? 'الإقرار النهائي' : 'Final Enactment'}</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
+      {/* Legislative Ledger Entries */}
+      <section className="max-w-6xl mx-auto px-5 sm:px-8 lg:px-10 py-10 sm:py-14">
+        <div className="divide-y divide-stone-200 border-t border-b border-stone-200">
+          {filteredRecords.length === 0 ? (
+            <div className="py-14 text-center text-stone-500 space-y-2">
+              <Landmark className="w-9 h-9 text-stone-300 mx-auto" />
+              <p className="font-serif text-xl text-[#09291F]">{t('noLegFound', currentLang, translations)}</p>
+              <p className="text-xs text-stone-500">{t('noProjectsFoundSub', currentLang, translations)}</p>
             </div>
-          ))
-        )}
-      </div>
+          ) : (
+            filteredRecords.map((record, idx) => (
+              <article
+                key={record.id}
+                className="py-8 space-y-5"
+              >
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-['JetBrains_Mono'] uppercase tracking-[0.12em]">
+                    <span className="text-[#C6A15B] tabular-nums">{String(idx + 1).padStart(2, '0')}</span>
+                    <span className="text-[#09291F] font-semibold">{getCategoryLabel(record.category)}</span>
+                    <span aria-hidden="true" className="text-stone-300">·</span>
+                    <span className={`font-semibold ${
+                      record.status === 'Passed' ? 'text-emerald-800' :
+                      record.status === 'Pending' ? 'text-amber-700' : 'text-stone-600'
+                    }`}>
+                      {getStatusLabel(record.status)}
+                    </span>
+                    <span aria-hidden="true" className="text-stone-300">·</span>
+                    <span className="text-stone-500 inline-flex items-center gap-1 tabular-nums">
+                      <Calendar className="w-3 h-3 text-[#C6A15B]" /> {record.date}
+                    </span>
+                  </div>
+
+                  <button
+                    onClick={() => setActiveGazette(record)}
+                    className="bg-[#09291F] hover:bg-[#103C2E] text-white px-5 py-2.5 font-semibold text-xs inline-flex items-center gap-2 transition cursor-pointer uppercase tracking-[0.12em] min-h-[40px] shrink-0"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    <span>{currentLang === 'ha' ? 'DUBA KUNDIN DOKA' : currentLang === 'ar' ? 'عرض وثيقة الجريدة' : 'View Gazette Docket'}</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2.5 max-w-[70ch]">
+                  <h3 className="font-serif font-semibold text-2xl text-[#09291F] leading-snug">
+                    {record.title}
+                  </h3>
+                  <p className="text-sm sm:text-[15px] text-stone-600 leading-[1.72]">
+                    {record.description}
+                  </p>
+                  {record.coSponsors && record.coSponsors.length > 0 && (
+                    <p className="text-xs text-stone-500 flex items-center gap-1.5 pt-1">
+                      <UserCheck className="w-3.5 h-3.5 text-[#C6A15B] shrink-0" />
+                      <span>{t('coSponsorsLabel', currentLang, translations)}: <strong className="text-stone-800">{record.coSponsors.join(', ')}</strong></span>
+                    </p>
+                  )}
+                </div>
+
+                {/* Hairline Parliamentary Stage Strip */}
+                <div className="pt-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 border border-stone-200 divide-y sm:divide-y-0 sm:divide-x divide-stone-200 bg-[#FAF9F5]/70 text-xs">
+                    <div className="p-3 flex items-center gap-2 text-[#09291F]">
+                      <CheckCircle className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <div>
+                        <p className="font-semibold leading-tight">{currentLang === 'ha' ? 'Karatu na 1' : currentLang === 'ar' ? 'القراءة الأولى' : '1st Reading'}</p>
+                        <p className="text-[10px] text-stone-500">{currentLang === 'ha' ? 'Gabatarwa a Zaure' : currentLang === 'ar' ? 'العرض الرسمي' : 'Presentation'}</p>
+                      </div>
+                    </div>
+
+                    <div className={`p-3 flex items-center gap-2 ${
+                      record.status === 'Passed' || record.status === 'Pending' ? 'text-[#09291F]' : 'text-stone-400'
+                    }`}>
+                      <CheckCircle className={`w-3.5 h-3.5 shrink-0 ${
+                        record.status === 'Passed' || record.status === 'Pending' ? 'text-emerald-700' : 'text-stone-300'
+                      }`} />
+                      <div>
+                        <p className="font-semibold leading-tight">{currentLang === 'ha' ? 'Karatu na 2' : currentLang === 'ar' ? 'القراءة الثانية' : '2nd Reading'}</p>
+                        <p className="text-[10px] text-stone-500">{currentLang === 'ha' ? 'Muhawarar Zaure' : currentLang === 'ar' ? 'مناقشة عامة' : 'Floor Debate'}</p>
+                      </div>
+                    </div>
+
+                    <div className={`p-3 flex items-center gap-2 ${
+                      record.status === 'Passed' ? 'text-[#09291F]' : record.status === 'Pending' ? 'text-amber-800' : 'text-stone-400'
+                    }`}>
+                      <Clock className={`w-3.5 h-3.5 shrink-0 ${
+                        record.status === 'Passed' ? 'text-emerald-700' : record.status === 'Pending' ? 'text-amber-600' : 'text-stone-300'
+                      }`} />
+                      <div>
+                        <p className="font-semibold leading-tight">{currentLang === 'ha' ? 'Matakin Kwamiti' : currentLang === 'ar' ? 'مرحلة اللجان' : 'Committee Stage'}</p>
+                        <p className="text-[10px] text-stone-500">{currentLang === 'ha' ? 'Jin Ra\'ayin Jama\'a' : currentLang === 'ar' ? 'جلسات استماع' : 'Public Hearing'}</p>
+                      </div>
+                    </div>
+
+                    <div className={`p-3 flex items-center gap-2 ${
+                      record.status === 'Passed' ? 'text-[#09291F]' : 'text-stone-400'
+                    }`}>
+                      <CheckCircle className={`w-3.5 h-3.5 shrink-0 ${
+                        record.status === 'Passed' ? 'text-emerald-700' : 'text-stone-300'
+                      }`} />
+                      <div>
+                        <p className="font-semibold leading-tight">{currentLang === 'ha' ? 'Karatu na 3 & Sa Hannu' : currentLang === 'ar' ? 'القراءة الثالثة والمصادقة' : '3rd Reading'}</p>
+                        <p className="text-[10px] text-stone-500">{currentLang === 'ha' ? 'Zama Cikakkiyar Doka' : currentLang === 'ar' ? 'الإقرار النهائي' : 'Final Enactment'}</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      </section>
 
       {/* Gazette Docket View — FULL SCREEN */}
       {activeGazette && (
@@ -271,7 +274,7 @@ export const LegislativePage: React.FC<Props> = ({
                 <span className="text-xs font-bold text-[#C6A15B] uppercase tracking-wider">{getCategoryLabel(activeGazette.category)}</span>
                 <h4 className="font-bold text-xl sm:text-2xl text-[#103C2E] font-['Manrope']">{activeGazette.title}</h4>
                 <p className="text-xs text-stone-600">
-                  {currentLang === 'ha' ? 'Mai Gabatarwa:' : currentLang === 'ar' ? 'النائب مقدم المشروع:' : 'Lead Sponsor:'} <strong>Hon. Umar Yusuf (Danmaje Yabo)</strong>
+                  {currentLang === 'ha' ? 'Mai Gabatarwa:' : currentLang === 'ar' ? 'النائب مقدم المشروع:' : 'Lead Sponsor:'} <strong>Hon. Umar Yusuf (Danmajen Yabo)</strong>
                 </p>
                 <p className="text-xs text-stone-600">
                   {currentLang === 'ha' ? 'Ranar Shigarwa:' : currentLang === 'ar' ? 'تاريخ النشر في الجريدة:' : 'Date Gazetted:'} <strong>{activeGazette.date}</strong>
@@ -320,19 +323,25 @@ export const LegislativePage: React.FC<Props> = ({
                   </button>
                 )}
                 <button
-                  onClick={() => {
-                    const blob = new Blob([JSON.stringify(activeGazette, null, 2)], { type: 'application/json' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `gazette_${activeGazette.id}.json`;
-                    a.click();
-                    URL.revokeObjectURL(url);
+                  type="button"
+                  onClick={async () => {
+                    const pdfBytes = await generateLegislativeRecordPdf({
+                      id: activeGazette.id,
+                      title: activeGazette.title,
+                      category: activeGazette.category,
+                      status: activeGazette.status,
+                      date: activeGazette.date,
+                      description: activeGazette.description,
+                      source: activeGazette.source,
+                      coSponsors: activeGazette.coSponsors,
+                      crestSrc: '/official_logo.png',
+                    });
+                    triggerPdfDownload(pdfBytes, `Legislative_Docket_${activeGazette.id}.pdf`);
                   }}
                   className="bg-[#C6A15B] hover:bg-[#b59048] text-[#09291F] font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow cursor-pointer uppercase tracking-wider min-h-[42px]"
                 >
                   <Download className="w-4 h-4" />
-                  <span>{currentLang === 'ha' ? 'SAUKE TAKARDAR DOKA' : currentLang === 'ar' ? 'تحميل الوثيقة الرسمية' : 'DOWNLOAD OFFICIAL RECORD'}</span>
+                  <span>{currentLang === 'ha' ? 'SAUKE TAKARDAR DOKA (PDF)' : currentLang === 'ar' ? 'تحميل الوثيقة الرسمية (PDF)' : 'DOWNLOAD OFFICIAL PDF DOSSIER'}</span>
                 </button>
               </div>
 

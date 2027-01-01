@@ -699,7 +699,7 @@ export function buildAgentIdCardPdf(input: AgentIdCardPdfInput): Buffer {
       : [drawText(15, heightPt - 22, 'DY', 7.0, 'serif-bold', deepEmerald)]),
 
     // Title & Accreditation Subtitle
-    drawText(36, heightPt - 17, 'HON. UMAR YUSUF (DANMAJE)', 7.2, 'serif-bold', white),
+    drawText(36, heightPt - 17, 'HON. UMAR YUSUF (DANMAJEN YABO)', 7.2, 'serif-bold', white),
     drawText(36, heightPt - 26.8, 'OFFICIAL POLLING AGENT ACCREDITATION', 4.9, 'sans-bold', gold),
 
     // Status Badge
@@ -802,7 +802,7 @@ export function buildAgentIdCardPdf(input: AgentIdCardPdfInput): Buffer {
     drawRoundedRect(84, 34, 146, 73, 5.0, [7, 33, 24], [34, 92, 71], 0.8),
     drawText(90, 96.5, 'OFFICIAL ACCREDITATION NOTICE', 5.2, 'sans-bold', gold),
     drawText(90, 86.5, truncateText(`Certifies ${input.fullName} as an accredited party`, 44), 5.1, 'serif', lightText),
-    drawText(90, 79.0, 'agent for Hon. Umar Yusuf Yabo (Danmaje Yabo).', 5.1, 'serif', lightText),
+    drawText(90, 79.0, 'agent for Hon. Umar Yusuf Yabo (Danmajen Yabo).', 5.1, 'serif', lightText),
     drawText(90, 71.5, 'Scan the adjacent QR code with an official device', 4.9, 'sans', mutedLabel),
     drawText(90, 64.5, 'to confirm live Command Registry accreditation.', 4.9, 'sans', mutedLabel),
 
@@ -899,7 +899,7 @@ export function buildElectionAnalyticsPdf(input: AnalyticsPdfSummaryInput): Buff
     cmds.push(drawLine(marginX, headerTopY - 22.8, marginX + contentW, headerTopY - 22.8, gold, 1.2));
     cmds.push(drawText(marginX + 6, headerTopY - 14.5, 'POLLING UNIT & CODE', 7.4, 'sans-bold', white));
     cmds.push(drawText(marginX + 186, headerTopY - 14.5, 'WARD / LGA', 7.4, 'sans-bold', white));
-    cmds.push(drawRightText(marginX + 345, headerTopY - 14.5, 'DANMAJE', 7.4, 'sans-bold', brightGold));
+    cmds.push(drawRightText(marginX + 345, headerTopY - 14.5, 'DANMAJEN YABO', 7.4, 'sans-bold', brightGold));
     cmds.push(drawRightText(marginX + 408, headerTopY - 14.5, 'OPPONENT', 7.4, 'sans-bold', white));
     cmds.push(drawRightText(marginX + 458, headerTopY - 14.5, 'VALID', 7.4, 'sans-bold', white));
     cmds.push(drawRightText(marginX + contentW - 6, headerTopY - 14.5, 'STATUS', 7.4, 'sans-bold', white));
@@ -1023,7 +1023,7 @@ export function buildElectionAnalyticsPdf(input: AnalyticsPdfSummaryInput): Buff
 
   const barCandidates = [
     {
-      name: 'Hon. Umar Yusuf (Danmaje Yabo)',
+      name: 'Hon. Umar Yusuf (Danmajen Yabo)',
       votes: input.danmajeVotes,
       pct: danmajePct,
       ratio: input.danmajeVotes / totalCastForBars,
@@ -1128,7 +1128,7 @@ export function buildElectionAnalyticsPdf(input: AnalyticsPdfSummaryInput): Buff
     const footerCmds = [
       drawRect(0, 0, widthPt, 28, deepForest),
       drawLine(0, 28, widthPt, 28, brightGold, 1.0),
-      drawText(marginX, 10, 'OFFICIAL RECORD  |  OFFICE OF HON. (DR.) UMAR YUSUF YABO (DANMAJE YABO)', 7.0, 'sans-bold', brightGold),
+      drawText(marginX, 10, 'OFFICIAL RECORD  |  OFFICE OF HON. (DR.) UMAR YUSUF YABO (DANMAJEN YABO)', 7.0, 'sans-bold', brightGold),
       drawRightText(widthPt - marginX, 10, `Page ${index + 1} of ${totalPages}`, 7.5, 'mono-bold', white),
     ];
     return {

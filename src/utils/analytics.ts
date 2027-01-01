@@ -1,5 +1,5 @@
 /**
- * Danmaje Yabo Official Web Portal
+ * Danmajen Yabo Official Web Portal
  * Real Visitor Analytics Engine (Zero Baseline Tracking)
  * 
  * Features:

@@ -659,7 +659,7 @@ export const AgentIdCardManagement: React.FC<Props> = ({ agents, setAgents, onSy
                   </div>
                   <div>
                     <span className="text-stone-500 block">Party & Role</span>
-                    <strong className="text-stone-900">{selectedAgent.partyName || 'APC'} · {selectedAgent.designation || 'PU Agent'}</strong>
+                    <strong className="text-stone-900">{selectedAgent.partyName || 'ADC'} · {selectedAgent.designation || 'PU Agent'}</strong>
                   </div>
                   <div>
                     <span className="text-stone-500 block">Emergency Contact</span>

@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, CheckSquare, HardDrive, Image as ImageIcon, Loader2, Plus, Trash2, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, CheckSquare, HardDrive, Image as ImageIcon, Loader2, Plus, Trash2, Upload, X } from 'lucide-react';
 import { EmpowermentProgram } from '../../types';
+import { prepareAndUploadImageFile } from '../../utils/apiSync';
+import { PersistentImg } from '../PersistentMedia';
 import { VaultAssetPickerModal } from './VaultAssetPickerModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
@@ -28,6 +30,16 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
   const [showAddProg, setShowAddProg] = useState(false);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    fileName: string;
+    loaded: number;
+    total: number;
+    percent: number;
+    stage: string;
+  } | null>(null);
+  const [uploadError, setUploadError] = useState('');
+  const uploadControllerRef = useRef<AbortController | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EmpowermentProgram | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -54,6 +66,54 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
     submissionInstructions: DEFAULT_SUBMISSION_INSTRUCTIONS,
     requirementsText: DEFAULT_REQUIREMENTS_TEXT
   });
+
+  const handleProgramImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadError('');
+    const controller = new AbortController();
+    uploadControllerRef.current = controller;
+    setUploadingPhoto(true);
+    setUploadProgress({
+      fileName: file.name,
+      loaded: 0,
+      total: file.size,
+      percent: 0,
+      stage: 'preparing',
+    });
+    try {
+      const uploaded = await prepareAndUploadImageFile(file, {
+        visibility: 'public',
+        category: 'admin-empowerment',
+        useAdminAuth: true,
+        signal: controller.signal,
+        onProgress: (p) => {
+          setUploadProgress({
+            fileName: file.name,
+            loaded: p.loaded,
+            total: p.total,
+            percent: p.percentage,
+            stage: p.stage || 'uploading',
+          });
+        },
+      });
+      setNewProg((prev) => ({ ...prev, imageUrl: uploaded.url }));
+      setUploadProgress(null);
+    } catch (err) {
+      setUploadError(
+        controller.signal.aborted
+          ? 'Programme image upload cancelled.'
+          : err instanceof Error
+          ? err.message
+          : 'Unable to upload programme cover photo.'
+      );
+      setUploadProgress(null);
+    } finally {
+      uploadControllerRef.current = null;
+      setUploadingPhoto(false);
+    }
+  };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -386,28 +446,93 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 space-y-2">
+          <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-bold text-[#103C2E] uppercase flex items-center gap-1.5">
                 <ImageIcon className="w-3.5 h-3.5 text-[#C6A15B]" />
-                <span>Programme Cover Image (Optional)</span>
+                <span>Programme Cover Photo (Optional)</span>
               </label>
-              <button
-                type="button"
-                onClick={() => setVaultOpen(true)}
-                className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
-              >
-                <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
-                <span>Choose Image from Vault</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="cursor-pointer bg-[#103C2E] hover:bg-[#09291F] text-white px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition">
+                  <Upload className="w-3.5 h-3.5 text-[#C6A15B]" />
+                  <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingPhoto}
+                    onChange={(e) => void handleProgramImageUpload(e)}
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setVaultOpen(true)}
+                  className="bg-white hover:bg-stone-100 text-[#103C2E] border border-[#C6A15B]/60 px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <HardDrive className="w-3.5 h-3.5 text-[#C6A15B]" />
+                  <span>Choose Image from Vault</span>
+                </button>
+              </div>
             </div>
-            <input
-              type="text"
-              placeholder="/api/files/... or external image URL"
-              value={newProg.imageUrl}
-              onChange={(e) => setNewProg({ ...newProg, imageUrl: e.target.value })}
-              className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs font-mono"
-            />
+
+            {uploadProgress && (
+              <div className="bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#103C2E] truncate">
+                    {uploadProgress.fileName} ({uploadProgress.stage})
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[11px] text-emerald-900">
+                      {Math.round(uploadProgress.loaded / 1024)} / {Math.max(1, Math.round(uploadProgress.total / 1024))} KB · {uploadProgress.percent}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => uploadControllerRef.current?.abort()}
+                      className="px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded font-bold text-[11px] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+                <div className="h-1.5 w-full bg-emerald-200 rounded-full overflow-hidden">
+                  <div className="h-full bg-[#103C2E] rounded-full transition-all" style={{ width: `${uploadProgress.percent}%` }} />
+                </div>
+              </div>
+            )}
+
+            {uploadError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2">
+                <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span>{uploadError}</span>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <input
+                type="text"
+                placeholder="/api/files/... or external image URL"
+                value={newProg.imageUrl}
+                onChange={(e) => setNewProg({ ...newProg, imageUrl: e.target.value })}
+                className="flex-1 px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs font-mono"
+              />
+              {newProg.imageUrl.trim() && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <PersistentImg
+                    src={newProg.imageUrl.trim()}
+                    alt="Programme cover preview"
+                    fallbackSrc="/official_logo.png"
+                    className="w-16 h-11 rounded-lg object-cover border border-stone-300 bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setNewProg((prev) => ({ ...prev, imageUrl: '' }))}
+                    className="text-[11px] font-bold text-rose-700 hover:text-rose-900 px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {formError && (
@@ -453,7 +578,19 @@ export const AdminEmpowermentTab: React.FC<Props> = ({
             <tbody className="divide-y divide-stone-200">
               {programs.map(p => (
                 <tr key={p.id} className="hover:bg-stone-50 transition">
-                  <td className="p-4 font-bold text-[#103C2E]">{p.title}</td>
+                  <td className="p-4 font-bold text-[#103C2E]">
+                    <div className="flex items-center gap-3">
+                      {p.imageUrl && (
+                        <PersistentImg
+                          src={p.imageUrl}
+                          alt={p.title}
+                          fallbackSrc="/official_logo.png"
+                          className="w-12 h-9 rounded-lg object-cover border border-stone-200 shrink-0 bg-stone-100"
+                        />
+                      )}
+                      <span>{p.title}</span>
+                    </div>
+                  </td>
                   <td className="p-4 text-stone-600">{p.category}</td>
                   <td className="p-4 text-stone-700 font-semibold">{p.slotsAvailable} Slots</td>
                   <td className="p-4 text-stone-500 font-mono">{p.deadline}</td>

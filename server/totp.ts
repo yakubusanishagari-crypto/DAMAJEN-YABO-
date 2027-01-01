@@ -178,7 +178,7 @@ export function generateTotpSecret(): string {
   return encodeBase32(crypto.randomBytes(20));
 }
 
-export function buildOtpAuthUri(secret: string, email: string, issuer = 'Danmaje Yabo Portal'): string {
+export function buildOtpAuthUri(secret: string, email: string, issuer = 'Danmajen Yabo Portal'): string {
   const label = `${encodeURIComponent(issuer)}:${encodeURIComponent(email)}`;
   return `otpauth://totp/${label}?secret=${encodeURIComponent(secret)}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${TOTP_DIGITS}&period=${TOTP_STEP_SECONDS}`;
 }
@@ -447,7 +447,7 @@ export async function beginTotpSetupForUser(
     };
   }
 
-  const issuer = 'Danmaje Yabo Portal';
+  const issuer = 'Danmajen Yabo Portal';
   const otpauthUri = buildOtpAuthUri(secret, email, issuer);
   const qrCodeDataUrl = await QRCode.toDataURL(otpauthUri, {
     width: 220,

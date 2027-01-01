@@ -122,7 +122,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
     ward: '',
     pollingUnitName: '',
     pollingUnitCode: '',
-    partyName: 'APC',
+    partyName: 'ADC',
     designation: 'Polling Unit Agent',
     password: '',
     confirmPassword: '',
@@ -144,9 +144,9 @@ export const AgentElectionPortal: React.FC<Props> = ({
     totalAccreditedVoters: '',
     totalValidVotes: '',
     rejectedVotes: '',
-    danmajeParty: 'APC',
+    danmajeParty: 'ADC',
     danmajeVotes: '',
-    opponentParty: 'PDP',
+    opponentParty: 'APC',
     opponentVotes: '',
     otherPartyName: 'Other Parties (LP, NNPP, APGA)',
     otherPartyVotes: '',
@@ -530,9 +530,9 @@ export const AgentElectionPortal: React.FC<Props> = ({
         totalValidVotes: valid,
         rejectedVotes: rejectedCount,
         danmajeVotes: danmaje,
-        danmajePartyName: formData.danmajeParty || 'APC',
+        danmajePartyName: formData.danmajeParty || 'ADC',
         opponentVotes: opponent,
-        opponentPartyName: formData.opponentParty || 'PDP',
+        opponentPartyName: formData.opponentParty || 'APC',
         otherPartyVotes: isNaN(otherVotes) ? 0 : otherVotes,
         otherPartyName: formData.otherPartyName || 'Other Parties',
         notes: formData.notes,
@@ -725,7 +725,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
               OFFICIAL POLLING UNIT AGENT TRANSMISSION DESK
             </span>
             <h1 className="text-xl sm:text-2xl font-extrabold font-['Manrope'] text-white">
-              HON. UMAR YUSUF (DANMAJE YABO)
+              HON. UMAR YUSUF (DANMAJEN YABO)
             </h1>
             <p className="text-xs text-emerald-200">
               Yabo/Shagari Federal Constituency • General Election Results Collation
@@ -808,7 +808,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                   <span className="font-bold text-[#103C2E]">{verifiedAgentLink?.agentName}</span>
                 </div>
                 <div className="flex justify-between border-t border-stone-200 pt-2.5">
-                  <span className="text-stone-600 font-bold">Hon. Umar Yusuf (Danmaje) Votes:</span>
+                  <span className="text-stone-600 font-bold">Hon. Umar Yusuf (Danmajen Yabo) Votes:</span>
                   <span className="font-black text-emerald-700 text-sm">{formData.danmajeVotes} Votes</span>
                 </div>
                 <div className="flex justify-between">
@@ -1158,7 +1158,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                         type="text"
                         value={regForm.partyName}
                         onChange={(e) => setRegForm({ ...regForm, partyName: e.target.value })}
-                        placeholder="APC"
+                        placeholder="ADC"
                         className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl"
                       />
                     </div>
@@ -1804,7 +1804,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                         <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-0.5">
                           <span className="text-stone-400 font-bold uppercase text-[10px]">Political Party & Role</span>
                           <strong className="text-sm font-bold text-[#103C2E] block">
-                            {verifiedAgentLink.partyName || 'APC'} • {verifiedAgentLink.designation || 'Polling Unit Agent'}
+                            {verifiedAgentLink.partyName || 'ADC'} • {verifiedAgentLink.designation || 'Polling Unit Agent'}
                           </strong>
                         </div>
                         <div className="bg-stone-50 p-3.5 rounded-2xl border border-stone-200 space-y-0.5">
@@ -2395,11 +2395,11 @@ export const AgentElectionPortal: React.FC<Props> = ({
                         </span>
                       </div>
 
-                      {/* Hon. Umar Yusuf (Danmaje) Party & Score */}
+                      {/* Hon. Umar Yusuf (Danmajen Yabo) Party & Score */}
                       <div className="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-300 space-y-2">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <label className="text-xs font-bold text-[#103C2E]">
-                            Hon. Umar Yusuf (Danmaje Yabo) Score *
+                            Hon. Umar Yusuf (Danmajen Yabo) Score *
                           </label>
                           <div className="flex items-center gap-1.5">
                             <span className="text-[10px] text-stone-500 font-bold uppercase">Candidate Party:</span>
@@ -2408,7 +2408,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                               required
                               value={formData.danmajeParty}
                               onChange={(e) => setFormData({ ...formData, danmajeParty: e.target.value.toUpperCase() })}
-                              placeholder="APC"
+                              placeholder="ADC"
                               className="w-20 px-2.5 py-1 bg-white border border-emerald-400 rounded-lg text-xs font-black text-center text-emerald-800 uppercase focus:outline-none"
                               title="Agent can write party name manually"
                             />
@@ -2438,7 +2438,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                               required
                               value={formData.opponentParty}
                               onChange={(e) => setFormData({ ...formData, opponentParty: e.target.value.toUpperCase() })}
-                              placeholder="PDP"
+                              placeholder="APC"
                               className="w-20 px-2.5 py-1 bg-white border border-rose-300 rounded-lg text-xs font-black text-center text-rose-800 uppercase focus:outline-none"
                               title="Agent can write opponent party name manually"
                             />
@@ -2487,7 +2487,7 @@ export const AgentElectionPortal: React.FC<Props> = ({
                         <span>Calculated Net Margin (Lead):</span>
                         <span className="text-[#D4AF37] text-sm font-black">
                           {(!isNaN(parseInt(formData.danmajeVotes)) && !isNaN(parseInt(formData.opponentVotes)))
-                            ? `${(parseInt(formData.danmajeVotes) - parseInt(formData.opponentVotes)) >= 0 ? '+' : ''}${parseInt(formData.danmajeVotes) - parseInt(formData.opponentVotes)} Votes (${formData.danmajeParty || 'APC'} vs ${formData.opponentParty || 'PDP'})`
+                            ? `${(parseInt(formData.danmajeVotes) - parseInt(formData.opponentVotes)) >= 0 ? '+' : ''}${parseInt(formData.danmajeVotes) - parseInt(formData.opponentVotes)} Votes (${formData.danmajeParty || 'ADC'} vs ${formData.opponentParty || 'APC'})`
                             : 'Enter candidate votes above'}
                         </span>
                       </div>

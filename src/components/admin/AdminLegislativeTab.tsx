@@ -44,7 +44,7 @@ export const AdminLegislativeTab: React.FC<Props> = ({
     date: new Date().toISOString().split('T')[0],
     description: '',
     documentUrl: '',
-    coSponsors: ['Hon. Umar Yusuf Danmaje']
+    coSponsors: ['Hon. Umar Yusuf (Danmajen Yabo)']
   });
 
   const runDocUpload = async (file: File) => {
@@ -131,7 +131,7 @@ export const AdminLegislativeTab: React.FC<Props> = ({
           date: new Date().toISOString().split('T')[0],
           description: '',
           documentUrl: '',
-          coSponsors: ['Hon. Umar Yusuf Danmaje']
+          coSponsors: ['Hon. Umar Yusuf (Danmajen Yabo)']
         });
       } else {
         setFormError('Unable to save legislative record. Please check inputs and try again.');

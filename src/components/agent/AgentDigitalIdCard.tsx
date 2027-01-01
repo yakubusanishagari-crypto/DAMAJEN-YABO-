@@ -106,7 +106,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
   const [email, setEmail] = useState(agent.email || '');
   const [nin, setNin] = useState(agent.nin || '');
   const [votersCardNumber, setVotersCardNumber] = useState(agent.votersCardNumber || '');
-  const [partyName, setPartyName] = useState(agent.partyName || 'APC');
+  const [partyName, setPartyName] = useState(agent.partyName || 'ADC');
   const [designation, setDesignation] = useState(agent.designation || 'Polling Unit Agent');
   const [residentialAddress, setResidentialAddress] = useState(agent.residentialAddress || '');
   const [emergencyContact, setEmergencyContact] = useState(agent.emergencyContact || '');
@@ -141,7 +141,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
     setEmail(agent.email || '');
     setNin(agent.nin || '');
     setVotersCardNumber(agent.votersCardNumber || '');
-    setPartyName(agent.partyName || 'APC');
+    setPartyName(agent.partyName || 'ADC');
     setDesignation(agent.designation || 'Polling Unit Agent');
     setResidentialAddress(agent.residentialAddress || '');
     setEmergencyContact(agent.emergencyContact || '');
@@ -324,7 +324,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
         email: email.trim() || undefined,
         nin: nin.trim() || undefined,
         votersCardNumber: votersCardNumber.trim() || undefined,
-        partyName: partyName.trim().toUpperCase() || 'APC',
+        partyName: partyName.trim().toUpperCase() || 'ADC',
         designation: designation.trim() || 'Polling Unit Agent',
         residentialAddress: residentialAddress.trim(),
         emergencyContact: emergencyContact.trim() || undefined,
@@ -486,7 +486,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
 
       ctx.fillStyle = '#FFFFFF';
       ctx.font = 'bold 26px sans-serif';
-      ctx.fillText('HON. UMAR YUSUF (DANMAJE)', fx + 114, fy + 56);
+      ctx.fillText('HON. UMAR YUSUF (DANMAJEN YABO)', fx + 114, fy + 56);
       ctx.fillStyle = '#D4AF37';
       ctx.font = 'bold 17px sans-serif';
       ctx.fillText('OFFICIAL AGENT ACCREDITATION', fx + 114, fy + 86);
@@ -542,7 +542,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
 
       ctx.fillStyle = '#FFFFFF';
       ctx.font = 'bold 19px sans-serif';
-      ctx.fillText(`${agent.partyName || 'APC'} · ${agent.designation || 'PU Agent'}`.slice(0, 23), fx + 300, fy + 368);
+      ctx.fillText(`${agent.partyName || 'ADC'} · ${agent.designation || 'PU Agent'}`.slice(0, 23), fx + 300, fy + 368);
       ctx.fillText(`${agent.localGovernment} · ${agent.ward || agent.wardName}`.slice(0, 23), fx + 640, fy + 368);
 
       ctx.fillStyle = 'rgba(255,255,255,0.12)';
@@ -674,7 +674,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
       ctx.fillStyle = '#F1F5F9';
       ctx.font = '20px sans-serif';
       ctx.fillText(`Certifies ${displayName.slice(0, 28)} as an accredited`, bx + 372, by + 236);
-      ctx.fillText('party agent for Hon. Umar Yusuf Yabo (Danmaje Yabo).', bx + 372, by + 266);
+      ctx.fillText('party agent for Hon. Umar Yusuf Yabo (Danmajen Yabo).', bx + 372, by + 266);
       ctx.fillStyle = '#94A3B8';
       ctx.font = '18px sans-serif';
       ctx.fillText('Scan the adjacent QR code with an official device to', bx + 372, by + 306);
@@ -966,7 +966,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
                   required
                   value={partyName}
                   onChange={(e) => setPartyName(e.target.value.toUpperCase())}
-                  placeholder="APC"
+                  placeholder="ADC"
                   className="w-full px-4 py-3 bg-stone-50 border border-stone-300 rounded-xl text-sm font-bold uppercase text-[#103C2E] focus:outline-none focus:border-[#103C2E]"
                 />
               </div>
@@ -1135,7 +1135,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
               </div>
               <div>
                 <span className="text-stone-500 block">Party & Role</span>
-                <strong className="text-[#103C2E]">{agent.partyName || 'APC'} · {agent.designation || 'Polling Unit Agent'}</strong>
+                <strong className="text-[#103C2E]">{agent.partyName || 'ADC'} · {agent.designation || 'Polling Unit Agent'}</strong>
               </div>
               <div>
                 <span className="text-stone-500 block">Location</span>
@@ -1252,7 +1252,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
                   </div>
                   <div>
                     <h3 className="font-['Manrope'] font-black text-[11px] text-white tracking-tight uppercase leading-none">
-                      HON. UMAR YUSUF (DANMAJE)
+                      HON. UMAR YUSUF (DANMAJEN YABO)
                     </h3>
                     <span className="text-[9px] text-[#D4AF37] font-bold tracking-widest uppercase">
                       OFFICIAL AGENT ACCREDITATION
@@ -1308,7 +1308,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
                     <div>
                       <span className="text-[9px] text-stone-400 uppercase font-bold block">Party & Role</span>
                       <span className="text-stone-100 text-[10px] font-semibold truncate block">
-                        {agent.partyName || 'APC'} · {agent.designation || 'PU Agent'}
+                        {agent.partyName || 'ADC'} · {agent.designation || 'PU Agent'}
                       </span>
                     </div>
                     <div>
@@ -1365,7 +1365,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
                     Official Accreditation Notice
                   </span>
                   <p className="leading-snug text-[10px] text-stone-100">
-                    This official credential certifies that <strong>{displayName}</strong> is an accredited party agent for Hon. Umar Yusuf Yabo (Danmaje Yabo). Scan the adjacent QR code with an official device to confirm live registry verification status.
+                    This official credential certifies that <strong>{displayName}</strong> is an accredited party agent for Hon. Umar Yusuf Yabo (Danmajen Yabo). Scan the adjacent QR code with an official device to confirm live registry verification status.
                   </p>
                   <div className="pt-1.5 border-t border-white/10 space-y-0.5 font-mono text-[9px]">
                     <div className="text-emerald-300 font-bold">CARD NO: {agentIdNumber}</div>
@@ -1399,7 +1399,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
                 </div>
                 <div>
                   <h3 className="font-bold text-[8px] text-white uppercase leading-none">
-                    HON. UMAR YUSUF (DANMAJE)
+                    HON. UMAR YUSUF (DANMAJEN YABO)
                   </h3>
                   <span className="text-[6.5px] text-[#D4AF37] font-bold uppercase tracking-wider">
                     OFFICIAL AGENT ACCREDITATION
@@ -1433,7 +1433,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
                 <strong className="text-[9.5px] font-black text-white truncate block">{displayName}</strong>
                 <div className="font-mono text-emerald-300 font-bold">{agentIdNumber}</div>
                 <div className="text-stone-100 truncate">{agent.gender || 'N/A'} · {agent.phone}</div>
-                <div className="text-stone-100 truncate">{agent.partyName || 'APC'} · {agent.designation || 'PU Agent'}</div>
+                <div className="text-stone-100 truncate">{agent.partyName || 'ADC'} · {agent.designation || 'PU Agent'}</div>
                 <div className="text-stone-200 truncate">{agent.localGovernment} · {agent.ward || agent.wardName}</div>
                 <div className="text-[#FDE68A] font-bold truncate">{agent.pollingUnitName} ({agent.pollingUnitCode || 'PU Verified'})</div>
               </div>
@@ -1463,7 +1463,7 @@ export const AgentDigitalIdCard: React.FC<Props> = ({
               </div>
               <div className="flex-1 min-w-0 space-y-1 text-[7px] text-stone-100">
                 <p className="leading-tight">
-                  Certifies <strong>{displayName}</strong> as an accredited party agent for Hon. Umar Yusuf Yabo (Danmaje Yabo). Scan QR to verify registry status.
+                  Certifies <strong>{displayName}</strong> as an accredited party agent for Hon. Umar Yusuf Yabo (Danmajen Yabo). Scan QR to verify registry status.
                 </p>
                 <div className="font-mono text-emerald-300 font-bold">CARD NO: {agentIdNumber}</div>
                 <div className="text-[#FDE68A] truncate">UNIT: {agent.pollingUnitName} ({agent.pollingUnitCode || 'PU Verified'})</div>

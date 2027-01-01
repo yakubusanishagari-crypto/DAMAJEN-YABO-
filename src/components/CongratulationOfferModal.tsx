@@ -258,7 +258,7 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
                 National Assembly · House of Representatives
               </h1>
               <p className="text-xs font-bold text-[#8C6D2B] uppercase tracking-wider">
-                Office of Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo)
+                Office of Hon. (Dr.) Umar Yusuf Yabo (Danmajen Yabo)
               </p>
               <p className="text-xs font-serif italic text-stone-600">
                 Member Representing Yabo / Shagari Federal Constituency, Sokoto State
@@ -334,7 +334,7 @@ export const CongratulationOfferModal: React.FC<Props> = ({ application, onClose
             {/* Formal Body Citation */}
             <div className="space-y-4 text-sm font-serif text-stone-800 leading-relaxed">
               <p>
-                On behalf of <strong>Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo)</strong>, Member representing Yabo/Shagari Federal Constituency in the House of Representatives, 10th National Assembly, we are pleased to formally inform you that following the merit-based screening conducted by the Constituency Empowerment Committee, your application has been <strong>OFFICIALLY APPROVED</strong>.
+                On behalf of <strong>Hon. (Dr.) Umar Yusuf Yabo (Danmajen Yabo)</strong>, Member representing Yabo/Shagari Federal Constituency in the House of Representatives, 10th National Assembly, we are pleased to formally inform you that following the merit-based screening conducted by the Constituency Empowerment Committee, your application has been <strong>OFFICIALLY APPROVED</strong>.
               </p>
 
               {/* Certified Grant Specification Plaque */}

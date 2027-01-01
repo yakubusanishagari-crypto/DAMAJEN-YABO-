@@ -117,7 +117,7 @@ export function getLocalizedProgram(pr: EmpowermentProgram, lang: Language): { t
   if (lang === 'ha') {
     if (pr.id === 'prog-1') {
       return {
-        title: 'Shirin Tallafin Takin Noman Rani da Irin Zamani na Danmaje 2025',
+        title: 'Shirin Tallafin Takin Noman Rani da Irin Zamani na Danmajen Yabo 2025',
         description: 'Raba buhunan takin NPK da Urea kyauta, injunan ban-ruwa, da ingantaccen irin masara da shinkafa ga manoman rani 2,000 masu rijista a Yabo da Shagari.',
         eligibility: 'Kowane manomi mazaunin Karamar Hukumar Yabo ko Shagari mai shaidar gonar noman rani.'
       };
@@ -133,7 +133,7 @@ export function getLocalizedProgram(pr: EmpowermentProgram, lang: Language): { t
       return {
         title: 'Asusun Jarin Kananan Sana\'o\'i ga Matan Karkara',
         description: 'Tallafin kudi na kai tsaye (N50,000 ga kowace mace) ba tare da biyan ruwa ko mayarwa ba ga mata 1,500 da ke sana\'ar sarrafa amfanin gona da dinki.',
-        eligibility: 'Matan da ke da kananan sana\'o\'i a dukkan gundumomi 22 na mazabar Yabo da Shagari.'
+        eligibility: 'Matan da ke da kananan sana\'o\'i a dukkan gundumomi 20 na mazabar Yabo da Shagari.'
       };
     }
   }
@@ -176,7 +176,7 @@ export function getLocalizedNews(n: NewsArticle, lang: Language): { title: strin
     if (n.id === 'news-2') {
       return {
         title: 'Zauren Majalisar Wakilai Ya Karbi Kudurin Kafa Kwalejin Noma a Yabo',
-        excerpt: 'Kudurin da Hon. Danmaje Yabo ya gabatar ya tsallake karatu na farko cikin nasara a Majalisar Wakilai ta Kasa da ke Abuja.'
+        excerpt: 'Kudurin da Hon. Danmajen Yabo ya gabatar ya tsallake karatu na farko cikin nasara a Majalisar Wakilai ta Kasa da ke Abuja.'
       };
     }
   }

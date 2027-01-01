@@ -549,7 +549,7 @@ function drawOfficialMasthead(
 
   cmds.push(drawCenteredText(centerX, topY - 62, 'FEDERAL REPUBLIC OF NIGERIA', 8.5, 'sans-bold', C_EMERALD));
   cmds.push(drawCenteredText(centerX, topY - 78, 'NATIONAL ASSEMBLY  |  HOUSE OF REPRESENTATIVES', 13.5, 'serif-bold', C_DEEP_FOREST));
-  cmds.push(drawCenteredText(centerX, topY - 93, 'OFFICE OF HON. (DR.) UMAR YUSUF YABO (DAN MAJEN YABO)', 8.8, 'sans-bold', C_GOLD_DARK));
+  cmds.push(drawCenteredText(centerX, topY - 93, 'OFFICE OF HON. (DR.) UMAR YUSUF YABO (DANMAJEN YABO)', 8.8, 'sans-bold', C_GOLD_DARK));
   cmds.push(drawCenteredText(centerX, topY - 106, 'Member Representing Yabo / Shagari Federal Constituency, Sokoto State', 8.0, 'serif-italic', C_MUTED));
 
   // Ceremonial badge plaque
@@ -820,7 +820,7 @@ export async function generateOfferLetterPdf(input: OfferLetterPdfInput): Promis
   cmds.push(drawText(marginX, y, `Dear ${truncateText(input.applicantName.toUpperCase(), 48)},`, 10.5, 'serif-bold', C_DEEP_FOREST));
 
   const bodyText =
-    `On behalf of Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo), Member representing Yabo/Shagari Federal Constituency in the House of Representatives, 10th National Assembly, we are pleased to formally inform you that following the rigorous merit-based screening conducted by the Constituency Empowerment Committee, your application for "${input.programTitle}" has been OFFICIALLY APPROVED.`;
+    `On behalf of Hon. (Dr.) Umar Yusuf Yabo (Danmajen Yabo), Member representing Yabo/Shagari Federal Constituency in the House of Representatives, 10th National Assembly, we are pleased to formally inform you that following the rigorous merit-based screening conducted by the Constituency Empowerment Committee, your application for "${input.programTitle}" has been OFFICIALLY APPROVED.`;
   const bodyLines = wrapTextToLines(bodyText, contentW, 10.0, 'serif', 6);
   y -= 18;
   bodyLines.forEach((line, idx) => {
@@ -911,7 +911,7 @@ export async function generateParliamentaryGazettePdf(input: GazettePdfInput): P
 
   // Executive Summary Prose
   const execText =
-    `EXECUTIVE SUMMARY: This certified parliamentary gazette compiles the verified legislative bills sponsored, motions moved, constituency infrastructure projects executed, and human-capital empowerment allocations facilitated by Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo) during the 10th National Assembly session.`;
+    `EXECUTIVE SUMMARY: This certified parliamentary gazette compiles the verified legislative bills sponsored, motions moved, constituency infrastructure projects executed, and human-capital empowerment allocations facilitated by Hon. (Dr.) Umar Yusuf Yabo (Danmajen Yabo) during the 10th National Assembly session.`;
   const execLines = wrapTextToLines(execText, contentW - 24, 9.4, 'serif', 5);
   const execBoxH = execLines.length * 13 + 16;
   y -= execBoxH;
@@ -1033,14 +1033,14 @@ export async function generateParliamentaryGazettePdf(input: GazettePdfInput): P
   const sealY = Math.max(66, y - 64);
   cmds.push(drawRect(marginX, sealY, contentW, 56, C_MINT_BG, C_GOLD, 0.9));
   cmds.push(drawText(marginX + 14, sealY + 38, 'CERTIFIED TRUE COPY  |  OFFICIAL PARLIAMENTARY RECORD', 8.0, 'sans-bold', C_DEEP_FOREST));
-  cmds.push(drawText(marginX + 14, sealY + 23, 'National Assembly Complex, Three Arms Zone, Abuja  |  Danmaje Constituency Transparency Desk', 7.8, 'serif', C_INK));
+  cmds.push(drawText(marginX + 14, sealY + 23, 'National Assembly Complex, Three Arms Zone, Abuja  |  Danmajen Yabo Constituency Transparency Desk', 7.8, 'serif', C_INK));
   cmds.push(drawText(marginX + 14, sealY + 10, `Gazette Certified Date: ${truncateText(input.generatedDate, 32)}`, 7.2, 'mono-bold', C_EMERALD));
 
   pages.push({ commands: cmds, images: imgs });
 
   const totalPages = pages.length;
   pages.forEach((p, idx) => {
-    drawStandardFooter(p.commands, idx, totalPages, 'OFFICIAL PARLIAMENTARY GAZETTE  |  HON. UMAR YUSUF YABO (DANMAJE YABO)');
+    drawStandardFooter(p.commands, idx, totalPages, 'OFFICIAL PARLIAMENTARY GAZETTE  |  HON. UMAR YUSUF YABO (DANMAJEN YABO)');
   });
 
   return serializeA4Pdf(pages);
@@ -1110,7 +1110,7 @@ export async function generateElectionCollationCertificatePdf(
   y -= 66;
   cmds.push(drawRoundedRect(marginX, y, contentW, 54, 4, C_DEEP_FOREST, C_BRIGHT_GOLD, 1.1));
   cmds.push(drawText(marginX + 14, y + 38, 'LEADING CANDIDATE', 6.4, 'sans-bold', C_BRIGHT_GOLD));
-  cmds.push(drawText(marginX + 14, y + 23, 'HON. UMAR YUSUF (DANMAJE YABO)', 10.2, 'serif-bold', C_WHITE));
+  cmds.push(drawText(marginX + 14, y + 23, 'HON. UMAR YUSUF (DANMAJEN YABO)', 10.2, 'serif-bold', C_WHITE));
   cmds.push(drawText(marginX + 14, y + 10, `Total Votes: ${input.danmajeVotes.toLocaleString()}`, 8.2, 'mono-bold', [110, 231, 183]));
 
   cmds.push(drawText(marginX + 258, y + 38, 'MAIN OPPONENT', 6.4, 'sans-bold', [214, 211, 204]));
@@ -1132,8 +1132,8 @@ export async function generateElectionCollationCertificatePdf(
     cmds.push(drawText(marginX + 160, hY + 6, 'WARD / LGA', 6.8, 'sans-bold', C_WHITE));
     cmds.push(drawText(marginX + 258, hY + 6, 'AGENT', 6.8, 'sans-bold', C_WHITE));
     cmds.push(drawRightText(marginX + 356, hY + 6, 'ACC/REG', 6.8, 'sans-bold', C_WHITE));
-    cmds.push(drawRightText(marginX + 398, hY + 6, 'APC', 6.8, 'sans-bold', C_BRIGHT_GOLD));
-    cmds.push(drawRightText(marginX + 436, hY + 6, 'OPP', 6.8, 'sans-bold', C_WHITE));
+    cmds.push(drawRightText(marginX + 398, hY + 6, 'ADC', 6.8, 'sans-bold', C_BRIGHT_GOLD));
+    cmds.push(drawRightText(marginX + 436, hY + 6, 'APC', 6.8, 'sans-bold', C_WHITE));
     cmds.push(drawText(marginX + 446, hY + 6, 'REMARKS', 6.8, 'sans-bold', C_WHITE));
     return hY - 1;
   };
@@ -1212,3 +1212,524 @@ export async function generateElectionCollationCertificatePdf(
 
   return serializeA4Pdf(pages);
 }
+
+// ==================== 5. OFFICIAL LEGISLATIVE BILL / MOTION DOSSIER PDF ====================
+
+export interface LegislativeRecordPdfInput {
+  id: string;
+  title: string;
+  category: string;
+  status: string;
+  date: string;
+  description: string;
+  source?: string;
+  coSponsors?: string[];
+  crestSrc?: string;
+}
+
+export async function generateLegislativeRecordPdf(
+  input: LegislativeRecordPdfInput
+): Promise<Uint8Array> {
+  const crestImg = await loadCanvasJpegImage(input.crestSrc || '/official_logo.png', 'ImCrest', 200, 200, '#FFFFFF');
+  const marginX = 36;
+  const contentW = A4_W - marginX * 2;
+  const cmds: string[] = [];
+  const imgs: ClientPdfImage[] = crestImg ? [crestImg] : [];
+
+  drawArchivalFrame(cmds);
+  let y = drawOfficialMasthead(
+    cmds,
+    'OFFICIAL LEGISLATIVE HANSARD & BILL DOSSIER  |  10TH NATIONAL ASSEMBLY',
+    crestImg
+  );
+
+  // Reference & Classification Strip
+  const stripH = 54;
+  y -= stripH;
+  cmds.push(drawRect(marginX, y, contentW, stripH, C_IVORY, C_GOLD, 0.9));
+  cmds.push(drawLine(marginX, y + stripH - 3, marginX + contentW, y + stripH - 3, C_EMERALD, 2.2));
+
+  cmds.push(drawText(marginX + 12, y + 36, 'LEGISLATIVE DOCKET ID', 6.6, 'sans-bold', C_MUTED));
+  cmds.push(drawText(marginX + 12, y + 17, truncateText(input.id.toUpperCase(), 24), 10.5, 'mono-bold', C_DEEP_FOREST));
+
+  cmds.push(drawText(marginX + 190, y + 36, 'CLASSIFICATION', 6.6, 'sans-bold', C_MUTED));
+  cmds.push(drawText(marginX + 190, y + 18, truncateText(input.category.toUpperCase(), 24), 9.2, 'sans-bold', C_INK));
+
+  cmds.push(drawText(marginX + 336, y + 36, 'DATE GAZETTED', 6.6, 'sans-bold', C_MUTED));
+  cmds.push(drawText(marginX + 336, y + 18, truncateText(input.date || '2026', 16), 9.2, 'mono-bold', C_INK));
+
+  const st = String(input.status || 'Introduced').toUpperCase();
+  const stColor: [number, number, number] = st === 'PASSED' || st === 'ASSENTED' ? C_EMERALD_BRIGHT : C_GOLD_DARK;
+  cmds.push(drawText(marginX + 432, y + 36, 'STAGE', 6.6, 'sans-bold', C_MUTED));
+  cmds.push(drawText(marginX + 432, y + 18, truncateText(st, 14), 9.2, 'sans-bold', stColor));
+
+  // Section 01: Legislative Title & Sponsor
+  y -= 20;
+  cmds.push(drawText(marginX, y, '01. INSTRUMENT TITLE & SPONSORSHIP', 8.5, 'sans-bold', C_DEEP_FOREST));
+  cmds.push(drawLine(marginX, y - 4, marginX + contentW, y - 4, C_GOLD, 0.7));
+
+  const titleLines = wrapTextToLines(input.title, contentW - 24, 12.2, 'serif-bold', 4);
+  const titleBoxH = Math.max(54, titleLines.length * 16 + 34);
+  y -= titleBoxH + 8;
+  cmds.push(drawRect(marginX, y, contentW, titleBoxH, C_IVORY, C_HAIRLINE, 0.75));
+  titleLines.forEach((line, idx) => {
+    cmds.push(drawText(marginX + 12, y + titleBoxH - 20 - idx * 16, line, 12.2, 'serif-bold', C_DEEP_FOREST));
+  });
+  cmds.push(drawText(marginX + 12, y + 10, 'LEAD SPONSOR: Hon. Umar Yusuf (Danmajen Yabo)  |  Yabo / Shagari Federal Constituency', 8.0, 'sans-bold', C_GOLD_DARK));
+
+  // Section 02: Parliamentary Stage Timeline
+  y -= 20;
+  cmds.push(drawText(marginX, y, '02. PARLIAMENTARY PROGRESSION MATRIX', 8.5, 'sans-bold', C_DEEP_FOREST));
+  cmds.push(drawLine(marginX, y - 4, marginX + contentW, y - 4, C_GOLD, 0.7));
+
+  y -= 48;
+  const stageW = (contentW - 18) / 4;
+  const isPassed = st === 'PASSED' || st === 'ASSENTED';
+  const isPending = st === 'PENDING';
+  const stages = [
+    ['1ST READING', 'FORMAL PRESENTATION', true],
+    ['2ND READING', 'FLOOR DEBATE', isPassed || isPending],
+    ['COMMITTEE STAGE', 'PUBLIC HEARING', isPassed || isPending],
+    ['3RD READING & ASSENT', 'FINAL ENACTMENT', isPassed],
+  ] as const;
+
+  stages.forEach(([label, sub, reached], idx) => {
+    const sx = marginX + idx * (stageW + 6);
+    cmds.push(
+      drawRect(
+        sx,
+        y,
+        stageW,
+        40,
+        reached ? C_MINT_BG : C_IVORY,
+        reached ? C_EMERALD_BRIGHT : C_HAIRLINE,
+        0.8
+      )
+    );
+    cmds.push(drawText(sx + 8, y + 25, label, 6.8, 'sans-bold', reached ? C_DEEP_FOREST : C_MUTED));
+    cmds.push(drawText(sx + 8, y + 13, sub, 6.0, 'sans', reached ? C_INK : C_MUTED));
+    cmds.push(drawText(sx + 8, y + 4, reached ? 'STATUS: REACHED' : 'STATUS: QUEUED', 5.8, 'mono-bold', reached ? C_EMERALD_BRIGHT : C_MUTED));
+  });
+
+  // Section 03: Substantive Summary
+  y -= 22;
+  cmds.push(drawText(marginX, y, '03. SUBSTANTIVE SUMMARY & LEGISLATIVE INTENT', 8.5, 'sans-bold', C_DEEP_FOREST));
+  cmds.push(drawLine(marginX, y - 4, marginX + contentW, y - 4, C_GOLD, 0.7));
+
+  const descLines = wrapTextToLines(input.description, contentW - 24, 9.5, 'serif', 16);
+  const descBoxH = Math.max(110, descLines.length * 13.5 + 22);
+  y -= descBoxH + 8;
+  cmds.push(drawRect(marginX, y, contentW, descBoxH, C_PARCHMENT, C_HAIRLINE, 0.8));
+  descLines.forEach((line, idx) => {
+    cmds.push(drawText(marginX + 12, y + descBoxH - 18 - idx * 13.5, line, 9.5, 'serif', C_INK));
+  });
+
+  // Section 04: Co-Sponsors & Official Source
+  y -= 66;
+  cmds.push(drawRect(marginX, y, contentW, 56, C_IVORY, C_HAIRLINE, 0.7));
+  cmds.push(drawText(marginX + 12, y + 39, 'CO-SPONSORS & COMMITTEE ENDORSEMENT', 6.8, 'sans-bold', C_MUTED));
+  cmds.push(
+    drawText(
+      marginX + 12,
+      y + 26,
+      truncateText(
+        input.coSponsors && input.coSponsors.length > 0
+          ? input.coSponsors.join(', ')
+          : 'Sponsored through the Office of the Federal Representative, Yabo/Shagari Constituency',
+        86
+      ),
+      8.2,
+      'sans-bold',
+      C_INK
+    )
+  );
+  cmds.push(drawText(marginX + 12, y + 10, `OFFICIAL RECORD SOURCE: ${truncateText(input.source || 'Votes & Proceedings, House of Representatives, National Assembly', 72)}`, 7.4, 'serif-italic', C_MUTED));
+
+  // QR Verification & Signature
+  const sealY = Math.max(64, y - 74);
+  cmds.push(drawRoundedRect(marginX, sealY, 52, 52, 4, C_WHITE, C_GOLD, 1.0));
+  cmds.push(drawDeterministicQrVector(`LEG:${input.id}|DATE:${input.date}|STATUS:${st}`, marginX + 4, sealY + 4, 44));
+
+  cmds.push(drawRect(marginX + 62, sealY + 4, 210, 44, C_MINT_BG, C_DEEP_FOREST, 1.1));
+  cmds.push(drawText(marginX + 72, sealY + 32, 'CERTIFIED LEGISLATIVE EXTRACT', 7.2, 'sans-bold', C_DEEP_FOREST));
+  cmds.push(drawText(marginX + 72, sealY + 20, 'HOUSE OF REPRESENTATIVES ARCHIVE', 6.8, 'sans-bold', C_GOLD_DARK));
+  cmds.push(drawText(marginX + 72, sealY + 9, `DOCKET: ${truncateText(input.id.toUpperCase(), 24)}`, 6.2, 'mono-bold', C_MUTED));
+
+  cmds.push(drawLine(A4_W - marginX - 185, sealY + 24, A4_W - marginX, sealY + 24, C_DEEP_FOREST, 1.0));
+  cmds.push(drawRightText(A4_W - marginX, sealY + 12, 'Office of Hon. Umar Yusuf', 8.0, 'sans-bold', C_DEEP_FOREST));
+  cmds.push(drawRightText(A4_W - marginX, sealY + 2, 'Danmajen Yabo Legislative Desk', 6.8, 'serif-italic', C_MUTED));
+
+  drawStandardFooter(cmds, 0, 1, 'OFFICIAL PARLIAMENTARY DOSSIER  |  YABO / SHAGARI FEDERAL CONSTITUENCY');
+  return serializeA4Pdf([{ commands: cmds, images: imgs }]);
+}
+
+// ==================== 6. OFFICIAL REPRESENTATIVE PRESS BIOGRAPHY & FACT SHEET PDF ====================
+
+export interface RepresentativeBioPdfInput {
+  generatedDate: string;
+  projectsCount?: number;
+  billsCount?: number;
+  crestSrc?: string;
+  portraitSrc?: string;
+}
+
+export async function generateRepresentativeBioPdf(
+  input: RepresentativeBioPdfInput
+): Promise<Uint8Array> {
+  const [crestImg, portraitImg] = await Promise.all([
+    loadCanvasJpegImage(input.crestSrc || '/official_logo.png', 'ImCrest', 200, 200, '#FFFFFF'),
+    loadCanvasJpegImage(input.portraitSrc || '/portrait_danmaje_yabo_1792063283391.jpg', 'ImPort', 240, 300, '#FAF9F5'),
+  ]);
+
+  const marginX = 36;
+  const contentW = A4_W - marginX * 2;
+  const minY = 64;
+
+  const pages: ClientPdfPage[] = [];
+  let cmds: string[] = [];
+  let imgs: ClientPdfImage[] = [];
+  if (crestImg) imgs.push(crestImg);
+  if (portraitImg) imgs.push(portraitImg);
+
+  const startContinuationPage = (sectionLabel: string) => {
+    pages.push({ commands: cmds, images: imgs });
+    cmds = [];
+    imgs = [];
+    drawArchivalFrame(cmds);
+    cmds.push(drawRect(24, A4_H - 68, A4_W - 48, 42, C_DEEP_FOREST));
+    cmds.push(drawLine(24, A4_H - 69.5, A4_W - 24, A4_H - 69.5, C_BRIGHT_GOLD, 1.2));
+    cmds.push(drawText(marginX, A4_H - 42, 'OFFICIAL REPRESENTATIVE BIOGRAPHY  |  HON. UMAR YUSUF (DANMAJEN YABO)', 7.4, 'sans-bold', C_BRIGHT_GOLD));
+    cmds.push(drawText(marginX, A4_H - 56, sectionLabel, 9.0, 'serif-bold', C_WHITE));
+    return A4_H - 86;
+  };
+
+  let y = 0;
+  const ensureSpace = (neededH: number, continuationTitle: string) => {
+    if (y - neededH < minY) {
+      y = startContinuationPage(continuationTitle);
+    }
+  };
+
+  const drawSectionHeading = (title: string, continuationTitle: string) => {
+    ensureSpace(34, continuationTitle);
+    y -= 6;
+    cmds.push(drawText(marginX, y, title, 8.8, 'sans-bold', C_DEEP_FOREST));
+    cmds.push(drawLine(marginX, y - 4, marginX + contentW, y - 4, C_GOLD, 0.8));
+    y -= 12;
+  };
+
+  const drawNarrativeBox = (text: string, continuationTitle: string, bg = C_PARCHMENT) => {
+    const lines = wrapTextToLines(text, contentW - 20, 9.0, 'serif', 12);
+    const boxH = lines.length * 12.5 + 16;
+    ensureSpace(boxH + 8, continuationTitle);
+    y -= boxH;
+    cmds.push(drawRect(marginX, y, contentW, boxH, bg, C_HAIRLINE, 0.7));
+    lines.forEach((line, idx) => {
+      cmds.push(drawText(marginX + 10, y + boxH - 15 - idx * 12.5, line, 9.0, 'serif', C_INK));
+    });
+    y -= 8;
+  };
+
+  // ==================== PAGE 1: MASTHEAD, IDENTITY, METRICS & RECORD SUMMARY ====================
+  drawArchivalFrame(cmds);
+  y = drawOfficialMasthead(
+    cmds,
+    'OFFICIAL PRESS PROFILE & PARLIAMENTARY FACT SHEET',
+    crestImg
+  );
+
+  // Executive Identity + Official Portrait Block
+  const idH = 128;
+  y -= idH;
+  cmds.push(drawRect(marginX, y, contentW, idH, C_IVORY, C_GOLD, 0.9));
+
+  const pw = 88;
+  const ph = 110;
+  const px = marginX + 10;
+  const py = y + 9;
+  cmds.push(drawRoundedRect(px, py, pw, ph, 4, C_WHITE, C_BRIGHT_GOLD, 1.3));
+  if (portraitImg) {
+    cmds.push(drawImage(portraitImg.name, px + 2, py + 2, pw - 4, ph - 4));
+  }
+
+  const tx = px + pw + 16;
+  cmds.push(drawText(tx, y + 106, 'HON. (DR.) UMAR YUSUF YABO (DANMAJEN YABO)', 11.2, 'serif-bold', C_DEEP_FOREST));
+  cmds.push(drawText(tx, y + 90, 'Member, House of Representatives  |  10th National Assembly (2023 - 2027)', 8.4, 'sans-bold', C_EMERALD));
+  cmds.push(drawText(tx, y + 75, 'Political Party: African Democratic Congress (ADC)', 8.2, 'sans-bold', C_GOLD_DARK));
+  cmds.push(drawText(tx, y + 61, 'Constituency: Yabo / Shagari Federal Constituency, Sokoto State (20 Official Wards)', 7.9, 'sans', C_INK));
+  cmds.push(drawText(tx, y + 44, 'PARLIAMENTARY STANDING COMMITTEES:', 6.8, 'sans-bold', C_GOLD_DARK));
+  cmds.push(drawText(tx, y + 32, '- Agricultural Colleges & Research  |  Water Resources & Irrigation', 7.5, 'sans', C_INK));
+  cmds.push(drawText(tx, y + 20, '- Basic Education & Services  |  Ecological Fund & Erosion Mitigation', 7.5, 'sans', C_INK));
+  cmds.push(drawText(tx, y + 8, '- Rural Development & Feeder Corridors  |  Poverty Alleviation & Social Investments', 7.5, 'sans', C_INK));
+
+  // 4-Column Stewardship Metrics Strip
+  y -= 58;
+  const metricW = (contentW - 24) / 4;
+  const metrics = [
+    ['10TH', 'NATIONAL ASSEMBLY', 'House of Representatives'],
+    ['20', 'OFFICIAL WARDS', '10 Yabo & 10 Shagari'],
+    ['260+', 'INTERVENTIONS', 'Solar water, labs & roads'],
+    ['100%', 'COVERAGE', 'Continuous citizen access'],
+  ];
+  metrics.forEach(([num, label, sub], idx) => {
+    const mx = marginX + idx * (metricW + 8);
+    cmds.push(drawRect(mx, y, metricW, 48, C_IVORY, C_HAIRLINE, 0.7));
+    cmds.push(drawRect(mx, y + 45, metricW, 3, C_EMERALD));
+    cmds.push(drawText(mx + 8, y + 29, num, 12.5, 'mono-bold', C_DEEP_FOREST));
+    cmds.push(drawText(mx + 8, y + 17, label, 6.2, 'sans-bold', C_GOLD_DARK));
+    cmds.push(drawText(mx + 8, y + 7, sub, 6.2, 'sans', C_MUTED));
+  });
+  y -= 10;
+
+  // Official Parliamentary Record Summary Table
+  drawSectionHeading('01. OFFICIAL PARLIAMENTARY RECORD SUMMARY', 'Official Parliamentary Record Summary');
+  const keyFacts: Array<[string, string]> = [
+    ['Full Name & Title', 'Hon. Umar Yusuf Yabo (Danmajen Yabo)'],
+    ['Parliamentary Office', 'Member, House of Representatives of Nigeria'],
+    ['Federal Constituency', 'Yabo / Shagari Federal Constituency, Sokoto State'],
+    ['Political Affiliation', 'African Democratic Congress (ADC)'],
+    ['Traditional Title', 'Danmajen Yabo (Conferred by Yabo Emirate Council)'],
+    ['Constituency Scope', '20 Official INEC Wards (10 Yabo  |  10 Shagari)'],
+    ['Legislative Assembly', '10th National Assembly (2023 - 2027)'],
+    ['Geopolitical Region', 'Sokoto State, North-West Geopolitical Zone'],
+  ];
+  keyFacts.forEach(([k, v], idx) => {
+    ensureSpace(19, 'Official Parliamentary Record Summary');
+    y -= 18;
+    cmds.push(drawRect(marginX, y, contentW, 18, idx % 2 === 0 ? C_IVORY : C_WHITE));
+    cmds.push(drawLine(marginX, y, marginX + contentW, y, C_HAIRLINE, 0.45));
+    cmds.push(drawText(marginX + 8, y + 6, k.toUpperCase(), 7.1, 'sans-bold', C_MUTED));
+    cmds.push(drawText(marginX + 165, y + 6, v, 8.1, 'sans-bold', C_DEEP_FOREST));
+  });
+  y -= 8;
+
+  // Parliamentary Creed Quote Box
+  const creedText =
+    '"Parliamentary representation is a sacred constitutional trust. Every bill drafted, every oversight inspection, and every grassroots water intervention must directly leave our farmers more resilient, our classrooms stronger, and our communities safer." -- Hon. Umar Yusuf (Danmajen Yabo)';
+  const creedLines = wrapTextToLines(creedText, contentW - 22, 9.0, 'serif-italic', 6);
+  const creedBoxH = creedLines.length * 12.5 + 18;
+  ensureSpace(creedBoxH + 10, 'Parliamentary Creed');
+  y -= creedBoxH;
+  cmds.push(drawRect(marginX, y, contentW, creedBoxH, C_MINT_BG, C_GOLD, 0.85));
+  cmds.push(drawRect(marginX, y, 4, creedBoxH, C_GOLD));
+  creedLines.forEach((line, idx) => {
+    cmds.push(drawText(marginX + 12, y + creedBoxH - 16 - idx * 12.5, line, 9.0, 'serif-italic', C_DEEP_FOREST));
+  });
+  y -= 12;
+
+  // ==================== CHAPTER 01: EARLY LIFE & HERITAGE ====================
+  drawSectionHeading('02. CHAPTER 01: EARLY LIFE, HERITAGE & ROOTS', 'Chapter 01: Early Life & Heritage');
+  drawNarrativeBox(
+    'Hon. Umar Yusuf was born and raised in Yabo, an ancient cultural hub and agrarian citadel in Sokoto State. His upbringing was deeply nurtured in the enduring ethical foundations of the Sokoto Caliphate - steeped in principles of personal humility, uncompromising integrity, and generous service to the community.',
+    'Chapter 01: Early Life & Heritage'
+  );
+  drawNarrativeBox(
+    'Long before holding elective mandate, he established an exemplary record of quiet community stewardship - frequently visiting farming settlements, listening to elders, and supporting youth education across both Yabo and Shagari Local Government Areas.',
+    'Chapter 01: Early Life & Heritage'
+  );
+
+  // ==================== CHAPTER 02: ACADEMIC CREDENTIALS ====================
+  drawSectionHeading('03. CHAPTER 02: ACADEMIC CREDENTIALS & PARLIAMENTARY TRAINING', 'Chapter 02: Academic Credentials');
+  const educationRecords = [
+    {
+      degree: 'Primary & Secondary Foundations',
+      institution: 'Community Primary & Secondary Schools, Sokoto State',
+      period: 'Early Formation',
+      desc: 'Foundational academic and civic schooling in Yabo and Sokoto State, establishing early scholastic discipline, communal solidarity, and personal integrity.',
+    },
+    {
+      degree: 'Tertiary Education in Public Administration',
+      institution: 'Public Administration & Institutional Policy Studies',
+      period: 'Undergraduate & Professional',
+      desc: 'Rigorous tertiary education focused on institutional governance, public finance principles, administrative law, and grassroots poverty alleviation frameworks.',
+    },
+    {
+      degree: 'Legislative Drafting & Oversight Masterclasses',
+      institution: 'National Institute for Legislative & Democratic Studies (NILDS), Abuja',
+      period: '10th Assembly Executive Training',
+      desc: 'Advanced executive certifications in statutory drafting, committee oversight mechanisms, constituency casework systems, and public expenditure monitoring.',
+    },
+  ];
+  educationRecords.forEach((edu, idx) => {
+    const descLines = wrapTextToLines(edu.desc, contentW - 20, 8.2, 'sans', 4);
+    const cardH = 38 + descLines.length * 11;
+    ensureSpace(cardH + 6, 'Chapter 02: Academic Credentials');
+    y -= cardH;
+    cmds.push(drawRect(marginX, y, contentW, cardH, idx % 2 === 0 ? C_IVORY : C_WHITE, C_HAIRLINE, 0.7));
+    cmds.push(drawText(marginX + 10, y + cardH - 14, edu.degree, 8.8, 'serif-bold', C_DEEP_FOREST));
+    cmds.push(drawRightText(marginX + contentW - 10, y + cardH - 14, edu.period.toUpperCase(), 6.8, 'mono-bold', C_EMERALD));
+    cmds.push(drawText(marginX + 10, y + cardH - 27, edu.institution, 7.8, 'sans-bold', C_GOLD_DARK));
+    descLines.forEach((line, lIdx) => {
+      cmds.push(drawText(marginX + 10, y + cardH - 40 - lIdx * 11, line, 8.2, 'sans', C_INK));
+    });
+    y -= 6;
+  });
+  y -= 6;
+
+  // ==================== CHAPTER 03: CHIEFTAINCY & PHILANTHROPY ====================
+  drawSectionHeading('04. CHAPTER 03: TRADITIONAL TITLE & PHILANTHROPY (DANMAJEN YABO)', 'Chapter 03: Traditional Title & Philanthropy');
+  drawNarrativeBox(
+    'Conferment of Danmajen Yabo: In recognition of consistent grassroots philanthropy and unwavering dedication to the people, the traditional authorities and council of elders of Yabo conferred upon him the esteemed royal title of Danmajen Yabo. This traditional honor affirms his position as a trusted mediator, civic patron, and vanguard of communal heritage.',
+    'Chapter 03: Traditional Title & Philanthropy',
+    C_IVORY
+  );
+  drawNarrativeBox(
+    'Philanthropic Footprint: His philanthropic work encompasses continuous scholarship trusts for indigent secondary and university undergraduates, emergency relief interventions for flood-impacted families, mosque and community school rehabilitations, and extensive civic cohesion initiatives uniting both Yabo and Shagari communities.',
+    'Chapter 03: Traditional Title & Philanthropy'
+  );
+
+  // ==================== CHAPTER 04: LEGISLATIVE MANDATE, COMMITTEES & BILLS ====================
+  drawSectionHeading('05. CHAPTER 04: STANDING COMMITTEES & FLAGSHIP BILLS / MOTIONS', 'Chapter 04: Legislative Mandate & Committees');
+  const committees = [
+    ['01', 'Agricultural Colleges, Institutions & Research', 'Championing agritech education, mechanized farming research, and sponsoring the Federal College of Agricultural Technology, Yabo (Establishment) Bill.'],
+    ['02', 'Water Resources & Irrigation Infrastructure', 'Overseeing federal water reticulation, solar motorized borehole deployments, and dry-season irrigation dams across the Sokoto-Rima Basin.'],
+    ['03', 'Basic Education & Universal Schooling Services', 'Driving primary school rehabilitation, instructional materials distribution, and equitable school enrollment across all 20 wards.'],
+    ['04', 'Ecological Fund & Anti-Erosion Mitigation', 'Securing federal ecological emergency funds to arrest expanding gully erosion corridors threatening farmlands and residential villages.'],
+    ['05', 'Rural Development & Feeder Corridors', 'Facilitating rural electrification, farm-to-market feeder road grading, and modern solar streetlighting in market towns.'],
+    ['06', 'Poverty Alleviation & Social Investments', 'Deploying direct micro-credit capital, artisans starter toolkits, and cooperative grants targeting youth, widows, and rural farmers.'],
+  ];
+  committees.forEach(([num, name, impact], idx) => {
+    const lines = wrapTextToLines(impact, contentW - 22, 8.0, 'sans', 4);
+    const boxH = 24 + lines.length * 10.5;
+    ensureSpace(boxH + 5, 'Chapter 04: Standing House Committees');
+    y -= boxH;
+    cmds.push(drawRect(marginX, y, contentW, boxH, idx % 2 === 0 ? C_IVORY : C_WHITE, C_HAIRLINE, 0.65));
+    cmds.push(drawText(marginX + 10, y + boxH - 13, `${num}. ${name}`, 8.4, 'serif-bold', C_DEEP_FOREST));
+    cmds.push(drawRightText(marginX + contentW - 10, y + boxH - 13, 'ACTIVE MEMBER', 6.8, 'mono-bold', C_EMERALD));
+    lines.forEach((l, lIdx) => {
+      cmds.push(drawText(marginX + 10, y + boxH - 25 - lIdx * 10.5, l, 8.0, 'sans', C_INK));
+    });
+    y -= 5;
+  });
+
+  y -= 6;
+  const billsAndMotions = [
+    ['HB. 742 (Federal Bill)', 'Federal College of Agricultural Technology, Yabo, Sokoto State (Establishment) Bill', 'Gazetted & Progressing in Green Chamber'],
+    ['HR. MOT/048 (Urgent Motion)', 'Urgent Ecological Motion on Severe Gully Erosion & Farmland Inundation in Yabo and Shagari Communities', 'Adopted Unanimously with Resolutions Forwarded'],
+    ['HR. MOT/112 (Urgent Motion)', 'Motion on the Urgent Need for Full Rehabilitation of the Lambara-Jaredi-Yabo-Shagari Federal Road Corridor', 'Referred to Federal Ministry of Works'],
+  ];
+  billsAndMotions.forEach(([code, title, status]) => {
+    const tLines = wrapTextToLines(title, contentW - 20, 8.3, 'serif-bold', 3);
+    const bH = 28 + tLines.length * 11;
+    ensureSpace(bH + 5, 'Chapter 04: Flagship Bills & Urgent Motions');
+    y -= bH;
+    cmds.push(drawRect(marginX, y, contentW, bH, C_PARCHMENT, C_GOLD, 0.7));
+    cmds.push(drawText(marginX + 10, y + bH - 13, code, 7.2, 'mono-bold', C_GOLD_DARK));
+    cmds.push(drawRightText(marginX + contentW - 10, y + bH - 13, status, 6.8, 'mono-bold', C_EMERALD));
+    tLines.forEach((l, lIdx) => {
+      cmds.push(drawText(marginX + 10, y + bH - 25 - lIdx * 11, l, 8.3, 'serif-bold', C_DEEP_FOREST));
+    });
+    y -= 5;
+  });
+  y -= 6;
+
+  // ==================== CHAPTER 05: FIVE STRATEGIC PILLARS ====================
+  drawSectionHeading('06. CHAPTER 05: FIVE STRATEGIC PILLARS OF LEGISLATIVE SERVICE', 'Chapter 05: Five Strategic Pillars');
+  const pillars = [
+    ['Pillar I - Agrarian Renaissance & Food Security', 'Equipping smallholder farmers with solar pumps, fertilizer subsidies, hybrid drought-resistant seedlings, and legislative backing for agro-industrial research.'],
+    ['Pillar II - Clean Water Sustainability', 'Commissioning over 260+ high-capacity solar boreholes, overhead storage reservoirs, and community tap reticulations across all 20 wards.'],
+    ['Pillar III - Educational Revitalization & Youth Skills', 'Renovating secondary science labs, funding WAEC/NECO registrations, and organizing digital ICT and renewable energy apprenticeships.'],
+    ['Pillar IV - Accessible Rural Primary Healthcare', 'Supplying emergency medicines, ultrasound diagnostics, and maternity welfare packages to frontline ward dispensaries and health outposts.'],
+    ['Pillar V - Open-Door Governance & Direct Accountability', 'Operating fully responsive liaison secretariats with verified digital trackers, town hall assemblies, and prompt resolution of citizen petitions.'],
+  ];
+  pillars.forEach(([title, summary], idx) => {
+    const sLines = wrapTextToLines(summary, contentW - 20, 8.1, 'sans', 4);
+    const pH = 24 + sLines.length * 10.8;
+    ensureSpace(pH + 5, 'Chapter 05: Five Strategic Pillars');
+    y -= pH;
+    cmds.push(drawRect(marginX, y, contentW, pH, idx % 2 === 0 ? C_IVORY : C_WHITE, C_HAIRLINE, 0.65));
+    cmds.push(drawText(marginX + 10, y + pH - 13, title, 8.4, 'serif-bold', C_DEEP_FOREST));
+    sLines.forEach((l, lIdx) => {
+      cmds.push(drawText(marginX + 10, y + pH - 25 - lIdx * 10.8, l, 8.1, 'sans', C_INK));
+    });
+    y -= 5;
+  });
+  y -= 6;
+
+  // ==================== CHAPTER 06: COMPLETE 20-WARD CONSTITUENCY COVERAGE ====================
+  drawSectionHeading('07. CHAPTER 06: COMPLETE 20-WARD CONSTITUENCY COVERAGE', 'Chapter 06: 20-Ward Constituency Coverage');
+  const yaboWards = [
+    '01. Fakka Ward',
+    '02. Bingaje Ward',
+    '03. Binji Ward',
+    '04. Torankawa Ward',
+    '05. Ruggar Iya Ward',
+    "06. Yabo 'A' Ward",
+    "07. Yabo 'B' Ward",
+    '08. Kilgori Ward',
+    '09. Birnin Ruwa Ward',
+    '10. Bakale Ward',
+  ];
+  const shagariWards = [
+    '01. Jaredi Ward',
+    '02. Horo Birni Ward',
+    '03. Dandin Mahe Ward',
+    '04. Kambama Ward',
+    '05. Gangam Ward',
+    '06. Lambara Ward',
+    '07. Shagari Ward',
+    '08. Sanyinnawal Ward',
+    '09. Kajiji Ward',
+    '10. Mandera Ward',
+  ];
+  const wardBoxH = 148;
+  ensureSpace(wardBoxH + 10, 'Chapter 06: 20-Ward Constituency Coverage');
+  y -= wardBoxH;
+  const colW = (contentW - 12) / 2;
+  const rightX = marginX + colW + 12;
+
+  cmds.push(drawRect(marginX, y, colW, wardBoxH, C_IVORY, C_HAIRLINE, 0.75));
+  cmds.push(drawRect(marginX, y + wardBoxH - 22, colW, 22, C_DEEP_FOREST));
+  cmds.push(drawText(marginX + 10, y + wardBoxH - 15, 'YABO LOCAL GOVERNMENT (10 WARDS)', 7.2, 'sans-bold', C_BRIGHT_GOLD));
+  yaboWards.forEach((w, idx) => {
+    const wy = y + wardBoxH - 35 - idx * 12;
+    cmds.push(drawText(marginX + 10, wy, w, 7.9, 'sans-bold', C_INK));
+    cmds.push(drawRightText(marginX + colW - 10, wy, 'ACTIVE', 6.8, 'mono-bold', C_EMERALD));
+  });
+
+  cmds.push(drawRect(rightX, y, colW, wardBoxH, C_IVORY, C_HAIRLINE, 0.75));
+  cmds.push(drawRect(rightX, y + wardBoxH - 22, colW, 22, C_DEEP_FOREST));
+  cmds.push(drawText(rightX + 10, y + wardBoxH - 15, 'SHAGARI LOCAL GOVERNMENT (10 WARDS)', 7.2, 'sans-bold', C_BRIGHT_GOLD));
+  shagariWards.forEach((w, idx) => {
+    const wy = y + wardBoxH - 35 - idx * 12;
+    cmds.push(drawText(rightX + 10, wy, w, 7.9, 'sans-bold', C_INK));
+    cmds.push(drawRightText(rightX + colW - 10, wy, 'ACTIVE', 6.8, 'mono-bold', C_EMERALD));
+  });
+  y -= 10;
+
+  // ==================== CHAPTER 07: LIAISON DESKS & CERTIFICATION ====================
+  drawSectionHeading('08. CHAPTER 07: CONSTITUENCY LIAISON DESKS & OFFICIAL CERTIFICATION', 'Chapter 07: Constituency Liaison Desks');
+  const desksH = 88;
+  ensureSpace(desksH + 10, 'Chapter 07: Constituency Liaison Desks');
+  y -= desksH;
+  cmds.push(drawRect(marginX, y, contentW, desksH, C_MINT_BG, C_GOLD, 0.9));
+  cmds.push(drawText(marginX + 12, y + desksH - 16, 'NATIONAL ASSEMBLY & CONSTITUENCY LIAISON SECRETARIATS', 7.8, 'sans-bold', C_DEEP_FOREST));
+  cmds.push(drawText(marginX + 12, y + desksH - 31, 'Abuja Secretariat: House of Representatives Complex, Three Arms Zone, Abuja  |  Wednesdays 11:00 AM - 3:00 PM WAT', 7.6, 'sans', C_INK));
+  cmds.push(drawText(marginX + 12, y + desksH - 44, 'Yabo Liaison Desk: Yabo Central Secretariat, Opposite Yabo LGA Headquarters  |  Mon & Thu 9:00 AM - 4:00 PM WAT', 7.6, 'sans', C_INK));
+  cmds.push(drawText(marginX + 12, y + desksH - 57, 'Shagari Liaison Desk: Shagari Town Central Liaison Office, Shagari LGA  |  Tue & Fri 9:00 AM - 4:00 PM WAT', 7.6, 'sans', C_INK));
+  cmds.push(
+    drawText(
+      marginX + 12,
+      y + 11,
+      `Official Press Email: contact@danmayeyabo.gov.ng  |  Verified Portal Records: ${input.projectsCount ?? 0} Projects, ${input.billsCount ?? 0} Bills`,
+      7.4,
+      'mono-bold',
+      C_EMERALD
+    )
+  );
+
+  // Finalize pages with consistent archival footers and page numbering
+  pages.push({ commands: cmds, images: imgs });
+  const totalPages = pages.length;
+  pages.forEach((pg, idx) => {
+    drawStandardFooter(
+      pg.commands,
+      idx,
+      totalPages,
+      `OFFICIAL PRESS & BIOGRAPHY DOSSIER  |  ISSUED ${truncateText(input.generatedDate, 24)}`
+    );
+  });
+
+  return serializeA4Pdf(pages);
+}
+

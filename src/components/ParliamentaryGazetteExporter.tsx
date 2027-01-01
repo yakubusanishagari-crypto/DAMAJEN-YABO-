@@ -103,7 +103,7 @@ export const ParliamentaryGazetteExporter: React.FC<Props> = ({
             Parliamentary Scorecard &amp; Gazette Exporter
           </h1>
           <p className="text-stone-200 text-xs sm:text-sm leading-relaxed">
-            Preview, download as a multi-page archival A4 PDF, or print the certified constituency scorecard for Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo).
+            Preview, download as a multi-page archival A4 PDF, or print the certified constituency scorecard for Hon. (Dr.) Umar Yusuf Yabo (Danmajen Yabo).
           </p>
         </div>
 
@@ -157,7 +157,7 @@ export const ParliamentaryGazetteExporter: React.FC<Props> = ({
               House of Representatives · National Assembly, Abuja
             </h2>
             <p className="text-xs font-bold text-[#8C6D2B] uppercase tracking-wider">
-              Office of Hon. (Dr.) Umar Yusuf Yabo (Dan Majen Yabo)
+              Office of Hon. (Dr.) Umar Yusuf Yabo (Danmajen Yabo)
             </p>
             <p className="text-xs font-serif italic text-stone-600">
               Member Representing Yabo / Shagari Federal Constituency, Sokoto State

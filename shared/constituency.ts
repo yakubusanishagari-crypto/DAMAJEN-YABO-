@@ -6,48 +6,72 @@ export const OFFICIAL_LGAS_CATALOG: LgaRecord[] = [
 ];
 
 export const YABO_OFFICIAL_WARDS: string[] = [
-  'Yabo Central Ward',
-  'Kuchi Ward',
-  'Kilgori Ward',
-  'Bingaje Ward',
-  'Birnin Ruwa Ward',
   'Fakka Ward',
+  'Bingaje Ward',
+  'Binji Ward',
+  'Torankawa Ward',
   'Ruggar Iya Ward',
-  'Toranka Ward',
+  "Yabo 'A' Ward",
+  "Yabo 'B' Ward",
+  'Kilgori Ward',
+  'Birnin Ruwa Ward',
   'Bakale Ward',
-  'Muza Ward',
 ];
 
 export const SHAGARI_OFFICIAL_WARDS: string[] = [
-  'Shagari South Ward',
-  'Shagari North Ward',
-  'Dandin Mahe Ward',
-  'Gangam Ward',
-  'Horo Birni Ward',
   'Jaredi Ward',
-  'Kajiji Ward',
+  'Horo Birni Ward',
+  'Dandin Mahe Ward',
   'Kambama Ward',
+  'Gangam Ward',
   'Lambara Ward',
+  'Shagari Ward',
+  'Sanyinnawal Ward',
+  'Kajiji Ward',
   'Mandera Ward',
-  'Sanyinna Ward',
-  'Shalla Ward',
+];
+
+const YABO_WARD_CATALOG_ENTRIES: Array<{ id: string; name: string; code: string }> = [
+  { id: 'ward-yabo-6', name: 'Fakka Ward', code: '01/05/01' },
+  { id: 'ward-yabo-4', name: 'Bingaje Ward', code: '01/05/02' },
+  { id: 'ward-yabo-binji', name: 'Binji Ward', code: '01/05/03' },
+  { id: 'ward-yabo-8', name: 'Torankawa Ward', code: '01/05/04' },
+  { id: 'ward-yabo-7', name: 'Ruggar Iya Ward', code: '01/05/05' },
+  { id: 'ward-yabo-a', name: "Yabo 'A' Ward", code: '01/05/06' },
+  { id: 'ward-yabo-b', name: "Yabo 'B' Ward", code: '01/05/07' },
+  { id: 'ward-yabo-3', name: 'Kilgori Ward', code: '01/05/08' },
+  { id: 'ward-yabo-5', name: 'Birnin Ruwa Ward', code: '01/05/09' },
+  { id: 'ward-yabo-9', name: 'Bakale Ward', code: '01/05/10' },
+];
+
+const SHAGARI_WARD_CATALOG_ENTRIES: Array<{ id: string; name: string; code: string }> = [
+  { id: 'ward-shagari-6', name: 'Jaredi Ward', code: '01/06/01' },
+  { id: 'ward-shagari-5', name: 'Horo Birni Ward', code: '01/06/02' },
+  { id: 'ward-shagari-3', name: 'Dandin Mahe Ward', code: '01/06/03' },
+  { id: 'ward-shagari-8', name: 'Kambama Ward', code: '01/06/04' },
+  { id: 'ward-shagari-4', name: 'Gangam Ward', code: '01/06/05' },
+  { id: 'ward-shagari-9', name: 'Lambara Ward', code: '01/06/06' },
+  { id: 'ward-shagari-1', name: 'Shagari Ward', code: '01/06/07' },
+  { id: 'ward-shagari-11', name: 'Sanyinnawal Ward', code: '01/06/08' },
+  { id: 'ward-shagari-7', name: 'Kajiji Ward', code: '01/06/09' },
+  { id: 'ward-shagari-10', name: 'Mandera Ward', code: '01/06/10' },
 ];
 
 export const OFFICIAL_WARDS_CATALOG: WardRecord[] = [
-  ...YABO_OFFICIAL_WARDS.map((name, i) => ({
-    id: `ward-yabo-${i + 1}`,
+  ...YABO_WARD_CATALOG_ENTRIES.map((w) => ({
+    id: w.id,
     lgaId: 'lga-yabo',
     lgaName: 'Yabo',
-    name,
-    code: `01/05/${String(i + 1).padStart(2, '0')}`,
+    name: w.name,
+    code: w.code,
     status: 'ACTIVE',
   })),
-  ...SHAGARI_OFFICIAL_WARDS.map((name, i) => ({
-    id: `ward-shagari-${i + 1}`,
+  ...SHAGARI_WARD_CATALOG_ENTRIES.map((w) => ({
+    id: w.id,
     lgaId: 'lga-shagari',
     lgaName: 'Shagari',
-    name,
-    code: `01/06/${String(i + 1).padStart(2, '0')}`,
+    name: w.name,
+    code: w.code,
     status: 'ACTIVE',
   })),
 ];
@@ -64,6 +88,7 @@ export function normalizeWardKey(value: string | undefined | null): string {
   const norm = normalizeLocationText(value).replace(/['"`]/g, '').replace(/\s+ward$/, '').trim();
   if (norm === 'torankawa') return 'toranka';
   if (norm === 'birniruwa') return 'birnin ruwa';
+  if (norm === 'sanyinna') return 'sanyinnawal';
   return norm;
 }
 

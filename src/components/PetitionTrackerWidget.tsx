@@ -120,18 +120,32 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
     setTimeout(() => setCopied(false), 2500);
   };
 
+  const isRtl = currentLang === 'ar';
+
   return (
-    <div className="portal-narrow-page space-y-6 animate-fadeIn">
+    <div className={`portal-narrow-page space-y-6 animate-fadeIn ${isRtl ? 'rtl text-right' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
       {/* Header Banner */}
       <div className="bg-gradient-to-br from-[#09291F] via-[#103C2E] to-[#0A261E] text-white rounded-2xl p-5 sm:p-8 shadow-lg space-y-3 border border-emerald-500/30 text-center relative overflow-hidden">
-        <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-emerald-200 bg-emerald-900/60 px-3 py-1 rounded-md border border-emerald-500/40">
-          Constituency Transparency &amp; Tracking Desk
+        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#D4AF37] block">
+          {currentLang === 'ha'
+            ? 'OFISHIN BIBIYAR KOKE-KOKE DA TIKITI'
+            : isRtl
+            ? 'مكتب الشفافية ومتابعة العرائض والطلبات'
+            : 'Constituency Transparency & Tracking Desk'}
         </span>
         <h1 className="text-xl sm:text-3xl font-extrabold font-['Manrope'] text-white leading-tight">
-          Petition &amp; Application Ticket Tracker
+          {currentLang === 'ha'
+            ? 'Bibiyar Koke-Koke & Tikitin Tallafi'
+            : isRtl
+            ? 'متابعة حالة العرائض وتذاكر الخدمة'
+            : 'Petition & Application Ticket Tracker'}
         </h1>
         <p className="text-stone-200 text-xs sm:text-sm max-w-xl mx-auto leading-relaxed">
-          Generate a new tracking ticket or petition, or enter your official reference number to inspect live committee progress.
+          {currentLang === 'ha'
+            ? 'Bude sabon koken al\'umma ko shigar da lambar shaidar ku domin duba halin da ake ciki a kwamiti.'
+            : isRtl
+            ? 'أنشئ عريضة أو تذكرة خدمة جديدة، أو أدخل رقمك المرجعي للاطلاع على مراحل المراجعة في اللجنة.'
+            : 'Generate a new tracking ticket or petition, or enter your official reference number to inspect live committee progress.'}
         </p>
 
         {/* Action Buttons */}
@@ -139,10 +153,16 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
           <button
             type="button"
             onClick={() => setShowGenerateModal(true)}
-            className="w-full sm:w-auto justify-center bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] px-5 py-2.5 rounded-xl font-extrabold text-xs uppercase tracking-wider shadow-sm transition cursor-pointer border border-[#E5C16C] flex items-center gap-2"
+            className="w-full sm:w-auto justify-center bg-[#D4AF37] hover:bg-[#C6A15B] text-[#09291F] px-5 py-2.5 rounded-xl font-extrabold text-xs uppercase tracking-wider shadow-sm transition cursor-pointer border border-[#E5C16C] flex items-center gap-2 min-h-[42px]"
           >
             <Plus className="w-4 h-4 shrink-0" />
-            <span>Generate New Petition / Ticket</span>
+            <span>
+              {currentLang === 'ha'
+                ? 'Rubuta Sabon Koke / Tikiti'
+                : isRtl
+                ? 'تقديم عريضة أو تذكرة جديدة'
+                : 'Generate New Petition / Ticket'}
+            </span>
           </button>
         </div>
 
@@ -151,7 +171,13 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
           <input
             type="text"
             required
-            placeholder="Enter reference e.g. DAN-PET-2026-..."
+            placeholder={
+              currentLang === 'ha'
+                ? 'Shigar da lambar shaida misali DAN-PET-2026-...'
+                : isRtl
+                ? 'أدخل الرقم المرجعي مثل DAN-PET-2026-...'
+                : 'Enter reference e.g. DAN-PET-2026-...'
+            }
             value={searchRef}
             onChange={(e) => setSearchRef(e.target.value)}
             className="flex-1 min-w-0 px-4 py-3 bg-white text-[#09291F] rounded-xl font-mono text-xs sm:text-sm shadow-sm focus:outline-none"
@@ -159,9 +185,19 @@ export const PetitionTrackerWidget: React.FC<Props> = ({ currentLang }) => {
           <button
             type="submit"
             disabled={isTracking}
-            className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white px-6 py-3 rounded-xl font-extrabold text-xs uppercase tracking-wider shadow-sm transition cursor-pointer border border-emerald-400 shrink-0"
+            className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white px-6 py-3 rounded-xl font-extrabold text-xs uppercase tracking-wider shadow-sm transition cursor-pointer border border-emerald-400 shrink-0 min-h-[42px]"
           >
-            {isTracking ? 'Checking...' : 'Track Status'}
+            {isTracking
+              ? currentLang === 'ha'
+                ? 'Ana Dubawa...'
+                : isRtl
+                ? 'جارٍ البحث...'
+                : 'Checking...'
+              : currentLang === 'ha'
+              ? 'Duba Matsayi'
+              : isRtl
+              ? 'تتبع الحالة'
+              : 'Track Status'}
           </button>
         </form>
       </div>

@@ -67,7 +67,7 @@ export const ElectionTab: React.FC<Props> = ({
   const [editAgentName, setEditAgentName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editEmail, setEditEmail] = useState('');
-  const [editPartyName, setEditPartyName] = useState('APC');
+  const [editPartyName, setEditPartyName] = useState('ADC');
   const [editDesignation, setEditDesignation] = useState('Polling Unit Agent');
   const [editStatus, setEditStatus] = useState<'PENDING' | 'ACTIVE' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'REVOKED' | 'SUSPENDED' | 'DEACTIVATED' | 'ARCHIVED'>('PENDING');
   const [editLocation, setEditLocation] = useState<ConstituencyLocationValue>({
@@ -427,7 +427,7 @@ export const ElectionTab: React.FC<Props> = ({
     setEditAgentName(agent.fullName || agent.agentName || '');
     setEditPhone(agent.phone || '');
     setEditEmail(agent.email || '');
-    setEditPartyName(agent.partyName || 'APC');
+    setEditPartyName(agent.partyName || 'ADC');
     setEditDesignation(agent.designation || 'Polling Unit Agent');
     setEditStatus(validStatus);
     setEditLocation({
@@ -1785,7 +1785,7 @@ export const ElectionTab: React.FC<Props> = ({
                         )}
                         {ag.email && <span className="text-stone-600 text-[11px] block">{ag.email}</span>}
                         <span className="text-stone-500 text-[11px] font-mono block">{ag.phone || 'No phone provided'}</span>
-                        <span className="text-[10px] text-stone-400 block">{ag.partyName || 'APC'} • {ag.designation || 'Polling Unit Agent'}</span>
+                        <span className="text-[10px] text-stone-400 block">{ag.partyName || 'ADC'} • {ag.designation || 'Polling Unit Agent'}</span>
                       </td>
                       <td className="p-3.5">
                         <strong className="text-[#103C2E] text-xs block">{ag.pollingUnitName}</strong>
@@ -2030,8 +2030,8 @@ export const ElectionTab: React.FC<Props> = ({
             <tbody className="divide-y divide-stone-100">
               {deduplicatedReports.map(rep => {
                 const margin = rep.danmajeVotes - rep.opponentVotes;
-                const danmajeParty = rep.danmajePartyName || 'APC';
-                const opponentParty = rep.opponentPartyName || 'PDP';
+                const danmajeParty = rep.danmajePartyName || 'ADC';
+                const opponentParty = rep.opponentPartyName || 'APC';
                 return (
                   <tr key={rep.id} className="hover:bg-stone-50 transition">
                     <td className="p-3">
@@ -2271,7 +2271,7 @@ export const ElectionTab: React.FC<Props> = ({
                   <div>
                     <span className="text-[10px] uppercase font-bold text-[#D4AF37] tracking-wider block">Leading Candidate</span>
                     <h4 className="text-base sm:text-lg font-serif font-bold tracking-wide">
-                      Hon. Umar Yusuf (Danmaje Yabo)
+                      Hon. Umar Yusuf (Danmajen Yabo)
                     </h4>
                     <span className="text-xs font-mono tabular-nums text-emerald-300 font-bold">
                       Total Votes Cast: {totalDanmajeVotes.toLocaleString()}
@@ -2338,11 +2338,11 @@ export const ElectionTab: React.FC<Props> = ({
                               </td>
                               <td className="p-2 text-right font-mono tabular-nums font-bold text-emerald-800 border-r border-stone-200">
                                 {rep.danmajeVotes}
-                                <span className="text-[9px] text-stone-400 block font-sans font-normal">[{rep.danmajePartyName || 'APC'}]</span>
+                                <span className="text-[9px] text-stone-400 block font-sans font-normal">[{rep.danmajePartyName || 'ADC'}]</span>
                               </td>
                               <td className="p-2 text-right font-mono tabular-nums font-bold text-rose-800 border-r border-stone-200">
                                 {rep.opponentVotes}
-                                <span className="text-[9px] text-stone-400 block font-sans font-normal">[{rep.opponentPartyName || 'PDP'}]</span>
+                                <span className="text-[9px] text-stone-400 block font-sans font-normal">[{rep.opponentPartyName || 'APC'}]</span>
                               </td>
                               <td className="p-2 text-right font-mono tabular-nums font-black border-r border-stone-200">
                                 {diff >= 0 ? `+${diff}` : diff}
