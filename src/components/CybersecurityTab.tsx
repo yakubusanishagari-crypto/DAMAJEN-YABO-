@@ -1159,9 +1159,20 @@ export const CybersecurityTab: React.FC<Props> = ({
                 </p>
               )}
               {totpStatus.diagnostics.secretReadable === false && totpStatus.diagnostics.decryptionError && (
-                <p className="text-[11px] leading-relaxed text-rose-900 pt-1">
-                  {totpStatus.diagnostics.decryptionError}
-                </p>
+                <div className="space-y-1 pt-1">
+                  <p className="text-[11px] leading-relaxed text-rose-900">
+                    {totpStatus.diagnostics.decryptionError}
+                  </p>
+                  {(totpStatus.diagnostics.activeKeyFingerprint || totpStatus.diagnostics.activeKeySource) && (
+                    <p className="text-[10px] font-mono text-rose-800">
+                      enrolled with: {totpStatus.diagnostics.activeKeySource || 'unknown'}
+                      {totpStatus.diagnostics.activeKeyFingerprint ? ` (fp: ${totpStatus.diagnostics.activeKeyFingerprint})` : ''}
+                      {' · '}
+                      current server: {totpStatus.diagnostics.encryption.source || 'UNSET'}
+                      {totpStatus.diagnostics.encryption.fingerprint ? ` (fp: ${totpStatus.diagnostics.encryption.fingerprint})` : ''}
+                    </p>
+                  )}
+                </div>
               )}
               {totpStatus.pendingSetup && totpStatus.diagnostics.pendingReadable === false && totpStatus.diagnostics.pendingError && (
                 <p className="text-[11px] leading-relaxed text-amber-950 pt-1">

@@ -44,11 +44,21 @@ function getLocalPath(): string {
 }
 
 function getChallengeKey(): Buffer {
-  const raw =
+  const envRaw =
     (process.env.SESSION_SECRET || '').trim() ||
-    (process.env.TOTP_ENCRYPTION_KEY || '').trim() ||
-    EPHEMERAL_CHALLENGE_SECRET;
-  return crypto.createHash('sha256').update(`danmaje-agent-totp-challenge:${raw}`, 'utf8').digest();
+    (process.env.JWT_SECRET || '').trim() ||
+    (process.env.TOTP_ENCRYPTION_KEY || '').trim();
+  if (envRaw) {
+    return crypto.createHash('sha256').update(`danmaje-agent-totp-challenge:${envRaw}`, 'utf8').digest();
+  }
+  const supaKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (supaKey) {
+    return crypto.createHash('sha256').update(`danmaje-agent-totp-challenge-supa:${supaKey}`, 'utf8').digest();
+  }
+  return crypto
+    .createHash('sha256')
+    .update(`danmaje-agent-totp-challenge:${EPHEMERAL_CHALLENGE_SECRET}`, 'utf8')
+    .digest();
 }
 
 function loadState(): AgentTotpStateMap {

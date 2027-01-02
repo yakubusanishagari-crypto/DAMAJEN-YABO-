@@ -96,6 +96,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
   const [useRecoveryDuringTotp, setUseRecoveryDuringTotp] = useState(false);
   const [totpRecoveryCode, setTotpRecoveryCode] = useState('');
   const [resetTotpOnRecovery, setResetTotpOnRecovery] = useState(false);
+  const [totpKeyMismatchNotice, setTotpKeyMismatchNotice] = useState<string | null>(null);
 
   // UI feedback & security countdowns
   const [submitting, setSubmitting] = useState(false);
@@ -313,9 +314,24 @@ export const AdminAuthPortal: React.FC<Props> = ({
         setTotpEmail(data.user?.email || email.trim().toLowerCase());
         setTotpCode('');
         setTotpRecoveryCode('');
-        setUseRecoveryDuringTotp(false);
-        setResetTotpOnRecovery(false);
-        setSuccessMsg('Password verified. Enter the 6-digit code from your authenticator app.');
+        if (data.totpKeyUnreadable) {
+          const diag = data.totpKeyDiagnostics;
+          const fpNote =
+            diag?.expectedFingerprint || diag?.currentFingerprint
+              ? ` (Enrolled: ${diag.expectedSource || 'unknown'} fp:${diag.expectedFingerprint || 'n/a'} · Current server: ${diag.currentSource || 'UNSET'} fp:${diag.currentFingerprint || 'n/a'})`
+              : '';
+          setUseRecoveryDuringTotp(true);
+          setResetTotpOnRecovery(true);
+          setTotpKeyMismatchNotice(
+            `${data.totpKeyNotice || 'The server encryption key on this deployment does not match the key used when your authenticator was enrolled.'}${fpNote}`
+          );
+          setSuccessMsg('');
+        } else {
+          setUseRecoveryDuringTotp(false);
+          setResetTotpOnRecovery(false);
+          setTotpKeyMismatchNotice(null);
+          setSuccessMsg('Password verified. Enter the 6-digit code from your authenticator app.');
+        }
         setView('totp');
         return;
       }
@@ -437,7 +453,14 @@ export const AdminAuthPortal: React.FC<Props> = ({
           data.code === 'MISSING_KEY' ||
           data.code === 'INVALID_KEY'
         ) {
+          const diag = data.totpKeyDiagnostics;
+          const fpNote =
+            diag?.expectedFingerprint || diag?.currentFingerprint
+              ? ` (Enrolled: ${diag.expectedSource || 'unknown'} fp:${diag.expectedFingerprint || 'n/a'} · Current server: ${diag.currentSource || 'UNSET'} fp:${diag.currentFingerprint || 'n/a'})`
+              : '';
+          setUseRecoveryDuringTotp(true);
           setResetTotpOnRecovery(true);
+          setTotpKeyMismatchNotice(`${data.error || 'Authenticator key could not be decrypted with this deployment’s encryption key.'}${fpNote}`);
         }
         setErrorMsg(data.error || 'Authenticator verification failed.');
         setTotpCode('');
@@ -1068,6 +1091,7 @@ export const AdminAuthPortal: React.FC<Props> = ({
                     setTotpRecoveryCode('');
                     setUseRecoveryDuringTotp(false);
                     setResetTotpOnRecovery(false);
+                    setTotpKeyMismatchNotice(null);
                     setErrorMsg('');
                     setSuccessMsg('');
                     setView('login');
@@ -1096,6 +1120,13 @@ export const AdminAuthPortal: React.FC<Props> = ({
                   )}
                 </p>
               </div>
+
+              {totpKeyMismatchNotice && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 leading-relaxed space-y-1">
+                  <div className="font-bold">Deployment Encryption Key Mismatch</div>
+                  <p>{totpKeyMismatchNotice}</p>
+                </div>
+              )}
 
               {!useRecoveryDuringTotp ? (
                 <div className="space-y-1.5">

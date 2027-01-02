@@ -1374,6 +1374,7 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
         await refreshTotpStateFromSupabase();
         const totpStatus = getTotpStatusForUser(existingUser.id);
         if (totpStatus.enabled) {
+          const totpKeyUnreadable = totpStatus.diagnostics.secretReadable === false;
           const totpChallengeToken = signStatelessPayload({
             v: 1,
             purpose: 'totp_challenge',
@@ -1386,15 +1387,31 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
           authEngine.logEvent(
             existingUser.email,
             existingUser.role,
-            'TOTP Challenge Issued',
-            'SUCCESS',
+            totpKeyUnreadable ? 'TOTP Challenge Issued (Key Mismatch)' : 'TOTP Challenge Issued',
+            totpKeyUnreadable ? 'WARNING' : 'SUCCESS',
             ip,
-            'Password verified; awaiting 6-digit authenticator confirmation.'
+            totpKeyUnreadable
+              ? `Password verified, but stored authenticator key (${totpStatus.diagnostics.activeKeySource || 'unknown'} fp:${totpStatus.diagnostics.activeKeyFingerprint || 'n/a'}) could not be decrypted with current server key (${totpStatus.diagnostics.encryption.source || 'UNSET'} fp:${totpStatus.diagnostics.encryption.fingerprint || 'n/a'}).`
+              : 'Password verified; awaiting 6-digit authenticator confirmation.'
           );
           await authEngine.flushSupabaseSyncs().catch(() => undefined);
           return res.json({
             requiresTotp: true,
             totpChallengeToken,
+            ...(totpKeyUnreadable
+              ? {
+                  totpKeyUnreadable: true,
+                  totpKeyNotice:
+                    totpStatus.diagnostics.decryptionError ||
+                    'Your stored authenticator key cannot be decrypted by this deployment’s encryption key. Restore the matching TOTP_ENCRYPTION_KEY (or set TOTP_ENCRYPTION_KEY_PREVIOUS) in your hosting environment variables, or sign in with a single-use recovery code below to reset and re-enroll 2FA.',
+                  totpKeyDiagnostics: {
+                    expectedSource: totpStatus.diagnostics.activeKeySource,
+                    expectedFingerprint: totpStatus.diagnostics.activeKeyFingerprint,
+                    currentSource: totpStatus.diagnostics.encryption.source,
+                    currentFingerprint: totpStatus.diagnostics.encryption.fingerprint,
+                  },
+                }
+              : {}),
             user: {
               email: existingUser.email,
               name: existingUser.name,
@@ -1529,9 +1546,22 @@ export function createApiApp(options?: { disableAutoBackup?: boolean }) {
       await authEngine.flushSupabaseSyncs().catch(() => undefined);
       const isKeyError =
         verified.code === 'MISSING_KEY' || verified.code === 'INVALID_KEY';
+      const isDecryptMismatch =
+        isKeyError || verified.code === 'DECRYPTION_FAILED';
+      const statusDiag = isDecryptMismatch ? getTotpStatusForUser(user.id).diagnostics : null;
       return res.status(isKeyError ? 503 : 401).json({
         error: verified.error || 'Invalid 6-digit authenticator code.',
         code: verified.code || 'INVALID_TOTP_CODE',
+        ...(statusDiag
+          ? {
+              totpKeyDiagnostics: {
+                expectedSource: statusDiag.activeKeySource,
+                expectedFingerprint: statusDiag.activeKeyFingerprint,
+                currentSource: statusDiag.encryption.source,
+                currentFingerprint: statusDiag.encryption.fingerprint,
+              },
+            }
+          : {}),
       });
     }
 

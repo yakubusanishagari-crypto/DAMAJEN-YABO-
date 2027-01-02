@@ -1714,6 +1714,8 @@ export interface TotpStatusResponse {
     needsReencrypt: boolean;
     decryptionError: string | null;
     recoveryRecommended: boolean;
+    activeKeySource?: string | null;
+    activeKeyFingerprint?: string | null;
     pendingCiphertextVersion?: 'v2' | 'v1' | 'unknown' | null;
     pendingReadable?: boolean | null;
     pendingKeySource?: string | null;

@@ -19,9 +19,9 @@ const TOTP_PORTAL_SETTING_KEY = 'admin_totp_state';
 
 /**
  * Portal-wide flag controlling Google Authenticator (TOTP) 2FA availability.
- * Set to false so authorized administrators can enroll, verify, and manage 2FA.
+ * Temporarily set to true so administrators sign in with email and password while TOTP encryption keys are reconfigured.
  */
-export const TOTP_2FA_DISABLED_GLOBALLY = false;
+export const TOTP_2FA_DISABLED_GLOBALLY = true;
 
 export interface StoredAdminTotpRecord {
   enabled: boolean;
@@ -252,6 +252,8 @@ export interface TotpStatusWithDiagnostics {
     needsReencrypt: boolean;
     decryptionError: string | null;
     recoveryRecommended: boolean;
+    activeKeySource: TotpKeySource | null;
+    activeKeyFingerprint: string | null;
     pendingCiphertextVersion: 'v2' | 'v1' | 'unknown' | null;
     pendingReadable: boolean | null;
     pendingKeySource: TotpKeySource | null;
@@ -280,6 +282,8 @@ export function getTotpStatusForUser(userId: string): TotpStatusWithDiagnostics 
         needsReencrypt: false,
         decryptionError: null,
         recoveryRecommended: false,
+        activeKeySource: null,
+        activeKeyFingerprint: null,
         pendingCiphertextVersion: null,
         pendingReadable: null,
         pendingKeySource: null,
@@ -345,6 +349,8 @@ export function getTotpStatusForUser(userId: string): TotpStatusWithDiagnostics 
       needsReencrypt,
       decryptionError,
       recoveryRecommended: enabled && secretReadable === false,
+      activeKeySource: enabled ? rec?.keySource || null : null,
+      activeKeyFingerprint: enabled ? rec?.keyFingerprint || null : null,
       pendingCiphertextVersion,
       pendingReadable,
       pendingKeySource: rec?.pendingKeySource || null,
