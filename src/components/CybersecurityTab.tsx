@@ -55,6 +55,7 @@ import {
   verifySmtpConnectionApi
 } from '../utils/apiSync';
 import { DatabaseManagementCenter } from './admin/DatabaseManagementCenter';
+import { ElectionIntegrityPanel } from './admin/ElectionIntegrityPanel';
 
 interface Props {
   currentAdminEmail: string;
@@ -1913,6 +1914,9 @@ export const CybersecurityTab: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {/* EC8A Result Sheet SHA-256 Integrity & Election Cybersecurity Audit */}
+      <ElectionIntegrityPanel />
     </div>
   );
 };

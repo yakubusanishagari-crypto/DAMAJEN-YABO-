@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, X, Globe, ChevronDown } from 'lucide-react';
+import { Menu, X, Globe, ChevronDown, Search } from 'lucide-react';
 import { Language, t, Translations } from '../utils/i18n';
 import { OfficialCrest } from './OfficialCrest';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -11,6 +11,7 @@ interface Props {
   setCurrentLang: (lang: Language) => void;
   translations: Translations;
   onOpenAdmin: () => void;
+  onOpenSearch?: () => void;
 }
 
 export const Navbar: React.FC<Props> = ({
@@ -20,6 +21,7 @@ export const Navbar: React.FC<Props> = ({
   setCurrentLang,
   translations,
   onOpenAdmin,
+  onOpenSearch,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [langDropdownOpen, setLangDropdownOpen] = useState(false);
@@ -416,6 +418,18 @@ export const Navbar: React.FC<Props> = ({
             )}
           </div>
 
+          {onOpenSearch && (
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              aria-label="Search portal"
+              title="Search portal (Ctrl+K)"
+              className="flex items-center justify-center bg-[#09291F] hover:bg-[#061D16] text-emerald-300 px-2.5 py-1.5 rounded-xl border border-emerald-700/60 shadow-sm cursor-pointer min-h-[36px] min-w-[36px] transition"
+            >
+              <Search className="w-4 h-4 text-emerald-300" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => handleNavClick('contact')}
@@ -427,6 +441,16 @@ export const Navbar: React.FC<Props> = ({
 
         {/* Mobile Navigation Toggle & Language Switcher */}
         <div className="xl:hidden flex items-center gap-1.5 shrink-0">
+          {onOpenSearch && (
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              aria-label="Search portal"
+              className="flex items-center justify-center bg-[#09291F] text-emerald-300 p-2 rounded-xl border border-emerald-700/60 shadow-sm cursor-pointer min-h-[38px] min-w-[38px]"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          )}
           <PWAInstallButton />
           <select
             value={currentLang}

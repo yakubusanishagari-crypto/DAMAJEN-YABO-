@@ -11,6 +11,7 @@ import { Language, Translations } from '../utils/i18n';
 import { AgentAnalyticsView } from './AgentAnalyticsView';
 import { AgentDigitalIdCard } from './agent/AgentDigitalIdCard';
 import { AgentPollingUnitGpsView } from './agent/AgentPollingUnitGpsView';
+import { AgentSecurityCard } from './agent/AgentSecurityCard';
 import { ResultSheetCameraCapture } from './agent/ResultSheetCameraCapture';
 import { ProtectedImage } from './ProtectedImage';
 import { ConstituencyLocationSelector, ConstituencyLocationValue } from './ConstituencyLocationSelector';
@@ -29,7 +30,8 @@ import {
   requestAgentPasswordResetApi,
   retryAgentReportSecondarySyncApi,
   submitAgentIncidentApi,
-  submitAgentReportApi
+  submitAgentReportApi,
+  verifyAgentLoginTotpApi
 } from '../utils/electionApi';
 
 interface Props {
@@ -175,7 +177,10 @@ export const AgentElectionPortal: React.FC<Props> = ({
   const [incidentCategory, setIncidentCategory] = useState('Accreditation / BVAS');
   const [incidentSeverity, setIncidentSeverity] = useState<'Low' | 'Medium' | 'High' | 'Critical'>('Medium');
   const [incidentDescription, setIncidentDescription] = useState('');
+  const [incidentAnonymous, setIncidentAnonymous] = useState(false);
   const [incidentSubmittedMsg, setIncidentSubmittedMsg] = useState('');
+  const [totpChallengeToken, setTotpChallengeToken] = useState('');
+  const [totpCodeInput, setTotpCodeInput] = useState('');
   const [syncNotice, setSyncNotice] = useState('');
 
   const applyMasterCatalog = useCallback((catalog: ElectionMasterCatalog) => {
@@ -319,7 +324,38 @@ export const AgentElectionPortal: React.FC<Props> = ({
 
     setLoading(true);
     try {
-      const session = await loginAgentApi(rawIdentifier, rawPassword);
+      if (totpChallengeToken) {
+        const cleanCode = totpCodeInput.replace(/\D/g, '');
+        if (cleanCode.length !== 6) {
+          setError('Please enter the 6-digit code from your authenticator app.');
+          setLoading(false);
+          return;
+        }
+        const session = await verifyAgentLoginTotpApi({
+          challengeToken: totpChallengeToken,
+          code: cleanCode,
+        });
+        setVerifiedAgentLink(session.agent);
+        setAssignedGpsUnits(session.assignedPollingUnits || []);
+        setElectionReports(session.reports || []);
+        setIncidents(session.incidents || []);
+        setServerNotifications(session.notifications || []);
+        setPasswordInput('');
+        setTotpChallengeToken('');
+        setTotpCodeInput('');
+        setError('');
+        setLoginAccountPreserved(false);
+        return;
+      }
+
+      const session = (await loginAgentApi(rawIdentifier, rawPassword)) as Record<string, any>;
+      if (session?.requiresTotp && session?.challengeToken) {
+        setTotpChallengeToken(String(session.challengeToken));
+        setTotpCodeInput('');
+        setAuthInfoMessage('Enter the 6-digit code from Google Authenticator or Authy to finish signing in.');
+        setError('');
+        return;
+      }
       setVerifiedAgentLink(session.agent);
       setAssignedGpsUnits(session.assignedPollingUnits || []);
       setElectionReports(session.reports || []);
@@ -599,12 +635,14 @@ export const AgentElectionPortal: React.FC<Props> = ({
       const created = await submitAgentIncidentApi({
         category: incidentCategory,
         severity: incidentSeverity,
-        description: incidentDescription.trim()
+        description: incidentDescription.trim(),
+        anonymous: incidentAnonymous,
       });
       setIncidents(prev => [created, ...prev]);
       setIncidentDescription('');
-      setIncidentSubmittedMsg('Incident report transmitted securely to the Central Situation Room database.');
-      setTimeout(() => setIncidentSubmittedMsg(''), 4000);
+      setIncidentAnonymous(false);
+      setIncidentSubmittedMsg('Encrypted incident report transmitted securely (AES-256-GCM) to Central Situation Room.');
+      setTimeout(() => setIncidentSubmittedMsg(''), 5000);
     } catch (err: any) {
       setError(err?.message || 'Unable to submit incident report.');
     } finally {
@@ -976,13 +1014,43 @@ export const AgentElectionPortal: React.FC<Props> = ({
                     </div>
                   </div>
 
+                  {totpChallengeToken && (
+                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2">
+                      <label className="text-[11px] font-bold text-[#103C2E] block">
+                        Two-Factor Authentication Code (6 Digits)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        autoFocus
+                        required
+                        placeholder="000000"
+                        value={totpCodeInput}
+                        onChange={(e) => setTotpCodeInput(e.target.value.replace(/\D/g, ''))}
+                        className="w-full px-4 py-3 bg-white border border-emerald-300 rounded-xl font-mono text-base tracking-[0.35em] text-center text-[#103C2E] focus:outline-none focus:border-[#103C2E]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTotpChallengeToken('');
+                          setTotpCodeInput('');
+                          setAuthInfoMessage('');
+                        }}
+                        className="text-[11px] font-semibold text-stone-600 hover:underline cursor-pointer"
+                      >
+                        Cancel 2FA step
+                      </button>
+                    </div>
+                  )}
+
                   <button
                     type="submit"
                     disabled={loading}
                     className="w-full bg-[#103C2E] hover:bg-[#09291F] disabled:opacity-60 text-white py-4 rounded-xl font-extrabold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer uppercase tracking-wider"
                   >
                     <Lock className="w-4 h-4 text-[#C6A15B]" />
-                    <span>{loading ? 'SIGNING IN...' : 'LOGIN'}</span>
+                    <span>{loading ? 'VERIFYING...' : totpChallengeToken ? 'VERIFY & SIGN IN' : 'LOGIN'}</span>
                     <ArrowRight className="w-4 h-4 text-[#C6A15B]" />
                   </button>
 
@@ -1503,12 +1571,15 @@ export const AgentElectionPortal: React.FC<Props> = ({
               {/* Tab Contents */}
               <>
                 {agentTab === 'id_card' && (
-                  <AgentDigitalIdCard
-                    key={verifiedAgentLink.id}
-                    agent={verifiedAgentLink}
-                    onAgentUpdated={handleAgentUpdated}
-                    onRefresh={() => syncPortalData(true)}
-                  />
+                  <div className="space-y-6">
+                    <AgentDigitalIdCard
+                      key={verifiedAgentLink.id}
+                      agent={verifiedAgentLink}
+                      onAgentUpdated={handleAgentUpdated}
+                      onRefresh={() => syncPortalData(true)}
+                    />
+                    <AgentSecurityCard />
+                  </div>
                 )}
 
                 {agentTab === 'camera' && (
@@ -1997,6 +2068,18 @@ export const AgentElectionPortal: React.FC<Props> = ({
                           placeholder="Describe clearly what occurred at your polling unit, time observed, and any assistance required..."
                           className="w-full p-3.5 bg-white border border-stone-200 rounded-xl text-xs focus:outline-none focus:border-[#103C2E]"
                         />
+                        <label className="flex items-start gap-2.5 pt-2 cursor-pointer text-[11px] text-stone-700">
+                          <input
+                            type="checkbox"
+                            checked={incidentAnonymous}
+                            onChange={(e) => setIncidentAnonymous(e.target.checked)}
+                            className="mt-0.5 rounded border-stone-300 text-[#103C2E] focus:ring-[#103C2E]"
+                          />
+                          <span>
+                            <strong className="text-[#103C2E]">Submit anonymously (protect my identity):</strong>{' '}
+                            Your report description is encrypted with AES-256-GCM at rest, and your name and IP address are withheld from the incident display and audit log.
+                          </span>
+                        </label>
                       </div>
                       <button
                         type="submit"

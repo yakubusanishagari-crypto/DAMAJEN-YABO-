@@ -720,5 +720,24 @@
     "cloudPath": "citizens/upl_mybl6pwf_68c79b6aaea8_85416.jpg",
     "createdAt": "2026-12-31T13:15:24.16+00:00",
     "updatedAt": "2026-12-31T13:15:24.244694+00:00"
+  },
+  "upl_mycr22v2_ebfec89da2f5": {
+    "id": "upl_mycr22v2_ebfec89da2f5",
+    "originalName": "passport-1798793248744.jpg",
+    "mimeType": "image/jpeg",
+    "assetKind": "image",
+    "sizeBytes": 15897,
+    "sha256": "0a05185df0077853129d5c33fffea84c0f44d25eac6e26c2a931b27572c11ce1",
+    "blobHash": "0a05185df0077853129d5c33fffea84c0f44d25eac6e26c2a931b27572c11ce1",
+    "visibility": "private",
+    "category": "agent-passport",
+    "folder": "Election & Agents",
+    "uploadedBy": "tankson-fec0",
+    "ownerAgentId": "ag-myajtgl5-9165",
+    "storageBucket": "media-vault",
+    "cloudUrl": "https://nfnoeejwdtcrmynxffud.supabase.co/storage/v1/object/media-vault/agents/ag-myajtgl5-9165/upl_mycr22v2_ebfec89da2f5_passport-1798793248744.jpg",
+    "cloudPath": "agents/ag-myajtgl5-9165/upl_mycr22v2_ebfec89da2f5_passport-1798793248744.jpg",
+    "createdAt": "2027-01-01T08:47:31.176+00:00",
+    "updatedAt": "2027-01-01T08:47:31.240577+00:00"
   }
 }

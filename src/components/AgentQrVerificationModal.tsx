@@ -5,10 +5,12 @@ import { verifyAgentQrApi, QrVerificationResponse } from '../utils/electionApi';
 interface Props {
   agentId?: string;
   token?: string;
+  sig?: string;
+  exp?: string;
   onClose: () => void;
 }
 
-export const AgentQrVerificationModal: React.FC<Props> = ({ agentId, token, onClose }) => {
+export const AgentQrVerificationModal: React.FC<Props> = ({ agentId, token, sig, exp, onClose }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<QrVerificationResponse | null>(null);
@@ -17,7 +19,7 @@ export const AgentQrVerificationModal: React.FC<Props> = ({ agentId, token, onCl
     setLoading(true);
     setError(null);
     try {
-      const data = await verifyAgentQrApi({ id: agentId, token });
+      const data = await verifyAgentQrApi({ id: agentId, token, sig, exp });
       if (agentId && data.agentId && data.agentId !== agentId) {
         setResult(null);
         setError('QR verification identity mismatch: returned agent record does not match the scanned agent ID.');
@@ -33,7 +35,7 @@ export const AgentQrVerificationModal: React.FC<Props> = ({ agentId, token, onCl
 
   useEffect(() => {
     void runVerification();
-  }, [agentId, token]);
+  }, [agentId, token, sig, exp]);
 
   const isRevoked =
     result?.verificationStatus === 'REVOKED' ||
@@ -138,11 +140,21 @@ export const AgentQrVerificationModal: React.FC<Props> = ({ agentId, token, onCl
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5 text-xs text-stone-500 bg-stone-50 p-3.5 rounded-xl border border-stone-200">
-                <Lock className="w-4 h-4 text-[#103C2E] shrink-0" />
-                <span>
-                  Zero-PII Verification: Personal phone numbers, addresses, and identity numbers are protected and omitted from public QR checks.
-                </span>
+              <div className="flex flex-col gap-2 text-xs text-stone-600 bg-stone-50 p-3.5 rounded-xl border border-stone-200">
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className={`w-4 h-4 shrink-0 ${result.signatureVerified ? 'text-emerald-700' : 'text-amber-600'}`} />
+                  <span>
+                    {result.signatureVerified
+                      ? 'Cryptographic HMAC-SHA256 signature verified against Central Registry.'
+                      : 'Verified via Central Registry database token (legacy unsigned QR badge).'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 text-stone-500">
+                  <Lock className="w-4 h-4 text-[#103C2E] shrink-0" />
+                  <span>
+                    Zero-PII Verification: Personal phone numbers, addresses, and identity numbers are omitted from public QR checks.
+                  </span>
+                </div>
               </div>
             </div>
           ) : (

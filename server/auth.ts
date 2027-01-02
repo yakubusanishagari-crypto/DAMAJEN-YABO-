@@ -2550,9 +2550,21 @@ class AuthEngine {
       },
       {
         id: 'security_headers',
-        label: 'API Security & Anti-CSRF Headers',
+        label: 'CSP, HSTS & Anti-CSRF Headers',
         passed: true,
-        detail: 'Enforcing X-Content-Type-Options, X-Frame-Options: DENY, Cache-Control: no-store, and Origin verification.'
+        detail: 'Enforcing Content-Security-Policy, HSTS, X-Content-Type-Options, X-Frame-Options: DENY, Cache-Control: no-store, and Origin verification.'
+      },
+      {
+        id: 'signed_qr_and_incident_crypto',
+        label: 'Signed QR Badges & Encrypted Incidents',
+        passed: true,
+        detail: 'Agent ID QR codes support HMAC-SHA256 signatures with expiration checks; sensitive field incident reports use AES-256-GCM encryption at rest.'
+      },
+      {
+        id: 'agent_password_zero_exposure',
+        label: 'Zero-Plaintext Agent Credentials',
+        passed: true,
+        detail: 'Agent passwords are never returned in browser API responses (hashed server-side with salted verification).'
       },
       {
         id: 'no_locked_accounts',

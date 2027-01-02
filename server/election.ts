@@ -32,6 +32,25 @@ import {
 } from './auth.ts';
 import { buildAgentIdCardPdf, buildElectionAnalyticsPdf } from './pdfGenerator.ts';
 import { dispatchEmailNotification, getEffectiveEmailProvider } from './notifications.ts';
+import {
+  buildSignedQrVerificationQuery,
+  verifyAgentQrSignature,
+} from './qrSigning.ts';
+import {
+  computeIncidentPayloadHash,
+  decryptIncidentDescription,
+  encryptIncidentDescription,
+} from './incidentCrypto.ts';
+import {
+  confirmAgentTotpSetup,
+  countAgentsWithTotpEnabled,
+  createAgentTotpChallengeToken,
+  disableAgentTotp,
+  getAgentTotpStatus,
+  startAgentTotpSetup,
+  verifyAgentLoginTotp,
+  verifyAgentTotpChallengeToken,
+} from './agentTotp.ts';
 import { storageBackend } from './storageBackend.ts';
 import {
   extractSupabaseFailureDetail,
@@ -840,12 +859,13 @@ export class ElectionBackendStore {
   }
 
   public sanitizeAgentForAdmin(agent: StoredAgentRecord): PollingUnitAgentLink {
-    const { passwordHash: _ph, passwordSalt: _ps, encryptedPassword, ...safe } = agent;
-    const recoveredPassword = decryptAdminSecret(encryptedPassword) || agent.password || '';
+    const { passwordHash, passwordSalt, encryptedPassword, password: _plainPwd, ...safe } = agent;
     return {
       ...safe,
-      password: recoveredPassword,
-    };
+      // Zero-plaintext credential policy: never transmit decrypted passwords to browsers.
+      password: '',
+      hasPasswordConfigured: Boolean(passwordHash && passwordSalt) || Boolean(encryptedPassword) || Boolean(_plainPwd),
+    } as PollingUnitAgentLink;
   }
 
   public logAudit(params: {
@@ -3139,6 +3159,50 @@ export function mountElectionRoutes(
       electionStore.state.agentIdCards
     );
 
+    const sigParam = String(req.query.sig || '').trim();
+    const expParam = req.query.exp !== undefined ? String(req.query.exp).trim() : '';
+    const effectiveQrToken = tokenParam || matched.token || matched.uniqueToken || card?.qrVerificationToken || '';
+    const sigCheck = verifyAgentQrSignature({
+      agentId: matched.id,
+      token: effectiveQrToken,
+      cardNumber: canonicalCardNumber,
+      sig: sigParam,
+      exp: expParam,
+    });
+
+    if (sigCheck.state === 'INVALID') {
+      electionStore.logAudit({
+        actorEmail: 'QR Verifier',
+        actorRole: 'Public',
+        action: 'QR Signature Tamper Rejected',
+        entityType: 'agent_id_card',
+        entityId: matched.id,
+        status: 'BLOCKED',
+        ip,
+        details: `Invalid HMAC-SHA256 QR signature detected for ${matched.id}.`,
+      });
+      return res.status(409).json({
+        valid: false,
+        code: 'QR_SIGNATURE_INVALID',
+        signatureVerified: false,
+        signatureMode: 'INVALID_HMAC',
+        error: 'Cryptographic QR signature check failed. This ID badge QR may have been altered or counterfeited.',
+      });
+    }
+
+    if (sigCheck.state === 'EXPIRED') {
+      return res.status(410).json({
+        valid: false,
+        code: 'QR_SIGNATURE_EXPIRED',
+        signatureVerified: false,
+        signatureMode: 'EXPIRED_HMAC',
+        error: 'This signed QR credential has expired. Ask the agent to refresh or reissue their official digital ID card.',
+      });
+    }
+
+    const signatureVerified = sigCheck.state === 'VALID';
+    const signatureMode = signatureVerified ? 'HMAC_SHA256' : 'LEGACY_DB_TOKEN';
+
     // Strictly non-PII public response derived canonically from matched.id
     return res.json({
       valid: isValid,
@@ -3156,6 +3220,9 @@ export function mountElectionRoutes(
       passportPhotoUrl: isValid ? matched.passportPhotoUrl || '' : '',
       issueDate: matched.idCardReviewedAt || card?.issueDate || matched.createdAt || '2026-10-18',
       expiryDate: card?.expiryDate || '31 Dec 2027',
+      signatureVerified,
+      signatureMode,
+      ...(sigCheck.state === 'VALID' ? { signatureExpiresAt: new Date(sigCheck.exp * 1000).toISOString() } : {}),
       checkedAt: new Date().toISOString(),
     });
   });
@@ -3537,6 +3604,42 @@ export function mountElectionRoutes(
       supabaseSession = await provisionAgentSupabaseSession(matched, rawPassword);
     }
 
+    // Enforce RFC 6238 TOTP 2FA if this agent has opted in and confirmed enrollment
+    const totpStatus = await getAgentTotpStatus(matched.id).catch(() => ({
+      enabled: false,
+      pendingSetup: false,
+      enabledAt: null,
+    }));
+    if (totpStatus.enabled) {
+      const providedCode = String(parsed.data.totpCode || '').replace(/\D/g, '');
+      if (!providedCode) {
+        const challengeToken = createAgentTotpChallengeToken(matched.id);
+        return res.json({
+          requiresTotp: true,
+          challengeToken,
+          expiresInSeconds: 300,
+          message: 'Enter the 6-digit code from your authenticator app to complete sign-in.',
+        });
+      }
+      const totpCheck = await verifyAgentLoginTotp({ agentId: matched.id, code: providedCode });
+      if (!totpCheck.ok) {
+        electionStore.logAudit({
+          actorEmail: matched.username || matched.email || matched.id,
+          actorRole: 'Agent',
+          action: 'Agent 2FA Verification Failed',
+          entityType: 'agent',
+          entityId: matched.id,
+          status: 'WARNING',
+          ip,
+          details: 'Invalid 6-digit authenticator code provided during agent sign-in.',
+        });
+        return res.status(401).json({
+          error: totpCheck.error || 'Invalid 6-digit authenticator code.',
+          code: 'INVALID_TOTP_CODE',
+        });
+      }
+    }
+
     matched.lastLoginAt = new Date().toISOString();
     const { token: sessionToken } = electionStore.createAgentSession(matched, ip);
     await syncAgentToSupabase(matched).catch((err) => {
@@ -3554,7 +3657,7 @@ export function mountElectionRoutes(
       entityId: matched.id,
       status: 'SUCCESS',
       ip,
-      details: `Authenticated Polling Unit Agent for ${matched.pollingUnitName}.`,
+      details: `Authenticated Polling Unit Agent for ${matched.pollingUnitName}${totpStatus.enabled ? ' (2FA verified)' : ''}.`,
     });
 
     const effectiveToken = matched.token || matched.uniqueToken;
@@ -3567,9 +3670,12 @@ export function mountElectionRoutes(
         r.linkId === matched.token
       );
     });
-    const incidents = electionStore.state.electionIncidents.filter(
-      (i) => i.agentId === matched.id || i.linkId === effectiveToken
-    );
+    const incidents = electionStore.state.electionIncidents
+      .filter((i) => i.agentId === matched.id || i.linkId === effectiveToken)
+      .map((i) => {
+        const dec = decryptIncidentDescription(i.description);
+        return { ...i, description: dec.text, isEncryptedAtRest: dec.encryptedAtRest };
+      });
     const notifications = electionStore.state.notifications.filter(
       (n) => n.recipientRole === 'AGENT' && (n.recipientId === matched.id || n.recipientId === effectiveToken)
     );
@@ -3587,6 +3693,7 @@ export function mountElectionRoutes(
       reports,
       incidents,
       notifications,
+      totpEnabled: totpStatus.enabled,
     });
   });
 
@@ -4237,9 +4344,11 @@ export function mountElectionRoutes(
           : targetAgent.idCardStatus || 'APPROVED',
       issueDate: targetAgent.idCardReviewedAt || card?.issueDate || targetAgent.createdAt || '2026-10-18',
       expiryDate: card?.expiryDate || '31 Dec 2027',
-      verificationUrl: `${origin}/?verify_agent=${encodeURIComponent(targetAgent.id)}&token=${encodeURIComponent(
-        targetAgent.token || targetAgent.uniqueToken
-      )}`,
+      verificationUrl: `${origin}/?${buildSignedQrVerificationQuery({
+        agentId: targetAgent.id,
+        token: targetAgent.token || targetAgent.uniqueToken,
+        cardNumber,
+      })}`,
       passportPhotoBuffer,
       officialCrestBuffer,
     });
@@ -4902,18 +5011,28 @@ export function mountElectionRoutes(
 
     const effectiveToken = agent.token || agent.uniqueToken || agent.id;
     const nowIso = new Date().toISOString();
+    const isAnonymous = Boolean(parsed.data.anonymous);
+    const encryptedDescription = encryptIncidentDescription(parsed.data.description);
+    const payloadHash = computeIncidentPayloadHash({
+      agentId: isAnonymous ? 'anonymous' : agent.id,
+      category: parsed.data.category,
+      severity: parsed.data.severity,
+      description: parsed.data.description,
+      pollingUnitCode: (agent.pollingUnitCode || '').trim(),
+    });
+
     const incident: AgentIncidentReport = {
       id: `inc_${Date.now().toString(36)}`,
       agentId: agent.id,
       linkId: effectiveToken,
-      agentName: agent.fullName || agent.agentName,
+      agentName: isAnonymous ? 'Anonymous Field Reporter (Protected)' : agent.fullName || agent.agentName,
       pollingUnitName: agent.pollingUnitName,
       pollingUnitCode: (agent.pollingUnitCode || '').trim(),
       ward: agentWard,
       localGovernment: agentLga,
       category: parsed.data.category,
       severity: parsed.data.severity,
-      description: parsed.data.description,
+      description: encryptedDescription,
       submittedAt: new Date().toLocaleString(),
       status: 'OPEN',
     };
@@ -4924,19 +5043,19 @@ export function mountElectionRoutes(
     electionStore.pushNotification({
       recipientId: 'admin',
       recipientRole: 'ADMIN',
-      title: `${parsed.data.severity} Severity Incident`,
-      message: `${agent.pollingUnitName}: ${parsed.data.category} — ${parsed.data.description.slice(0, 100)}`,
+      title: `${parsed.data.severity} Severity Encrypted Incident`,
+      message: `${agent.pollingUnitName}: ${parsed.data.category}${isAnonymous ? ' (Anonymous)' : ''} — open Admin Security Review to decrypt.`,
       category: 'INCIDENT_ALERT',
     });
     electionStore.logAudit({
-      actorEmail: effectiveToken,
+      actorEmail: isAnonymous ? 'Anonymous Agent' : effectiveToken,
       actorRole: 'Agent',
-      action: 'Field Incident Logged',
+      action: 'Encrypted Field Incident Logged',
       entityType: 'election_incident',
       entityId: incident.id,
       status: parsed.data.severity === 'Critical' ? 'WARNING' : 'SUCCESS',
-      ip,
-      details: `${parsed.data.category} (${parsed.data.severity}) at ${agent.pollingUnitName}.`,
+      ip: isAnonymous ? 'redacted' : ip,
+      details: `${parsed.data.category} (${parsed.data.severity}) at ${agent.pollingUnitName}. AES-256-GCM encrypted (SHA-256: ${payloadHash.slice(0, 12)}…).`,
     });
 
     try {
@@ -4949,7 +5068,13 @@ export function mountElectionRoutes(
     }
 
     await storageBackend.flushPendingWrites();
-    return res.status(201).json(incident);
+    return res.status(201).json({
+      ...incident,
+      description: parsed.data.description,
+      isEncryptedAtRest: true,
+      anonymous: isAnonymous,
+      payloadSha256: payloadHash,
+    });
   });
 
   app.post('/api/agents/notifications/:id/read', requireAgentAuth, async (req, res) => {
@@ -4986,7 +5111,15 @@ export function mountElectionRoutes(
       return res.json({
         agents: electionStore.state.agents.map((a) => electionStore.sanitizeAgentForAdmin(a)),
         electionReports: electionStore.state.electionReports,
-        incidents: electionStore.state.electionIncidents,
+        incidents: electionStore.state.electionIncidents.map((inc) => {
+          const dec = decryptIncidentDescription(inc.description);
+          return {
+            ...inc,
+            description: dec.text,
+            isEncryptedAtRest: dec.encryptedAtRest,
+            decryptionOk: dec.decryptOk,
+          };
+        }),
         idCards: electionStore.state.agentIdCards,
         ec8aDocuments: electionStore.state.ec8aDocuments,
         candidateVoteScores: electionStore.state.candidateVoteScores,
@@ -8735,6 +8868,258 @@ export function mountElectionRoutes(
       verificationRecords: electionStore.state.verificationRecords,
     });
   });
+
+  // ==================== AGENT TOTP TWO-FACTOR AUTHENTICATION (RFC 6238) ====================
+
+  app.get('/api/agents/totp/status', requireAgentAuth, async (req, res) => {
+    const agent = (req as AgentReq).agentRecord!;
+    const status = await getAgentTotpStatus(agent.id);
+    return res.json(status);
+  });
+
+  app.post('/api/agents/totp/setup', requireAgentAuth, async (req, res) => {
+    const agent = (req as AgentReq).agentRecord!;
+    try {
+      const setup = await startAgentTotpSetup({
+        agentId: agent.id,
+        label: agent.username || agent.email || agent.fullName || agent.id,
+      });
+      return res.json(setup);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Unable to start two-factor setup.' });
+    }
+  });
+
+  app.post('/api/agents/totp/confirm', requireAgentAuth, async (req, res) => {
+    const agent = (req as AgentReq).agentRecord!;
+    const ip = authEngine.getClientIp(req);
+    const code = String(req.body?.code || '').trim();
+    const result = await confirmAgentTotpSetup({ agentId: agent.id, code });
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error || 'Verification failed.' });
+    }
+    electionStore.logAudit({
+      actorEmail: agent.username || agent.email || agent.id,
+      actorRole: 'Agent',
+      action: 'Agent 2FA Enabled',
+      entityType: 'agent',
+      entityId: agent.id,
+      status: 'SUCCESS',
+      ip,
+      details: 'Agent activated Google Authenticator / TOTP two-factor protection.',
+    });
+    return res.json({ success: true, enabled: true, enabledAt: result.enabledAt });
+  });
+
+  app.post('/api/agents/totp/disable', requireAgentAuth, async (req, res) => {
+    const agent = (req as AgentReq).agentRecord!;
+    const ip = authEngine.getClientIp(req);
+    const code = String(req.body?.code || '').trim();
+    const result = await disableAgentTotp({ agentId: agent.id, code });
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error || 'Unable to disable two-factor authentication.' });
+    }
+    electionStore.logAudit({
+      actorEmail: agent.username || agent.email || agent.id,
+      actorRole: 'Agent',
+      action: 'Agent 2FA Disabled',
+      entityType: 'agent',
+      entityId: agent.id,
+      status: 'WARNING',
+      ip,
+      details: 'Agent disabled two-factor authentication after verifying TOTP code.',
+    });
+    return res.json({ success: true, enabled: false });
+  });
+
+  app.post('/api/agents/login/verify-totp', async (req, res) => {
+    const ip = authEngine.getClientIp(req);
+    const rate = authEngine.checkRateLimit(ip, 'agent-totp', 20, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        error: `Too many verification attempts. Please wait ${rate.retryAfterSeconds} seconds.`,
+      });
+    }
+
+    const challengeToken = String(req.body?.challengeToken || '').trim();
+    const code = String(req.body?.code || '').replace(/\D/g, '');
+    const challenge = verifyAgentTotpChallengeToken(challengeToken);
+    if (!challenge.ok) {
+      return res.status(401).json({ error: challenge.error, code: 'INVALID_CHALLENGE' });
+    }
+
+    await ensureElectionFreshFromSupabase().catch(() => undefined);
+    const matched = electionStore.state.agents.find((a) => a.id === challenge.agentId);
+    if (!matched || matched.isActive === false || ['REVOKED', 'SUSPENDED', 'REJECTED', 'DEACTIVATED', 'ARCHIVED'].includes(matched.status || '')) {
+      return res.status(403).json({ error: 'Agent account is not eligible to sign in.' });
+    }
+
+    const check = await verifyAgentLoginTotp({ agentId: matched.id, code });
+    if (!check.ok) {
+      electionStore.logAudit({
+        actorEmail: matched.username || matched.email || matched.id,
+        actorRole: 'Agent',
+        action: 'Agent 2FA Verification Failed',
+        entityType: 'agent',
+        entityId: matched.id,
+        status: 'WARNING',
+        ip,
+        details: 'Incorrect 6-digit TOTP code entered during two-factor sign-in step.',
+      });
+      return res.status(401).json({ error: check.error || 'Invalid 6-digit verification code.', code: 'INVALID_TOTP_CODE' });
+    }
+
+    matched.lastLoginAt = new Date().toISOString();
+    const { token: sessionToken } = electionStore.createAgentSession(matched, ip);
+    await syncAgentToSupabase(matched).catch(() => undefined);
+    await electionStore.flushSupabaseSyncs();
+    await storageBackend.flushPendingWrites();
+    setAgentCookie(res, sessionToken, req);
+
+    const effectiveToken = matched.token || matched.uniqueToken;
+    const reports = electionStore.state.electionReports.filter((r) => {
+      const repAgentId = (r as unknown as { agentId?: string }).agentId;
+      return repAgentId === matched.id || r.linkId === effectiveToken || r.linkId === matched.id;
+    });
+    const incidents = electionStore.state.electionIncidents
+      .filter((i) => i.agentId === matched.id || i.linkId === effectiveToken)
+      .map((i) => {
+        const dec = decryptIncidentDescription(i.description);
+        return { ...i, description: dec.text, isEncryptedAtRest: dec.encryptedAtRest };
+      });
+    const notifications = electionStore.state.notifications.filter(
+      (n) => n.recipientRole === 'AGENT' && (n.recipientId === matched.id || n.recipientId === effectiveToken)
+    );
+    const activeAssignments = resolveAgentActiveAssignments(matched);
+    const assignedPollingUnits = resolveAgentAssignedGpsUnits(matched);
+
+    return res.json({
+      agentToken: sessionToken,
+      agent: electionStore.sanitizeAgentForClient(matched),
+      assignment: activeAssignments[0] || null,
+      assignments: activeAssignments,
+      assignedPollingUnits,
+      reports,
+      incidents,
+      notifications,
+      totpEnabled: true,
+    });
+  });
+
+  // ==================== ADMIN EC8A SHA-256 TAMPER VERIFICATION AUDIT ====================
+
+  app.get(
+    '/api/admin/election/integrity-check',
+    requireAdminAuth({ allowedRoles: ['Chief Administrator', 'Content Manager', 'Analytics Viewer'] }),
+    async (_req, res) => {
+      await ensureElectionFreshFromSupabase().catch(() => undefined);
+      const docs = electionStore.state.ec8aDocuments || [];
+      const items: Array<{
+        id: string;
+        pollingUnitCode: string;
+        pollingUnitName: string;
+        recordedSha256: string;
+        computedSha256: string | null;
+        status: 'VERIFIED' | 'TAMPERED' | 'MISSING_BLOB' | 'EXTERNAL_HASH_RECORDED';
+        checkedAt: string;
+      }> = [];
+
+      let verifiedCount = 0;
+      let tamperedCount = 0;
+      let missingBlobCount = 0;
+      let externalCount = 0;
+
+      for (const doc of docs.slice(0, 100)) {
+        const checkedAt = new Date().toISOString();
+        const recorded = (doc.sha256 || '').trim().toLowerCase();
+        const uploadId = extractUploadIdFromUrl(doc.fileUrl || '');
+
+        if (!uploadId) {
+          externalCount += 1;
+          items.push({
+            id: doc.id,
+            pollingUnitCode: doc.pollingUnitCode,
+            pollingUnitName: doc.pollingUnitName,
+            recordedSha256: recorded,
+            computedSha256: null,
+            status: 'EXTERNAL_HASH_RECORDED',
+            checkedAt,
+          });
+          continue;
+        }
+
+        try {
+          const loaded = await loadStoredUpload(uploadId);
+          if (!loaded?.buffer?.length) {
+            missingBlobCount += 1;
+            items.push({
+              id: doc.id,
+              pollingUnitCode: doc.pollingUnitCode,
+              pollingUnitName: doc.pollingUnitName,
+              recordedSha256: recorded,
+              computedSha256: null,
+              status: 'MISSING_BLOB',
+              checkedAt,
+            });
+            continue;
+          }
+          const computed = crypto.createHash('sha256').update(loaded.buffer).digest('hex').toLowerCase();
+          if (recorded && computed !== recorded) {
+            tamperedCount += 1;
+            items.push({
+              id: doc.id,
+              pollingUnitCode: doc.pollingUnitCode,
+              pollingUnitName: doc.pollingUnitName,
+              recordedSha256: recorded,
+              computedSha256: computed,
+              status: 'TAMPERED',
+              checkedAt,
+            });
+          } else {
+            verifiedCount += 1;
+            items.push({
+              id: doc.id,
+              pollingUnitCode: doc.pollingUnitCode,
+              pollingUnitName: doc.pollingUnitName,
+              recordedSha256: recorded || computed,
+              computedSha256: computed,
+              status: 'VERIFIED',
+              checkedAt,
+            });
+          }
+        } catch {
+          missingBlobCount += 1;
+          items.push({
+            id: doc.id,
+            pollingUnitCode: doc.pollingUnitCode,
+            pollingUnitName: doc.pollingUnitName,
+            recordedSha256: recorded,
+            computedSha256: null,
+            status: 'MISSING_BLOB',
+            checkedAt,
+          });
+        }
+      }
+
+      const encryptedIncidentsCount = (electionStore.state.electionIncidents || []).filter((inc) =>
+        typeof inc.description === 'string' && inc.description.startsWith('enc:v1:')
+      ).length;
+
+      return res.json({
+        checkedAt: new Date().toISOString(),
+        totalChecked: items.length,
+        verifiedCount,
+        tamperedCount,
+        missingBlobCount,
+        externalCount,
+        agentsWithTotpEnabled: countAgentsWithTotpEnabled(),
+        totalIncidents: (electionStore.state.electionIncidents || []).length,
+        encryptedIncidentsCount,
+        overallStatus: tamperedCount > 0 ? 'ALERT_TAMPER_DETECTED' : 'CLEAN',
+        items,
+      });
+    }
+  );
 
   app.post(
     '/api/admin/election/master',

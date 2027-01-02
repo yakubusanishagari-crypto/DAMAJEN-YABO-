@@ -735,6 +735,7 @@ export function formatZodError(err: z.ZodError): string {
 export const agentLoginSchema = z.object({
   identifier: z.string().trim().min(2, 'Username or email address is required.').max(256),
   password: z.string().trim().min(3, 'Password is required.').max(128),
+  totpCode: z.string().trim().max(12).optional(),
 });
 
 export const agentSelfRegisterSchema = z
@@ -1017,6 +1018,7 @@ export const agentIncidentSchema = z.object({
   category: z.string().trim().min(2).max(80),
   severity: z.enum(['Low', 'Medium', 'High', 'Critical']),
   description: z.string().trim().min(5, 'Incident description must be at least 5 characters.').max(4000),
+  anonymous: z.boolean().optional().default(false),
 });
 
 export const adminReviewDecisionSchema = z.object({

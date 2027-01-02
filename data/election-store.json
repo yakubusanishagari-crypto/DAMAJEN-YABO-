@@ -4751,23 +4751,6 @@
       "updatedAt": "2026-12-31T15:04:33.436278+00:00"
     },
     {
-      "id": "pu-shagari-331405001",
-      "lgaId": "lga-shagari",
-      "wardId": "ward-shagari-4",
-      "lgaName": "Shagari",
-      "wardName": "Gangam",
-      "name": "GAMGAM - MODEL PRI.SCHOOL",
-      "code": "33-14-05-001",
-      "registeredVoters": 0,
-      "latitude": null,
-      "longitude": null,
-      "coordinateVerified": false,
-      "coordinateVerifiedAt": null,
-      "coordinateSource": null,
-      "createdAt": "2026-12-26T20:12:43.816538+00:00",
-      "updatedAt": "2027-01-01T09:00:29.994645+00:00"
-    },
-    {
       "id": "pu-yabo-332309001",
       "lgaId": "lga-yabo",
       "wardId": "ward-yabo-5",
@@ -4783,6 +4766,23 @@
       "coordinateSource": "Device GPS",
       "createdAt": "2026-12-26T20:12:43.816538+00:00",
       "updatedAt": "2027-01-01T13:25:49.628298+00:00"
+    },
+    {
+      "id": "pu-shagari-331405001",
+      "lgaId": "lga-shagari",
+      "wardId": "ward-shagari-4",
+      "lgaName": "Shagari",
+      "wardName": "Gangam",
+      "name": "GAMGAM - MODEL PRI.SCHOOL",
+      "code": "33-14-05-001",
+      "registeredVoters": 0,
+      "latitude": 12.627576,
+      "longitude": 4.99535,
+      "coordinateVerified": false,
+      "coordinateVerifiedAt": null,
+      "coordinateSource": "Device GPS - Agent (Hafizu bala, ±1m)",
+      "createdAt": "2026-12-26T20:12:43.816538+00:00",
+      "updatedAt": "2027-01-01T17:14:18.919699+00:00"
     }
   ],
   "agents": [
@@ -4819,10 +4819,10 @@
       "idCardReviewedBy": "yakubusanishagari@gmail.com",
       "idCardAdminNotes": "Credentials and passport photograph verified. Official ID Card issued.",
       "isUsed": false,
-      "passwordUpdatedAt": "2027-01-01T08:46:35.037+00:00",
-      "lastLoginAt": "2027-01-01T08:46:35.037+00:00",
+      "passwordUpdatedAt": "2027-01-01T17:13:35.713+00:00",
+      "lastLoginAt": "2027-01-01T17:13:35.713+00:00",
       "createdAt": "2026-12-30T19:49:18+00:00",
-      "updatedAt": "2027-01-01T08:56:18.498721+00:00",
+      "updatedAt": "2027-01-01T17:13:35.909017+00:00",
       "ownerUid": "16aaf9b7-e785-4513-975a-70f1f3a3699c",
       "idCardHistory": [
         {
@@ -4920,6 +4920,17 @@
   "ec8aDocuments": [],
   "electionIncidents": [],
   "notifications": [
+    {
+      "id": "notif_myd95uek_2f67ef",
+      "recipientId": "admin",
+      "recipientRole": "ADMIN",
+      "title": "Agent GPS Submitted — GAMGAM - MODEL PRI.SCHOOL",
+      "message": "Hafizu bala submitted GPS (12.627576, 4.99535, ±1m) for GAMGAM - MODEL PRI.SCHOOL (33-14-05-001). Pending Admin verification.",
+      "category": "AGENT_GPS_SUBMISSION",
+      "isRead": false,
+      "createdAt": "2027-01-01T17:14:19.052+00:00",
+      "updatedAt": "2027-01-01T17:14:19.124662+00:00"
+    },
     {
       "id": "notif_mycrderj_d1e113",
       "recipientId": "ag-myajtgl5-9165",
@@ -5566,6 +5577,42 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": "eaud_myd95uee_fc2acc",
+      "actorEmail": "hafzu@gmail.com",
+      "actorRole": "Polling Unit Agent",
+      "action": "Agent GPS Coordinate Submission",
+      "entityType": "polling_units",
+      "entityId": "pu-shagari-331405001",
+      "status": "SUCCESS",
+      "ip": "102.90.101.238",
+      "details": "Agent Hafizu bala (ag-myajtgl5-9165) submitted GPS for PU GAMGAM - MODEL PRI.SCHOOL (33-14-05-001) | lat=12.627576 | lng=4.99535 | accuracy=1.2m | capturedAt=2027-01-01T17:14:14.139Z | source=Device GPS - Agent (Hafizu bala, ±1m)",
+      "createdAt": "2027-01-01T17:14:19.046+00:00"
+    },
+    {
+      "id": "eaud_myd94x60_d756fa",
+      "actorEmail": "hafzu@gmail.com",
+      "actorRole": "Agent",
+      "action": "Agent Login Successful",
+      "entityType": "agent",
+      "entityId": "ag-myajtgl5-9165",
+      "status": "SUCCESS",
+      "ip": "102.90.101.238",
+      "details": "Authenticated Polling Unit Agent for GAMGAM - MODEL PRI.SCHOOL.",
+      "createdAt": "2027-01-01T17:13:35.976+00:00"
+    },
+    {
+      "id": "eaud_myd8zkb6_b4cd4a",
+      "actorEmail": "yakubusanishagari@gmail.com",
+      "actorRole": "Chief Administrator",
+      "action": "Reconciled Agent ID Cards Identity",
+      "entityType": "agent_id_card",
+      "entityId": "reconcile",
+      "status": "SUCCESS",
+      "ip": "102.90.101.238",
+      "details": "Reconciled 0 ID card(s), 0 colliding card number(s), archived 0 orphaned card(s).",
+      "createdAt": "2027-01-01T17:09:26.034+00:00"
+    },
     {
       "id": "eaud_myd10082_ce9b12",
       "actorEmail": "yakubusanishagari@gmail.com",

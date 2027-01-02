@@ -27,6 +27,8 @@ import { PetitionTrackerWidget } from './components/PetitionTrackerWidget';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { AgentQrVerificationModal } from './components/AgentQrVerificationModal';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { usePageSeo } from './utils/seo';
 
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
 const AgentElectionPortal = lazy(() =>
@@ -127,11 +129,23 @@ function resolveTabFromLocation(loc: Location): string {
 
 export default function App() {
   const urlParams = new URLSearchParams(window.location.search);
-  const [qrVerifyParams, setQrVerifyParams] = useState<{ agentId?: string; token?: string } | null>(() => {
+  const [qrVerifyParams, setQrVerifyParams] = useState<{
+    agentId?: string;
+    token?: string;
+    sig?: string;
+    exp?: string;
+  } | null>(() => {
     const vAgent = urlParams.get('verify_agent');
     const vToken = urlParams.get('verify_token') || (vAgent ? urlParams.get('token') : null);
+    const vSig = urlParams.get('sig');
+    const vExp = urlParams.get('exp');
     if (vAgent || vToken) {
-      return { agentId: vAgent || undefined, token: vToken || undefined };
+      return {
+        agentId: vAgent || undefined,
+        token: vToken || undefined,
+        sig: vSig || undefined,
+        exp: vExp || undefined,
+      };
     }
     return null;
   });
@@ -141,8 +155,22 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState(() => resolveTabFromLocation(window.location));
   const [currentLang, setCurrentLang] = useState<Language>('en');
   const [adminOpen, setAdminOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [targetProgramId, setTargetProgramId] = useState<string | null>(null);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+
+  usePageSeo(currentTab);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const navigateTab = useCallback((nextTab: string) => {
     setCurrentTab(nextTab);
@@ -293,6 +321,7 @@ export default function App() {
           setCurrentLang={setCurrentLang}
           translations={translations}
           onOpenAdmin={() => setAdminOpen(true)}
+          onOpenSearch={() => setSearchOpen(true)}
         />
 
       <main className="flex-1">
@@ -456,12 +485,26 @@ export default function App() {
         <AgentQrVerificationModal
           agentId={qrVerifyParams.agentId}
           token={qrVerifyParams.token}
+          sig={qrVerifyParams.sig}
+          exp={qrVerifyParams.exp}
           onClose={() => {
             setQrVerifyParams(null);
             window.history.replaceState({}, '', '/');
           }}
         />
       )}
+
+      <GlobalSearchModal
+        isOpen={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onNavigate={navigateTab}
+        projects={projects}
+        legislative={legislative}
+        programs={programs}
+        news={news}
+        gallery={gallery}
+        currentLang={currentLang}
+      />
       </div>
     </ErrorBoundary>
   );

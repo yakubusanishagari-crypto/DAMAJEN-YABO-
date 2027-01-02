@@ -105,6 +105,10 @@ export interface AgentNotificationItem {
 export interface AgentSessionPayload {
   agentToken?: string;
   assignedToken?: string;
+  requiresTotp?: boolean;
+  challengeToken?: string;
+  expiresInSeconds?: number;
+  totpEnabled?: boolean;
   supabaseSession?: { accessToken?: string; refreshToken?: string } | null;
   message?: string;
   agent: PollingUnitAgentLink;
@@ -162,6 +166,9 @@ export interface QrVerificationResponse {
   expiryDate: string;
   checkedAt: string;
   error?: string;
+  signatureVerified?: boolean;
+  signatureMode?: 'HMAC_SHA256' | 'LEGACY_DB_TOKEN' | 'INVALID_HMAC' | 'EXPIRED_HMAC';
+  signatureExpiresAt?: string;
 }
 
 let inMemoryAgentToken: string | null = null;
@@ -229,13 +236,20 @@ export async function fetchElectionMasterApi(): Promise<ElectionMasterCatalog> {
   return parseJsonOrThrow<ElectionMasterCatalog>(res);
 }
 
-export async function verifyAgentQrApi(idOrToken: { id?: string; token?: string }): Promise<QrVerificationResponse> {
+export async function verifyAgentQrApi(idOrToken: {
+  id?: string;
+  token?: string;
+  sig?: string;
+  exp?: string;
+}): Promise<QrVerificationResponse> {
   const q = new URLSearchParams();
   if (idOrToken.id) q.set('id', idOrToken.id);
   if (idOrToken.token) q.set('token', idOrToken.token);
+  if (idOrToken.sig) q.set('sig', idOrToken.sig);
+  if (idOrToken.exp) q.set('exp', idOrToken.exp);
   const res = await fetch(`/api/agents/verify-qr?${q.toString()}`, { credentials: 'same-origin' });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok && res.status !== 404) {
+  if (!res.ok && res.status !== 404 && res.status !== 409 && res.status !== 410) {
     throw new Error(data?.error || 'Unable to verify agent ID card.');
   }
   return {
@@ -666,12 +680,13 @@ export async function submitAgentIncidentApi(payload: {
   category: string;
   severity: 'Low' | 'Medium' | 'High' | 'Critical';
   description: string;
-}): Promise<AgentIncidentReport> {
+  anonymous?: boolean;
+}): Promise<AgentIncidentReport & { isEncryptedAtRest?: boolean; anonymous?: boolean; payloadSha256?: string }> {
   const res = await agentFetch('/api/agents/incidents', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
-  return parseJsonOrThrow<AgentIncidentReport>(res);
+  return parseJsonOrThrow<AgentIncidentReport & { isEncryptedAtRest?: boolean; anonymous?: boolean; payloadSha256?: string }>(res);
 }
 
 export async function markAgentNotificationReadApi(notificationId: string): Promise<AgentNotificationItem> {
@@ -1045,4 +1060,94 @@ export async function downloadElectionExportFile(endpoint: string, fallbackFilen
   link.click();
   document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+}
+
+// ==================== AGENT TOTP TWO-FACTOR AUTHENTICATION ====================
+
+export interface AgentTotpStatusResponse {
+  enabled: boolean;
+  pendingSetup: boolean;
+  enabledAt: string | null;
+}
+
+export interface AgentTotpSetupResponse {
+  manualKey: string;
+  qrCodeDataUrl: string;
+  otpauthUrl: string;
+  issuer: string;
+  accountLabel: string;
+}
+
+export async function fetchAgentTotpStatusApi(): Promise<AgentTotpStatusResponse> {
+  const res = await agentFetch('/api/agents/totp/status');
+  return parseJsonOrThrow<AgentTotpStatusResponse>(res);
+}
+
+export async function startAgentTotpSetupApi(): Promise<AgentTotpSetupResponse> {
+  const res = await agentFetch('/api/agents/totp/setup', { method: 'POST' });
+  return parseJsonOrThrow<AgentTotpSetupResponse>(res);
+}
+
+export async function confirmAgentTotpSetupApi(code: string): Promise<{ success: boolean; enabled: boolean; enabledAt?: string }> {
+  const res = await agentFetch('/api/agents/totp/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  });
+  return parseJsonOrThrow<{ success: boolean; enabled: boolean; enabledAt?: string }>(res);
+}
+
+export async function disableAgentTotpApi(code: string): Promise<{ success: boolean; enabled: boolean }> {
+  const res = await agentFetch('/api/agents/totp/disable', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  });
+  return parseJsonOrThrow<{ success: boolean; enabled: boolean }>(res);
+}
+
+export async function verifyAgentLoginTotpApi(payload: {
+  challengeToken: string;
+  code: string;
+}): Promise<Record<string, any>> {
+  const res = await fetch('/api/agents/login/verify-totp', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonOrThrow<Record<string, any>>(res);
+  if (data.agentToken) {
+    setAgentSessionToken(String(data.agentToken));
+  }
+  return data;
+}
+
+// ==================== ADMIN EC8A SHA-256 INTEGRITY VERIFICATION ====================
+
+export interface ElectionIntegrityItem {
+  id: string;
+  pollingUnitCode: string;
+  pollingUnitName: string;
+  recordedSha256: string;
+  computedSha256: string | null;
+  status: 'VERIFIED' | 'TAMPERED' | 'MISSING_BLOB' | 'EXTERNAL_HASH_RECORDED';
+  checkedAt: string;
+}
+
+export interface ElectionIntegrityReport {
+  checkedAt: string;
+  totalChecked: number;
+  verifiedCount: number;
+  tamperedCount: number;
+  missingBlobCount: number;
+  externalCount: number;
+  agentsWithTotpEnabled: number;
+  totalIncidents: number;
+  encryptedIncidentsCount: number;
+  overallStatus: 'CLEAN' | 'ALERT_TAMPER_DETECTED';
+  items: ElectionIntegrityItem[];
+}
+
+export async function runElectionIntegrityCheckApi(): Promise<ElectionIntegrityReport> {
+  const res = await adminFetch('/api/admin/election/integrity-check');
+  return parseJsonOrThrow<ElectionIntegrityReport>(res);
 }
